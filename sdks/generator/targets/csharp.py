@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "describe"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
-import facade_tests  # noqa: E402
+import csharp_tests  # noqa: E402
 import typing_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import native_tests  # noqa: E402
@@ -27,11 +27,11 @@ def render(spec):
     # conformance/Dispatch.g.cs sits next to the hand-written conformance runner; only ish/ and native/ are wholly generated.
     description = build.build()
     files = emitter.render_files(description, spec.header_text)
-    # The facade construction test runs with the SDK's own test command (dotnet run --project tests).
-    files["tests/GeneratedFacadeTests.g.cs"] = facade_tests.csharp(description)
-    files["tests/GeneratedUnionTests.g.cs"] = facade_tests.csharp_unions(description)
-    files["tests/GeneratedValueTests.g.cs"] = facade_tests.csharp_values()
-    files["tests/GeneratedLibraryLookupTests.g.cs"] = native_tests.csharp(description)
-    files["tests/GeneratedEnvelopeTests.g.cs"] = envelope_tests.csharp(description)
-    files["tests/GeneratedTypingTests.g.cs"] = typing_tests.csharp(description)
+    e = emitter.Emitter(description)
+    # The tests run with the SDK's own test command (dotnet run --project tests).
+    files["tests/GeneratedFacadeTests.g.cs"] = csharp_tests.facades(e)
+    files["tests/GeneratedUnionTests.g.cs"] = csharp_tests.unions(e, description)
+    files["tests/GeneratedLibraryLookupTests.g.cs"] = csharp_tests.with_usings(native_tests.csharp(description))
+    files["tests/GeneratedEnvelopeTests.g.cs"] = csharp_tests.with_usings(envelope_tests.csharp(description))
+    files["tests/GeneratedTypingTests.g.cs"] = csharp_tests.with_usings(typing_tests.csharp(description))
     return files

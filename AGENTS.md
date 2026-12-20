@@ -8,7 +8,7 @@ repository.
 ISH Harness is a Rust-core agent runtime. Rust owns portable execution,
 context and data-plane operations, workflows, persistence, policy controls,
 and protocol state. Rust, Python, TypeScript, Go, C#, and Java expose those
-facilities through native APIs and bindings. See [ARCHITECTURE.md](ARCHITECTURE.md)
+facilities through one generated API. See [ARCHITECTURE.md](ARCHITECTURE.md)
 and [the conformance guide](sdks/conformance/README.md).
 
 ## Invariants
@@ -42,6 +42,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 uv run --locked --directory sdks/python --extra dev python -m pytest tests -q
 python3 sdks/conformance/run.py --sdk all --require-complete --require-surface-complete
 python3 sdks/generator/check_generated.py
+python3 sdks/generator/check_member_optionality.py   # every generated data-type member is rendered as api.json says in all six SDKs
 (cd sdks/go && go vet ./... && go test ./...)
 dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj -c Release
 mvn -f sdks/java/pom.xml test
@@ -71,40 +72,49 @@ Python's) and every docs snippet, builds the site and tests `ish-code`. Publish 
 - `crates/ish-engine/`, `ish-models`, `ish-context`, `ish-data-plane`,
   `ish-storage`, `ish-workflows`, `ish-eval`, and `ish-caps`: shared runtime
   implementations.
-- No native binding crates: Python (ctypes: `sdks/python/src/ish/_kernel.py` and the generated `_ish_core.py`) and
-  TypeScript (koffi: `sdks/typescript/src/kernel.ts` and the generated `src/generated/native.ts`) bind the C ABI.
+- No native binding crates: every SDK binds the C ABI through code the generator writes (Python ctypes, TypeScript
+  koffi, Go cgo, C# P/Invoke, Java FFM; the Rust crate links `ish-core` in process).
 - `crates/ish-server/`: optional Control Plane server and SQLite CLI.
-- `sdks/`: C ABI, the Python and TypeScript SDKs, the generated Go, C# and Java SDKs
-  (`sdks/go`, `sdks/csharp`, `sdks/java`, produced by `sdks/generator`), and the conformance suite.
+- `crates/ish-harness/`: the Rust SDK crate. Its sources are generated like every other SDK.
+- `sdks/`: the C ABI, the generator (`sdks/generator`), the six generated SDKs (`sdks/python`, `sdks/typescript`,
+  `sdks/go`, `sdks/csharp`, `sdks/java` and `crates/ish-harness`) and the conformance suite.
 
 ## Adding or changing a Rust operation
 
-Every operation in `sdks/c/abi/operations.json` must be reachable from all five
-host SDKs. When you add one:
+The public surface has no client and no request objects to call: an `Agent`, a `Tool`, a `Sandbox` and every other class
+is a value built from its members (`docs/design/simple-agent-api.md`, rules 1-27). Every public class and method of all
+six SDKs is generated from the one language-neutral description `sdks/generator/describe/api.json` and the facade
+description `sdks/c/abi/facades.json`. Nothing in an SDK is written by hand: `sdks/generator/glue.json` stays empty and
+the hand-written cap in `sdks/generator/check_generated.py` is 0, kernels included. When you add or change an operation:
 
 1. Implement it in Rust only; SDKs gain no logic. `sdks/c/abi/operations.json` and `sdks/c/include/ish.h` are generated
    from the Rust source by `python3 sdks/generator/generate.py` (a new `extern "C"` entry point or callback alias, its
    `///` doc comment and an ABI version bump all reach the header that way); never edit them by hand.
-2. Run `python3 sdks/generator/generate.py` (its output is git-ignored; only `sdks/go/README.md` and the API locks
-   `sdks/generator/api/*.txt` are generated files that stay committed). All six SDK public APIs are generated from the one language-neutral
-   description `sdks/generator/describe/api.json` (built by `describe/build.py`): the new operation appears as a typed
-   method in every SDK with no spec entry and no hand-written code (`check_sdk_ops_generated.py`). Never edit SDK sources by hand except the kernels (`sdks/python/src/ish/_kernel.py`,
-   `sdks/typescript/src/kernel.ts`, each Go/C#/Java `kernel/` directory), tests, `cmd`/`conformance` runners and examples;
-   `python3 sdks/generator/check_generated.py` fails on drift, a missing generated banner, or an over-budget kernel.
-3. Add a conformance case in `sdks/conformance/cases.json`.
-4. Run `python3 sdks/conformance/check_operation_coverage.py --report`.
-5. After a full conformance run with `ISH_OPERATION_TRACE_DUMP=trace.json`, run
+2. Say where it belongs on the public surface: a method of a class, a constructor member, or internal. The description
+   (`sdks/c/abi/facades.json`, `sdks/generator/describe/*`) and the emitters (`sdks/generator/emit/*`) decide the
+   spelling in every language; `describe/build.py` rebuilds `api.json`. A new operation that no class exposes fails
+   `check_sdk_ops_generated.py`.
+3. Run `python3 sdks/generator/generate.py`. Its output is git-ignored; only `sdks/go/README.md` and the API locks
+   `sdks/generator/api/*.txt` stay committed. Never edit generated code: change Rust, the description or the emitters.
+   `python3 sdks/generator/check_generated.py` fails on drift, a missing generated banner, or any hand-written code.
+   Review the API-lock diff (`api_lock.py --update`) against `docs/design/simple-api-before-after.md`;
+   `sdks/conformance/check_design_surface.py` checks the Python lock row by row.
+4. Add a conformance case in `sdks/conformance/cases.json` (one per new behaviour).
+5. Run `python3 sdks/conformance/check_operation_coverage.py --report`.
+6. After a full conformance run with `ISH_OPERATION_TRACE_DUMP=trace.json`, run
    `python3 sdks/conformance/check_wrapper_fault_injection.py trace.json --limit 40`: Rust fails the
    operation and every SDK that uses it must fail too. Then run it with `--mutate` (Rust returns a poisoned success; the SDK result must change) and
    `check_unit_test_mutation.py --from cases.json` (the same check against each SDK's own unit tests,
    for the pairs the cases did not prove; write `cases.json` with `--mutate --out cases.json`). A new survivor in
-   `mutation_survivors.json` fails CI; add or tighten a test instead of listing it. Hand-written SDK code is capped by
-   `check_sdk_size_budget.py` (every SDK counted alike: its kernel plus its declared glue as `check_glue.py` counts it,
-   under the one hard `HAND_WRITTEN_CAP` of `check_generated.py`; no budget can raise it).
-6. The same gates apply to all five SDKs and none has an allowlist of behaviour: `check_sdk_signature_parity.py` (identical
-   signatures from the API locks), `check_wrapper_only.py` (one tree-sitter implementation, kernel and generated files
-   included; `wrapper_allowlist.json` only lists kernel/native plumbing callables by symbol and category) and
-   `check_conformance_coverage.py` (every case in all five SDKs, every error code asserted, identical requests).
+   `mutation_survivors.json` fails CI; add or tighten a test instead of listing it.
+7. The same gates apply to all six SDKs and none has an allowlist of behaviour: `check_sdk_signature_parity.py` (identical
+   signatures from the API locks), `check_wrapper_only.py` (one tree-sitter implementation, generated files included),
+   `check_conformance_coverage.py` (every case in all six SDKs, every error code asserted, identical requests) and the
+   six tour programs in `sdks/conformance/tour/`, which use every public symbol.
+
+A behaviour fix goes into Rust (or the generator), never into one SDK. The only differences between SDKs are the rows of
+the host-ergonomics table in `sdks/README.md`. There is no backward compatibility: break the surface instead of adding an
+alias or a shim.
 
 Do not add `baseline` entries to `sdks/conformance/operation_exposure.json`. A
 new entry needs a real reason, and removing entries as wrappers land is

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::Duration;
 
@@ -60,7 +60,8 @@ fn normalize_roots(roots: Vec<String>, field: &str) -> Result<Vec<String>, Strin
             return Err(format!("{field} entries must not be empty"));
         }
         let path = Path::new(trimmed);
-        if !path.is_absolute() {
+        // A rooted path (`/a`) is absolute on every platform; on Windows `Path::is_absolute` also wants a drive.
+        if !path.is_absolute() && !path.has_root() {
             return Err(format!(
                 "{field} entries must be absolute paths: '{trimmed}'"
             ));
@@ -1102,19 +1103,17 @@ fn executable_available(name: &str) -> bool {
         .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
         .map(|directory| directory.join(name))
         .any(|candidate| {
-            if !candidate.is_file() {
-                return false;
-            }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                fs::metadata(candidate)
-                    .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
-                    .unwrap_or(false)
+                candidate.is_file()
+                    && fs::metadata(candidate)
+                        .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
+                        .unwrap_or(false)
             }
             #[cfg(not(unix))]
             {
-                true
+                candidate.is_file()
             }
         })
 }
@@ -1181,7 +1180,10 @@ fn shell_command(_command: &str) -> tokio::process::Command {
 }
 
 #[cfg(unix)]
-fn configure_process_limits(process: &mut Command, limits: ProcessLimits) -> Result<(), String> {
+fn configure_process_limits(
+    process: &mut std::process::Command,
+    limits: ProcessLimits,
+) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     if limits.cpu_time_seconds.is_none() && limits.memory_bytes.is_none() {
         return Ok(());
@@ -1244,6 +1246,9 @@ struct ProcessGroupGuard {
 
 impl ProcessGroupGuard {
     fn new(process_id: Option<u32>) -> Self {
+        // Only unix tracks the child's process group; elsewhere the id is unused by design.
+        #[cfg(not(unix))]
+        let _ = process_id;
         Self {
             #[cfg(unix)]
             process_id,

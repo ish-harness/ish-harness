@@ -1,14 +1,17 @@
+using System.Text.Json;
 // Port of sdks/conformance/rust/src/main.rs lines 1400-2230 (slice S2): small helpers, the temp-dir guard, the agent
 // callback state and the host callbacks of the agent cases, call_agent, the agent request builders and the
 // operation_sequence runner.
 using System.Text;
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
 /// <summary>Removes its directory (recursively, errors ignored) when disposed: Rust's `TempDirGuard(PathBuf)`.</summary>
-public sealed class TempDirGuard : IDisposable
+internal sealed class TempDirGuard : IDisposable
 {
     /// <summary>The guarded directory (Rust's tuple field `.0`).</summary>
     public readonly string Dir;
@@ -31,7 +34,7 @@ public sealed class TempDirGuard : IDisposable
 }
 
 /// <summary>The state the host callbacks of one agent run share (every mutable field is guarded by <see cref="Gate"/>).</summary>
-public sealed class AgentCallbackState
+internal sealed class AgentCallbackState
 {
     public readonly object Gate = new();
     public string Kind;
@@ -57,7 +60,7 @@ public sealed class AgentCallbackState
     }
 }
 
-public static partial class Runner
+internal static partial class Runner
 {
     /// <summary>The bytes every runner serves through the MCP stdio loop (cases.json mcp_acp_a2a_agui_portable_adapters):
     /// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.</summary>
@@ -124,13 +127,13 @@ public static partial class Runner
             var dupTools = Js.Arr(
                 Js.Obj(("name", "dup"), ("description", "first"), ("inputSchema", Js.Obj(("type", "object")))),
                 Js.Obj(("name", "dup"), ("description", "second"), ("inputSchema", Js.Obj(("type", "object")))));
-            var server = McpServer.Create(Host.SharedClient(), Host.Typed<McpServerCreateRequest>(Js.Obj()));
+            var server = Bridge.Create("mcp.server.create", Js.Obj(), "McpServer");
             var names = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var descriptor in dupTools.ToList())
             {
-                var registered = server.Register(Host.Typed<McpServerRegisterRequest>(
-                    Js.Obj(("kind", "tool"), ("descriptor", Js.Clone(descriptor)), ("has_handler", true))));
-                names.Add(registered.Handler);
+                var registered = server.Op("mcp.server.register",
+                    Js.Obj(("kind", "tool"), ("descriptor", Js.Clone(descriptor)), ("has_handler", true)));
+                names.Add(Js.Str(Js.At(registered, "handler")) ?? "");
             }
             // first registration wins: the host table holds the first handler for tool:dup
             SortedDictionary<string, ToolHandler> Tool()
@@ -141,19 +144,13 @@ public static partial class Runner
                     map[name] = Host.ToolHandlerOf((handlerName, _args) => handlerName switch
                     {
                         "tool:dup" => JsonValue.Create("first"),
-                        var other => throw new IshException($"unexpected handler {other}"),
+                        var other => throw new IshException($"unexpected handler {other}", null, new Dictionary<string, JsonElement>(), null),
                     });
                 }
                 return map;
             }
-            var listedRaw = server.Handle(
-                Host.Typed<McpServerHandleRequest>(Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list"))))),
-                Tool());
-            var calledRaw = server.Handle(
-                Host.Typed<McpServerHandleRequest>(Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 2), ("method", "tools/call"), ("params", Js.Obj(("name", "dup"), ("arguments", Js.Obj()))))))),
-                Tool());
-            var listed = Host.ToJson(listedRaw);
-            var called = Host.ToJson(calledRaw);
+            var listed = server.Handlers("mcp.server.handle", Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list")))), Tool());
+            var called = server.Handlers("mcp.server.handle", Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 2), ("method", "tools/call"), ("params", Js.Obj(("name", "dup"), ("arguments", Js.Obj())))))), Tool());
             var listedDescriptions = new JsonArray();
             foreach (var t in Js.AsArray(Js.Get(listed, "response", "result", "tools")) ?? new JsonArray())
             {
@@ -186,7 +183,7 @@ public static partial class Runner
                     return null;
                 });
             }
-            var served = server.ServeStdio(Host.Typed<McpServerServeStdioRequest>(Js.Obj()), stdioHandlers);
+            var served = server.Handlers("mcp.server.serve_stdio", Js.Obj(), stdioHandlers);
             var responses = new JsonArray();
             string writtenText;
             lock (writtenGate) writtenText = written.ToString();
@@ -203,7 +200,7 @@ public static partial class Runner
                 }
                 responses.Add(parsed);
             }
-            var stdioResult = Js.Obj(("handled", served.Messages), ("responses", responses));
+            var stdioResult = Js.Obj(("handled", Js.At(served, "messages")), ("responses", responses));
             output["mcp_stdio_async"] = stdioResult.DeepClone();
             output["mcp_stdio"] = stdioResult;
             server.Close();
@@ -358,7 +355,7 @@ public static partial class Runner
             {
                 state.CallbackFailure = "conformance lifecycle failure";
             }
-            throw new IshException("conformance lifecycle failure");
+            throw new IshException("conformance lifecycle failure", null, new Dictionary<string, JsonElement>(), null);
         }
         return null;
     }
@@ -427,9 +424,9 @@ public static partial class Runner
                         var count = (Js.I64(MapIndex(results, "outer_invocations")) ?? 0) + 1;
                         results["outer_invocations"] = JsonValue.Create(count);
                         var nested = Js.Obj(
-                            ("agent_name", "reviewer"),
+                            ("name", "reviewer"),
                             ("model", Js.Clone(state.NestedModel)),
-                            ("system_prompt", "Follow the user instruction exactly."),
+                            ("instructions", "Follow the user instruction exactly."),
                             ("user_prompt", "nested"),
                             ("delegation", Js.Clone(Js.At(args, "delegation"))));
                         var nestedState = new AgentCallbackState("nested", new JsonObject());
@@ -445,7 +442,7 @@ public static partial class Runner
                         return "nested run refused";
                     }
                 case var other:
-                    throw new IshException($"unexpected host subagent invocation for kind {other}");
+                    throw new IshException($"unexpected host subagent invocation for kind {other}", null, new Dictionary<string, JsonElement>(), null);
             }
         }
     }
@@ -520,7 +517,7 @@ public static partial class Runner
                     var value = Js.Str(Js.At(args, "value")) ?? "";
                     lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(value));
                     lock (state.Gate) state.ToolFailureId = 1;
-                    throw new IshException("conformance tool failure");
+                    throw new IshException("conformance tool failure", null, new Dictionary<string, JsonElement>(), null);
                 }
             case "batch_lookup":
                 {
@@ -537,7 +534,7 @@ public static partial class Runner
                     }
                     catch (InvokeError err)
                     {
-                        throw new IshException(err.Message);
+                        throw new IshException(err.Message, null, new Dictionary<string, JsonElement>(), null);
                     }
                     var sname = Js.Str(Js.At(norm, "subagent_name")) ?? "";
                     var prompt = Js.Str(Js.At(norm, "prompt")) ?? "";
@@ -576,7 +573,7 @@ public static partial class Runner
             case var other:
                 {
                     _ = state.ToolFlags;
-                    throw new IshException($"Unknown host tool '{other}'");
+                    throw new IshException($"Unknown host tool '{other}'", null, new Dictionary<string, JsonElement>(), null);
                 }
         }
     }
@@ -631,7 +628,7 @@ public static partial class Runner
             {
                 // Rust serves one handler at a time in a blocking call; the metadata batch observes parallel dispatch, which only the async form has.
                 if (state.Kind == "tool_metadata_batch")
-                    return Host.ToJson(Host.SharedClient().AgentRunAsync(Host.AgentRequest(req), handlers).GetAwaiter().GetResult());
+                    return Bridge.Run(Host.AgentRequest(req), handlers, null, allowAsync: true);
                 return Host.RunAgent(req, handlers, null);
             }
         }
@@ -662,13 +659,15 @@ public static partial class Runner
         {
             sa.Add(Js.Obj(("name", n), ("description", d)));
         }
-        var res = Host.Invoke(
-            "prompt.assemble",
-            Js.Obj(
-                ("base_instructions", baseInstructions),
-                ("subagents", sa),
-                ("context_projections", Js.Arr()),
-                ("context_block", contextBlock)));
+        var request = Js.Obj(
+            ("base_instructions", baseInstructions),
+            ("subagents", sa),
+            ("context_projections", Js.Arr()));
+        if (contextBlock is not null)
+        {
+            request["context_block"] = contextBlock;
+        }
+        var res = Host.Invoke("prompt.assemble", request);
         return Js.Str(Js.At(res, "prompt")) ?? "";
     }
 
@@ -713,7 +712,8 @@ public static partial class Runner
             "sovereign",
         })
         {
-            if (Js.At(testCase, key) is { } val)
+            // Rust's typed request omits these two members when they are false.
+            if (Js.At(testCase, key) is { } val && !(key is "context_compaction" or "skip_rust_deref" && val is JsonValue flag && flag.TryGetValue<bool>(out var on) && !on))
             {
                 req[key] = Js.Clone(val);
             }
@@ -746,96 +746,30 @@ public static partial class Runner
         return obj;
     }
 
-    public static List<JsonNode?> BuildSubagentsJson(JsonNode? testCase, string mockUrl)
+    private static SubagentDefinition SubagentDefinitionOf(JsonNode item)
     {
-        var kind = Js.Str(Js.At(testCase, "kind")) ?? "";
-        if (kind is "portable_subagent" or "portable_subagent_tool_allowlist" or "portable_subagent_defaults")
+        var def = new SubagentDefinition { Name = Js.Str(Js.At(item, "name")) ?? "" };
+        if (Js.Str(Js.At(item, "description")) is { } description) def.Description = description;
+        if (Js.Str(Js.At(item, "instructions")) is { } instructions) def.Instructions = instructions;
+        if (Js.At(item, "model") is { } model) def.Model = Codec.Decode<ModelConfig>(Js.El(model));
+        if (Js.AsArray(Js.At(item, "tools")) is { } tools) def.Tools = tools.Select(t => Js.Str(t) ?? "").ToList();
+        if (Js.At(item, "max_turns") is { } maxTurns) def.MaxTurns = maxTurns.GetValue<long>();
+        if (Js.At(item, "max_depth") is { } maxDepth) def.MaxDepth = maxDepth.GetValue<long>();
+        if (Js.Bool(Js.At(item, "pass_by_reference")) is { } passByRef) def.PassByReference = passByRef;
+        if (Js.Bool(Js.At(item, "return_direct")) is { } returnDirect) def.ReturnDirect = returnDirect;
+        if (Js.AsArray(Js.At(item, "subagents")) is { } children)
         {
-            var childModel = Js.Obj(
-                ("provider", "openai_chat"),
-                ("name", "child-test-model"),
-                ("base_url", mockUrl),
-                ("api_key", "conformance-test-key"));
-            if (Js.At(testCase, "child_model_options") is JsonObject extra)
-            {
-                var m = childModel;
-                foreach (var (k, v) in extra)
-                {
-                    m[k] = Js.Clone(v);
-                }
-            }
-            JsonNode? childTools = testCase is JsonObject tco && tco.TryGetPropertyValue("child_tool_names", out var ctn)
-                ? Js.Clone(ctn)
-                : Js.Arr();
-            return new List<JsonNode?>
-            {
-                Js.Obj(
-                    ("name", "reviewer"),
-                    ("description", "Review source evidence"),
-                    ("instructions", "Review the source evidence."),
-                    ("model", childModel),
-                    ("tools", childTools),
-                    ("return_direct", true)),
-            };
+            def.Subagents = children.Select(child => (object)SubagentDefinitionOf(child!)).ToList();
         }
-        if (kind is "portable_subagent_nested" or "portable_subagent_depth")
-        {
-            var verifier = Js.Obj(
-                ("name", "verifier"),
-                ("description", "Verify invoice records"),
-                ("instructions", "Verify invoice records."),
-                ("model", Js.Obj(
-                    ("provider", "openai_chat"),
-                    ("name", "grandchild-test-model"),
-                    ("base_url", mockUrl),
-                    ("api_key", "conformance-test-key"))),
-                ("tools", Js.Arr()),
-                ("return_direct", true));
-            if (Js.At(testCase, "verifier_max_depth") is { } vmd)
-            {
-                verifier["max_depth"] = Js.Clone(vmd);
-            }
-            if (Js.At(testCase, "verifier_pass_by_reference") is { } vpr)
-            {
-                verifier["pass_by_reference"] = Js.Clone(vpr);
-            }
-            if (kind == "portable_subagent_depth")
-            {
-                verifier["subagents"] = Js.Arr(Js.Obj(
-                    ("name", "auditor"),
-                    ("description", "Audit invoice records"),
-                    ("instructions", "Audit invoice records."),
-                    ("model", Js.Obj(
-                        ("provider", "openai_chat"),
-                        ("name", Js.Str(Js.At(testCase, "auditor_model")) ?? "auditor-test-model"),
-                        ("base_url", mockUrl),
-                        ("api_key", "conformance-test-key"))),
-                    ("tools", Js.Arr()),
-                    ("return_direct", true)));
-            }
-            var reviewer = Js.Obj(
-                ("name", "reviewer"),
-                ("description", "Review source evidence"),
-                ("instructions", "Review source evidence."),
-                ("model", Js.Obj(
-                    ("provider", "openai_chat"),
-                    ("name", "child-test-model"),
-                    ("base_url", mockUrl),
-                    ("api_key", "conformance-test-key"))),
-                ("tools", Js.Arr()),
-                ("return_direct", true),
-                ("subagents", Js.Arr(verifier)));
-            if (Js.At(testCase, "reviewer_max_depth") is { } rmd)
-            {
-                reviewer["max_depth"] = Js.Clone(rmd);
-            }
-            if (Js.At(testCase, "reviewer_pass_by_reference") is { } rpr)
-            {
-                reviewer["pass_by_reference"] = Js.Clone(rpr);
-            }
-            return new List<JsonNode?> { reviewer };
-        }
-        return new List<JsonNode?>();
+        return def;
+    }
+
+    /// <summary>The case's `subagent_definitions` (the one source of the children Rust runs itself), with the mock model's address filled in.</summary>
+    public static List<SubagentDefinition> BuildSubagents(JsonNode? testCase, string mockUrl)
+    {
+        if (Js.At(testCase, "subagent_definitions") is not JsonArray definitions) return new List<SubagentDefinition>();
+        var filled = definitions.ToJsonString().Replace("$env:ISH_CONFORMANCE_MOCK_URL", mockUrl, StringComparison.Ordinal);
+        return ((JsonArray)JsonNode.Parse(filled)!).Select(item => SubagentDefinitionOf(item!)).ToList();
     }
 
     /// <summary>Rust's `str::parse::&lt;usize&gt;()`: an optional `+`, then ASCII digits only, no overflow.</summary>
@@ -927,7 +861,7 @@ public static partial class Runner
 
     /// <summary>An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo`
     /// ("done: &lt;prompt&gt;") or fail (`fail`); the later steps address it by its handle.</summary>
-    static (AsyncDelegationFleet Fleet, JsonNode Answer) OpenSequenceFleet(JsonNode? spec)
+    static (Owned Fleet, JsonNode Answer) OpenSequenceFleet(JsonNode? spec)
     {
         var handlers = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal);
         if (Js.At(spec, "handlers") is JsonObject named)
@@ -939,7 +873,7 @@ public static partial class Runner
                     : Host.ToolHandlerOf((_name, _args) => throw new InvalidOperationException("subagent failed"));
             }
         }
-        var fleet = Host.SharedClient().OpenAsyncFleet(Host.Typed<AsyncJobsOpenFleetRequest>(Js.Obj()), handlers);
+        var fleet = Bridge.OpenSession("ish_ffi_async_jobs_open_fleet_completion", "__ish_fleet_closed", Js.Obj(("subagents", Js.ArrOf(handlers.Keys.Select(name => (object?)name)))), handlers, "Fleet");
         return (fleet, Js.Obj(("handle", fleet.HandleId())));
     }
 
@@ -955,7 +889,7 @@ public static partial class Runner
         }
         var results = new JsonObject();
         var recorded = new JsonObject();
-        var opened = new List<AsyncDelegationFleet>();
+        var opened = new List<Owned>();
         try
         {
         foreach (var step in steps)
@@ -996,7 +930,9 @@ public static partial class Runner
             InvokeError? invokeError = null;
             try
             {
-                invoked = Host.Invoke(operation, payload);
+                invoked = Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
+                    ? Host.InvokeRaw(operation, payload)
+                    : Host.Invoke(operation, payload);
             }
             catch (InvokeError error)
             {
@@ -1039,9 +975,9 @@ public static partial class Runner
                     var obj = new JsonObject();
                     foreach (var f in fields)
                     {
-                        if (Js.Str(f) is { } fieldName && SequenceField(value, fieldName) is { } found)
+                        if (Js.Str(f) is { } fieldName)
                         {
-                            obj[fieldName] = found;
+                            if (SequenceField(value, fieldName) is { } found) obj[fieldName] = found;
                         }
                     }
                     shownValue = obj;

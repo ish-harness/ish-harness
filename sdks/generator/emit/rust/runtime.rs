@@ -2,14 +2,13 @@
 //! Rust links the core in-process, so there is no library to load; everything else follows the runtime
 //! description (sdks/generator/describe/runtime.json) exactly as the other five SDKs do.
 
-use crate::error::{decode_failed, encode_failed, host_error, Error};
+use crate::errors::{decode_failed, encode_failed, host_error, Error};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 pub(crate) type Json = serde_json::Value;
@@ -22,6 +21,18 @@ pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>
 #[derive(Clone, Default)]
 pub struct Cancellation {
     inner: Arc<CancellationInner>,
+}
+
+impl From<&Cancellation> for Cancellation {
+    fn from(value: &Cancellation) -> Self {
+        value.clone()
+    }
+}
+
+impl std::fmt::Debug for Cancellation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Cancellation")
+    }
 }
 
 struct CancellationInner {
@@ -98,6 +109,8 @@ impl Cancellation {
 
     /// Cancels this token, waking any waiters and invoking registered `on_cancel` callbacks once.
     pub fn cancel(&self) {
+        // The Rust token is cancelled first: a waiter the notification wakes reads its state from Rust and must find it cancelled.
+        ish_core::ffi::ish_ffi_cancellation_token_cancel_id(self.inner.token);
         let callbacks = {
             let mut state = held(&self.inner.state);
             if state.cancelled {
@@ -107,7 +120,6 @@ impl Cancellation {
             self.inner.cv.notify_all();
             std::mem::take(&mut state.callbacks)
         };
-        ish_core::ffi::ish_ffi_cancellation_token_cancel_id(self.inner.token);
         for (_, cb) in callbacks {
             cb();
         }
@@ -174,10 +186,14 @@ fn marked<S: serde::Serializer>(value: f64, serializer: S) -> Result<S::Ok, S::E
 }
 
 pub(crate) mod serde_f64 {
-    use serde::Serializer;
+    use serde::{Deserialize, Deserializer, Serializer};
 
     pub(crate) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
         super::marked(*value, serializer)
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+        f64::deserialize(deserializer)
     }
 }
 
@@ -213,8 +229,53 @@ pub(crate) mod serde_vec_f64 {
         seq.end()
     }
 
+    pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<f64>, D::Error> {
+        use serde::Deserialize;
+        Vec::<f64>::deserialize(deserializer)
+    }
 }
 
+/// A plain member left out of the JSON when it is empty or zero: the checks `skip_serializing_if` names.
+pub(crate) fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+pub(crate) fn is_zero(value: &i64) -> bool {
+    *value == 0
+}
+
+pub(crate) fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// Binary members: base64 (standard alphabet, padded) on the wire, bytes in the SDK (rule 27).
+#[allow(dead_code)]
+pub(crate) mod serde_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    pub(crate) fn encode(data: &[u8]) -> String {
+        STANDARD.encode(data)
+    }
+
+    pub(crate) fn parse(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
+        STANDARD.decode(text)
+    }
+
+    pub(crate) fn serialize<S: Serializer>(value: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&encode(value))
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        match Option::<String>::deserialize(deserializer)? {
+            None => Ok(Vec::new()),
+            Some(text) => parse(&text).map_err(serde::de::Error::custom),
+        }
+    }
+}
+
+#[allow(dead_code)]
 pub(crate) mod serde_opt_vec_f64 {
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -246,6 +307,174 @@ pub(crate) fn offer<T: Serialize>(layer: &mut serde_json::Map<String, Json>, key
         layer.insert(key.to_string(), encode_value(value)?);
     }
     Ok(())
+}
+
+/// Puts a plain value the host holds into a request layer unless it is its type's default ("not set").
+pub(crate) fn offer_plain<T: Serialize + Default>(layer: &mut serde_json::Map<String, Json>, key: &str, value: &T) -> Result<(), Error> {
+    if !is_default(value) {
+        layer.insert(key.to_string(), encode_value(value)?);
+    }
+    Ok(())
+}
+
+/// The functions stored on an object: a lock another thread poisoned still holds them.
+pub(crate) fn stored(nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>) -> std::collections::BTreeMap<String, crate::handlers::ToolHandler> {
+    match nodes.lock() {
+        Ok(held) => held.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
+/// One member of a request layer: its key and JSON when the member is given, nothing when it is not.
+pub(crate) type Row = Result<Option<(&'static str, Json)>, Error>;
+
+/// The given members of `rows` put into `layer`.
+pub(crate) fn fill(
+    layer: &mut serde_json::Map<String, Json>,
+    rows: impl IntoIterator<Item = Row>,
+) -> Result<(), Error> {
+    for row in rows {
+        // disjoint: request-keys
+        layer.extend(row?.map(|(key, value)| (key.to_string(), value)));
+    }
+    Ok(())
+}
+
+/// The row of an option member.
+pub(crate) fn row<T: Serialize>(key: &'static str, value: &Option<T>) -> Row {
+    value
+        .as_ref()
+        .map(|value| encode_value(value).map(|json| (key, json)))
+        .transpose()
+}
+
+/// The row of a plain member: given unless it is its type's default.
+pub(crate) fn row_plain<T: Serialize + Default>(key: &'static str, value: &T) -> Row {
+    (!is_default(value))
+        .then(|| encode_value(value).map(|json| (key, json)))
+        .transpose()
+}
+
+/// The row of an optional object member: its handle id.
+pub(crate) fn row_handle<T: HandleLike>(key: &'static str, value: &Option<T>) -> Row {
+    value
+        .as_ref()
+        .map(|object| object.handle_id().map(|id| (key, Json::from(id))))
+        .transpose()
+}
+
+/// The row of a plain object member: its handle id once it has one.
+pub(crate) fn row_handle_set<T: HandleLike>(key: &'static str, value: &T) -> Row {
+    value
+        .is_set()
+        .then(|| value.handle_id().map(|id| (key, Json::from(id))))
+        .transpose()
+}
+
+fn handle_ids<T: HandleLike>(objects: &[T]) -> Result<Json, Error> {
+    objects
+        .iter()
+        .map(|object| object.handle_id().map(Json::from))
+        .collect::<Result<Vec<Json>, Error>>()
+        .map(Json::Array)
+}
+
+/// The row of a plain list of objects: their handle ids, unless that is the list's default ("not set").
+pub(crate) fn row_handles<T: HandleLike>(key: &'static str, values: &[T]) -> Row {
+    let ids = values.iter().map(|object| object.handle_id().map(Json::from)).collect::<Result<Vec<Json>, Error>>()?;
+    row_plain(key, &ids)
+}
+
+/// The row of an optional list of objects: their handle ids when it is given.
+pub(crate) fn row_handles_opt<T: HandleLike>(key: &'static str, values: &Option<Vec<T>>) -> Row {
+    values
+        .as_ref()
+        .map(|values| handle_ids(values).map(|ids| (key, ids)))
+        .transpose()
+}
+
+/// Sets the required member `key` of the request `payload` to `value`, even when it is empty or zero: a call's own arguments are always sent.
+pub(crate) fn put<T: Serialize + ?Sized>(payload: &mut Json, key: &str, value: &T) -> Result<(), Error> {
+    put_json(payload, key, encode_value(value)?);
+    Ok(())
+}
+
+pub(crate) fn put_json(payload: &mut Json, key: &str, value: Json) {
+    if let Json::Object(members) = payload {
+        members.insert(key.to_string(), value);
+    }
+}
+
+/// Keeps a graph node's function under the handler name Rust answered with.
+pub(crate) fn keep_node(
+    nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>,
+    handler: String,
+    function: crate::handlers::ToolHandler,
+) {
+    if let Ok(mut nodes) = nodes.lock() {
+        nodes.insert(handler, function);
+    }
+}
+
+/// Registers one tool on a server (`op`; Rust keeps the catalog) and serves it under the handler name Rust answers: the object keeps the handler of
+/// the registration Rust says was added, and a later call serves that kept handler.
+pub(crate) fn register_tool(
+    nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>,
+    registration: &Json,
+    op: &str,
+    handler: crate::handlers::ToolHandler,
+    served: (&mut Vec<String>, &mut std::collections::HashMap<String, Route>),
+) -> Result<(), Error> {
+    let answer = native_call(op, &encode(registration)?)?;
+    let malformed = || host_error("envelope_malformed", None, None);
+    let name = answer.get("handler").and_then(Json::as_str).ok_or_else(malformed)?.to_string();
+    let added = answer.get("added").and_then(Json::as_bool).ok_or_else(malformed)?;
+    served.0.push(name.clone());
+    if added {
+        keep_node(nodes, name.clone(), handler);
+    }
+    if let Some(kept) = stored(nodes).remove(&name) {
+        served.1.insert(name, kept.route());
+    }
+    Ok(())
+}
+
+/// The fixed layer with the members the class carries (the fixed layer wins over the request).
+pub(crate) fn fixed_with(mut fixed: Json, rows: impl IntoIterator<Item = Row>) -> Result<Json, Error> {
+    if let Json::Object(members) = &mut fixed {
+        fill(members, rows)?;
+    }
+    Ok(fixed)
+}
+
+/// The request Rust makes of a request, the members the class carries and the members the call fixes
+/// (`agent.request.layer`: later layers win, an absent member leaves the lower layer's).
+pub(crate) fn layered(request: Json, base: Json, fixed: Json) -> Result<Json, Error> {
+    let layers = serde_json::json!({"layers": [base, request, fixed]});
+    let mut answer = native_call(crate::ops::AGENT_REQUEST_LAYER, &encode(&layers)?)?;
+    Ok(answer["request"].take())
+}
+
+/// Runs a cancellable operation: the call is a completion entry point under the caller's Cancellation.
+pub(crate) fn call_cancellable(operation: &str, payload: Json, cancel: Option<&Cancellation>, allow_async: bool) -> Result<Json, Error> {
+    run_entry_call("ish_ffi_call", serde_json::json!({"operation": operation, "payload": payload}), None, HashMap::new(), cancel, allow_async, 0)
+}
+
+/// Runs an operation through `ish_ffi_call_with_completion_handlers` with the named handlers.
+pub(crate) fn run_handlers(operation: &str, mut payload: Json, register: &str, names: Vec<String>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool) -> Result<Json, Error> {
+    payload[register] = serde_json::json!(names);
+    run_entry_call("ish_ffi_call_with_completion_handlers", serde_json::json!({"operation": operation, "payload": payload}), None, routes, cancel, allow_async, 0)
+}
+
+/// Runs one completion entry point with the handlers given (a route per callback name, an optional fallback).
+pub(crate) fn run_entry_call(entry: &str, payload: Json, fallback: Option<Route>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool, mask: u32) -> Result<Json, Error> {
+    let session = Session::new(routes, fallback, allow_async, Vec::new());
+    run_entry(entry, &encode(&payload)?, session, cancel, 0, call_mask(mask, allow_async))
+}
+
+/// The handle a creating call answered.
+pub(crate) fn handle_in(response: &Json) -> Result<String, Error> {
+    handle_of(response.get("handle").and_then(Json::as_str).map(str::to_string))
 }
 
 pub(crate) fn encode_value<T: Serialize + ?Sized>(value: &T) -> Result<Json, Error> {
@@ -284,16 +513,23 @@ pub(crate) fn decode_union<T, E: serde::de::Error>(
         .map_or_else(|| Err(variant_refused(variant)), |(_, decode)| decode(json).map_err(E::custom))
 }
 
-/// The text member `field` of a request Rust sent, when it is a string.
-pub(crate) fn read_member(args: &Json, field: &str) -> Option<String> {
-    args[field].as_str().map(str::to_string)
+/// The `subagent_name` of a subagent request Rust sent, when it is a string.
+pub(crate) fn subagent_name(args: &Json) -> Option<String> {
+    // proven: callback-args
+    args["subagent_name"].as_str().map(str::to_string)
+}
+
+/// The `hook` of a persistence request Rust sent, when it is a string.
+pub(crate) fn persistence_hook(args: &Json) -> Option<String> {
+    // proven: callback-args
+    args["hook"].as_str().map(str::to_string)
 }
 
 fn cstring(text: &str) -> Result<CString, Error> {
     CString::new(text).map_err(|_| host_error("nul_byte", None, None))
 }
 
-unsafe fn take(text: *mut c_char) -> Option<String> {
+pub(crate) unsafe fn take(text: *mut c_char) -> Option<String> {
     if text.is_null() {
         return None;
     }
@@ -341,19 +577,7 @@ pub(crate) fn handle_of(handle: Option<String>) -> Result<String, Error> {
 
 /// The typed error of a failure envelope.
 fn from_envelope(failure: Failure) -> Error {
-    Error::new(failure.error, Some(&failure.code), Some(failure.details), None)
-}
-
-/// The typed details of an error: Rust (`ish_ffi_error_details`) decides which members the code's record has; None when it has none.
-pub(crate) fn typed_details<T: DeserializeOwned>(code: Option<&str>, details: &serde_json::Map<String, Json>) -> Result<Option<T>, Error> {
-    let code = code.map(cstring).transpose()?;
-    let details = cstring(&Json::Object(details.clone()).to_string())?;
-    let answer = unsafe { take(ish_core::ffi::c_api::ish_ffi_error_details(code.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), details.as_ptr())) };
-    let data = decode_envelope(answer)?;
-    match data.get("details") {
-        None | Some(Json::Null) => Ok(None),
-        Some(value) => decode(value.clone()).map(Some),
-    }
+    Error::new(failure.error, Some(&failure.code), failure.details, None)
 }
 
 /// The milliseconds a wait for `timeout` seconds lasts: Rust's answer (`ish_ffi_union_variant("WaitTimeout", ..)`), or its invalid_argument error.
@@ -440,35 +664,6 @@ pub(crate) fn require(subject: &str, state: &str, name: Option<&str>) -> Error {
     }
 }
 
-/// The state shared by a client and everything made from it.
-pub(crate) struct Core {
-    pub(crate) id: u64,
-}
-
-impl Core {
-    pub(crate) fn open() -> Core {
-        Core { id: ish_core::ffi::c_api::ish_ffi_client_open() }
-    }
-
-    pub(crate) fn close(&self) -> Result<(), Error> {
-        decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_client_close(self.id)) }).map(|_| ())
-    }
-
-    pub(crate) fn is_closed(&self) -> bool {
-        ish_core::ffi::c_api::ish_ffi_client_is_closed(self.id) != 0
-    }
-
-    pub(crate) fn require_open(&self) -> Result<(), Error> {
-        decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_client_require_open(self.id)) }).map(|_| ())
-    }
-}
-
-impl Drop for Core {
-    fn drop(&mut self) {
-        let _ = self.close();
-    }
-}
-
 // ---- the completion session -------------------------------------------------------------------------------
 
 /// What a route does with one request.
@@ -478,7 +673,7 @@ pub(crate) enum Work {
     Pending(Box<dyn FnOnce() -> BoxFuture<Result<Json, Error>> + Send>),
 }
 
-pub(crate) type Route = Arc<dyn Fn(&str, Json, Option<&Cancellation>, u64) -> Work + Send + Sync>;
+pub(crate) type Route = Arc<dyn Fn(&str, Json, &Cancellation, u64) -> Work + Send + Sync>;
 
 /// The handlers of one call (or of a retained session) by callback name, and what ends it.
 pub(crate) struct Session {
@@ -542,15 +737,18 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, user_data: *mut c_void) {
+pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, user_data: *mut c_void) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let (name, args) = (CStr::from_ptr(name).to_string_lossy().into_owned(), CStr::from_ptr(args).to_string_lossy().into_owned());
         Arc::increment_strong_count(user_data as *const Session);
         let session = Arc::from_raw(user_data as *const Session);
         if id != 0 {
+            // Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
+            let cancel = Cancellation::of_request(session.call_token());
+            let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
             std::thread::spawn(move || {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    serve(Arc::clone(&session), id, name, args);
+                    serve(Arc::clone(&session), id, name, args, cancel);
                 }));
                 if let Err(payload) = outcome {
                     let state = serde_json::Map::from_iter([("subject".to_string(), Json::from("host callback")), ("state".to_string(), Json::from("panicked"))]);
@@ -574,6 +772,7 @@ unsafe fn control(session: &Session, name: &str, args: String, user_data: *mut c
 }
 
 fn read_cancel_request(session: &Session, args: &str) {
+    // proven: callback-args
     let id = serde_json::from_str::<Json>(args).ok().and_then(|v| v["id"].as_u64());
     let token = id.and_then(|id| session.pending.lock().ok().and_then(|p| p.get(&id).cloned()));
     token.iter().for_each(|token| token.cancel());
@@ -595,16 +794,16 @@ unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
 
 /// The failure report Rust parses: {"type", "message"} plus "code" and "details" for an error that has a code.
 fn encode_report(error: &Error) -> String {
-    let mut report = serde_json::json!({"type": error.r#type(), "message": error.message()});
+    let mut report = serde_json::json!({"type": error.class_name(), "message": error.message()});
     if let Some(code) = error.code() {
         report["code"] = Json::from(code);
-        report["details"] = Json::Object(error.details().clone());
+        report["details"] = Json::Object(error.raw_details().clone());
     }
     report.to_string()
 }
 
 /// What the route of `name` does with the request `args`: a malformed request or an unregistered name is Rust's error.
-fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: Option<&Cancellation>) -> Work {
+fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: &Cancellation) -> Work {
     let parsed = serde_json::from_str::<Json>(args).map_err(decode_failed);
     let route = session.routes.get(name).or(session.fallback.as_ref()).ok_or_else(|| require("handler", "not_registered", Some(name)));
     match (parsed, route) {
@@ -646,10 +845,8 @@ fn refuse(session: &Session, id: u64, error: Error) {
     let _ = text.map(|text| unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) });
 }
 
-fn serve(session: Arc<Session>, id: u64, name: String, args: String) {
-    let cancel = Cancellation::of_request(session.call_token());
-    let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
-    let work = route_work(&session, id, &name, &args, Some(&cancel));
+fn serve(session: Arc<Session>, id: u64, name: String, args: String, cancel: Cancellation) {
+    let work = route_work(&session, id, &name, &args, &cancel);
     settle(&session, id, work).into_iter().for_each(|result| answer(&session, id, result));
     let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
 }
@@ -732,42 +929,181 @@ pub(crate) fn json_args<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     decode(value)
 }
 
-/// The handle of a class: released by `close` (when owned) or, as the finalizer, when the last clone is dropped.
-pub(crate) struct HandleCell {
-    id: String,
-    owned: bool,
-    closed: AtomicBool,
+enum LazyState {
+    Empty,
+    Open(String, Json),
+    Closed,
+}
+
+/// The handle of a class: created by the first call that needs it, released by `close` or, as the finalizer, when the last clone is dropped.
+pub(crate) struct Lazy {
     label: Option<&'static str>,
     subject: &'static str,
+    unset: bool,
+    state: Mutex<LazyState>,
 }
 
-impl HandleCell {
-    pub(crate) fn new(id: String, owned: bool, label: &'static str) -> HandleCell {
-        HandleCell { id, owned, closed: AtomicBool::new(false), label: Some(label), subject: "handle" }
+impl Lazy {
+    /// A handle not yet created: the class's first use creates it (rule 19).
+    pub(crate) fn new(label: &'static str) -> Lazy {
+        Lazy { label: Some(label), subject: "handle", unset: false, state: Mutex::new(LazyState::Empty) }
     }
 
-    /// A handle whose closed state Rust words by its own subject (a stream is `stream_closed`, not `handle_closed`).
-    pub(crate) fn of_subject(id: String, subject: &'static str) -> HandleCell {
-        HandleCell { id, owned: true, closed: AtomicBool::new(false), label: None, subject }
+    /// The placeholder of a handle member nobody set (a class's `Default`): it names no object and is never used.
+    pub(crate) fn unset() -> Lazy {
+        Lazy { label: None, subject: "handle", unset: true, state: Mutex::new(LazyState::Empty) }
     }
 
-    pub(crate) fn id(&self) -> Result<&str, Error> {
-        let closed = self.closed.load(Ordering::SeqCst).then(|| require(self.subject, "closed", self.label));
-        closed.map_or(Ok(&self.id[..]), Err)
+    pub(crate) fn is_unset(&self) -> bool {
+        self.unset
     }
 
+    /// A handle that already exists (an object a call returned).
+    pub(crate) fn existing(id: String, label: &'static str) -> Lazy {
+        Lazy { label: Some(label), subject: "handle", unset: false, state: Mutex::new(LazyState::Open(id, Json::Null)) }
+    }
+
+    /// A handle that already exists, worded by its own subject when closed (a stream is `stream_closed`, not `handle_closed`).
+    pub(crate) fn of_subject(id: String, subject: &'static str) -> Lazy {
+        Lazy { label: None, subject, unset: false, state: Mutex::new(LazyState::Open(id, Json::Null)) }
+    }
+
+    fn open(&self, create: impl FnOnce() -> Result<(String, Json), Error>) -> Result<(String, Json), Error> {
+        let mut state = held(&self.state);
+        match &*state {
+            LazyState::Open(id, response) => Ok((id.clone(), response.clone())),
+            LazyState::Closed => Err(require(self.subject, "closed", self.label)),
+            LazyState::Empty => {
+                let (id, response) = create()?;
+                *state = LazyState::Open(id.clone(), response.clone());
+                Ok((id, response))
+            }
+        }
+    }
+
+    /// The handle id; `create` makes it (and answers the creator's response) the first time and is not called again.
+    pub(crate) fn id(&self, create: impl FnOnce() -> Result<(String, Json), Error>) -> Result<String, Error> {
+        self.open(create).map(|(id, _)| id)
+    }
+
+    /// The creator's response (null for a handle that was not created here).
+    pub(crate) fn created(&self, create: impl FnOnce() -> Result<(String, Json), Error>) -> Result<Json, Error> {
+        self.open(create).map(|(_, response)| response)
+    }
+
+    /// The handle id of an object that exists (a stream); a closed one fails with Rust's closed error.
+    pub(crate) fn current(&self) -> Result<String, Error> {
+        self.open(|| Err(require(self.subject, "closed", self.label))).map(|(id, _)| id)
+    }
+
+    /// The handle id when the handle is open (no error is made for a closed or unmade one).
+    pub(crate) fn open_id(&self) -> Option<String> {
+        match &*held(&self.state) {
+            LazyState::Open(id, _) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// Releases the handle when it exists. Idempotent; later uses fail with Rust's `handle_closed` error.
     pub(crate) fn close(&self) -> Result<(), Error> {
-        if self.closed.swap(true, Ordering::SeqCst) || !self.owned {
-            return Ok(());
+        let mut state = held(&self.state);
+        match std::mem::replace(&mut *state, LazyState::Closed) {
+            LazyState::Open(id, _) => native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": id}).to_string()).map(|_| ()),
+            _ => Ok(()),
         }
-        native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": self.id}).to_string()).map(|_| ())
     }
 }
 
-impl Drop for HandleCell {
+impl Drop for Lazy {
     fn drop(&mut self) {
-        if self.owned && !self.closed.load(Ordering::SeqCst) {
-            let _ = native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": self.id}).to_string());
+        let _ = self.close();
+    }
+}
+
+
+/// The known members Rust sent as an explicit `null`: a value decoded from Rust writes them back as `null`; a member that was absent stays absent.
+#[derive(Clone, Debug, Default)]
+pub struct Nulls(Vec<&'static str>);
+
+impl PartialEq for Nulls {
+    fn eq(&self, _: &Nulls) -> bool {
+        true
+    }
+}
+
+impl Nulls {
+    /// No member was sent as null.
+    pub(crate) fn none() -> Nulls {
+        Nulls(Vec::new())
+    }
+
+    pub(crate) fn of(raw: &Json, known: &[&'static str]) -> Nulls {
+        Nulls(known.iter().copied().filter(|key| raw.get(*key).is_some_and(Json::is_null)).collect())
+    }
+
+    pub(crate) fn write(&self, value: &mut Json) {
+        if let Json::Object(members) = value {
+            for key in &self.0 {
+                members.entry(*key).or_insert(Json::Null);
+            }
         }
     }
+}
+
+
+/// The name of a name member whether the schema makes it required (`String`) or optional (`Option<String>`): None when it has none.
+pub(crate) trait Text {
+    fn name_of(&self) -> Option<String>;
+}
+
+impl Text for String {
+    fn name_of(&self) -> Option<String> {
+        Some(self.clone())
+    }
+}
+
+impl Text for Option<String> {
+    fn name_of(&self) -> Option<String> {
+        self.clone()
+    }
+}
+
+/// An optional binary member: base64 on the wire, `Option<Vec<u8>>` in the SDK.
+#[allow(dead_code)]
+pub(crate) mod serde_opt_bytes {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(crate) fn serialize<S: Serializer>(value: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(bytes) => serializer.serialize_str(&super::serde_bytes::encode(bytes)),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error> {
+        match Option::<String>::deserialize(deserializer)? {
+            None => Ok(None),
+            Some(text) => super::serde_bytes::parse(&text).map(Some).map_err(serde::de::Error::custom),
+        }
+    }
+}
+
+
+/// A class that holds a Rust handle: what a plain handle member needs to be skipped when unset and written as its handle id.
+pub(crate) trait HandleLike {
+    fn is_set(&self) -> bool;
+    fn handle_id(&self) -> Result<String, Error>;
+}
+
+pub(crate) fn handle_unset<T: HandleLike>(value: &T) -> bool {
+    !value.is_set()
+}
+
+pub(crate) fn handle_id_ser<T: HandleLike, S: serde::Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&value.handle_id().map_err(serde::ser::Error::custom)?)
+}
+
+/// Whether a member holds its type's default value, written as nothing: a plain member of a type (a value that is its default is "not set").
+pub(crate) fn is_default<T: Serialize + Default>(value: &T) -> bool {
+    matches!((serde_json::to_value(value), serde_json::to_value(T::default())), (Ok(a), Ok(b)) if a == b)
 }

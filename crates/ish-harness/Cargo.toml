@@ -20,11 +20,14 @@ include = ["src/*.rs", "tests/*.rs", "README.md", "LICENSE"]
 default = ["server", "wasm"]
 server = ["ish-core/server"]
 wasm = ["ish-core/wasm"]
+# Internal access for the conformance runner (a class object's handle, an object over a handle). Never a default feature: not part of the API.
+conformance-internals = []
 
 [dependencies]
-ish-core = { version = "0.1.8", path = "../ish-core", default-features = false }
+ish-core = { version = "0.2.0", path = "../ish-core", default-features = false }
 tokio.workspace = true
 tokio-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+base64.workspace = true
 futures.workspace = true

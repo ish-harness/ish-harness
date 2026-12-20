@@ -244,6 +244,7 @@ CREATE INDEX IF NOT EXISTS idx_runner_checkpoints_updated
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WalMode {
     Memory,
     Tiered,
@@ -251,6 +252,7 @@ pub enum WalMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OverflowPolicy {
     Reject,
     ForceFlush,
@@ -258,6 +260,7 @@ pub enum OverflowPolicy {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CapabilityTier {
     StableIdempotency,
     StatusLookup,
@@ -265,6 +268,7 @@ pub enum CapabilityTier {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SideEffectStatus {
     PendingIntent,
     CommittedIntent,
@@ -557,16 +561,16 @@ impl SqliteWalLogger {
         capacity: Option<usize>,
         policy: Option<&str>,
     ) -> Result<(WalMode, usize, OverflowPolicy), String> {
-        let mode = match mode.unwrap_or("DiskSync") {
-            "Memory" => WalMode::Memory,
-            "Tiered" => WalMode::Tiered,
-            "DiskSync" => WalMode::DiskSync,
+        let mode = match mode.unwrap_or("disk_sync") {
+            "memory" => WalMode::Memory,
+            "tiered" => WalMode::Tiered,
+            "disk_sync" => WalMode::DiskSync,
             other => return Err(format!("unsupported persistence mode '{other}'")),
         };
-        let policy = match policy.unwrap_or("Reject") {
-            "Reject" => OverflowPolicy::Reject,
-            "ForceFlush" => OverflowPolicy::ForceFlush,
-            "Block" => OverflowPolicy::Block,
+        let policy = match policy.unwrap_or("reject") {
+            "reject" => OverflowPolicy::Reject,
+            "force_flush" => OverflowPolicy::ForceFlush,
+            "block" => OverflowPolicy::Block,
             other => return Err(format!("unsupported overflow policy '{other}'")),
         };
         Ok((mode, capacity.unwrap_or(1024), policy))
@@ -586,8 +590,8 @@ impl SqliteWalLogger {
             .transpose()?
             .and_then(|(_, path)| path);
         let default_mode = match sqlite_path_mode(path.as_deref()) {
-            WalMode::Memory => "Memory",
-            _ => "DiskSync",
+            WalMode::Memory => "memory",
+            _ => "disk_sync",
         };
         Self::normalize_options(Some(mode.unwrap_or(default_mode)), capacity, policy)
     }
@@ -1681,8 +1685,8 @@ impl SqliteWalLogger {
                         intent.idempotency_key,
                         intent.tool_name,
                         intent.arguments_json,
-                        format!("{:?}", intent.capability_tier),
-                        format!("{:?}", intent.status),
+                        capability_tier_name(intent.capability_tier).to_string(),
+                        side_effect_status_name(intent.status).to_string(),
                         intent.created_at,
                         intent.updated_at,
                         intent.result_json,
@@ -1700,7 +1704,7 @@ impl SqliteWalLogger {
                 conn.execute(
                     "UPDATE side_effect_intents SET status = ?1, result_json = COALESCE(?2, result_json), error_message = COALESCE(?3, error_message), updated_at = ?4 WHERE intent_id = ?5",
                     params![
-                        format!("{:?}", status),
+                        side_effect_status_name(*status).to_string(),
                         result_json,
                         error_message,
                         updated_at,
@@ -2037,6 +2041,15 @@ impl SqliteWalLogger {
         &self,
         intent: &SideEffectIntent,
     ) -> Result<Option<String>, DurabilityError> {
+        self.claim_irreversible_row(intent)
+            .map(|(result, _)| result)
+    }
+
+    /// `claim_irreversible_intent` and the id of the record that holds the step (see `step_record_id`).
+    fn claim_irreversible_row(
+        &self,
+        intent: &SideEffectIntent,
+    ) -> Result<(Option<String>, String), DurabilityError> {
         if intent.capability_tier != CapabilityTier::Neither {
             return Err(DurabilityError::InvalidIrreversibleClaimCapability);
         }
@@ -2066,19 +2079,19 @@ impl SqliteWalLogger {
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or_default()
                     .to_string();
-                if status == "Completed" {
+                if status == "completed" {
                     if let Some(result) = record
                         .get("result_json")
                         .and_then(serde_json::Value::as_str)
                     {
-                        return Ok(Some(result.to_string()));
+                        return Ok((Some(result.to_string()), id.to_string()));
                     }
                 }
                 let revision = record
                     .get("revision")
                     .and_then(serde_json::Value::as_u64)
                     .unwrap_or(1);
-                record["status"] = serde_json::json!("ManualReconciliationRequired");
+                record["status"] = serde_json::json!("manual_reconciliation_required");
                 record["error_message"]=serde_json::json!(format!("Irreversible side effect has existing state '{status}'; automatic replay is unsafe"));
                 record["updated_at"] = serde_json::json!(intent.updated_at);
                 record["revision"] = serde_json::json!(connector_backend::next_revision(revision)
@@ -2093,17 +2106,23 @@ impl SqliteWalLogger {
             }
             let mut record = serde_json::to_value(intent)
                 .map_err(|e| DurabilityError::Connector(e.to_string()))?;
-            record["status"] = serde_json::json!("CommittedIntent");
-            record["capability_tier"] = serde_json::json!("Neither");
+            record["status"] = serde_json::json!("committed_intent");
+            record["capability_tier"] = serde_json::json!("neither");
             record["revision"] = serde_json::json!(1);
+            let taken = connector
+                .get("side_effect_intents", &intent.intent_id)
+                .map_err(DurabilityError::Connector)?
+                .is_some();
+            let row_id = step_record_id(intent, taken);
+            record["intent_id"] = serde_json::json!(row_id);
             connector_backend::persist_indexed_intent(
                 connector.as_ref(),
                 &intent.idempotency_key,
-                &intent.intent_id,
+                &row_id,
                 record,
             )
             .map_err(DurabilityError::Connector)?;
-            return Ok(None);
+            return Ok((None, row_id));
         }
         let mut conn = self
             .sqlite_connection()
@@ -2119,13 +2138,13 @@ impl SqliteWalLogger {
             .optional()?;
 
         match existing {
-            Some((status, Some(result))) if status == "Completed" => {
+            Some((status, Some(result))) if status == "completed" => {
                 tx.commit()?;
-                Ok(Some(result))
+                Ok((Some(result), intent.intent_id.clone()))
             }
             Some((status, _)) => {
                 tx.execute(
-                    "UPDATE side_effect_intents SET status = 'ManualReconciliationRequired', error_message = ?1, updated_at = ?2 WHERE idempotency_key = ?3",
+                    "UPDATE side_effect_intents SET status = 'manual_reconciliation_required', error_message = ?1, updated_at = ?2 WHERE idempotency_key = ?3",
                     params![
                         format!("Irreversible side effect has existing state '{status}'; automatic replay is unsafe"),
                         intent.updated_at,
@@ -2139,10 +2158,19 @@ impl SqliteWalLogger {
                 })
             }
             None => {
+                let taken = tx
+                    .query_row(
+                        "SELECT 1 FROM side_effect_intents WHERE intent_id = ?1",
+                        params![intent.intent_id],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+                let row_id = step_record_id(intent, taken);
                 tx.execute(
-                    "INSERT INTO side_effect_intents (intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier, status, created_at, updated_at, result_json, error_message) VALUES (?1, ?2, ?3, ?4, ?5, 'Neither', 'CommittedIntent', ?6, ?7, NULL, NULL)",
+                    "INSERT INTO side_effect_intents (intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier, status, created_at, updated_at, result_json, error_message) VALUES (?1, ?2, ?3, ?4, ?5, 'neither', 'committed_intent', ?6, ?7, NULL, NULL)",
                     params![
-                        intent.intent_id,
+                        row_id,
                         intent.step_id,
                         intent.idempotency_key,
                         intent.tool_name,
@@ -2152,7 +2180,7 @@ impl SqliteWalLogger {
                     ],
                 )?;
                 tx.commit()?;
-                Ok(None)
+                Ok((None, row_id))
             }
         }
     }
@@ -2164,14 +2192,12 @@ impl SqliteWalLogger {
         intent: &SideEffectIntent,
     ) -> Result<SideEffectPreparation, DurabilityError> {
         if intent.capability_tier == CapabilityTier::Neither {
-            return match self.claim_irreversible_intent(intent)? {
-                Some(result_json) => Ok(SideEffectPreparation::Completed {
-                    intent_id: intent.intent_id.clone(),
+            return match self.claim_irreversible_row(intent)? {
+                (Some(result_json), row_id) => Ok(SideEffectPreparation::Completed {
+                    intent_id: row_id,
                     result_json,
                 }),
-                None => Ok(SideEffectPreparation::Execute {
-                    intent_id: intent.intent_id.clone(),
-                }),
+                (None, row_id) => Ok(SideEffectPreparation::Execute { intent_id: row_id }),
             };
         }
 
@@ -2186,18 +2212,22 @@ impl SqliteWalLogger {
                 None => {
                     let mut record = serde_json::to_value(intent)
                         .map_err(|e| DurabilityError::Connector(e.to_string()))?;
-                    record["status"] = serde_json::json!("CommittedIntent");
+                    record["status"] = serde_json::json!("committed_intent");
                     record["revision"] = serde_json::json!(1);
+                    let taken = connector
+                        .get("side_effect_intents", &intent.intent_id)
+                        .map_err(DurabilityError::Connector)?
+                        .is_some();
+                    let row_id = step_record_id(intent, taken);
+                    record["intent_id"] = serde_json::json!(row_id);
                     connector_backend::persist_indexed_intent(
                         connector.as_ref(),
                         &intent.idempotency_key,
-                        &intent.intent_id,
+                        &row_id,
                         record,
                     )
                     .map_err(DurabilityError::Connector)?;
-                    SideEffectPreparation::Execute {
-                        intent_id: intent.intent_id.clone(),
-                    }
+                    SideEffectPreparation::Execute { intent_id: row_id }
                 }
                 Some(index) => {
                     let existing_id = index
@@ -2253,7 +2283,7 @@ impl SqliteWalLogger {
                                 .get("revision")
                                 .and_then(serde_json::Value::as_u64)
                                 .unwrap_or(1);
-                            record["status"] = serde_json::json!("CommittedIntent");
+                            record["status"] = serde_json::json!("committed_intent");
                             record["error_message"] = serde_json::Value::Null;
                             record["updated_at"] = serde_json::json!(intent.updated_at);
                             record["revision"] =
@@ -2291,10 +2321,19 @@ impl SqliteWalLogger {
 
         let preparation = match existing {
             None => {
+                let taken = tx
+                    .query_row(
+                        "SELECT 1 FROM side_effect_intents WHERE intent_id = ?1",
+                        params![intent.intent_id],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+                let row_id = step_record_id(intent, taken);
                 tx.execute(
-                    "INSERT INTO side_effect_intents (intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier, status, created_at, updated_at, result_json, error_message) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'CommittedIntent', ?7, ?8, NULL, NULL)",
+                    "INSERT INTO side_effect_intents (intent_id, step_id, idempotency_key, tool_name, arguments_json, capability_tier, status, created_at, updated_at, result_json, error_message) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'committed_intent', ?7, ?8, NULL, NULL)",
                     params![
-                        intent.intent_id,
+                        row_id,
                         intent.step_id,
                         intent.idempotency_key,
                         intent.tool_name,
@@ -2304,9 +2343,7 @@ impl SqliteWalLogger {
                         intent.updated_at,
                     ],
                 )?;
-                SideEffectPreparation::Execute {
-                    intent_id: intent.intent_id.clone(),
-                }
+                SideEffectPreparation::Execute { intent_id: row_id }
             }
             Some((existing_id, status, tier, tool_name, arguments_json, result_json)) => {
                 let existing_tier = parse_capability_tier(&tier);
@@ -2323,17 +2360,17 @@ impl SqliteWalLogger {
                     )));
                 }
                 match (status.as_str(), result_json) {
-                    ("Completed", Some(result_json)) => SideEffectPreparation::Completed {
+                    ("completed", Some(result_json)) => SideEffectPreparation::Completed {
                         intent_id: existing_id,
                         result_json,
                     },
-                    ("Completed", None) => {
+                    ("completed", None) => {
                         return Err(DurabilityError::ManualReconciliationRequired {
                             intent_id: existing_id,
                             idempotency_key: intent.idempotency_key.clone(),
                         });
                     }
-                    ("ManualReconciliationRequired", _) => {
+                    ("manual_reconciliation_required", _) => {
                         return Err(DurabilityError::ManualReconciliationRequired {
                             intent_id: existing_id,
                             idempotency_key: intent.idempotency_key.clone(),
@@ -2346,7 +2383,7 @@ impl SqliteWalLogger {
                     }
                     (_, _) => {
                         tx.execute(
-                            "UPDATE side_effect_intents SET status = 'CommittedIntent', error_message = NULL, updated_at = ?1 WHERE intent_id = ?2",
+                            "UPDATE side_effect_intents SET status = 'committed_intent', error_message = NULL, updated_at = ?1 WHERE intent_id = ?2",
                             params![intent.updated_at, existing_id],
                         )?;
                         SideEffectPreparation::Execute {
@@ -2528,27 +2565,49 @@ impl SqliteWalLogger {
 
 fn parse_capability_tier(s: &str) -> CapabilityTier {
     match s {
-        "StableIdempotency" => CapabilityTier::StableIdempotency,
-        "StatusLookup" => CapabilityTier::StatusLookup,
+        "stable_idempotency" => CapabilityTier::StableIdempotency,
+        "status_lookup" => CapabilityTier::StatusLookup,
         _ => CapabilityTier::Neither,
     }
 }
 
 fn capability_tier_name(tier: CapabilityTier) -> &'static str {
     match tier {
-        CapabilityTier::StableIdempotency => "StableIdempotency",
-        CapabilityTier::StatusLookup => "StatusLookup",
-        CapabilityTier::Neither => "Neither",
+        CapabilityTier::StableIdempotency => "stable_idempotency",
+        CapabilityTier::StatusLookup => "status_lookup",
+        CapabilityTier::Neither => "neither",
+    }
+}
+
+/// The id of the record that holds one step of an intent. An intent has many steps, each with its own idempotency key,
+/// but a record id is unique: the first step of an intent is stored under the intent's own id (so `get_intent(intent_id)`
+/// finds it) and any later step under `<intent_id>#<step_id>`; a step is found again by its idempotency key.
+fn step_record_id(intent: &SideEffectIntent, taken: bool) -> String {
+    if taken {
+        format!("{}#{}", intent.intent_id, intent.step_id)
+    } else {
+        intent.intent_id.clone()
+    }
+}
+
+fn side_effect_status_name(status: SideEffectStatus) -> &'static str {
+    match status {
+        SideEffectStatus::PendingIntent => "pending_intent",
+        SideEffectStatus::CommittedIntent => "committed_intent",
+        SideEffectStatus::Executed => "executed",
+        SideEffectStatus::Completed => "completed",
+        SideEffectStatus::Failed => "failed",
+        SideEffectStatus::ManualReconciliationRequired => "manual_reconciliation_required",
     }
 }
 
 fn parse_side_effect_status(s: &str) -> SideEffectStatus {
     match s {
-        "PendingIntent" => SideEffectStatus::PendingIntent,
-        "CommittedIntent" => SideEffectStatus::CommittedIntent,
-        "Executed" => SideEffectStatus::Executed,
-        "Completed" => SideEffectStatus::Completed,
-        "Failed" => SideEffectStatus::Failed,
+        "pending_intent" => SideEffectStatus::PendingIntent,
+        "committed_intent" => SideEffectStatus::CommittedIntent,
+        "executed" => SideEffectStatus::Executed,
+        "completed" => SideEffectStatus::Completed,
+        "failed" => SideEffectStatus::Failed,
         _ => SideEffectStatus::ManualReconciliationRequired,
     }
 }
@@ -2570,7 +2629,7 @@ mod runner_checkpoint_store_tests {
             (WalMode::DiskSync, 1024, OverflowPolicy::Reject)
         );
         assert_eq!(
-            SqliteWalLogger::normalize_options(Some("Tiered"), Some(64), Some("Block")).unwrap(),
+            SqliteWalLogger::normalize_options(Some("tiered"), Some(64), Some("block")).unwrap(),
             (WalMode::Tiered, 64, OverflowPolicy::Block)
         );
         assert!(SqliteWalLogger::normalize_options(Some("unknown"), None, None).is_err());
@@ -3278,7 +3337,7 @@ mod connector_parity_tests {
             .put(
                 "side_effect_intents",
                 "intent-max-revision",
-                json!({"revision":u64::MAX,"status":"PendingIntent"}),
+                json!({"revision":u64::MAX,"status":"pending_intent"}),
             )
             .unwrap();
         let logger = SqliteWalLogger::from_connector(

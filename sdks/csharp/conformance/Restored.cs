@@ -1,10 +1,12 @@
 // Port of sdks/conformance/rust/src/main.rs lines 1120-1398: restored_surface_results.
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     public static JsonNode? RestoredSurfaceResults(string kind)
     {
@@ -102,7 +104,7 @@ public static partial class Runner
             {
                 var mailbox = handleOf(Host.Invoke(
                     "events.mailbox.create",
-                    Js.Obj(("max_queue_messages", 2), ("overflow_policy", "DropOldest"))));
+                    Js.Obj(("max_queue_messages", 2), ("overflow_policy", "drop_oldest"))));
                 Func<JsonNode?> stats = () => Host.Invoke("events.mailbox.stats", Js.Obj(("handle", mailbox)));
                 var empty = stats();
                 for (var index = 0; index < 3; index++)
@@ -190,7 +192,7 @@ public static partial class Runner
                         ("default_mode", "allow"), ("mask_secrets", true))));
                 var masker = handleOf(Host.Invoke("security.masker.create", Js.Obj()));
                 Func<Func<JsonNode?, JsonNode?>, EngineProbe> probe = answer => new EngineProbe(new List<JsonNode?>(), answer);
-                using var policyFacade = DataPlanePolicy.Attach(Host.SharedClient(), policy);
+                using var policyFacade = DataPolicy.Adopt(policy);
                 Func<string, JsonNode?, EngineProbe?, JsonNode?> invokeWithEngine = (op, payload, engine) =>
                     InvokeWithEngine(policyFacade, op, payload, engine);
                 var check = Js.Obj(("handle", policy), ("agent_name", "worker"), ("source_tool", "fetch"), ("target_tool", "summarize"), ("payload", "hello"));

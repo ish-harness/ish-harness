@@ -7,6 +7,7 @@ the entry points the runtime description names, with their C signatures, and the
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -22,8 +23,7 @@ HEADER = ROOT / "sdks/c/include/ish.h"
 # The entry points the runtime calls directly; every other entry point is reached by name through ish_ffi_spawn_completion.
 CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete",
         "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
-        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details",
-        "ish_ffi_client_open", "ish_ffi_client_close", "ish_ffi_client_is_closed", "ish_ffi_client_require_open")
+        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error")
 
 CTYPES = {"const char *": "C.c_char_p", "uint32_t": "C.c_uint32", "uint64_t": "C.c_uint64", "int32_t": "C.c_int32", "void *": "C.c_void_p",
           "char *": "C.c_void_p", "void": "None", "ish_completion_callback": "NOTIFY", "ish_stream_callback": "EVENT"}
@@ -62,28 +62,37 @@ def prototypes(entries: list[str]) -> tuple[list[str], dict[str, tuple[str, list
     return typedefs, found
 
 
-def native_py(d: dict) -> str:
-    entries = list(CORE) + [c["entry"] for c in d["entry_classes"]] + [d["connector"]["entry"]]
+def _bindings(d: dict) -> tuple[list[str], str]:
+    entries = list(CORE) + [c["entry"] for c in d["runtime"]["retained_sessions"].values()] + [a["completion_entry"] for c in d["classes"].values() for a in (c.get("creator") or {}).get("alternatives", [])]
     typedefs, found = prototypes(entries)
-    # NOTIFY must be defined before EVENT's users; the order is irrelevant to ctypes, keep the header's.
-    rows = "".join(f'    "{name}": ({res}, [{", ".join(args)}]),\n' for name, (res, args) in found.items())
+    return typedefs, "".join(f'    "{name}": ({res}, [{", ".join(args)}]),\n' for name, (res, args) in found.items())
+
+
+def loader_py(d: dict) -> str:
+    """`_loader.py`: the library lookup, the load and the ctypes binding of ish.h. Nothing else is in this file (the lookup is the one code
+    the SDK runs before Rust is loaded; the envelope handling and the codec are in the kernel)."""
+    typedefs, rows = _bindings(d)
     abi = d["abi"]
-    return f'''{BANNER}"""The native layer: library lookup and the ctypes binding of ish.h."""
+    host = json.loads((ROOT / "crates/ish-core/schemas/error-codes.json").read_text(encoding="utf-8"))["host_codes"]
+    preload = "".join(f"    {code!r}: {host[code]['message']!r},\n" for code in ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte"))
+    return f'''{BANNER}"""The native library: lookup, load and the ctypes binding of ish.h."""
 
 {lib.comment("#")}
 from __future__ import annotations
 
 import ctypes as C
-import json
 import os
 import platform
 import sys
 import threading
-from typing import Any
+from typing import Any, Callable
 
-from .errors import IshError, _host_error
+from .errors import IshError
 
 ENV = "{lib.ENV}"
+# The failures that happen before the library is loaded: Rust cannot render them (error-codes.json host_codes).
+MESSAGES = {{
+{preload}}}
 ABI_MAJOR, ABI_MINOR = {abi["major"]}, {abi["minor"]}
 FILES = {lib.FILES!r}
 ARCHITECTURES = {lib.ARCHITECTURES!r}
@@ -95,19 +104,24 @@ PROTOTYPES = {{
 
 
 class _Process:
-    """The one library of this process: the first load decides."""
+    """The one library of this process."""
 
     def __init__(self) -> None:
         self.library: Any = None
-        self.path: str = ""
         self.lock = threading.RLock()
 
 
 _PROCESS = _Process()
 
 
-def native_library() -> Any:
-    """The loaded library (`%%CLIENT%%.open` loads it)."""
+def _host_error(code: str, details: dict[str, str], cause: BaseException | None = None) -> IshError:
+    """The catalogue error of a failure before the library is loaded."""
+    envelope = {{"error": MESSAGES[code].format_map(details), "code": code, "details": details}}
+    return IshError._from_envelope(envelope, cause)
+
+
+def loaded() -> Any:
+    """The library this process has loaded, or None."""
     return _PROCESS.library
 
 
@@ -126,7 +140,7 @@ def bundled_relative(system: str, machine: str) -> str | None:
 
 def _must_be_file(path: str) -> str:
     if "\\0" in path:
-        raise _host_error("nul_byte")
+        raise _host_error("nul_byte", {{}})
     if not os.path.isfile(path):
         raise _host_error("library_not_found", {{"path": path}})
     return path
@@ -138,27 +152,84 @@ def _bundled() -> str:
     return path if path and os.path.isfile(path) else ""
 
 
-def locate(explicit: str | None = None, configured: str | None = None) -> str:
-    """The library to load: the explicit path, else `configured` (the value of ISH_NATIVE_LIBRARY), each an existing file; else the
-    bundled copy; else the platform file name for the system loader."""
-    given = _clean(explicit) or _clean(configured)
+def locate(configured: str | None = None) -> str:
+    """The library to load: `configured` (the value of ISH_NATIVE_LIBRARY, trimmed; blank is none), an existing file; else the bundled
+    copy; else the platform file name for the system loader."""
+    given = _clean(configured)
     return _must_be_file(given) if given else _bundled() or FILES[_system()]
 
 
-def _same(first: str, second: str) -> bool:
+def _symbol(opened: Any, name: str) -> Any:
     try:
-        return first == second or os.path.samefile(first, second)
-    except OSError:
-        return False
+        return getattr(opened, name)
+    except AttributeError:
+        raise _host_error("library_symbol_missing", {{"symbol": name}})
 
 
-def _already(explicit: str | None) -> Any:
-    asked = _clean(explicit)
-    if "\\0" in asked:
-        raise _host_error("nul_byte")
-    if asked and not _same(asked, _PROCESS.path):
-        raise _host_error("library_already_loaded", {{"loaded": _PROCESS.path, "asked": asked}})
-    return _PROCESS.library
+def _bind(opened: Any) -> None:
+    for name, (restype, argtypes) in PROTOTYPES.items():
+        function = _symbol(opened, name)
+        function.restype, function.argtypes = restype, argtypes
+
+
+def _unload(opened: Any) -> None:
+    """Unloads a library that failed to bind or to pass the ABI check: nothing of it stays in the process."""
+    import _ctypes
+
+    (getattr(_ctypes, "FreeLibrary", None) or _ctypes.dlclose)(opened._handle)
+
+
+def _open(path: str, check: Callable[[Any], None]) -> Any:
+    try:
+        opened = C.CDLL(path)
+    except OSError as error:
+        raise _host_error("library_load_failed", {{"path": path}}, error) from error
+    try:
+        _bind(opened)
+        check(opened)
+    except BaseException:
+        _unload(opened)
+        raise
+    return opened
+
+
+class NativeLibrary:
+    """The native library of this process, opened from `path` (the lookup's answer); `check` is Rust's ABI check of the opened library."""
+
+    def __init__(self, path: str, check: Callable[[Any], None]) -> None:
+        self.opened = _open(path, check)
+
+
+def load_native(check: Callable[[Any], None]) -> Any:
+    """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader."""
+    with _PROCESS.lock:
+        if _PROCESS.library is None:
+            _PROCESS.library = NativeLibrary(locate(os.environ.get(ENV)), check).opened
+        return _PROCESS.library
+'''
+
+
+def native_py(d: dict) -> str:
+    """The native layer of the kernel: the ABI check and the envelope Rust answers every call with."""
+    return f'''"""The native layer: the ABI check and the envelope of every native answer."""
+
+from __future__ import annotations
+
+import ctypes as C
+import json
+from typing import Any
+
+from .errors import IshError
+
+
+def native_library() -> Any:
+    """The native library, loaded on first use (`ISH_NATIVE_LIBRARY`, the copy bundled with the package, the system loader)."""
+    return loaded() or load_native()
+
+
+def load_native() -> Any:
+    """Loads the native library once per process, checked against the ABI this SDK was generated for."""
+    return _load(_check_abi)
 
 
 def _check_abi(opened: Any, major: int = ABI_MAJOR, minor: int = ABI_MINOR) -> None:
@@ -168,7 +239,6 @@ def _check_abi(opened: Any, major: int = ABI_MAJOR, minor: int = ABI_MINOR) -> N
     if pointer:
         opened.ish_ffi_free(pointer)
     _open_envelope(text, opened)
-
 
 def _normalized(text: str | None, library: Any) -> Any:
     """Rust's normalised envelope of a raw native answer (NULL included), parsed: native_null only when normalize itself answers no
@@ -192,48 +262,4 @@ def _open_envelope(text: str | None, library: Any, cause_of: Any = None) -> Any:
     if envelope["ok"]:
         return envelope.get("data")
     raise IshError._from_envelope(envelope, cause_of(envelope["details"]) if cause_of else None)
-
-
-def _symbol(opened: Any, name: str) -> Any:
-    try:
-        return getattr(opened, name)
-    except AttributeError:
-        raise _host_error("library_symbol_missing", {{"symbol": name}})
-
-
-def _bind(opened: Any) -> None:
-    for name, (restype, argtypes) in PROTOTYPES.items():
-        function = _symbol(opened, name)
-        function.restype, function.argtypes = restype, argtypes
-
-
-def _unload(opened: Any) -> None:
-    """Unloads a library that failed to bind or to pass the ABI check: nothing of it stays in the process."""
-    import _ctypes
-
-    (_ctypes.FreeLibrary if sys.platform == "win32" else _ctypes.dlclose)(opened._handle)
-
-
-def _open(path: str) -> Any:
-    try:
-        opened = C.CDLL(path)
-    except OSError as error:
-        raise _host_error("library_load_failed", {{"path": path}}, error) from error
-    try:
-        _bind(opened)
-        _check_abi(opened)
-    except BaseException:
-        _unload(opened)
-        raise
-    return opened
-
-
-def load_native(explicit: str | None = None) -> Any:
-    """Loads the native library once per process; a later explicit path naming another file fails."""
-    with _PROCESS.lock:
-        if _PROCESS.library is not None:
-            return _already(explicit)
-        path = locate(explicit, os.environ.get(ENV))
-        _PROCESS.library, _PROCESS.path = _open(path), path
-        return _PROCESS.library
 '''

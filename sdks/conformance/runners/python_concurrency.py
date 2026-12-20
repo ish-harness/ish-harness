@@ -8,41 +8,40 @@ import threading
 import time
 from typing import Any
 
-from ish import (AgentHandlers, AgentRunRequest, AsyncFleetDrainRequest, AsyncFleetLaunchRequest, AsyncJobsOpenFleetRequest, Cancellation, ClientOptions, DurableWorkflow, DurableWorkflowOptions,
-                 IshClient, IshError, ModelHandler, ModelResponse, ToolHandler, WorkflowGraphRunRequest)
-from ish import _kernel
+from ish import Cancellation, Metrics, _kernel
+from ish.errors import IshError
 
 import python_host
-from python_host import client, invoke, typed
+from python_host import AgentHandlers, ToolHandler, WorkflowOver, invoke
 
 PROBE_SECONDS = 0.1
 POLL_LIMIT_SECONDS = 5.0
 
 
-def _workflow() -> DurableWorkflow:
-    handle = invoke("persistence.create", {"mode": "Memory"})["handle"]
-    return DurableWorkflow.borrow(client(), handle, DurableWorkflowOptions())
+def _workflow() -> WorkflowOver:
+    handle = invoke("persistence.create", {"mode": "memory"})["handle"]
+    return python_host.workflow_over(handle)
 
 
-def _close(workflow: DurableWorkflow) -> None:
-    invoke("handle.close", {"handle": workflow.handle_id()})
+def _close(workflow: WorkflowOver) -> None:
+    invoke("handle.close", {"handle": workflow.handle})
 
 
-def _graph(workflow_id: str, handler: str, items: int) -> WorkflowGraphRunRequest:
+def _graph(workflow_id: str, handler: str, items: int) -> dict:
     """A graph of one `map_fan_out` node (or one plain step when `items` is 0) served by the handler `handler`."""
     node = ({"id": "node", "kind": "step", "handler": handler} if items == 0 else
             {"id": "node", "kind": "map_fan_out", "handler": handler, "items_path": "items", "output_key": "mapped", "max_concurrency": items})
-    return typed(WorkflowGraphRunRequest, {"workflow_id": workflow_id, "initial_state": {"items": list(range(items))},
-                                           "graph": {"entry": "node", "max_steps": 5, "nodes": [node], "edges": {"node": ["END"]}}})
+    return {"workflow_id": workflow_id, "initial_state": {"items": list(range(items))},
+            "graph": {"entry": "node", "max_steps": 5, "nodes": [node], "edges": {"node": ["END"]}}}
 
 
-def _two_step_graph(workflow_id: str, first: str, after: str) -> WorkflowGraphRunRequest:
+def _two_step_graph(workflow_id: str, first: str, after: str) -> dict:
     """A graph of the step `first` followed by the step `after` (Rust checks the call's token between steps)."""
-    return typed(WorkflowGraphRunRequest, {"workflow_id": workflow_id, "initial_state": {},
-                                           "graph": {"entry": "first", "max_steps": 5,
-                                                     "nodes": [{"id": "first", "kind": "step", "handler": first},
-                                                               {"id": "second", "kind": "step", "handler": after}],
-                                                     "edges": {"first": ["second"], "second": ["END"]}}})
+    return {"workflow_id": workflow_id, "initial_state": {},
+            "graph": {"entry": "first", "max_steps": 5,
+                      "nodes": [{"id": "first", "kind": "step", "handler": first},
+                                {"id": "second", "kind": "step", "handler": after}],
+                      "edges": {"first": ["second"], "second": ["END"]}}}
 
 
 class _Overlap:
@@ -77,13 +76,13 @@ def handler_overlap(spec: dict) -> dict:
             asyncio.run(workflow.run_graph_async(request, {"probe": handler}))
         _close(workflow)
     else:
-        request = AsyncJobsOpenFleetRequest(max_concurrency=spec.get("max_concurrency"))
-        fleet = client().open_async_fleet(request, {"worker": handler})
+        request = {} if spec.get("max_concurrency") is None else {"max_concurrency": spec.get("max_concurrency")}
+        fleet = python_host.open_async_fleet(request, {"worker": handler})
         try:
             reported = fleet.opened().max_concurrency
             for number in range(items):
-                fleet.launch(typed(AsyncFleetLaunchRequest, {"subagent_name": "worker", "prompt": f"p{number}"}))
-            fleet.drain(typed(AsyncFleetDrainRequest, {"timeout_seconds": 30}))
+                fleet.launch({"subagent_name": "worker", "prompt": f"p{number}"})
+            fleet.drain({"timeout_seconds": 30})
         finally:
             fleet.close()
     return {"served": probe.served, "peak": probe.peak, "overlapped": probe.peak > 1, "reported_bound": reported}
@@ -107,7 +106,7 @@ def handler_cancel_poll(spec: dict) -> dict:
         while time.monotonic() < deadline and not cancel.is_cancelled():
             pass
         seen.append(cancel.is_cancelled())
-        raise IshError("operation cancelled", "stream_cancelled")
+        raise IshError("operation cancelled", "stream_cancelled", {})
 
     handlers = {"poll": ToolHandler.blocking(poll), "after": python_host.tool_handler(lambda _name, _args: {"ok": 1})}
     workflow, request = _workflow(), _two_step_graph("cancel_poll", "poll", "after")
@@ -134,7 +133,7 @@ def async_handler_refusal(spec: dict) -> dict:
     registered = spec["handler"] == "registered_async"
     handler = ToolHandler.asynchronous(coroutine) if registered else ToolHandler.blocking(returns_awaitable)
     workflow = _workflow()
-    code = _code_of(lambda: workflow.run_graph(_graph("async_refusal", "later", 0), {"later": handler}))
+    code = _code_of(lambda: workflow.run_graph(_graph("async_refusal", "later", 0), {}, handler))
     _close(workflow)
     return {"code": code, "invoked": bool(invoked)}
 
@@ -174,13 +173,13 @@ def _live_tokens() -> int:
     return _kernel.native_library().ish_ffi_cancellation_token_live_count()
 
 
-def _stream(owner: IshClient, fail: bool) -> Any:
+def _stream(fail: bool) -> Any:
     def model(_request: Any) -> Any:
         if fail:
             raise RuntimeError("model failed")
         return {"content": "done"}
 
-    return owner.agent_stream(AgentRunRequest(user_prompt="go"), AgentHandlers(model=python_host.model_handler(model)))
+    return python_host.open_stream({"user_prompt": "go"}, AgentHandlers(model=python_host.model_handler(model)))
 
 
 def token_release(spec: dict) -> dict:
@@ -189,13 +188,13 @@ def token_release(spec: dict) -> dict:
     before = _live_tokens()
     out: dict = {}
     if scenario == "close_error":
-        owner = IshClient.open(ClientOptions())
-        stream = _stream(owner, False)
-        owner.close()
+        # There is no client to close first: closing the stream's native handle in Rust makes Rust's close of the stream fail.
+        stream = _stream(False)
+        invoke("handle.close", {"handle": stream._stream.id()})
         out["close_code"] = _code_of(stream.close)
         out["second_close_ok"] = _code_of(stream.close) is None
     else:
-        stream = _stream(client(), scenario == "error")
+        stream = _stream(scenario == "error")
         if scenario == "result":
             _code_of(stream.result)
         else:
@@ -207,5 +206,14 @@ def token_release(spec: dict) -> dict:
     return out
 
 
+def lazy_close(spec: dict) -> dict:
+    """`lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next."""
+    metrics = Metrics()
+    metrics.close()
+    first_close_ok = _code_of(metrics.close) is None
+    use_code = _code_of(metrics.snapshot)
+    return {"first_close_ok": first_close_ok, "use_code": use_code, "second_close_ok": _code_of(metrics.close) is None}
+
+
 STEPS = {"handler_overlap": handler_overlap, "handler_cancel_poll": handler_cancel_poll, "async_handler_refusal": async_handler_refusal,
-         "host_task_cancel": host_task_cancel, "token_release": token_release}
+         "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close}

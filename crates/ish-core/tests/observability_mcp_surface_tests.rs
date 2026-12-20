@@ -69,8 +69,10 @@ fn otel_exporter_reports_its_resolved_settings() {
 fn mcp_transport_start_takes_exactly_one_transport() {
     for (payload, message) in [
         (json!({}), "requires command (stdio) or url (HTTP)"),
+        (json!({"command": ["x"]}), "command must be a string"),
+        (json!({"command": "  "}), "command must not be empty"),
         (
-            json!({"command": ["x"], "url": "http://127.0.0.1:9"}),
+            json!({"command": "x", "url": "http://127.0.0.1:9"}),
             "not both",
         ),
         (
@@ -78,7 +80,7 @@ fn mcp_transport_start_takes_exactly_one_transport() {
             "cwd does not apply to an http MCP transport",
         ),
         (
-            json!({"command": ["x"], "headers": {"a": "b"}}),
+            json!({"command": "x", "headers": {"a": "b"}}),
             "headers does not apply to an stdio MCP transport",
         ),
     ] {

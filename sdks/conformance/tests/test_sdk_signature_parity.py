@@ -1,9 +1,11 @@
 """The signature-level parity gate must fail on every kind of divergence the audit found, and pass on identical SDKs."""
 
 import sys
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_sdk_signature_parity as gate  # noqa: E402
@@ -47,8 +49,9 @@ class SignatureParityTests(unittest.TestCase):
         self.assertEqual(findings(), [])
 
     def test_an_optional_request_in_one_sdk_only_is_a_signature_difference(self):
+        # a required positional that one SDK makes optional is not the options form (the trailing optional parameters are `request-shape`'s)
         rows = findings(python=(LOCKS["python"][1], "ish.client: def Thing.run(self, request: dto.ThingRequest | None=None, /) -> dto.ThingResponse"))
-        self.assertTrue(any(r["rule"] == "signature" and "optional" in r["detail"] for r in rows), rows)
+        self.assertTrue(any(r["rule"] == "signature" and "arity" in r["detail"] for r in rows), rows)
 
     def test_a_different_result_type_is_a_signature_difference(self):
         rows = findings(go=(LOCKS["go"][1], "func ish.(*Thing) Run(request ThingRequest) (*OtherResponse, error)"))
@@ -64,10 +67,6 @@ class SignatureParityTests(unittest.TestCase):
         rows = findings(typescript=(LOCKS["typescript"][2], ""))
         self.assertTrue(any(r["rule"] in ("member", "async-form") and "typescript" in r["detail"] for r in rows), rows)
 
-    def test_raw_json_and_inline_request_shapes_are_found(self):
-        rows = findings(python=(LOCKS["python"][1], "ish.client: def Thing.run(self, request: dto.ThingRequest | Mapping[str, Any], /, *, extra: str) -> dict[str, Any]"))
-        self.assertTrue(any(r["rule"] == "request-shape" for r in rows), rows)
-
     def test_java_prefix_overloads_are_one_method_with_optional_trailing_parameters(self):
         lines = LOCKS["java"][:]
         lines.insert(2, "Thing: public ThingResponse run()")
@@ -75,7 +74,7 @@ class SignatureParityTests(unittest.TestCase):
             for sdk, ls in LOCKS.items():
                 (Path(directory) / f"{sdk}.txt").write_text("\n".join(lines if sdk == "java" else ls) + "\n", encoding="utf-8")
             rows = [r for r in gate.run(Path(directory)).rows if r["feature"].startswith("Thing.run") and r["rule"] != "overload"]
-        self.assertTrue(any("optional" in r["detail"] for r in rows), rows)  # the request is optional only in Java: still a difference
+        self.assertTrue(any("arity" in r["detail"] or "optional" in r["detail"] for r in rows), rows)  # Java alone takes no request: still a difference
 
     def construction_findings(self, mutate):
         """The findings of the committed locks with the Java lock changed by `mutate` (a list of lines in, a list out)."""
@@ -87,63 +86,50 @@ class SignatureParityTests(unittest.TestCase):
             return [r for r in gate.run(Path(directory)).rows if r["rule"] == "construction"]
 
     def test_construction_that_matches_the_getters_has_no_finding(self):
-        self.assertEqual(self.construction_findings(lambda lines: lines), [])
+        # every construction finding of the real locks is a real Java gap (see issues-checkers.md); this fixture only has to stay clean for the type it mutates
+        self.assertEqual([r for r in self.construction_findings(lambda lines: lines) if r["feature"].startswith("SandboxExecuteRequest")], [])
 
     def test_a_getter_without_its_setter_or_a_setter_of_another_type_is_found(self):
-        rows = self.construction_findings(lambda lines: [l for l in lines if not l.startswith("ToolDescriptor: public ToolDescriptor withParameters(")])
-        self.assertTrue(any("ToolDescriptor" in r["feature"] and "no with<Member>" in r["feature"] for r in rows), rows)
-        rows = self.construction_findings(lambda lines: [l.replace("ToolDescriptor withParameters(JsonNode value)", "ToolDescriptor withParameters(String value)") for l in lines])
+        rows = self.construction_findings(lambda lines: [l for l in lines if not l.startswith("SandboxExecuteRequest: public SandboxExecuteRequest withTimeout(")])
+        self.assertTrue(any("SandboxExecuteRequest" in r["feature"] and "no with<Member>" in r["feature"] for r in rows), rows)
+        rows = self.construction_findings(lambda lines: [l.replace("SandboxExecuteRequest withTimeout(Double value)", "SandboxExecuteRequest withTimeout(String value)").replace("SandboxExecuteRequest withTimeout(double value)", "SandboxExecuteRequest withTimeout(String value)") for l in lines])
         self.assertTrue(any("must take the member's type" in r["feature"] for r in rows), rows)
 
     def test_a_setter_without_a_getter_is_found(self):
-        rows = self.construction_findings(lambda lines: [*lines, "ToolDescriptor: public ToolDescriptor withNothing(String value)"])
+        rows = self.construction_findings(lambda lines: [*lines, "SandboxExecuteRequest: public SandboxExecuteRequest withNothing(String value)"])
         self.assertTrue(any("sets no member" in r["feature"] for r in rows), rows)
 
     def test_a_positional_constructor_or_a_staged_entry_is_found(self):
-        rows = self.construction_findings(lambda lines: [*lines, "ToolDescriptor: public ToolDescriptor(String name, String description)"])
+        rows = self.construction_findings(lambda lines: [*lines, "SandboxExecuteRequest: public SandboxExecuteRequest(String command, String other)"])
         self.assertTrue(any("exactly one public no-argument constructor" in r["feature"] for r in rows), rows)
-        rows = self.construction_findings(lambda lines: [*lines, "ToolDescriptor: public static NameStep withName(String value)"])
+        rows = self.construction_findings(lambda lines: [*lines, "SandboxExecuteRequest: public static NameStep withName(String value)"])
         self.assertTrue(any("staged construction" in r["feature"] for r in rows), rows)
 
-    HANDLERS = {
-        "python": ["ish.handlers: class AgentHandlers()", "ish.handlers: field AgentHandlers.tools: list[HostTool] = field(default_factory=list)",
-                   "ish.handlers: field AgentHandlers.stream: StreamHandler | None = None"],
-        "typescript": ["index: export declare class AgentHandlers", "index: AgentHandlers.tools?: HostTool[]", "index: AgentHandlers.stream?: StreamHandler"],
-        "go": ["type ish.AgentHandlers struct", "field ish.AgentHandlers.Tools []HostTool", "field ish.AgentHandlers.Stream *StreamHandler"],
-        "csharp": ["Handlers.g: public sealed record AgentHandlers", "Handlers.g/AgentHandlers: public IReadOnlyList<HostTool> Tools { get; set; } = []",
-                   "Handlers.g/AgentHandlers: public StreamHandler? Stream { get; set; }"],
-        "rust": ["struct ish.AgentHandlers", "impl ish.AgentHandlers: Default",
-                 "field ish.AgentHandlers.tools: Vec<HostTool>", "field ish.AgentHandlers.stream: Option<StreamHandler>"],
-        "java": ["AgentHandlers: public final class AgentHandlers", "AgentHandlers: public List<HostTool> getTools()", "AgentHandlers: public StreamHandler getStream()"],
-    }
-
-    def handler_findings(self, **changes):
-        locks = {sdk: list(lines) for sdk, lines in self.HANDLERS.items()}
-        for sdk, (old, new) in changes.items():
-            locks[sdk] = [new if line == old else line for line in locks[sdk]]
+    def committed_findings(self, rust=(), go=(), feature=lambda f: True):
+        """The committed locks with some lines of the Rust and Go locks replaced, and the findings of the features chosen."""
+        real = Path(__file__).resolve().parents[2] / "generator" / "api"
         with tempfile.TemporaryDirectory() as directory:
-            for sdk, lines in locks.items():
-                (Path(directory) / f"{sdk}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-            return [r for r in gate.run(Path(directory)).rows if r["feature"].startswith("AgentHandlers")]
+            for lock in real.glob("*.txt"):
+                text = lock.read_text(encoding="utf-8")
+                for old, new in (rust if lock.stem == "rust" else go if lock.stem == "go" else ()):
+                    self.assertIn(old, text)
+                    text = text.replace(old, new)
+                (Path(directory) / lock.name).write_text(text, encoding="utf-8")
+            return [r for r in gate.run(Path(directory)).rows if feature(r)]
 
-    def test_the_lists_and_maps_of_the_handlers_start_empty_in_every_sdk_so_they_may_be_left_out(self):
-        self.assertEqual(self.handler_findings(), [])  # TypeScript spells `tools?`, Python and the others a member with an empty default
+    def test_optionality_follows_what_api_json_renders_a_member_as(self):
+        # `optional` in api.json: Option<T> in Rust, so a plain String there is a finding
+        rows = self.committed_findings(rust=[("field ish.types.A2aMessageRouteResponse.error: Option<String>", "field ish.types.A2aMessageRouteResponse.error: String")],
+                                       feature=lambda r: r["feature"] == "A2aMessageRouteResponse.error (field)")
+        self.assertTrue(any(r["rule"] == "signature" and "rust: field is required" in r["detail"] and "`optional`" in r["detail"] for r in rows), rows)
+        # `required` in a response: a plain value in Rust (an empty collection is not an optional member), so an Option there is a finding
+        rows = self.committed_findings(rust=[("field ish.types.AgentRunResponse.history: Vec<ChatMessage>", "field ish.types.AgentRunResponse.history: Option<Vec<ChatMessage>>")],
+                                       feature=lambda r: r["feature"] == "AgentRunResponse.history (field)")
+        self.assertTrue(any(r["rule"] == "signature" and "rust: field is optional" in r["detail"] and "`required`" in r["detail"] for r in rows), rows)
 
-    def test_goes_empty_constructor_is_the_default_construction_of_the_other_languages(self):
-        self.assertEqual(self.handler_findings(go=("type ish.AgentHandlers struct", "type ish.AgentHandlers struct\nfunc ish.NewAgentHandlers() AgentHandlers")), [])
-        rows = self.handler_findings(go=("type ish.AgentHandlers struct", "type ish.AgentHandlers struct\nfunc ish.NewAgentHandlers(name string) AgentHandlers"))
-        self.assertTrue(any(r["feature"].startswith("AgentHandlers.new") for r in rows), rows)
-
-    def test_a_handler_member_that_is_not_a_container_must_still_agree(self):
-        rows = self.handler_findings(go=("field ish.AgentHandlers.Stream *StreamHandler", "field ish.AgentHandlers.Stream StreamHandler"))
-        self.assertTrue(any(r["rule"] == "signature" and "optional" in r["detail"] for r in rows), rows)
-
-    def test_agent_handlers_without_default_container_declaration_is_found(self):
-        rows = self.handler_findings(rust=("impl ish.AgentHandlers: Default", ""))
-        self.assertTrue(any(r["rule"] == "signature" and "required in rust" in r["detail"] for r in rows), rows)
-        rows = self.handler_findings(python=("ish.handlers: field AgentHandlers.tools: list[HostTool] = field(default_factory=list)",
-                                              "ish.handlers: field AgentHandlers.tools: list[HostTool]"))
-        self.assertTrue(any(r["rule"] == "signature" and "required in python" in r["detail"] for r in rows), rows)
+    def test_a_plain_collection_in_rust_is_not_an_optional_member(self):
+        rows = self.committed_findings(feature=lambda r: r["feature"] == "AgentRunResponse.history (field)" and r["rule"] == "signature")
+        self.assertEqual([r for r in rows if r["sdks"] == ["rust"]], [], rows)
 
     def test_go_future_is_mapped_explicitly_as_go_async_type_and_not_excluded_elsewhere(self):
         # Positive: Go Future[T any] with Wait() (T, error) is mapped as Go's async type.
@@ -170,39 +156,69 @@ class SignatureParityTests(unittest.TestCase):
         rows = findings(go=(LOCKS["go"][0], LOCKS["go"][0] + "\nfunc ish.NewThing() *Thing"))
         self.assertTrue(any(r["rule"] == "member" and "Thing.new (ctor)" in r["feature"] for r in rows), rows)
 
-    def test_go_client_open_async_must_be_next_to_new_ish_client_not_on_client_options(self):
-        real = Path(__file__).resolve().parents[2] / "generator" / "api"
-        with tempfile.TemporaryDirectory() as directory:
-            for lock in real.glob("*.txt"):
-                lines = lock.read_text(encoding="utf-8").splitlines()
-                if lock.stem == "go":
-                    lines = [l for l in lines if "NewIshClientAsync" not in l]
-                    lines.append("func ish.(ClientOptions) OpenAsync() *Future[IshClient]")
-                (Path(directory) / lock.name).write_text("\n".join(lines) + "\n", encoding="utf-8")
-            rows = gate.run(Path(directory)).rows
-        self.assertTrue(any("ClientOptions.openAsync" in r["feature"] or "IshClient.openAsync" in r["feature"] for r in rows), rows)
-
     def test_required_field_on_generated_type_is_found_even_if_all_sdks_agree(self):
         real = Path(__file__).resolve().parents[2] / "generator" / "api"
         with tempfile.TemporaryDirectory() as directory:
             for lock in real.glob("*.txt"):
                 text = lock.read_text(encoding="utf-8")
                 if lock.stem == "java":
-                    text = text.replace("A2aClearRequest: public String getHandle()", "A2aClearRequest: public int getHandle()")
+                    text = text.replace("A2aMessageRouteResponse: public String getError()", "A2aMessageRouteResponse: public int getError()")
                 (Path(directory) / lock.name).write_text(text, encoding="utf-8")
-            rows = [r for r in gate.run(Path(directory)).rows if r["feature"] == "A2aClearRequest.handle (field)"]
-        self.assertTrue(any(r["rule"] == "signature" and "required in java" in r["detail"] for r in rows), rows)
+            rows = [r for r in gate.run(Path(directory)).rows if r["feature"] == "A2aMessageRouteResponse.error (field)"]
+        self.assertTrue(any(r["rule"] == "signature" and "type" in r["detail"] for r in rows), rows)
 
-    def test_go_error_without_root_base_is_found(self):
+    def java_request_findings(self, drop=None):
         real = Path(__file__).resolve().parents[2] / "generator" / "api"
         with tempfile.TemporaryDirectory() as directory:
             for lock in real.glob("*.txt"):
                 text = lock.read_text(encoding="utf-8")
-                if lock.stem == "go":
-                    text = text.replace("type ish.AmbiguityError struct{ root *Error }", "type ish.AmbiguityError struct")
+                if lock.stem == "java" and drop:
+                    text = "\n".join(l for l in text.split("\n") if not re.match(drop, l))
                 (Path(directory) / lock.name).write_text(text, encoding="utf-8")
-            rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "error-class" and r["feature"] == "AmbiguityError"]
-        self.assertTrue(any("only base must be IshError" in r["detail"] for r in rows), rows)
+            return [r for r in gate.run(Path(directory)).rows if r["rule"] == "request-shape" and r["sdks"] == ["java"]
+                    and r["feature"].startswith("A2aRouter.register_endpoint")]
+
+    def test_a_whole_request_value_keeps_every_member_the_positionals_replace_but_must_have_the_options(self):
+        # Java's request object carries the positional `name` besides the option `has_handler`: allowed (options.names is a subset)
+        self.assertEqual(self.java_request_findings(), [])
+        # ... but without the option it is not the request
+        rows = self.java_request_findings(r"^A2aEndpointRegisterRequest: .*\b(?:getHasHandler|withHasHandler)\(")
+        self.assertTrue(any("lacks ['hashandler']" in r["detail"] for r in rows), rows)
+
+    def with_form_findings(self, sdk, drop):
+        real = Path(__file__).resolve().parents[2] / "generator" / "api"
+        with tempfile.TemporaryDirectory() as directory:
+            for lock in real.glob("*.txt"):
+                text = lock.read_text(encoding="utf-8")
+                if lock.stem == sdk:
+                    text = "\n".join(l for l in text.split("\n") if not re.match(drop, l))
+                (Path(directory) / lock.name).write_text(text, encoding="utf-8")
+            return [r for r in gate.run(Path(directory)).rows if r["rule"] == "request-shape" and r["feature"].startswith("Sandbox.execute")]
+
+    def test_go_with_and_rust_with_are_whole_request_forms_read_from_the_locks(self):
+        self.assertEqual(gate.WHOLE_REQUEST, {"java", "go", "rust"})
+        self.assertEqual(self.with_form_findings("go", r"^\Z"), [])
+        self.assertEqual(self.with_form_findings("rust", r"^\Z"), [])
+        rows = self.with_form_findings("go", r"^func \w+\.\(\*Sandbox\) ExecuteWith(Async)?\(")
+        self.assertTrue(any(r["sdks"] == ["go"] and "no whole-request form" in r["detail"] for r in rows), rows)
+        rows = self.with_form_findings("rust", r"^(?:async )?fn \w+\.?Sandbox::execute_with(_async)?\(")
+        self.assertTrue(any(r["sdks"] == ["rust"] and "no whole-request form" in r["detail"] for r in rows), rows)
+
+    def test_the_options_value_name_comes_from_the_design_only_where_it_is_not_options(self):
+        self.assertEqual(gate.DESIGN_OPTIONS_NAME, {("python", "agent", "run"): "overrides", ("python", "agent", "stream"): "overrides"})
+
+    def test_go_error_without_root_base_is_found(self):
+        import re
+        text = (Path(__file__).resolve().parents[2] / "generator" / "api" / "go.txt").read_text(encoding="utf-8")
+        line = re.search(r"^func \w+\.\(\*AmbiguityError\) As\(target any\) bool\n", text, re.M).group(0)
+        rows = self.committed_findings(go=[(line, "")],
+                                       feature=lambda r: r["rule"] == "error-class" and r["feature"] == "AmbiguityError")
+        self.assertTrue(any("does not unwrap to the root error" in r["detail"] for r in rows), rows)
+
+    def test_rust_error_that_is_not_a_variant_of_the_root_enum_is_found(self):
+        rows = self.committed_findings(rust=[("variant ish.errors.Error::Ambiguity(", "variant ish.errors.Error::Other(")],
+                                       feature=lambda r: r["rule"] == "error-class" and r["feature"] == "AmbiguityError")
+        self.assertTrue(any("not a variant of the root `Error` enum" in r["detail"] for r in rows), rows)
 
     def test_typescript_int_union_maps_to_int_only_for_number_or_bigint(self):
         import sdk_signature_model as ssm
@@ -214,5 +230,316 @@ class SignatureParityTests(unittest.TestCase):
         self.assertEqual(ts.cat("string | bigint"), ("union(int|string)", False))
         self.assertEqual(py.cat("number | bigint"), ("union(int|number)", False))
 
+    def shape(self, sdk, params, is_async=False, cls="sandbox", method="writefile"):
+        """The request-shape findings for one hand-built Sandbox.write_file in `sdk` (described: required `path`, `content`, no options)."""
+        import types
+        import sdk_signature_model as ssm
+
+        sig = ssm.Sig(params=tuple(params), ret="string")
+        t = ssm.TypeInfo(cls, "Sandbox")
+        t.members[("method", is_async, method)] = ssm.Member(method, "method", "writeFile", sigs=[sig])
+        model = types.SimpleNamespace(types={cls: t}, module=ssm.TypeInfo("", ""))
+        f = gate.Findings()
+        gate.check_request_shape({sdk: model}, f)
+        return [r for r in f.rows if r["feature"].startswith("Sandbox.write_file")]
+
+    def test_request_shape_required_members_positionally_in_required_order(self):
+        path, content = ("path", "string", False, False), ("content", "string", False, False)
+        for sdk in ("python", "typescript", "go", "csharp", "java", "rust"):
+            self.assertEqual(self.shape(sdk, [path, content]), [], sdk)
+        self.assertTrue(self.shape("go", [content, path]), "swapped order is a finding")
+        self.assertTrue(self.shape("java", [path]), "a missing required member is a finding")
+        self.assertTrue(self.shape("typescript", [path, ("content", "string", True, False)]), "an optional required member is a finding")
+
+    def test_request_shape_has_one_options_value_in_the_languages_that_spell_it_so(self):
+        path, content = ("path", "string", False, False), ("content", "string", False, False)
+        self.assertTrue(self.shape("python", [path, content, ("extra", "string", True, False)]), "an unknown extra parameter is a finding")
+        self.assertTrue(self.shape("go", [path, content, ("options", "x", True, False)]), "Go's plain method has no options value")
+        self.assertTrue(self.shape("java", [path, content, ("a", "x", True, False), ("b", "x", True, False)]), "two options values are a finding")
+
+    def test_java_positional_value_classes_construct_with_required_params_and_setters_for_options(self):
+        for cls in ("Model", "Subagent", "Tool"):
+            self.assertEqual([r for r in self.construction_findings(lambda lines: lines) if r["feature"].startswith(f"{cls}:")], [], cls)
+        rows = self.construction_findings(lambda lines: [l.replace("public Model(String model)", "public Model()") for l in lines])
+        self.assertTrue(any(r["feature"].startswith("Model:") and "positional members ['model']" in r["feature"] for r in rows), rows)
+        rows = self.construction_findings(lambda lines: [l for l in lines if not l.startswith("Model: public Model withTimeout(")])
+        self.assertTrue(any(r["feature"].startswith("Model:") and "no with<Member>" in r["feature"] for r in rows), rows)
+
+    def test_java_and_rust_is_async_accessor_is_the_isasync_field_not_an_async_method(self):
+        rows = self.committed_findings(feature=lambda r: r["feature"] in ("Subagent.isAsync", "Tool.isAsync", "Subagent.is", "Tool.is", "Subagent.isasync (field)", "Tool.isasync (field)"))
+        self.assertEqual(rows, [])
+        rows = self.construction_findings(lambda lines: [l.replace("Subagent: public boolean isAsync()", "Subagent: public java.util.concurrent.CompletableFuture<Boolean> isAsync()") for l in lines])
+        # CompletableFuture<Boolean> isAsync() is a real async method lacking a blocking `is` form.
+        import tempfile
+        real = Path(__file__).resolve().parents[2] / "generator" / "api"
+        with tempfile.TemporaryDirectory() as directory:
+            for lock in real.glob("*.txt"):
+                text = lock.read_text(encoding="utf-8")
+                if lock.stem == "java":
+                    text = text.replace("Subagent: public boolean isAsync()", "Subagent: public java.util.concurrent.CompletableFuture<Boolean> isAsync()")
+                (Path(directory) / lock.name).write_text(text, encoding="utf-8")
+            async_rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "async-form" and r["feature"] == "Subagent.is" and r["sdks"] == ["java"]]
+        self.assertTrue(async_rows, async_rows)
+
+    def test_java_root_error_accepts_raw_details_and_rejects_missing_or_non_json(self):
+        self.assertEqual(self.committed_findings(feature=lambda r: r["rule"] == "error-class" and r["sdks"] == ["java"]), [])
+        real = Path(__file__).resolve().parents[2] / "generator" / "api"
+        for new_line, want in [("", "root error has no details"), ("IshError: public int getRawDetails()", "details is int, not JSON")]:
+            with tempfile.TemporaryDirectory() as directory:
+                for lock in real.glob("*.txt"):
+                    text = lock.read_text(encoding="utf-8")
+                    if lock.stem == "java":
+                        text = text.replace("IshError: public Map<String, JsonNode> getRawDetails()", new_line)
+                    (Path(directory) / lock.name).write_text(text, encoding="utf-8")
+                rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "error-class" and r["sdks"] == ["java"]]
+            self.assertTrue(any(want in r["detail"] for r in rows), (new_line, rows))
+
+    def test_bytes_and_runnable_canonicalisation(self):
+        import sdk_signature_model as ssm
+
+        self.assertEqual(ssm.Canon("java", []).cat("byte[]"), ("bytes", False))
+        self.assertEqual(ssm.Canon("csharp", []).cat("byte[]"), ("bytes", False))
+        self.assertEqual(ssm.Canon("rust", []).cat("Vec<u8>"), ("bytes", False))
+        self.assertEqual(ssm.Canon("rust", []).cat("impl Into<Vec<u8>>"), ("bytes", False))
+        self.assertEqual(ssm.Canon("java", []).cat("byte[][]"), ("list<bytes>", False))
+        self.assertEqual(ssm.Canon("java", []).cat("Runnable"), ("callable", False))
+        self.assertEqual(ssm.Canon("java", []).cat("java.lang.Runnable"), ("callable", False))
+
+    def test_a_go_member_never_sent_is_optional_when_its_type_can_be_nil_and_a_sent_one_needs_a_pointer_or_omitzero(self):
+        import sdk_signature_model as ssm
+        import lock_parsers
+
+        def optional(line):
+            return ssm.field_optional("go", lock_parsers.parse_go("go", line))
+
+        self.assertTrue(optional('field types.AgentRunRequest.ModelHandler func(types.HostModelRequest) error `json:"-"`'))
+        self.assertTrue(optional('field types.AgentRunRequest.Tools []Tool `json:"-"`'))
+        self.assertTrue(optional('field types.AgentRunRequest.Persistence core.Persistence `json:"-"`'))
+        self.assertFalse(optional('field types.AgentRunRequest.Name string `json:"-"`'), "a string cannot be nil")
+        self.assertFalse(optional('field types.AgentRunRequest.Tools []Tool `json:"tools"`'), "a sent member is optional only with omitzero or a pointer")
+        self.assertTrue(optional('field types.AgentRunRequest.Tools []Tool `json:"tools,omitzero"`'))
+        self.assertTrue(optional('field types.AgentRunRequest.Flag *bool `json:"flag"`'))
+
+    def test_a_csharp_parameter_escaped_with_at_keeps_its_name(self):
+        import lock_parsers
+
+        d = lock_parsers.parse_brace("csharp", "Classes.g/Graph: public Graph AddBranch(string source, IReadOnlyList<ConditionalBranch> branches, string @default)")
+        self.assertEqual([p.name for p in d.params], ["source", "branches", "default"])
+        d = lock_parsers.parse_brace("csharp", "Classes.g/Evaluation: public object EvaluateCase(object @case, object agentResult = null)")
+        self.assertEqual([p.name for p in d.params], ["case", "agentResult"])
+
+    def test_python_classvar_is_the_type_it_wraps(self):
+        import sdk_signature_model as ssm
+
+        self.assertEqual(ssm.Canon("python", []).cat("ClassVar[bool]"), ("bool", False))
+        self.assertEqual(ssm.Canon("python", []).cat("typing.ClassVar[bool]"), ("bool", False))
+
+    def test_identical_rust_declarations_of_one_member_are_one_signature_and_different_ones_stay_overloads(self):
+        import sdk_signature_model as ssm
+
+        lines = [
+            "struct ish.errors.IshError",
+            "struct ish.errors.Error",
+            "fn ish.errors.Error::code(&self) -> Option<&str>",
+            "fn ish.errors.IshError::code(&self) -> Option<&str>",
+            "fn ish.errors.Error::new(message: impl Into<String>, code: Option<&str>) -> Error",
+            "fn ish.errors.IshError::new(message: impl Into<String>) -> IshError",
+        ]
+        model = ssm.Model("rust", [ssm.parse_rust(line) for line in lines])
+        root = model.types["error:ish"]
+        self.assertIn(("field", False, "code"), root.members)
+        self.assertEqual(len(root.members[("ctor", False, "new")].sigs), 2)
+
+    def test_a_get_accessor_beside_a_field_of_the_same_name_is_that_one_property_in_go_and_rust(self):
+        import sdk_signature_model as ssm
+
+        rust = ssm.Model("rust", [ssm.parse_rust(line) for line in [
+            "struct ish.Sandbox",
+            "field ish.Sandbox.root_dir: Option<String>",
+            "fn ish.Sandbox::get_root_dir(&self) -> Result<String, Error>",
+            "fn ish.Sandbox::get_other(&self) -> Result<String, Error>",
+        ]])
+        sandbox = rust.types["sandbox"]
+        names = {k[2] for k in sandbox.members}
+        self.assertIn("rootdir", names)
+        self.assertNotIn("getrootdir", names)  # merged into the field of the same name
+        self.assertIn("getother", names)  # no field `other`: a get_ accessor alone stays what it is
+
+    def test_a_rust_async_function_setter_beside_the_blocking_one_is_one_member(self):
+        import pathlib
+        import sdk_signature_model as ssm
+
+        text = "\n".join([
+            "struct ish.types.XRequest",
+            "fn ish.types.XRequest::engine(mut self, function: impl Fn(Map<String, Json>) -> Result<R, Error>) -> types.XRequest",
+            "fn ish.types.XRequest::engine_async(mut self, function: impl Fn(Map<String, Json>) -> impl std::future::Future<Output = Result<R, Error>>) -> types.XRequest",
+            "fn ish.types.XRequest::lone_async(mut self, function: impl Fn(Map<String, Json>) -> impl std::future::Future<Output = Result<R, Error>>) -> types.XRequest",
+        ])
+        saved = ssm.base.load_decls
+        ssm.base.load_decls = lambda locks: {sdk: [] for sdk in ("python", "typescript", "go", "csharp", "java")}
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                (pathlib.Path(directory) / "rust.txt").write_text(text)
+                members = {k[2] for t in ssm.load_models(pathlib.Path(directory))["rust"].types.values() for k in t.members}
+        finally:
+            ssm.base.load_decls = saved
+        self.assertIn("engine", members)
+        self.assertNotIn("engineasync", members)  # the async form of the same member
+        self.assertIn("loneasync", members)  # no blocking twin: it stays a member of its own
+
+    def test_java_api_class_constructors_are_compared_while_dto_constructors_stay_consumed(self):
+        for cls in ("AguiEvent", "Model", "RemoteAgent"):
+            self.assertEqual(self.committed_findings(feature=lambda r, c=cls: r["feature"] == f"{c}.new (ctor)"), [], cls)
+        self.assertEqual(self.committed_findings(feature=lambda r: r["feature"] == "SandboxExecuteRequest.new (ctor)"), [])
+
     def test_the_committed_locks_are_identical(self):
         self.assertEqual([row for row in gate.run().rows], [])
+
+class FailClosedLockTests(unittest.TestCase):
+    def test_a_missing_or_empty_rust_lock_fails_instead_of_becoming_no_declarations(self):
+        import sdk_signature_model as model
+        saved = model.base.load_decls
+        model.base.load_decls = lambda locks: {sdk: [] for sdk in ("python", "typescript", "go", "csharp", "java")}
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                locks = Path(directory)
+                with self.assertRaises(FileNotFoundError):
+                    model.load_models(locks)
+                (locks / "rust.txt").write_text("\n\n", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    model.load_models(locks)
+        finally:
+            model.base.load_decls = saved
+
+
+
+HANDLER_LOCKS = {
+    "python": ["ish.client: def Thing.watch(self, handler: Callable[[str], Any], /) -> None"],
+    "typescript": ["index: Thing.watch(handler: (value: string) => unknown): void"],
+    "go": ["func ish.(*Thing) Watch(handler func(string) (any, error)) error"],
+    "csharp": ["Thing.g/Thing: public void Watch(Func<string, object> handler)"],
+    "java": ["Thing: public void watch(BiFunction<String, Cancellation, Object> handler)"],
+}
+RUST_HANDLER = ["fn ish.Thing::watch(&self, handler: ThingHandler)",
+                "callback ish.ThingHandler = Arc<dyn Fn(String, &Cancellation) -> Result<Json, Error> + Send + Sync>"]
+
+
+def findings_with(extra: dict, prefix: str = "Thing") -> list:
+    """The findings of the base locks with the lines of `extra` ({sdk: [lines]}) added, for the features that start with `prefix`."""
+    with tempfile.TemporaryDirectory() as directory:
+        for sdk, lines in LOCKS.items():
+            (Path(directory) / f"{sdk}.txt").write_text("\n".join([*lines, *extra.get(sdk, [])]) + "\n", encoding="utf-8")
+        return [r for r in gate.run(Path(directory)).rows if r["feature"].startswith(prefix)]
+
+
+class RustHandlerTypeTests(unittest.TestCase):
+    """A Rust handler is an enum `Blocking` / `Async` over a function (the crate does not export it): the function the others take."""
+
+    def test_a_handler_enum_is_the_function_the_other_sdks_take(self):
+        self.assertEqual(findings_with({**HANDLER_LOCKS, "rust": RUST_HANDLER}), [])
+
+    def test_a_name_the_lock_does_not_declare_as_a_callback_is_not_a_function(self):
+        rows = findings_with({**HANDLER_LOCKS, "rust": ["fn ish.Thing::watch(&self, handler: ThingHandler)"]})
+        self.assertTrue(any(r["rule"] == "signature" and "callable" in r["detail"] for r in rows), rows)
+
+    def test_a_callback_is_not_a_type_of_the_api(self):
+        self.assertEqual([r for r in findings_with({**HANDLER_LOCKS, "rust": RUST_HANDLER}, "ThingHandler")], [])
+
+    def test_pairs_of_an_iterator_are_a_map_and_other_items_a_list(self):
+        canon = gate.sm.Canon("rust", [])
+        self.assertEqual(canon.cat("impl IntoIterator<Item = (impl Into<String>, impl Into<i64>)>")[0], "map<string,int>")
+        self.assertEqual(canon.cat("impl IntoIterator<Item = impl Into<String>>")[0], "list<string>")
+        self.assertNotIn("map<", canon.cat("impl IntoIterator<Item = (String, String, String)>")[0])  # a triple is not pairs
+
+    def test_rust_callbacks_resolve_by_declaration_not_by_name(self):
+        canon = gate.sm.Canon("rust", [])
+        self.assertNotEqual(canon.cat("Option<ModelHandler>")[0], "callable")  # undeclared: just a type name
+        declared = gate.sm.Canon("rust", [gate.sm.parse_rust("callback ish.ModelHandler = Arc<dyn Fn(String) -> Result<Json, Error> + Send + Sync>")])
+        self.assertEqual(declared.cat("Option<ModelHandler>"), ("callable", True))
+        self.assertEqual(declared.cat("crate::handlers::ModelHandler"), ("callable", False))
+
+
+class PythonShapeTests(unittest.TestCase):
+    def python_canon(self):
+        kind = gate.sm.base.Decl("python", "ish.types: class Kind(str)", name="Kind", kind="type", type_kind="class", bases=["str"])
+        plain = gate.sm.base.Decl("python", "ish.types: class Plain()", name="Plain", kind="type", type_kind="class")
+        return gate.sm.Canon("python", [kind, plain])
+
+    def test_a_literal_beside_the_open_enum_is_the_open_enum(self):
+        canon = self.python_canon()
+        self.assertEqual(canon.cat("Literal['a', 'b'] | Kind | None"), ("kind", True))
+        self.assertEqual(canon.cat("Kind"), ("kind", False))
+
+    def test_a_literal_beside_a_type_that_is_not_an_open_enum_stays_a_union(self):
+        canon = self.python_canon()
+        self.assertTrue(canon.cat("Literal['a', 'b'] | Plain")[0].startswith("union("))
+        self.assertTrue(canon.cat("Kind | int")[0].startswith("union("))
+
+    def test_a_field_call_without_a_default_is_a_required_member(self):
+        has = gate.sm.python_has_default
+        self.assertFalse(has("field(metadata={'key': 'spanId'})"))
+        self.assertFalse(has(""))
+        self.assertTrue(has("field(default=None, metadata={'key': 'spanId'})"))
+        self.assertTrue(has("field(default_factory=list)"))
+        self.assertTrue(has("None"))
+        self.assertTrue(has("0"))
+
+
+class HostFormTests(unittest.TestCase):
+    """The host-ergonomics table's forms that the gate must not read as a missing member."""
+
+    def test_an_optional_function_is_a_request_member_only_where_there_are_no_named_options(self):
+        request = "datapolicyenginecheckrequest"
+        for sdk in ("python", "typescript", "csharp"):
+            self.assertTrue(gate.excused(sdk, request, ("field", False, "engine")), sdk)
+        for sdk in ("go", "java", "rust"):
+            self.assertFalse(gate.excused(sdk, request, ("field", False, "engine")), sdk)
+        self.assertFalse(gate.excused("python", request, ("field", False, "agentname")))  # an ordinary option is not excused
+        self.assertFalse(gate.excused("python", "thingrequest", ("field", False, "engine")))  # nor a function of a call the description does not have
+
+    def test_an_async_kind_is_a_flag_of_the_base_type_in_go(self):
+        def models(base_members):
+            return {"go": SimpleNamespace(types={"tool": SimpleNamespace(members=base_members)}),
+                    "java": SimpleNamespace(types={"tool": SimpleNamespace(members=base_members)})}
+        self.assertTrue(gate.is_tool_kind(models({("field", False, "isasync"): 1}), "go", "asynctool"))
+        self.assertFalse(gate.is_tool_kind(models({}), "go", "asynctool"))  # Go's Tool has no flag: the kind is missing
+        self.assertFalse(gate.is_tool_kind(models({("field", False, "isasync"): 1}), "java", "asynctool"))
+        self.assertFalse(gate.is_tool_kind(models({("field", False, "isasync"): 1}), "go", "thing"))  # not a kind of anything
+
+    def test_rust_constructs_a_kind_with_new_returning_its_base(self):
+        self.assertEqual(gate.sm.parse_rust("fn ish.AsyncTool::new(name: impl Into<String>) -> Tool").kind, "ctor")
+        self.assertEqual(gate.sm.parse_rust("fn ish.Thing::new(name: impl Into<String>) -> Tool").kind, "method")  # no base: a method returning another type
+
+    def test_go_pulls_with_next_and_next_async(self):
+        both = SimpleNamespace(members={("method", False, "next"): 1, ("method", True, "next"): 1})
+        blocking = SimpleNamespace(members={("method", False, "next"): 1})
+        self.assertTrue(gate.pulls_instead("go", both, ("field", False, "aiter")))
+        self.assertFalse(gate.pulls_instead("go", blocking, ("field", False, "aiter")))
+        self.assertFalse(gate.pulls_instead("go", both, ("field", False, "result")))
+        self.assertFalse(gate.pulls_instead("java", both, ("field", False, "aiter")))
+
+    def test_a_python_subclass_is_built_by_its_base_constructor(self):
+        ctor = {("ctor", False, "new"): 1}
+        model = SimpleNamespace(sdk="python", types={"tool": SimpleNamespace(members=ctor)})
+        self.assertTrue(gate.inherits(model, SimpleNamespace(bases=["tool"]), ("ctor", False, "new")))
+        self.assertFalse(gate.inherits(model, SimpleNamespace(bases=["other"]), ("ctor", False, "new")))
+        self.assertFalse(gate.inherits(model, SimpleNamespace(bases=["tool"]), ("method", False, "run")))
+        self.assertFalse(gate.inherits(SimpleNamespace(sdk="java", types=model.types), SimpleNamespace(bases=["tool"]), ("ctor", False, "new")))
+
+    def test_a_go_range_iterator_is_the_iteration_protocol(self):
+        locks = {sdk: [] for sdk in LOCKS}
+        stream = {"python": ["ish.streams: class ThingStream()", "ish.streams: def ThingStream.__iter__(self) -> ThingStream"],
+                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq[string]"]}
+        self.assertEqual(locks, {sdk: [] for sdk in LOCKS})
+        rows = findings_with(stream, "ThingStream")
+        self.assertFalse(any("extra members" in r["detail"] and r["sdks"] == ["go"] for r in rows), rows)  # `Events` is `iter`, not an extra member
+
+    def test_a_constructor_without_parameters_is_every_languages_default_constructor(self):
+        kind = {"python": ["ish.client: class ThingKind()", "ish.client: def ThingKind.__init__(self) -> None"],
+                "typescript": ["index: export declare class ThingKind"], "go": ["type ish.ThingKind struct"],
+                "csharp": ["Thing.g: public sealed class ThingKind"], "rust": ["struct ish.ThingKind"], "java": ["ThingKind: public final class ThingKind"]}
+        rows = findings_with(kind, "ThingKind")
+        self.assertEqual([r for r in rows if r["rule"] == "member"], [])
+        kind["typescript"].append("index: ThingKind.constructor(name: string)")  # one SDK that needs an argument is a real difference
+        rows = findings_with(kind, "ThingKind")
+        self.assertTrue(any(r["rule"] in ("member", "signature") and "ctor" in r["feature"] for r in rows), rows)

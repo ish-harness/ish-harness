@@ -289,6 +289,41 @@ pub fn validate_a2a_message(message: &Value) -> Result<Value, String> {
     Ok(Value::Object(stored))
 }
 
+/// The A2A message a caller describes, completed and checked: `sender` and `recipient` are required,
+/// `action` defaults to "query", `payload` and `correlation_id` to null (an empty `correlation_id` becomes a
+/// generated `corr_` id, as `create_message` does), and Rust fills `message_id` (`msg_` plus eight hex digits)
+/// and `timestamp` (now) when the caller gives none. The result passes `validate_a2a_message`.
+pub fn build_a2a_message(message: &Value) -> Result<Value, String> {
+    let Some(object) = message.as_object() else {
+        return Err("A2A message must be an object".into());
+    };
+    let mut built = object.clone();
+    for member in ["sender", "recipient"] {
+        if !built.get(member).is_some_and(Value::is_string) {
+            return Err(format!("A2A message needs a string {member}"));
+        }
+    }
+    if matches!(built.get("action"), None | Some(Value::Null)) {
+        built.insert("action".into(), Value::String("query".into()));
+    }
+    if matches!(built.get("message_id"), None | Some(Value::Null)) {
+        built.insert(
+            "message_id".into(),
+            Value::String(format!("msg_{}", &Uuid::new_v4().simple().to_string()[..8])),
+        );
+    }
+    if matches!(built.get("timestamp"), None | Some(Value::Null)) {
+        built.insert("timestamp".into(), serde_json::json!(now_seconds()));
+    }
+    if built.get("correlation_id").and_then(Value::as_str) == Some("") {
+        built.insert(
+            "correlation_id".into(),
+            Value::String(format!("corr_{}", Uuid::new_v4().simple())),
+        );
+    }
+    validate_a2a_message(&Value::Object(built))
+}
+
 pub(super) fn now_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -914,4 +949,46 @@ fn jsonrpc_error(id: Value, code: i64, message: &str) -> Value {
         "id": id,
         "error": {"code": code, "message": message}
     })
+}
+
+#[cfg(test)]
+mod build_a2a_message_tests {
+    use super::build_a2a_message;
+    use serde_json::json;
+
+    #[test]
+    fn rust_fills_what_the_caller_leaves_out() {
+        let built =
+            build_a2a_message(&json!({"sender": "a", "recipient": "b", "payload": {"x": 1}}))
+                .unwrap();
+        assert_eq!(built["action"], "query");
+        assert!(built["message_id"].as_str().unwrap().starts_with("msg_"));
+        assert!(built["timestamp"].as_f64().unwrap() > 0.0);
+        assert_eq!(built["payload"], json!({"x": 1}));
+    }
+
+    #[test]
+    fn given_values_are_kept_and_an_empty_correlation_id_is_generated() {
+        let built = build_a2a_message(&json!({
+            "sender": "a", "recipient": "b", "action": "ask", "payload": null,
+            "message_id": "m1", "timestamp": 5.0, "correlation_id": ""
+        }))
+        .unwrap();
+        assert_eq!(
+            (built["action"].as_str(), built["message_id"].as_str()),
+            (Some("ask"), Some("m1"))
+        );
+        assert_eq!(built["timestamp"], 5.0);
+        assert!(built["correlation_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("corr_"));
+    }
+
+    #[test]
+    fn a_message_without_sender_or_recipient_is_refused() {
+        assert!(build_a2a_message(&json!({"recipient": "b"})).is_err());
+        assert!(build_a2a_message(&json!({"sender": "a"})).is_err());
+        assert!(build_a2a_message(&json!("text")).is_err());
+    }
 }

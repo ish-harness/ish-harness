@@ -52,6 +52,7 @@ pub struct ChannelEvent {
 pub type SubscriberId = u64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MessageClass {
     BestEffortTelemetry,
     OrdinaryNotifications,
@@ -61,6 +62,7 @@ pub enum MessageClass {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EventOverflowPolicy {
     DropOldest,
     DropNewest,
@@ -615,6 +617,26 @@ impl SqliteMailbox {
         synchronous: Option<&str>,
     ) -> Result<Self, rusqlite::Error> {
         let path = path.as_ref();
+        // As for a persistence store: `~` is the home directory and the missing directories of the path are created.
+        let expanded = match path.strip_prefix("~") {
+            Ok(relative) => std::env::home_dir().map(|home| home.join(relative)),
+            Err(_) => None,
+        };
+        let path = expanded.as_deref().unwrap_or(path);
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(parent).map_err(|error| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(format!(
+                        "cannot create mailbox directory '{}': {error}",
+                        parent.display()
+                    )),
+                )
+            })?;
+        }
         let quota_key = durable_mailbox_quota_key(path);
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;

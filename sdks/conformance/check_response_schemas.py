@@ -183,6 +183,8 @@ def main() -> int:
     args = parser.parse_args()
     catalog = load_catalog()
     rows = [row for path in args.trace for row in parse_rows(path.read_text(encoding="utf-8", errors="replace"))]
+    if not rows or not catalog:
+        raise ValueError("response schema check requires nonempty traces and catalog")
     violations, checked = audit(rows, catalog)
     for op in sorted(violations):
         for message in violations[op]:

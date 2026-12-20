@@ -2,14 +2,13 @@
 //! returns the `<kind>_results` value of its case kind. They drive Rust through the SDK's agent calls
 //! with a scripted host model and host tool, so they need no mock server.
 
-use crate::host::{self, client, tool_handler};
-use ish_harness::{
-    AgentHandlers, Cancellation, DurableWorkflow, DurableWorkflowOptions, Error, StreamHandler,
-    ToolHandler,
-};
+use crate::host;
+use crate::host::{AgentHandlers, StreamHandler, ToolHandler};
+use ish_harness::errors::{ApprovalRequiredDetails, ApprovalRequiredError, Error};
+use ish_harness::Cancellation;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,7 +59,7 @@ fn tool_request(tool: &str) -> Value {
     json!({
         "user_prompt": "go",
         "tools": [{"name": tool, "description": "probe tool",
-                   "parameters": {"type": "object", "properties": {"value": {"type": "string"}}}}],
+                   "schema": {"type": "object", "properties": {"value": {"type": "string"}}}}],
     })
 }
 
@@ -100,35 +99,29 @@ fn call(op: &str, payload: Value) -> Value {
 
 /// The typed details of a raised ApprovalRequired error as the probes compare them across SDKs.
 fn approval_details(error: Option<&Error>) -> Value {
-    let details = error
-        .and_then(|error| ish_harness::ApprovalRequiredError::try_from(error.clone()).ok())
-        .and_then(|approval| approval.typed_details().ok().flatten());
+    let details = error.and_then(|error| match error {
+        Error::ApprovalRequired(approval) => Some(approval.details.clone()),
+        _ => None,
+    });
     let Some(details) = details else {
         return Value::Null;
     };
     json!({
         "reason": details.reason,
-        "snapshot_id_present": details.snapshot_id.is_some_and(|id| !id.is_empty()),
-        "action": details.action.map(|action| json!({"name": action.name, "id": action.id, "arguments": action.arguments})),
+        "snapshot_id_present": !details.snapshot_id.is_empty(),
+        "action": details.action.as_ref().map_or(Value::Null, |action| json!({"name": action.name, "id": action.id, "arguments": action.arguments})),
     })
 }
 
 /// The host tool of `host_tool_approval`: it raises the SDK's ApprovalRequired error.
 fn approval_tool() -> ToolFn {
     Box::new(|_, _| {
-        Err(ish_harness::ApprovalRequiredError::new(
+        Err(ApprovalRequiredError::new(
             "Approval required: needs sign-off",
-            Some(ish_harness::ApprovalRequiredDetails {
-                kind: None,
-                reason: Some("needs sign-off".into()),
-                snapshot_id: None,
-                action: None,
-                history: None,
-                source_data: None,
-                inherited_source_data: None,
-                step_name: None,
-                state: None,
-            }),
+            ApprovalRequiredDetails {
+                reason: "needs sign-off".into(),
+                ..Default::default()
+            },
         )
         .into())
     })
@@ -193,7 +186,7 @@ pub fn host_failure_codes() -> Value {
     ];
     let mut results = serde_json::Map::new();
     for (name, via, code, message) in scenarios {
-        let failure = move || Error::new(message, code, None, None);
+        let failure = move || Error::new(message, code, serde_json::Map::new(), None);
         let probe = Probe::new(
             tool_call_script("lookup"),
             Box::new(move |_, _| Err(failure())),
@@ -279,7 +272,7 @@ pub fn stream_pull() -> Value {
                 .pop_front()
                 .unwrap_or_else(|| json!({"content": "done"})))
         }));
-        client().agent_stream(host::agent_request(request)?, handlers, None)
+        host::open_stream(request, handlers, None)
     };
     let probe = Probe::new(
         tool_call_script("lookup"),
@@ -326,9 +319,10 @@ pub fn stream_pull() -> Value {
     let lazy = stream_request(&lazy_probe).expect("open the agent stream");
     std::thread::sleep(Duration::from_millis(100));
     let model_calls_before_result = lazy_probe.model_calls.load(Ordering::SeqCst);
+    // result() before the end fails with stream_not_finished (it never returns an empty value) and does not start the run.
     let result_before_pull = match lazy.result() {
-        Ok(None) => Value::Null,
-        _ => json!("unexpected"),
+        Err(error) => json!(error.code()),
+        Ok(_) => json!("unexpected"),
     };
     std::thread::sleep(Duration::from_millis(200));
     let model_calls_after_result_before_pull = lazy_probe.model_calls.load(Ordering::SeqCst);
@@ -364,7 +358,7 @@ pub fn cancel_code() -> Value {
                     return Err(Error::new(
                         "operation cancelled",
                         Some("stream_cancelled"),
-                        None,
+                        serde_json::Map::new(),
                         None,
                     ));
                 }
@@ -413,13 +407,11 @@ pub fn cancel_code() -> Value {
 /// `workflow_pending_raise`: a durable step needing approval, by default and with
 /// `raise_on_pending_approval`.
 pub fn workflow_pending_raise() -> Value {
-    let created = call("persistence.create", json!({"mode": "Memory"}));
+    let created = call("persistence.create", json!({"mode": "memory"}));
     let handle = created["data"]["handle"]
         .as_str()
         .unwrap_or_default()
         .to_string();
-    let workflow =
-        DurableWorkflow::borrow(client(), handle.clone(), DurableWorkflowOptions::default());
     let run_sequence = |workflow_id: &str, raise: bool| -> Value {
         let request = json!({
             "workflow_id": workflow_id, "initial_state": {"n": 0},
@@ -428,16 +420,12 @@ pub fn workflow_pending_raise() -> Value {
                       "edges": {"gate": ["END"]}},
             "raise_on_pending_approval": raise,
         });
-        let outcome = host::typed(request).and_then(|request| {
-            workflow
-                .run_graph(
-                    request,
-                    BTreeMap::new(),
-                    Some(tool_handler(|_name, input| Ok(input.clone()))),
-                    None,
-                )
-                .and_then(host::to_json)
-        });
+        let outcome = crate::wf::run_graph(
+            &handle,
+            &request,
+            crate::wf::Handlers::Steps(crate::wf::step(|_name, input| Ok(input.clone()))),
+            None,
+        );
         host::envelope(outcome)
     };
     let default = run_sequence("u_errors_pending_default", false);
@@ -456,9 +444,9 @@ pub fn workflow_pending_raise() -> Value {
 /// `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the native cancellation
 /// token its `cancellation_token` member names (the typed request carries the raw token id).
 pub fn event_bus_wait() -> Value {
-    let client = host::client();
     let bus = call("events.create", json!({}))["data"]["handle"].clone();
-    let subscription = call("events.subscribe", json!({"handle": bus}))["data"]["subscription"]
+    let subscription = call("events.subscribe", json!({"handle": bus, "pattern": "n"}))["data"]
+        ["subscription"]
         .as_str()
         .map(str::to_string);
     let cancel = Cancellation::new();
@@ -467,14 +455,13 @@ pub fn event_bus_wait() -> Value {
         std::thread::sleep(Duration::from_millis(100));
         trigger.cancel();
     });
-    let polled = client.events_poll(
-        ish_harness::EventsPollRequest {
-            subscription,
-            wait_ms: Some(10_000),
-            ..Default::default()
-        },
-        Some(&cancel),
-    );
+    let polled = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default())
+        .poll_with(
+            subscription.unwrap_or_default(),
+            ish_harness::types::EventsPollRequest::new()
+                .wait_ms(10_000)
+                .cancellation(cancel.clone()),
+        );
     let _ = canceller.join();
     call("handle.close", json!({"handle": bus}));
     json!({"code": polled.err().and_then(|error| error.code().map(str::to_string))})
@@ -502,10 +489,10 @@ pub fn cancellation_wait(test_case: &Value) -> Value {
                 trigger.cancel();
             })
         });
-        let started = std::time::Instant::now();
+        let decided = host::wait_milliseconds(timeout);
         let outcome = match cancellation.wait(timeout) {
             Ok(cancelled) => {
-                json!({"cancelled": cancelled, "waited": started.elapsed() >= Duration::from_millis(40), "code": null, "message": null})
+                json!({"cancelled": cancelled, "waited": decided.map(|ms| ms > 0).unwrap_or(false), "code": null, "message": null})
             }
             Err(error) => {
                 json!({"cancelled": null, "waited": null, "code": error.code(), "message": error.message()})
@@ -542,8 +529,9 @@ pub fn json_numbers(test_case: &Value) -> Value {
         test_case["numbers"]["fraction"].clone(),
     );
     let bus = call("events.create", json!({}))["data"]["handle"].clone();
-    let subscription =
-        call("events.subscribe", json!({"handle": bus}))["data"]["subscription"].clone();
+    let subscription = call("events.subscribe", json!({"handle": bus, "pattern": "n"}))["data"]
+        ["subscription"]
+        .clone();
     call(
         "events.publish",
         json!({"handle": bus, "topic": "n", "payload": members}),
@@ -575,15 +563,11 @@ pub fn json_numbers(test_case: &Value) -> Value {
     if let Some(typed_integers) = test_case["numbers"]["typed_integers"].as_object() {
         for (name, text) in typed_integers {
             let worker_id = text.as_str().unwrap_or_default().parse::<i64>().unwrap();
-            let resp = client()
-                .runner_options_validate(ish_harness::RunnerOptionsValidateRequest {
-                    worker_id: Some(worker_id),
-                    ..Default::default()
-                })
-                .unwrap();
+            let resp =
+                host::call("runner.options.validate", json!({"worker_id": worker_id})).unwrap();
             typed_round_trip.insert(
                 name.clone(),
-                Value::String(resp.worker_id.unwrap().to_string()),
+                Value::String(resp["worker_id"].as_i64().unwrap().to_string()),
             );
         }
     }
@@ -636,6 +620,7 @@ pub fn wire_contract() -> Value {
         json!({"handle": handle, "message": message}),
     )
     .unwrap_or_default();
+    // Rust fills message_id and timestamp (the append succeeds); a message without sender or recipient is refused.
     let no_id = attempt(
         "a2a.message.append",
         json!({"handle": handle, "message": without("message_id")}),
@@ -644,60 +629,63 @@ pub fn wire_contract() -> Value {
         "a2a.message.append",
         json!({"handle": handle, "message": without("timestamp")}),
     );
+    let no_sender = attempt(
+        "a2a.message.append",
+        json!({"handle": handle, "message": without("sender")}),
+    );
+    let no_recipient = attempt(
+        "a2a.message.append",
+        json!({"handle": handle, "message": without("recipient")}),
+    );
     let history = attempt("a2a.history", json!({"handle": handle})).unwrap_or_default();
     let unknown = attempt("a2a.history", json!({"handle": "no-such-handle"}));
     let _ = attempt("handle.close", json!({"handle": handle}));
     let entries = history["messages"].as_array().cloned().unwrap_or_default();
-    let run = host::client()
-        .agent_run(
-            host::agent_request(json!({"user_prompt": "go"})).expect("request"),
-            AgentHandlers {
-                model: Some(host::model_handler(|_| {
-                    Ok(json!({"content": "done", "prompt_tokens": 5, "completion_tokens": 2, "reasoning_tokens": 3}))
-                })),
-                ..Default::default()
-            },
-            None,
-        )
-        .expect("typed run");
-    let paused = ish_harness::ApprovalRequiredError::new(
+    let run: ish_harness::AgentRunResponse = host::from_json(host::run_agent(
+        json!({"user_prompt": "go"}),
+        AgentHandlers {
+            model: Some(host::model_handler(|_| {
+                Ok(json!({"content": "done", "prompt_tokens": 5, "completion_tokens": 2, "reasoning_tokens": 3}))
+            })),
+            ..Default::default()
+        },
+        None,
+    )
+    .expect("typed run"))
+    .expect("typed response");
+    let paused = ApprovalRequiredError::new(
         "Approval required: sign-off",
-        Some(ish_harness::ApprovalRequiredDetails {
-            kind: None,
-            reason: Some("sign-off".into()),
-            snapshot_id: None,
-            action: Some(ish_harness::ToolInvocation {
-                name: Some("ship".into()),
-                arguments: Some(json!({"x": 1})),
-                id: Some("c1".into()),
-            }),
-            history: None,
-            source_data: None,
-            inherited_source_data: None,
-            step_name: None,
-            state: None,
-        }),
+        ApprovalRequiredDetails {
+            reason: "sign-off".into(),
+            action: Some(
+                ish_harness::types::ToolInvocation::new()
+                    .name("ship")
+                    .arguments(json!({"x": 1}).as_object().cloned().unwrap_or_default())
+                    .id("c1"),
+            ),
+            ..Default::default()
+        },
     );
     let action = paused
-        .typed_details()
-        .ok()
-        .flatten()
-        .and_then(|details| details.action)
-        .expect("typed action");
-    let approves = host::client()
-        .approval_actions_validate(ish_harness::ApprovalActionsValidateRequest {
-            approved_actions: Some(vec![action.clone()]),
-        })
-        .map(|answer| answer.valid == Some(true))
-        .unwrap_or(false);
+        .details
+        .action
+        .clone()
+        .expect("the action the error was built with");
+    let approves = host::call(
+        "approval.actions.validate",
+        json!({"approved_actions": [action.clone()]}),
+    )
+    .map(|answer| answer["valid"] == json!(true))
+    .unwrap_or(false);
     json!({
-        "typed_run": {"reasoning_tokens": run.reasoning_tokens, "cost_estimate_complete": run.cost_estimate_complete, "verification_status": serde_json::to_value(run.verification.as_ref().map(|verification| &verification.status)).unwrap_or(Value::Null)},
+        "typed_run": {"reasoning_tokens": run.reasoning_tokens, "cost_estimate_complete": run.cost_estimate_complete, "verification_status": serde_json::to_value(&run.verification.status).unwrap_or(Value::Null)},
         "approval_action": {"name": action.name, "id": action.id, "arguments": action.arguments, "approves": approves},
         "appended": appended["appended"],
         "refused": {
-            "without_message_id": or_not_refused(no_id),
-            "without_timestamp": or_not_refused(no_timestamp),
+            "without_sender": or_not_refused(no_sender),
+            "without_recipient": or_not_refused(no_recipient),
         },
+        "filled": {"without_message_id": no_id.is_ok(), "without_timestamp": no_timestamp.is_ok()},
         "history_count": entries.len(),
         "history_ids_are_text": entries.iter().all(|entry| entry["message_id"].as_str().is_some_and(|id| !id.is_empty())),
         "unknown_handle": or_not_refused(unknown),

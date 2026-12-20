@@ -16,13 +16,13 @@ import build  # noqa: E402
 import facade_tests  # noqa: E402
 import typing_tests  # noqa: E402
 import envelope_tests  # noqa: E402
-import native_tests  # noqa: E402
 import java as emitter  # noqa: E402
+import java_tests  # noqa: E402
 from spec import ROOT  # noqa: E402
 
 NAME = "java"
 OUT = ROOT / "sdks/java"
-OWNED_DIRS = ["src/main/java/io/github/ishharness"]
+OWNED_DIRS = ["src/main/java/io/github/ishharness", "src/main/java/io/github/ishharness/types", "src/main/java/io/github/ishharness/errors", "src/main/java/io/github/ishharness/internal"]
 HAND_WRITTEN: tuple[str, ...] = ()
 SOURCE_ROOT = ROOT / "sdks/java"
 
@@ -167,12 +167,13 @@ def render(spec):
     description = build.build()
     files = emitter.render_files(description, spec.header_text)
     files["pom.xml"] = POM.replace("@VERSION@", description["package_version"])
-    # The facade construction test runs with the SDK's own test command (mvn test).
-    files["src/test/java/io/github/ishharness/GeneratedFacadeTest.java"] = facade_tests.java(description)
-    files["src/test/java/io/github/ishharness/GeneratedUnionTest.java"] = facade_tests.java_unions(description)
-    files["src/test/java/io/github/ishharness/GeneratedValueTest.java"] = facade_tests.java_values()
-    files["src/test/java/io/github/ishharness/GeneratedNativeExtractionTest.java"] = facade_tests.java_native()
-    files["src/test/java/io/github/ishharness/GeneratedLibraryLookupTest.java"] = native_tests.java(description)
-    files["src/test/java/io/github/ishharness/GeneratedEnvelopeTest.java"] = envelope_tests.java(description)
-    files["src/test/java/io/github/ishharness/GeneratedTypingTest.java"] = typing_tests.java(description)
+    plan = typing_tests.plan(description)
+    test = "src/test/java/io/github/ishharness/"
+    files[test + "GeneratedClassTest.java"] = java_tests.classes(description)
+    files[test + "GeneratedUnionTest.java"] = java_tests.unions(description, facade_tests.union_cases(description))
+    files[test + "GeneratedNativeExtractionTest.java"] = java_tests.extraction()
+    files[test + "GeneratedLibraryLookupTest.java"] = java_tests.lookup(description)
+    files[test + "GeneratedEnvelopeTest.java"] = java_tests.envelope(envelope_tests._rows(description, lambda r: r), envelope_tests.SUCCESS_WITHOUT_DATA)
+    files[test + "GeneratedNullTest.java"] = java_tests.nulls(description)
+    files[test + "GeneratedTypingTest.java"] = java_tests.typing(description, plan)
     return files

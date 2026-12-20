@@ -37,6 +37,66 @@ pub fn minify_json_schema(schema: &Value) -> Value {
     }
 }
 
+/// The JSON types a tool-parameter short form may name.
+pub const SHORT_FORM_TYPES: [&str; 6] =
+    ["string", "integer", "number", "boolean", "array", "object"];
+
+/// The JSON Schema of a tool-parameter short form: `"city: string, days: integer?"`.
+///
+/// Each comma-separated member is `name: type`; the type is one of [`SHORT_FORM_TYPES`], and a trailing `?` makes the parameter
+/// optional (every other parameter is required, in declaration order). An empty text is a tool without parameters. The result is
+/// `{"type": "object", "properties": {...}, "required": [...]}` (`required` only when a parameter is required). A malformed member,
+/// an unknown type name or a repeated parameter name is an error that names it.
+pub fn parameters_from_short_form(text: &str) -> Result<Value, String> {
+    let mut properties = serde_json::Map::new();
+    let mut required = Vec::new();
+    if !text.trim().is_empty() {
+        for member in text.split(',') {
+            let member = member.trim();
+            let (name, kind) = member.split_once(':').ok_or_else(|| {
+                format!("tool parameter '{member}' must be written 'name: type' (for example \"city: string, days: integer?\")")
+            })?;
+            let (name, kind) = (name.trim(), kind.trim());
+            let mut characters = name.chars();
+            let valid_name = characters
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+                && characters.all(|next| next.is_ascii_alphanumeric() || next == '_');
+            if !valid_name {
+                return Err(format!(
+                    "tool parameter name '{name}' must start with a letter or underscore and use letters, digits and underscores"
+                ));
+            }
+            let (kind, optional) = match kind.strip_suffix('?') {
+                Some(kind) => (kind.trim_end(), true),
+                None => (kind, false),
+            };
+            if !SHORT_FORM_TYPES.contains(&kind) {
+                return Err(format!(
+                    "unknown type '{kind}' for tool parameter '{name}': use one of {}",
+                    SHORT_FORM_TYPES.join(", ")
+                ));
+            }
+            if properties
+                .insert(name.to_string(), serde_json::json!({ "type": kind }))
+                .is_some()
+            {
+                return Err(format!("tool parameter '{name}' is declared twice"));
+            }
+            if !optional {
+                required.push(Value::String(name.to_string()));
+            }
+        }
+    }
+    let mut schema = serde_json::Map::new();
+    schema.insert("type".into(), Value::String("object".into()));
+    schema.insert("properties".into(), Value::Object(properties));
+    if !required.is_empty() {
+        schema.insert("required".into(), Value::Array(required));
+    }
+    Ok(Value::Object(schema))
+}
+
 /// Parameter names that mark a tool argument as a secret input (`x-ish-secret-input`).
 const SECRET_PARAMETER_MARKERS: &[&str] =
     &["token", "secret", "key", "password", "auth", "credential"];
@@ -247,7 +307,7 @@ fn annotation_schema(annotation: Option<&Value>) -> serde_json::Map<String, Valu
 
 #[cfg(test)]
 mod tests {
-    use super::{minify_json_schema, schema_from_signature};
+    use super::{minify_json_schema, parameters_from_short_form, schema_from_signature};
     use serde_json::{json, Value};
 
     #[test]
@@ -406,5 +466,47 @@ mod tests {
             properties["g"],
             json!({"anyOf": [{"type": "string"}, {"type": "null"}]})
         );
+    }
+    #[test]
+    fn the_short_form_expands_to_a_json_schema() {
+        assert_eq!(
+            parameters_from_short_form("city: string, days: integer?").unwrap(),
+            serde_json::json!({
+                "type": "object",
+                "properties": {"city": {"type": "string"}, "days": {"type": "integer"}},
+                "required": ["city"]
+            })
+        );
+        assert_eq!(
+            parameters_from_short_form(" a : boolean ? ,b:array,c:object , d:number? ").unwrap()
+                ["required"],
+            serde_json::json!(["b", "c"])
+        );
+        // No parameters: an empty object schema without `required`.
+        assert_eq!(
+            parameters_from_short_form("  ").unwrap(),
+            serde_json::json!({"type": "object", "properties": {}})
+        );
+    }
+
+    #[test]
+    fn the_short_form_refuses_what_it_cannot_expand() {
+        let unknown = parameters_from_short_form("city: text").unwrap_err();
+        assert!(
+            unknown.contains("unknown type 'text'") && unknown.contains("'city'"),
+            "{unknown}"
+        );
+        assert!(parameters_from_short_form("city")
+            .unwrap_err()
+            .contains("name: type"));
+        assert!(parameters_from_short_form("1x: string")
+            .unwrap_err()
+            .contains("must start"));
+        assert!(parameters_from_short_form("a: string, a: integer")
+            .unwrap_err()
+            .contains("twice"));
+        assert!(parameters_from_short_form("a: string,")
+            .unwrap_err()
+            .contains("name: type"));
     }
 }

@@ -125,7 +125,7 @@ def python(description: dict) -> tuple[str, str]:
             lines.append(f"{'    ' * depth}if {nxt} is not None:")
             depth += 1
             if container != "one":
-                item = f"{nxt}_item"
+                item = f"v{index}_item"
                 source = nxt if container == "list" else f"{nxt}.values()"
                 lines.append(f"{'    ' * depth}for {item} in {source}:")
                 depth += 1
@@ -244,18 +244,21 @@ def typescript(emitter, description: dict) -> tuple[str, str]:
 
     out = [f"// {BANNER}\n"
            "// Every open-enum constant is a value of its own member type, in a request and in a response.\n"
-           "import * as ish from \"../src/index.js\";\n\n"]
+           "import * as ish from \"../src/types.js\";\n\n"]
     cases = []
+    private = {n for n, t in description["types"].items() if t.get("public") is False}
     for case in plan(description):
+        if any(hop[0] in private for hop in case["build"] + case["read"]):
+            continue  # a type the package does not export is not reachable from a test
         enum = case["enum"]
         n = enum["name"]
         names = emitter.enum_consts(enum)
         build, read = case["build"], case["read"]
         out.append(
             f"export function build{n}(value: ish.{n}): ish.{build[0][0]} {{\n"
-            f"  return {_nest(build, 'value', construct, wrap)};\n}}\n\n"
+            f"  return {_nest(build, 'value', construct, wrap)} as unknown as ish.{build[0][0]};\n}}\n\n"
             f"export function make{n}(value: ish.{n}): ish.{read[0][0]} {{\n"
-            f"  return {_nest(read, 'value', construct, wrap)};\n}}\n\n"
+            f"  return {_nest(read, 'value', construct, wrap)} as unknown as ish.{read[0][0]};\n}}\n\n"
             f"export function read{n}(root: ish.{read[0][0]}): ish.{n}[] {{\n" + "\n".join(reader(read, n)) + "\n}\n\n"
             f"export const values{n}: ish.{n}[] = [{', '.join(f'ish.{n}.{c}' for c, _ in names)}];\n\n"
             f"export function known{n}(value: ish.{n}): boolean {{\n"
@@ -275,32 +278,49 @@ def typescript(emitter, description: dict) -> tuple[str, str]:
 # ---------------------------------------------------------------------------------------------------------------
 
 def go(emitter, description: dict) -> str:
+    """0.2.0: the data types live in ish/types (the public ones) and internal/inner (those only the internal layer names); a member is a
+    pointer when the emitter makes it one (an optional or required member, a list and a map included; a plain member is a value)."""
+    used: set[str] = set()
+
+    def ref(name: str) -> str:
+        package = emitter.home[name]
+        used.add(package)
+        return f"{package}.{name}"
+
+    def pointer(struct: str, f: dict) -> bool:
+        return emitter.field_ty(description["types"][struct], f)[0].startswith("*")
+
     def build_expr(chain: list[Hop], leaf: str, enum: str) -> str:
         expr = leaf
         for index in range(len(chain) - 1, -1, -1):
             struct, f, container = chain[index]
             last = index == len(chain) - 1
-            element = f"ish.{enum}" if last else f"ish.{chain[index + 1][0]}"
+            element = ref(enum) if last else ref(chain[index + 1][0])
             if container == "list":
-                value = f"[]{element}{{{expr}}}"
+                value = ("&" if pointer(struct, f) else "") + f"[]{element}{{{expr}}}"
             elif container == "map":
-                value = f'map[string]{element}{{"k": {expr}}}'
-            elif last:
-                value = f"new({expr})"  # an optional member is a pointer; new(expr) takes the constant's value (Go 1.26)
+                value = ("&" if pointer(struct, f) else "") + f'map[string]{element}{{"k": {expr}}}'
+            elif pointer(struct, f):
+                value = f"new({expr})" if last else f"&{expr}"  # new(expr) takes the value's copy (Go 1.26)
             else:
-                value = f"&{expr}"
-            expr = f"ish.{struct}{{{emitter.go_field(f['name'])}: {value}}}"
+                value = expr
+            expr = f"{ref(struct)}{{{emitter.go_field(f['name'])}: {value}}}"
         return expr
 
     def reader(chain: list[Hop], enum: str) -> list[str]:
-        lines = [f"\tvar found []ish.{enum}"]
+        lines = [f"\tvar found []{ref(enum)}"]
         var, depth = "root", 1
-        for index, (_struct, f, container) in enumerate(chain):
+        for index, (struct, f, container) in enumerate(chain):
             nxt = f"v{index}"
             last = index == len(chain) - 1
             access = f"{var}.{emitter.go_field(f['name'])}"
             tab = "\t" * depth
-            if container == "one":
+            if container == "one" and not pointer(struct, f):
+                # A plain member has no absent value of its own: typical response code reads it as it is.
+                if last:
+                    lines.append(f"{tab}found = append(found, {access})")
+                nxt = access
+            elif container == "one":
                 lines.append(f"{tab}if {nxt} := {access}; {nxt} != nil {{")
                 depth += 1
                 inner = "\t" * depth
@@ -310,6 +330,11 @@ def go(emitter, description: dict) -> str:
                     lines.append(f"{inner}{nxt}Value := *{nxt}")
                     nxt = f"{nxt}Value"
             else:
+                if pointer(struct, f):
+                    lines.append(f"{tab}if {nxt} := {access}; {nxt} != nil {{")
+                    depth += 1
+                    tab = "\t" * depth
+                    access = f"*{nxt}"
                 lines.append(f"{tab}for _, {nxt}Item := range {access} {{")
                 depth += 1
                 inner = "\t" * depth
@@ -322,31 +347,35 @@ def go(emitter, description: dict) -> str:
         lines.append("\treturn found")
         return lines
 
-    out = [f"// {BANNER}\n\npackage tests\n\n"
-           'import (\n\t"encoding/json"\n\t"strings"\n\t"testing"\n\n\t"github.com/ish-harness/ish-harness/sdks/go/ish"\n)\n\n'
-           "// Every open-enum constant is a value of its own member type, in a request and in a response.\n\n"]
+    out = []
     tests = []
     for case in plan(description):
         enum = case["enum"]
         n = enum["name"]
+        e = ref(n)
         consts = emitter.enum_consts(enum)
+        package = emitter.home[n]
         build, read = case["build"], case["read"]
         out.append(
-            f"func typingBuild{n}(value ish.{n}) ish.{build[0][0]} {{\n\treturn {build_expr(build, 'value', n)}\n}}\n\n"
-            f"func typingMake{n}(value ish.{n}) ish.{read[0][0]} {{\n\treturn {build_expr(read, 'value', n)}\n}}\n\n"
-            f"func typingRead{n}(root ish.{read[0][0]}) []ish.{n} {{\n" + "\n".join(reader(read, n)) + "\n}\n\n"
-            f"func typingKnown{n}(value ish.{n}) bool {{\n\tswitch value {{\n\tcase {', '.join('ish.' + c for c in consts.values())}:\n\t\treturn true\n\t}}\n\treturn false\n}}\n\n")
-        entries = ", ".join(f"{{ish.{c}, {literal(json.dumps(v))}}}" for v, c in consts.items())
+            f"func typingBuild{n}(value {e}) {ref(build[0][0])} {{\n\treturn {build_expr(build, 'value', n)}\n}}\n\n"
+            f"func typingMake{n}(value {e}) {ref(read[0][0])} {{\n\treturn {build_expr(read, 'value', n)}\n}}\n\n"
+            f"func typingRead{n}(root {ref(read[0][0])}) []{e} {{\n" + "\n".join(reader(read, n)) + "\n}\n\n"
+            f"func typingKnown{n}(value {e}) bool {{\n\tswitch value {{\n\tcase {', '.join(package + '.' + c for c in consts.values())}:\n\t\treturn true\n\t}}\n\treturn false\n}}\n\n")
+        entries = ", ".join(f"{{{package}.{c}, {literal(json.dumps(v))}}}" for v, c in consts.items())
         tests.append(
             f"\tt.Run({literal(n)}, func(t *testing.T) {{\n"
-            f"\t\tfor _, constant := range []struct {{\n\t\t\tvalue ish.{n}\n\t\t\ttext  string\n\t\t}}{{{entries}}} {{\n"
+            f"\t\tfor _, constant := range []struct {{\n\t\t\tvalue {e}\n\t\t\ttext  string\n\t\t}}{{{entries}}} {{\n"
             f"\t\t\tencoded, err := json.Marshal(typingBuild{n}(constant.value))\n"
             f"\t\t\tif err != nil || !strings.Contains(string(encoded), constant.text) {{\n\t\t\t\tt.Fatalf(\"%s: request %s lacks %s (%v)\", {literal(n)}, encoded, constant.text, err)\n\t\t\t}}\n"
             f"\t\t\tif got := typingRead{n}(typingMake{n}(constant.value)); len(got) != 1 || got[0] != constant.value {{\n\t\t\t\tt.Fatalf(\"%s: %s read back as %v\", {literal(n)}, constant.text, got)\n\t\t\t}}\n"
-            f"\t\t\tif !typingKnown{n}(constant.value) || typingKnown{n}(ish.{n}(\"no such value\")) {{\n\t\t\t\tt.Fatalf(\"%s: %s is not known\", {literal(n)}, constant.text)\n\t\t\t}}\n"
+            f"\t\t\tif !typingKnown{n}(constant.value) || typingKnown{n}({e}(\"no such value\")) {{\n\t\t\t\tt.Fatalf(\"%s: %s is not known\", {literal(n)}, constant.text)\n\t\t\t}}\n"
             f"\t\t}}\n\t}})\n")
     out.append("func TestEveryEnumConstantIsAValueOfItsMemberType(t *testing.T) {\n" + "".join(tests) + "}\n")
-    return "".join(out)
+    imports = "".join(f'\t"github.com/ish-harness/ish-harness/sdks/go/{path}"\n' for package, path in (("inner", "internal/inner"), ("types", "ish/types")) if package in used)
+    head = (f"// {BANNER}\n\npackage tests\n\n"
+            f'import (\n\t"encoding/json"\n\t"strings"\n\t"testing"\n\n{imports})\n\n'
+            "// Every open-enum constant is a value of its own member type, in a request and in a response.\n\n")
+    return head + "".join(out)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -372,12 +401,13 @@ def csharp(description: dict) -> str:
             nxt = f"v{index}"
             last = index == len(chain) - 1
             pad = "    " * depth
-            lines += [f"{pad}var {nxt} = {var}.{member(f['name'], struct)};", f"{pad}if ({nxt} is not null)", pad + "{"]
+            plain = f.get("render") == "required"  # a non-optional member
+            lines += [f"{pad}var {nxt} = {var}.{member(f['name'], struct)};", pad + "{" if plain else f"{pad}if ({nxt} is not null)", *([] if plain else [pad + "{"])]
             depth += 1
             pad = "    " * depth
             if container == "one":
                 if last:
-                    lines.append(f"{pad}found.Add({nxt}.Value);")  # the member is a nullable struct
+                    lines.append(f"{pad}found.Add({nxt}{'' if plain else '.Value'});")  # an optional member is a nullable struct
                 var = nxt
             else:
                 item = f"{nxt}Item"
@@ -429,72 +459,6 @@ def csharp(description: dict) -> str:
 # Java
 # ---------------------------------------------------------------------------------------------------------------
 
-def java(description: dict) -> str:
-    from java_util import const_name, getter, ident, lit, setter
-
-    def build_expr(chain: list[Hop], leaf: str) -> str:
-        expr = leaf
-        for index in range(len(chain) - 1, -1, -1):
-            struct, f, container = chain[index]
-            value = {"one": expr, "list": f"java.util.List.of({expr})", "map": f'java.util.Map.of("k", {expr})'}[container]
-            expr = f"new {struct}().{setter(ident(f['name']))}({value})"
-        return expr
-
-    def reader(chain: list[Hop], enum: str) -> list[str]:
-        lines = [f"    java.util.List<{enum}> found = new java.util.ArrayList<>();"]
-        var, depth = "root", 1
-        for index, (_struct, f, container) in enumerate(chain):
-            nxt = f"v{index}"
-            tab = "    " * depth
-            lines.append(f"{tab}var {nxt} = {var}.{getter(ident(f['name']))}();")
-            lines.append(f"{tab}if ({nxt} != null) {{")
-            depth += 1
-            if container != "one":
-                item = f"{nxt}Item"
-                source = nxt if container == "list" else f"{nxt}.values()"
-                lines.append(f"{'    ' * depth}for (var {item} : {source}) {{")
-                depth += 1
-                nxt = item
-            var = nxt
-        lines.append(f"{'    ' * depth}found.add({var});")
-        for level in range(depth - 1, 0, -1):
-            lines.append("    " * level + "}")
-        lines.append("    return found;")
-        return lines
-
-    out = [f"// {BANNER}\npackage io.github.ishharness;\n\n"
-           "import static org.junit.jupiter.api.Assertions.assertEquals;\nimport static org.junit.jupiter.api.Assertions.assertFalse;\n"
-           "import static org.junit.jupiter.api.Assertions.assertTrue;\n\nimport org.junit.jupiter.api.Test;\n\n"
-           "/** Every open-enum constant is a value of its own member type, in a request and in a response. */\n"
-           "class GeneratedTypingTest {\n"]
-    for case in plan(description):
-        enum = case["enum"]
-        n = enum["name"]
-        seen: set[str] = set()
-        names = []
-        for v in enum["values"]:
-            c = const_name(v["name"])
-            while c in seen:
-                c += "_"
-            seen.add(c)
-            names.append((c, v["value"]))
-        build, read = case["build"], case["read"]
-        out.append(
-            f"  private static {build[0][0]} build{n}({n} value) {{\n    return {build_expr(build, 'value')};\n  }}\n\n"
-            f"  private static {read[0][0]} make{n}({n} value) {{\n    return {build_expr(read, 'value')};\n  }}\n\n"
-            f"  private static java.util.List<{n}> read{n}({read[0][0]} root) {{\n" + "\n".join(reader(read, n)) + "\n  }\n\n"
-            f"  private static boolean known{n}({n} value) {{\n    return java.util.List.of({', '.join(f'{n}.{c}' for c, _ in names)}).contains(value);\n  }}\n\n"
-            f"  @Test\n  void {n[:1].lower() + n[1:]}ConstantsAreValuesOfTheirMemberType() {{\n"
-            f"    java.util.Map<{n}, String> constants = new java.util.LinkedHashMap<>();\n"
-            + "".join(f"    constants.put({n}.{c}, {lit(json.dumps(v))});\n" for c, v in names) +
-            f"    for (java.util.Map.Entry<{n}, String> constant : constants.entrySet()) {{\n"
-            f"      assertTrue(Json.text({build[0][0]}.encode(build{n}(constant.getKey()))).contains(constant.getValue()), \"{n} \" + constant.getValue() + \" is in the request\");\n"
-            f"      assertEquals(java.util.List.of(constant.getKey()), read{n}(make{n}(constant.getKey())));\n"
-            f"      assertTrue(known{n}(constant.getKey()));\n"
-            f"    }}\n    assertFalse(known{n}(new {n}(\"no such value\")));\n  }}\n\n")
-    return "".join(out).rstrip() + "\n}\n"
-
-
 # ---------------------------------------------------------------------------------------------------------------
 # Rust
 # ---------------------------------------------------------------------------------------------------------------
@@ -502,35 +466,45 @@ def java(description: dict) -> str:
 def rust(emitter, description: dict) -> str:
     from rust_util import ident
 
+    from rust_types import SETTER_RESERVED
+
+    def setter(f: dict) -> str:
+        return ident(f["name"] + "_") if f["name"] in SETTER_RESERVED else ident(f["name"])
+
     def build_expr(chain: list[Hop], leaf: str) -> str:
         expr = leaf
         for index in range(len(chain) - 1, -1, -1):
             struct, f, container = chain[index]
-            boxed = (struct, f["key"]) in emitter.recursive
-            value = {"one": expr, "list": f"vec![{expr}]", "map": f'std::collections::BTreeMap::from([("k".to_string(), {expr})])'}[container]
-            if container == "one" and boxed:
-                value = f"Box::new({value})"
-            declared = description["types"][struct]
-            complete = len(declared["fields"]) == 1 and not (declared["open"] and not declared.get("union_member"))
-            rest = "" if complete else ", ..Default::default()"  # a struct update that sets nothing is a clippy error
-            expr = f"{struct} {{ {ident(f['name'])}: Some({value}){rest} }}"
+            value = {"one": expr, "list": f"[{expr}]", "map": f'[("k", {expr})]'}[container]
+            expr = f"{struct}::new().{setter(f)}({value})"
         return expr
 
     def reader(chain: list[Hop], enum: str) -> list[str]:
         lines = [f"    let mut found: Vec<{enum}> = Vec::new();"]
         var, depth = "root", 1
-        for index, (_struct, f, container) in enumerate(chain):
+        closers = 0
+        for index, (struct, f, container) in enumerate(chain):
             nxt = f"v{index}"
             tab = "    " * depth
-            lines.append(f"{tab}if let Some({nxt}) = &{var}.{ident(f['name'])} {{")
-            depth += 1
+            optional = emitter.shape(description["types"][struct], f)["optional"]
+            if optional:
+                lines.append(f"{tab}if let Some({nxt}) = &{var}.{emitter.fident(f)} {{")
+                depth += 1
+                closers += 1
+                source = nxt
+            else:
+                source = f"&{var}.{emitter.fident(f)}"
+                nxt = f"{var}.{emitter.fident(f)}"
             if container != "one":
-                item = f"{nxt}_item"
-                source = nxt if container == "list" else f"{nxt}.values()"
+                item = f"v{index}_item"
+                source = source if container == "list" else f"{source.lstrip('&')}.values()"
                 lines.append(f"{'    ' * depth}for {item} in {source} {{")
                 depth += 1
+                closers += 1
                 nxt = item
             var = nxt
+        if depth == 1:
+            return [f"    vec![{var}.clone()]"]
         lines.append(f"{'    ' * depth}found.push({var}.clone());")
         for level in range(depth - 1, 0, -1):
             lines.append("    " * level + "}")
@@ -539,9 +513,12 @@ def rust(emitter, description: dict) -> str:
 
     out = [f"// {BANNER}\n"
            "//! Every open-enum constant is a value of its own member type, in a request and in a response.\n\n"
-           "use ish_harness::*;\n\n"]
+           "use ish_harness::types::*;\n\n"]
     tests = []
+    public = emitter.public_types()
     for case in plan(description):
+        if case["enum"]["name"] not in public or any(hop[0] not in public for hop in case["build"] + case["read"]):
+            continue  # a type the crate keeps private is not reachable from a test
         enum = case["enum"]
         n = enum["name"]
         seen: set[str] = set()

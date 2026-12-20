@@ -115,11 +115,11 @@ fn fractional_limits_are_refused_for_every_integer_member() {
         error("a2a.history", json!({"handle": a2a, "limit": 1.5})),
         "limit must be a non-negative integer in range"
     );
-    let store = data("persistence.create", json!({"mode": "Memory"}))["handle"].clone();
+    let store = data("persistence.create", json!({"mode": "memory"}))["handle"].clone();
     assert_eq!(
         error(
             "persistence.create",
-            json!({"mode": "Memory", "capacity": 1.5})
+            json!({"mode": "memory", "capacity": 1.5})
         ),
         "capacity must be a non-negative integer in range"
     );
@@ -142,8 +142,8 @@ fn fractional_limits_are_refused_for_every_integer_member() {
 fn run_error(model: Value) -> String {
     error(
         "agent.run",
-        json!({"agent_name": "model-option-probes", "model": model,
-               "system_prompt": "Follow the user instruction exactly.",
+        json!({"name": "model-option-probes", "model_config": model,
+               "instructions": "Follow the user instruction exactly.",
                "user_prompt": "Return the expected response."}),
     )
 }
@@ -203,7 +203,7 @@ fn a_fractional_decision_retry_count_is_refused() {
         json!({"provider": "openai", "model": "gpt-decisions-conformance",
                "base_url": base_url, "api_key": "conformance-test-key",
                "retry_attempts": 1.5,
-               "input": "Ticket 418 is open, has high priority, and is critical severity.",
+               "text": "Ticket 418 is open, has high priority, and is critical severity.",
                "questions": [{"type": "predicate", "name": "is_open", "instructions": "Is the ticket open?"}]}),
     );
     assert_eq!(envelope["ok"], false, "{envelope}");
@@ -224,10 +224,10 @@ fn subagent_flags_of_the_wrong_kind_are_refused() {
         }
         error(
             "agent.run",
-            json!({"agent_name": "validation-probe",
-                   "model": {"provider": "openai_chat", "name": "gpt-4.1",
+            json!({"name": "validation-probe",
+                   "model_config": {"provider": "openai_chat", "name": "gpt-4.1",
                              "base_url": "http://127.0.0.1:9", "api_key": "conformance-test-key"},
-                   "system_prompt": "Validate subagent configuration.", "user_prompt": "Probe.",
+                   "instructions": "Validate subagent configuration.", "user_prompt": "Probe.",
                    "subagents": [subagent]}),
         )
     };
@@ -327,7 +327,7 @@ fn a_fractional_worker_id_is_refused_by_agent_run() {
 
 #[test]
 fn reconcile_resume_refuses_a_non_boolean_process_stopped() {
-    let store = data("persistence.create", json!({"mode": "Memory"}))["handle"].clone();
+    let store = data("persistence.create", json!({"mode": "memory"}))["handle"].clone();
     let envelope = call(
         "persistence.snapshot.reconcile_resume",
         json!({"handle": store, "snapshot_id": "snap", "resolution": "completed",

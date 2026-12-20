@@ -59,6 +59,10 @@ RUST_SCHEMA_KEYWORDS = {
     "x-ish-name",
     # Annotation: the member's SDK type is the untyped JSON value although validation still requires its schema type.
     "x-ish-type",
+    "x-ish-handle",
+    "x-ish-host",
+    "x-ish-per-run",
+    "x-ish-empty-is-a-value",
 }
 
 

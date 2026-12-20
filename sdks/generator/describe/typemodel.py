@@ -10,6 +10,8 @@ lists them and build.py refuses to run until the Rust schema names the type.
 
 A TypeRef is one of
   {"k": "string"|"integer"|"number"|"boolean"|"json"}      json = any JSON value
+  {"k": "json_object"}                                         a JSON object (x-ish-type: json_object)
+  {"k": "bytes"}                                               binary data, base64 on the wire (x-ish-type: bytes)
   {"k": "list", "of": TypeRef} / {"k": "map", "of": TypeRef} (string keys)
   {"k": "type", "name": N}                                    a named struct, enum or union
 No language appears here; emitters map TypeRefs to their own types (sdks/generator/describe/CONTRACT.md).
@@ -51,6 +53,9 @@ class TypeModel:
         self.defs: dict = {}
         self.def_types: dict = {}
         self.direction = "request"
+        self.handle_kinds: dict = {}      # handle kind -> {"class", "member", "members"} (facades.json), for x-ish-handle members
+        self.member_renames: dict = {}    # wire key -> public member name (facades.json member_renames)
+        self.host_members: dict = {}      # public member name -> host member description (facades.json host_members)
 
     # ---- names ----
     def unique(self, name: str) -> str:
@@ -90,7 +95,12 @@ class TypeModel:
         if schema is True or schema in ({}, None):
             return JSON
         if "x-ish-type" in schema:
-            return JSON if schema["x-ish-type"] == "json" else type_of(schema["x-ish-type"])
+            named = schema["x-ish-type"]
+            if named == "json":
+                return JSON
+            if named in ("json_object", "bytes"):
+                return {"k": named}
+            return type_of(named)
         if "$ref" in schema:
             return self.def_ref(schema["$ref"])
         if "const" in schema and "type" not in schema:
@@ -183,7 +193,7 @@ class TypeModel:
         entry = {"kind": "struct", "name": name, "doc": schema.get("description", ""), "fields": fields,
                  "open": schema.get("additionalProperties", True) is not False, "root": root,
                  "string_shorthand": schema.get("x-ish-string-shorthand"),
-                 "required_order": [k for k in schema.get("required", []) if k in props]}
+                 "required_order": [k for k in schema.get("x-ish-required-order", schema.get("required", [])) if k in props]}
         if existing is None:
             self.types[name] = entry  # reserve before the members so recursive references resolve
         for key, ps in props.items():
@@ -201,12 +211,93 @@ class TypeModel:
                 field["const"] = ps["const"]
             if "default" in ps:
                 field["default"] = ps["default"]
+            self.annotate(field, ps, used, direction)
             fields.append(field)
         entry["direction"] = direction
         if existing is not None:
             if shape(existing) != shape(entry):
                 raise SystemExit(f"type {name} is named by two different shapes:\n  {shape(existing)}\n  {shape(entry)}")
+            if existing.get("direction") != direction and "response" in (existing.get("direction"), direction):
+                # one type that Rust both receives and sends: its members that Rust may omit when sending are optional for everyone
+                existing["direction"] = "both"
+                for f in existing["fields"]:
+                    f["plain"] = False
         return name
+
+    @staticmethod
+    def empty_is_a_value(ps: dict) -> bool:
+        """The schema gives "" a meaning other than "absent": minLength >= 1, a pattern that does not match it, or an enum/const without it."""
+        branches = [ps] + [b for k in ("anyOf", "oneOf") for b in ps.get(k, []) if isinstance(b, dict)]
+        for b in branches:
+            if isinstance(b.get("default"), str) and b["default"] != "":  # absent means that default, so an explicit "" is a real value
+                return True
+            if b.get("minLength", 0) >= 1:
+                return True
+            if "pattern" in b and re.search(b["pattern"], "") is None:
+                return True
+            if "enum" in b and "" not in b["enum"]:
+                return True
+            if "const" in b and b["const"] != "":
+                return True
+        return False
+
+    def annotate(self, field: dict, ps: dict, used: set, direction: str = "request") -> None:
+        """x-ish-handle (the member carries the handle of an object), x-ish-host (never sent) and `plain` (rules 13, 21)."""
+        key = field["key"]
+        items = ps.get("items") if isinstance(ps.get("items"), dict) else {}
+        kind = ps.get("x-ish-handle") or items.get("x-ish-handle")
+        if kind and key == "handle":
+            if kind not in self.handle_kinds:
+                raise SystemExit(f"{key}: x-ish-handle {kind!r} is not a handle kind of facades.json")
+            hk = self.handle_kinds[kind]
+            field["handle"] = {"kind": kind, "class": hk["class"], "list": False}  # the key stays `handle`: the class that owns the kind fills it
+        elif kind:
+            if kind not in self.handle_kinds:
+                raise SystemExit(f"{key}: x-ish-handle {kind!r} is not a handle kind of facades.json")
+            as_list = "x-ish-handle" not in ps
+            hk = self.handle_kinds[kind]
+            field["handle"] = {"kind": kind, "class": hk["class"], "list": as_list}
+            field["type"] = {"k": "list", "of": {"k": "string"}} if as_list else {"k": "string"}
+            public = self.member_renames.get(key)
+            if not public:
+                stem = re.sub(r"_handles?$", "", field["name"])
+                public = stem + "s" if as_list and field["name"].endswith("_handles") else stem
+            used.discard(field["name"])
+            field["name"] = public
+            used.add(public)
+        elif key in self.member_renames and key != "handle":
+            used.discard(field["name"])
+            field["name"] = self.member_renames[key]
+            used.add(field["name"])
+        if ps.get("x-ish-per-run") is True:
+            field["per_run"] = True
+        if ps.get("x-ish-host") is True:
+            host = self.host_members.get(field["name"])
+            if host is None:
+                raise SystemExit(f"{key}: x-ish-host member has no entry in facades.json host_members")
+            field["host"] = dict(host)
+        base = field["type"]
+        # A member is plain when its zero value can stand for "absent": text, lists, maps, objects (struct types), enums, any-JSON, bytes, and
+        # a number or bool whose schema default is the zero value. Only a number or bool whose zero is a meaningful value (no schema default,
+        # or a non-zero one) is optional (a pointer / an Option).
+        plain = base["k"] in ("string", "list", "map", "bytes", "json_object", "json", "type") or (
+            base["k"] in ("boolean", "integer", "number") and field.get("default") is not None and field["default"] in (0, 0.0, False))
+        # Rule 21 is about what a caller writes: only a REQUEST member can be a plain scalar (zero = not set). A response member Rust may omit
+        # (not required, or nullable) is always optional in every SDK, so `plain` is never set on a response member.
+        # ... and only when "" means exactly "absent": a string whose schema gives "" a meaning of its own (minLength >= 1, a pattern or an
+        # enum that excludes it) renders optional so a caller can still send "" and Rust can refuse it (checkpoint_run_id).
+        if plain and base["k"] == "string" and self.empty_is_a_value(ps):
+            plain = False
+        if plain and base["k"] == "type" and self.types.get(base["name"], {}).get("kind") == "enum" \
+                and "" not in {v["value"] for v in self.types[base["name"]]["values"]}:
+            plain = False
+        # Any member whose schema default is not its zero value: absent means the default, so the zero value is a real value that must be sendable.
+        # (any-JSON excepted: its unset value is nil, which is no JSON value, so the zero of the language never stands for a default.)
+        if plain and base["k"] != "json" and "default" in ps and ps["default"] not in (0, 0.0, False, "", [], {}, None):
+            plain = False
+        if ps.get("x-ish-empty-is-a-value") is True:
+            plain = False  # an empty list means something other than absent (the schema says so): it renders optional so [] stays sendable
+        field["plain"] = bool(plain) and direction != "response"
 
 
 def shape(entry: dict):

@@ -1,19 +1,20 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
 using Ish.Harness.Native;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Tests;
 
 /// <summary>Handler concurrency, Rust-owned cancellation state, async-handler refusal, host-task cancellation and cleanup.</summary>
 public static class HandlerTests
 {
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
-
-    private static readonly ToolDescriptor Echo = new() { Name = "echo", Description = "Echo", Parameters = JsonDocument.Parse("{}").RootElement };
-
-    private static ModelHandler ToolThenDone() => ModelHandler.Blocking((request, _, _) =>
+    private static Func<HostModelRequest, ModelChunks, ModelResponse> ToolThenDone() => (request, _) =>
         (request.Messages ?? []).Any(m => m.Role == "tool")
             ? new ModelResponse { Content = "done" }
-            : new ModelResponse { ToolCalls = [JsonSerializer.Deserialize<ToolCall>("""{"id":"call_1","name":"echo","arguments":{}}""")!] });
+            : new ModelResponse { ToolCalls = [JsonSerializer.Deserialize<ToolCall>("""{"id":"call_1","name":"echo","arguments":{}}""")!] };
+
+    private static Tool Echo(Func<JsonObject, Cancellation, object> run) => new("echo", "Echo", "", run);
 
     [Test]
     public static void ACancellationReadsTheStateRustHolds()
@@ -50,44 +51,35 @@ public static class HandlerTests
     [Test]
     public static void ASynchronousHandlerPollingItsCancellationSeesACancelDeliveredWhileItRuns()
     {
-        using var client = IshClient.Open(new ClientOptions());
         var outer = new Cancellation();
         var saw = 0;
-        var handlers = new AgentHandlers
+        var agent = new Agent(tools: [Echo((_, cancel) =>
         {
-            Tools = [new HostTool { Descriptor = Echo, Handler = ToolHandler.Blocking((_, _, cancel) =>
-            {
-                outer.Cancel();
-                for (var i = 0; i < 500 && !cancel.IsCancelled(); i++) Thread.Sleep(10);
-                if (cancel.IsCancelled()) Volatile.Write(ref saw, 1);
-                return Json("\"x\"");
-            }) }],
-            Model = ToolThenDone(),
-        };
-        Check.Throws<IshException>(() => client.AgentRun(new AgentRunRequest { UserPrompt = "x" }, handlers, outer), "the cancelled run");
+            outer.Cancel();
+            for (var i = 0; i < 500 && !cancel.IsCancelled(); i++) Thread.Sleep(10);
+            if (cancel.IsCancelled()) Volatile.Write(ref saw, 1);
+            return "x";
+        })], modelHandler: ToolThenDone());
+        Check.Throws<IshException>(() => agent.Run("x", cancellation: outer), "the cancelled run");
         Check.Equal(1, Volatile.Read(ref saw), "the handler saw the cancel by polling");
     }
 
     [Test]
-    public static void ABlockingCallRefusesAnAsynchronousHandlerBeforeInvokingIt()
+    public static void ABlockingCallRefusesAnAsynchronousToolBeforeInvokingIt()
     {
-        using var client = IshClient.Open(new ClientOptions());
         var invoked = 0;
-        var handlers = new AgentHandlers
+        var asynchronous = new AsyncTool("echo", "Echo", "", async (_, _) =>
         {
-            Tools = [new HostTool { Descriptor = Echo, Handler = ToolHandler.Asynchronous(async (_, _, _) =>
-            {
-                Interlocked.Exchange(ref invoked, 1);
-                await Task.Yield();
-                return Json("\"x\"");
-            }) }],
-            Model = ToolThenDone(),
-        };
-        var error = Check.Throws<IshException>(() => client.AgentRun(new AgentRunRequest { UserPrompt = "x", ToolErrors = "raise" }, handlers), "blocking call");
+            Interlocked.Exchange(ref invoked, 1);
+            await Task.Yield();
+            return "x";
+        });
+        var agent = new Agent(tools: [asynchronous], modelHandler: ToolThenDone(), toolErrors: "raise");
+        var error = Check.Throws<IshException>(() => agent.Run("x"), "blocking call");
         Check.Equal("async_handler_in_sync_call", error.Code, "Rust's code");
-        Check.Equal(0, Volatile.Read(ref invoked), "the handler was never invoked");
-        // The async form runs the same handler.
-        var response = client.AgentRunAsync(new AgentRunRequest { UserPrompt = "x" }, handlers).GetAwaiter().GetResult();
+        Check.Equal(0, Volatile.Read(ref invoked), "the tool was never invoked");
+        // The async form runs the same tool.
+        var response = agent.RunAsync("x").GetAwaiter().GetResult();
         Check.Equal("done", response.Content, "async form");
         Check.Equal(1, Volatile.Read(ref invoked), "the async form invoked it");
     }
@@ -95,29 +87,27 @@ public static class HandlerTests
     [Test]
     public static async Task CancellingTheHostTaskCancelsTheRustOperation()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var bus = client.EventsCreate(new EventsCreateRequest());
-        var subscription = client.EventsSubscribe(new EventsSubscribeRequest { Handle = bus.Handle, Pattern = "*" }).Subscription;
+        using var bus = new EventBus();
+        var subscription = bus.Subscribe("*")!;
         using var source = new CancellationTokenSource();
-        var poll = client.EventsPollAsync(new EventsPollRequest { Subscription = subscription, WaitMs = 10_000 }, null, source.Token);
+        var poll = bus.PollAsync(subscription, waitMs: 10_000, cancellationToken: source.Token);
         await Task.Delay(100);
         source.Cancel();
-        var error = await Check.ThrowsAsync<CancelledException>(() => poll, "cancelled task");
+        var error = await Check.ThrowsAsync<CancelledError>(() => poll, "cancelled task");
         Check.Equal("stream_cancelled", error.Code, "Rust's code");
         // Negative: a token nobody cancels leaves the poll to its own wait.
         using var idle = new CancellationTokenSource();
-        var answer = await client.EventsPollAsync(new EventsPollRequest { Subscription = subscription, WaitMs = 50 }, null, idle.Token);
+        var answer = await bus.PollAsync(subscription, waitMs: 50, cancellationToken: idle.Token);
         Check.That(answer is not null, "an uncancelled poll answers");
     }
 
     [Test]
     public static void EndingAStreamReleasesItsToken()
     {
-        using var client = IshClient.Open(new ClientOptions());
         GC.Collect();
         GC.WaitForPendingFinalizers();
         var before = Library.CancellationTokenLiveCount();
-        var stream = client.AgentStream(new AgentRunRequest { UserPrompt = "x" }, new AgentHandlers { Model = ModelHandler.Blocking((_, _, _) => new ModelResponse { Content = "done" }) });
+        var stream = new Agent(modelHandler: (_, _) => new ModelResponse { Content = "done" }).Stream("x");
         foreach (var _ in stream) { }
         for (var i = 0; i < 300 && Library.CancellationTokenLiveCount() > before; i++) Thread.Sleep(10);
         Check.Equal(before, Library.CancellationTokenLiveCount(), "the end of the stream released it");
@@ -125,52 +115,34 @@ public static class HandlerTests
     }
 
     [Test]
-    public static void AResultWithoutDrainingReleasesTheToken()
+    public static void AResultBeforeTheEndIsRustsErrorAndAfterTheEndReleasesTheToken()
     {
-        using var client = IshClient.Open(new ClientOptions());
         GC.Collect();
         GC.WaitForPendingFinalizers();
         var before = Library.CancellationTokenLiveCount();
-        var stream = client.AgentStream(new AgentRunRequest { UserPrompt = "x" }, new AgentHandlers { Model = ModelHandler.Blocking((_, _, _) => new ModelResponse { Content = "done" }) });
-        stream.Result();
-        Check.That(Library.CancellationTokenLiveCount() <= before, "the result ended the stream and released its token");
-        stream.Close();
-    }
-
-    [Test]
-    public static void ACloseThatRustRefusesStillReleasesLocallyAndSurfacesRustsError()
-    {
-        var client = IshClient.Open(new ClientOptions());
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        var before = Library.CancellationTokenLiveCount();
-        var stream = client.AgentStream(new AgentRunRequest { UserPrompt = "x" }, new AgentHandlers { Model = ModelHandler.Blocking((_, _, _) => new ModelResponse { Content = "done" }) });
-        client.Close();
-        var error = Check.Throws<IshException>(stream.Close, "close after the client closed");
-        Check.Equal("client_closed", error.Code, "Rust's error is surfaced");
-        stream.Close();
+        var stream = new Agent(modelHandler: (_, _) => new ModelResponse { Content = "done" }).Stream("x");
+        var early = Check.Throws<IshException>(() => stream.Result(), "a result before the end of the stream");
+        Check.That(early.Message.Contains("has not finished"), early.Message);
+        foreach (var _ in stream) { }
+        Check.Equal("done", stream.Result().Content, "the result after the last event");
         for (var i = 0; i < 300 && Library.CancellationTokenLiveCount() > before; i++) Thread.Sleep(10);
-        Check.That(Library.CancellationTokenLiveCount() <= before, "the stream's token was released");
+        Check.That(Library.CancellationTokenLiveCount() <= before, "the end of the stream released its token");
+        stream.Close();
     }
 
     [Test]
     public static async Task AnAsyncEnumeratorsTokenCancelsTheRustStream()
     {
-        using var client = IshClient.Open(new ClientOptions());
         var started = new ManualResetEventSlim();
         var sawCancel = new ManualResetEventSlim();
-        var handlers = new AgentHandlers
+        var agent = new Agent(tools: [Echo((_, cancel) =>
         {
-            Tools = [new HostTool { Descriptor = Echo, Handler = ToolHandler.Blocking((_, _, cancel) =>
-            {
-                started.Set();
-                for (var i = 0; i < 500 && !cancel.IsCancelled(); i++) Thread.Sleep(10);
-                if (cancel.IsCancelled()) sawCancel.Set();
-                return Json("\"x\"");
-            }) }],
-            Model = ToolThenDone(),
-        };
-        await using var stream = await client.AgentStreamAsync(new AgentRunRequest { UserPrompt = "x" }, handlers);
+            started.Set();
+            for (var i = 0; i < 500 && !cancel.IsCancelled(); i++) Thread.Sleep(10);
+            if (cancel.IsCancelled()) sawCancel.Set();
+            return "x";
+        })], modelHandler: ToolThenDone());
+        await using var stream = await agent.StreamAsync("x");
         using var source = new CancellationTokenSource();
         var enumerator = ((IAsyncEnumerable<StreamEvent>)stream).GetAsyncEnumerator(source.Token);
         var pull = enumerator.MoveNextAsync().AsTask();

@@ -2,10 +2,12 @@
 // base agent request, up to the per-kind probes.
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     /// <summary>`expr?` on an ish_harness::Error inside run_case: the SDK error becomes the InvokeError run_case returns.</summary>
     private static T Phase1Sdk<T>(Func<T> call)
@@ -29,15 +31,15 @@ public static partial class Runner
         if (c.Kind == "duplicate_tool_names")
         {
             var req = Js.Obj(
-                ("agent_name", "agent"),
+                ("name", "agent"),
                 ("model", Js.Obj(
                     ("provider", Js.Str(Js.At(c.TestCase, "provider")) ?? "openai_chat"),
                     ("name", Js.Str(Js.At(c.TestCase, "root_model")) ?? "gpt-4.1"),
                     ("base_url", c.MockUrl),
                     ("api_key", "conformance-test-key"))),
                 ("tools", Js.Arr(
-                    Js.Obj(("name", "duplicate_lookup"), ("description", ""), ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj())))),
-                    Js.Obj(("name", "duplicate_lookup"), ("description", ""), ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj())))))),
+                    Js.Obj(("name", "duplicate_lookup"), ("description", ""), ("schema", Js.Obj(("type", "object"), ("properties", Js.Obj())))),
+                    Js.Obj(("name", "duplicate_lookup"), ("description", ""), ("schema", Js.Obj(("type", "object"), ("properties", Js.Obj())))))),
                 ("user_prompt", "Probe duplicate tool names."));
             if (Js.At(c.TestCase, "temperature") is { } temp)
             {
@@ -94,13 +96,10 @@ public static partial class Runner
             var missingTool = InvokeFailed(
                 "agent.run",
                 Js.Obj(("user_prompt", "x"), ("tools", Js.Arr(Js.Obj(("name", "lookup")))), ("registered_tools", Js.Arr())));
-            var mcpServer = Phase1Sdk(() => McpServer.Create(
-                Host.SharedClient(),
-                Host.Typed<McpServerCreateRequest>(Js.Obj(("server_name", ""), ("server_version", "")))));
-            var mcpInfo = Host.ToJson(Phase1Sdk(() => mcpServer.Handle(
-                Host.Typed<McpServerHandleRequest>(Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "initialize"),
-                    ("params", Js.Obj(("protocolVersion", "2024-11-05"))))))),
-                new Dictionary<string, ToolHandler>())));
+            var mcpServer = new McpServer(serverName: "", serverVersion: "");
+            var mcpInfo = Phase1Sdk(() => Js.FromEl(Codec.ToElement(mcpServer.Handle(
+                Js.El(Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "initialize"), ("params", Js.Obj(("protocolVersion", "2024-11-05"))))),
+                new List<Tool>()))));
             Phase1Sdk(() =>
             {
                 mcpServer.Close();
@@ -111,7 +110,7 @@ public static partial class Runner
                 ("bind_defaults", bindDefaults),
                 ("bind_negative_handler_timeout_rejected", negativeTimeout is not null),
                 ("missing_tool_code", missingTool),
-                ("mcp_default_identity", Js.Get(mcpInfo, "response", "result", "serverInfo", "name")));
+                ("mcp_default_identity", Js.Get(mcpInfo, "result", "serverInfo", "name")));
             var abi = Host.Invoke("abi.schema", Js.Obj());
             throw new Return(Js.Obj(
                 ("content", null),
@@ -234,14 +233,14 @@ public static partial class Runner
         c.StorageConnectorTest = Js.Bool(Js.At(c.TestCase, "storage_connector_test")) ?? false;
         c.AgentTraceConnector = c.StorageConnectorTest ? new MemoryConnector() : null;
         // The store a host connector backs; it lives as long as the case so Drop never closes it early.
-        c.ConnectorStores = new List<PersistenceStore>();
+        c.ConnectorStores = new List<Owned>();
         if (c.Kind == "agent_trace_context")
         {
             string h;
             if (c.AgentTraceConnector is { } connector)
             {
-                var store = Phase1Sdk(() => Host.SharedClient().OpenPersistenceConnector(
-                    Host.Typed<PersistenceOpenConnectorRequest>(Js.Obj(("mode", "Memory"), ("capacity", 128), ("overflow_policy", "Reject"))),
+                var store = Phase1Sdk(() => Bridge.OpenConnector(
+                    Js.Obj(("mode", "memory"), ("capacity", 128), ("overflow_policy", "reject")),
                     connector.Handler(),
                     null));
                 var storeHandle = Phase1Sdk(() => store.HandleId());
@@ -250,7 +249,7 @@ public static partial class Runner
             }
             else
             {
-                h = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "Memory"))), "handle")) ?? "";
+                h = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "memory"))), "handle")) ?? "";
             }
             c.OwnedHandles.Add(h);
             c.AgentTraceHandle = h;
@@ -269,7 +268,7 @@ public static partial class Runner
             c.TempGuards.Add(new TempDirGuard(cpDir));
             var h = Js.Str(Js.At(Host.Invoke(
                 "persistence.create",
-                Js.Obj(("path", dbPath), ("mode", "DiskSync"))), "handle")) ?? "";
+                Js.Obj(("path", dbPath), ("mode", "disk_sync"))), "handle")) ?? "";
             c.OwnedHandles.Add(h);
             c.CheckpointHandle = h;
         }
@@ -304,7 +303,7 @@ public static partial class Runner
             c.TempGuards.Add(new TempDirGuard(directory));
             var handle = Js.Str(Js.At(Host.Invoke(
                 "persistence.create",
-                Js.Obj(("path", Path.Combine(directory, "memory.sqlite3")), ("mode", "DiskSync"))), "handle")) ?? "";
+                Js.Obj(("path", Path.Combine(directory, "memory.sqlite3")), ("mode", "disk_sync"))), "handle")) ?? "";
             c.OwnedHandles.Add(handle);
             c.DurableMemoryPersistenceHandle = handle;
         }
@@ -406,7 +405,7 @@ public static partial class Runner
             var storePayload = Js.Obj(("handle", h));
             if (Js.At(c.TestCase, "object_table_payload_bytes") is { } bytes)
             {
-                storePayload["bytes"] = bytes.DeepClone();
+                storePayload["data"] = Host.Base64Of(bytes);
             }
             else
             {
@@ -437,7 +436,7 @@ public static partial class Runner
             var storePayload = Js.Obj(("handle", h));
             if (Js.At(c.TestCase, "blob_payload_bytes") is { } bytes)
             {
-                storePayload["bytes"] = bytes.DeepClone();
+                storePayload["data"] = Host.Base64Of(bytes);
             }
             else
             {
@@ -467,7 +466,7 @@ public static partial class Runner
             c.ConfiguredTools.Add(Js.Obj(
                 ("name", "review_document"),
                 ("description", "Review a case document."),
-                ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj(("case_id", Js.Obj(("type", "string"))))), ("required", Js.Arr("case_id")))),
+                ("schema", Js.Obj(("type", "object"), ("properties", Js.Obj(("case_id", Js.Obj(("type", "string"))))), ("required", Js.Arr("case_id")))),
                 ("requires_skill", "incident-review"),
                 ("skill_catalog_handle", scH)));
         }
@@ -476,14 +475,14 @@ public static partial class Runner
             c.ConfiguredTools.Add(Js.Obj(
                 ("name", "lookup"),
                 ("description", "Look up a host model callback fixture."),
-                ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj(("key", Js.Obj(("type", "string"))))), ("required", Js.Arr("key"))))));
+                ("schema", Js.Obj(("type", "object"), ("properties", Js.Obj(("key", Js.Obj(("type", "string"))))), ("required", Js.Arr("key"))))));
         }
         if (c.Kind == "speculative_prefetch")
         {
             c.ConfiguredTools.Add(Js.Obj(
                 ("name", "read_metrics"),
                 ("description", "Read system metrics"),
-                ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj()))),
+                ("schema", Js.Obj(("type", "object"), ("properties", Js.Obj()))),
                 ("read_only", true)));
             c.ConfiguredTools.Add(Js.Obj(
                 ("name", "write_metrics"),
@@ -707,11 +706,9 @@ public static partial class Runner
             }
         }
 
-        c.RustSubagents = BuildSubagentsJson(c.TestCase, c.MockUrl);
+        c.RustSubagents = BuildSubagents(c.TestCase, c.MockUrl);
         c.PromptSubagents = c.RustSubagents
-            .Select(s => (
-                Js.Str(Js.At(s, "name")) ?? "",
-                Js.Str(Js.At(s, "description")) ?? ""))
+            .Select(s => (s.Name, s.Description ?? ""))
             .ToList();
         if (c.Kind == "host_subagent_callback")
         {
@@ -742,11 +739,11 @@ public static partial class Runner
 
         // Build base agent request object
         c.AgentReq = new JsonObject();
-        c.AgentReq["agent_name"] = JsonValue.Create(c.AgentName);
+        c.AgentReq["name"] = JsonValue.Create(c.AgentName);
         c.AgentReq["model"] = Js.Node(c.ModelValue);
         if (c.SystemPrompt is { } sp)
         {
-            c.AgentReq["system_prompt"] = JsonValue.Create(sp);
+            c.AgentReq["instructions"] = JsonValue.Create(sp);
         }
         c.AgentReq["user_prompt"] = JsonValue.Create(Js.Str(Js.At(c.TestCase, "user_prompt")) ?? "Return the expected response.");
         if (c.ConfiguredTools.Count != 0)
@@ -788,6 +785,10 @@ public static partial class Runner
         {
             c.AgentReq["context_handle"] = JsonValue.Create(h5);
         }
+        if (c.Kind is ("portable_subagent_nested" or "portable_subagent_depth") && c.RustSubagents.Count != 0)
+        {
+            c.AgentReq["subagents"] = Host.ToJson(c.RustSubagents);
+        }
         if (c.SkillCatalogHandle is { } h6)
         {
             c.AgentReq["skill_catalog_handle"] = JsonValue.Create(h6);
@@ -796,10 +797,6 @@ public static partial class Runner
         if ((c.AgentTraceHandle ?? c.CheckpointHandle) is { } h7)
         {
             c.AgentReq["persistence_handle"] = JsonValue.Create(h7);
-        }
-        if (c.RustSubagents.Count != 0)
-        {
-            c.AgentReq["subagents"] = Js.ArrOf(c.RustSubagents);
         }
         if (c.Kind is "artifact_barrier" or "artifact_barrier_complete")
         {

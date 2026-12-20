@@ -4,8 +4,8 @@
 //! `<kind>_results` value of its case kind. They drive Rust through the same C entry point every
 //! SDK uses, with a scripted host model, host tools and host policy, so they need no mock server.
 
-use crate::host::{self, client, tool_handler};
-use ish_harness::{AgentHandlers, Error, HostTool, ToolHandler};
+use crate::host::{self, tool_handler, AgentHandlers, HostTool, ToolHandler};
+use ish_harness::errors::Error;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
@@ -82,7 +82,7 @@ fn call(op: &str, payload: Value) -> Value {
 
 fn tool(name: &str, description: &str) -> Value {
     json!({"name": name, "description": description,
-           "parameters": {"type": "object", "properties": {"value": {"type": "string"}}}})
+           "schema": {"type": "object", "properties": {"value": {"type": "string"}}}})
 }
 
 fn tool_call(name: &str, arguments: Value) -> Value {
@@ -156,7 +156,7 @@ pub fn agent_workflows() -> Value {
 /// process stopped mid-resume) leaves a `running` claim, which `reconcile_resume` authorizes for a
 /// retry; a snapshot that does not exist is not reconciled.
 pub fn agent_resume_claim() -> Value {
-    let store = call("persistence.create", json!({"mode": "Memory"}))["data"]["handle"].clone();
+    let store = call("persistence.create", json!({"mode": "memory"}))["data"]["handle"].clone();
     call(
         "persistence.snapshot.save",
         json!({"handle": store, "snapshot_id": "snap_claim", "payload": {
@@ -439,12 +439,7 @@ fn async_tool_run(blocking: bool) -> Value {
         if blocking {
             host::run_agent(request, handlers, None)
         } else {
-            let request = host::agent_request(request)?;
-            let runtime = tokio::runtime::Runtime::new()
-                .map_err(|error| Error::new(error.to_string(), None, None, None))?;
-            runtime
-                .block_on(client().agent_run_async(request, handlers, None))
-                .and_then(host::to_json)
+            host::run_agent_async(request, handlers)
         }
     });
     host::envelope(outcome)
@@ -664,7 +659,7 @@ fn invalid_text() -> Value {
 pub fn required_member_missing() -> Value {
     let out = call(
         "tool.from_descriptors",
-        json!({"descriptors": [{"description": "d", "parameters": {}}]}),
+        json!({"descriptors": [{"description": "d", "schema": {}}]}),
     );
     json!({"code": out["code"], "message": out["error"]})
 }
@@ -674,8 +669,8 @@ pub fn required_member_missing() -> Value {
 pub fn host_primitive_without_descriptor() -> Value {
     let handlers = AgentHandlers {
         tools: vec![HostTool {
-            descriptor: None,
-            handler: Some(tool_handler(|_name, _args| Ok(json!("unused")))),
+            descriptor: Value::Null,
+            handler: tool_handler(|_name, _args| Ok(json!("unused"))),
         }],
         model: Some(host::model_handler(|_request| {
             Ok(json!({"content": "done"}))
@@ -697,8 +692,8 @@ pub fn json_schema_members() -> Value {
     let schema: Value = serde_json::from_str(NESTED_SCHEMA).expect("the nested schema is JSON");
     let out = call(
         "tool.from_descriptors",
-        json!({"descriptors": [{"name": "t", "description": "d", "parameters": schema, "output_schema": schema}]}),
+        json!({"descriptors": [{"name": "t", "description": "d", "schema": schema, "output_schema": schema}]}),
     );
     let tool = &out["data"]["tools"][0];
-    json!({"parameters": tool["parameters"], "output_schema": tool["output_schema"]})
+    json!({"parameters": tool["schema"], "output_schema": tool["output_schema"]})
 }

@@ -60,10 +60,16 @@ def test_removed_imports_fail() -> None:
 
 
 def test_current_symbols_pass() -> None:
-    assert check("go", 'client, err := ish.NewIshClient(ish.ClientOptions{})\n_ = client\n_ = err') == []
-    assert check("csharp", "using var client = IshClient.Open(new ClientOptions());") == []
-    assert check("python", 'from ish import AgentRunRequest, ClientOptions, IshClient\nclient = IshClient.open(ClientOptions())\nclient.close()\n') == []
-    assert check("typescript", 'import { IshClient } from "ish-harness";\nconst client = IshClient.open({});\nclient.close();\n') == []
+    # 0.2.0 has no client: an agent is a value built from its members, and `run` is a method of it.
+    assert check("go", 'agent := ish.Agent{Model: "openai:gpt-4o"}\nresult, err := agent.Run("hi")\n_ = result\n_ = err') == []
+    assert check("csharp", 'var agent = new Agent { Model = "openai:gpt-4o" };\nvar result = agent.Run("hi");') == []
+    assert check("python", 'from ish import Agent\nagent = Agent(model="openai:gpt-4o")\nagent.run("hi")\n') == []
+    assert check("typescript", 'import { Agent } from "ish-harness";\nconst agent = new Agent({ model: "openai:gpt-4o" });\nagent.run("hi");\n') == []
+
+
+def test_the_removed_client_fails() -> None:
+    assert "unknown symbol `IshClient`" in check("csharp", "using var client = IshClient.Open(new ClientOptions());")
+    assert "unknown symbol `ClientOptions`" in check("python", "from ish import ClientOptions\n") or any("ClientOptions" in p for p in check("python", "from ish import ClientOptions\n"))
 
 
 def test_strings_comments_and_declarations_are_ignored() -> None:
@@ -93,12 +99,14 @@ def test_a_removed_name_in_prose_fails(tmp_path: Path) -> None:
 
 def test_a_name_in_another_languages_table_cell_fails(tmp_path: Path) -> None:
     table = "| Concern | Python | Go | Rust |\n| --- | --- | --- | --- |\n| Errors | `IshError` | `Error` | `{rust}` |\n"
-    assert any("`IshError` is not in the API lock of rust" in p for p in prose(tmp_path, table.format(rust="IshError")))
+    # `IshError` is in the lock of every SDK now; a Go-only package function in the Rust cell is the other language's name
+    assert any("`NewCancellation` is not in the API lock of rust" in p for p in prose(tmp_path, table.format(rust="NewCancellation")))
+    assert prose(tmp_path, table.format(rust="IshError")) == []
     assert prose(tmp_path, table.format(rust="Error")) == []
     rows = "| Language | Constructor |\n| --- | --- |\n| Go | `{go}` |\n| Rust | `{rust}` |\n"
     assert any("CreateControlPlaneServer" in p for p in prose(tmp_path, rows.format(go="ish.CreateControlPlaneServer(client, request)", rust="ControlPlaneServer")))
-    assert any("`Workflow` is not in the API lock of rust" in p for p in prose(tmp_path, rows.format(go="ControlPlaneServer", rust="Workflow")))
-    assert prose(tmp_path, rows.format(go="ControlPlaneServer", rust="DurableWorkflow")) == []
+    assert any("`NewCancellation` is not in the API lock of rust" in p for p in prose(tmp_path, rows.format(go="ControlPlaneServer", rust="NewCancellation")))
+    assert prose(tmp_path, rows.format(go="ControlPlaneServer", rust="Workflow")) == []
 
 
 def test_shell_blocks_that_run_sdk_code_are_python_blocks() -> None:
@@ -112,3 +120,19 @@ def test_rust_and_c_fragments_are_wrapped_to_compile() -> None:
     assert gate.rust_source("fn main() {}\n") == "fn main() {}\n"
     assert "int main(void)" in gate.c_source('char *out = ish_ffi_call("x", "{}");\nish_ffi_free(out);')
     assert [language for language, _line, _code in gate.code_blocks("```rust\nfn main() {}\n```\n\n```c\nint main(void) { return 0; }\n```\n")] == ["rust", "c"]
+
+
+def test_a_go_quickstart_that_is_a_program_is_built_as_one_and_a_fragment_is_wrapped() -> None:
+    gate = load()
+    program = 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("x")\n}\n'
+    assert gate.go_is_program(program)
+    assert not gate.go_is_program('import (\n\t"fmt"\n)\n\nfmt.Println("x")\n')
+    assert not gate.go_is_program('package main\nfunc helper() {}\n')  # no func main
+    wrapped = gate.go_test_source('import (\n\t"fmt"\n)\n\nfmt.Println("x")\n')
+    assert wrapped.startswith("package tests") and "func TestReadmeQuickstartCompile" in wrapped
+    try:
+        gate.go_test_source("fmt.Println(1)\n")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a fragment without an import block must be refused")

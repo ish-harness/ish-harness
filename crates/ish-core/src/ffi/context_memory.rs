@@ -924,8 +924,13 @@ fn dispatch_operation(
                         object.insert("operation".into(), Value::String(operation.to_string()));
                         object.insert("base_payload".into(), payload);
                         if is_artifact_tool {
-                            object
-                                .insert("result_text_field".into(), Value::String("output".into()));
+                            // The listing's text is its `files` joined; the other tools answer `output`.
+                            let field = if operation == "skills.list_files" {
+                                "files"
+                            } else {
+                                "output"
+                            };
+                            object.insert("result_text_field".into(), Value::String(field.into()));
                         }
                     }
                 }
@@ -1667,7 +1672,7 @@ fn dispatch_operation(
                     .and_then(Value::as_str)
                     .unwrap_or("references");
                 let files = list_skill_subdir_files(directory, subdir);
-                Ok(json!({"files": files,"output":files.join(", ")}))
+                Ok(json!({"files": files}))
             }
             "skills.read_reference" => {
                 let directory = args.get("skill_dir").and_then(Value::as_str).unwrap_or("");
@@ -1998,6 +2003,29 @@ mod tests {
             )["value"],
             "plain text"
         );
+    }
+
+    /// Rust resolves nothing about the Persistence a creator is given: the answer to `context.create` / `memory.create` carries no
+    /// persistence member, with or without one, so a host keeps the Persistence object it passed and reads nothing back for it.
+    #[test]
+    fn a_creator_given_a_persistence_answers_no_persistence_member() {
+        let registry = UniversalHandleRegistry::default();
+        registry.persistence.insert(
+            "test-wal".into(),
+            SqliteWalLogger::in_memory().expect("SQLite memory logger"),
+        );
+        let given = json!({"persistence_handle":"test-wal","namespace":"tenant-a"});
+        for op in ["context.create", "memory.create"] {
+            for request in [given.clone(), json!({})] {
+                let answer = dispatch_ok(op, request, &registry);
+                assert!(answer.get("handle").is_some(), "{op}: {answer}");
+                assert!(
+                    answer.get("persistence_handle").is_none()
+                        && answer.get("persistence").is_none(),
+                    "{op} answers no persistence member: {answer}"
+                );
+            }
+        }
     }
 
     #[test]

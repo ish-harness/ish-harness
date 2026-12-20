@@ -47,6 +47,8 @@ def check(root: Path = ROOT) -> list[str]:
     conf = root / "sdks/conformance"
     problems: list[str] = []
     cases = json.loads((conf / "cases.json").read_text(encoding="utf-8"))["cases"]
+    if not cases:
+        problems.append("cases.json contains no cases")
     ids = [c["id"] for c in cases]
     if len(ids) != len(set(ids)):
         problems.append("cases.json has duplicate case ids")
@@ -82,6 +84,8 @@ def check(root: Path = ROOT) -> list[str]:
             problems.append(f"operation_exposure exceptions.{sdk} lists '{op}'")
     internal = set(exposure.get("rust_internal", {}))
     matrix = json.loads((conf / "operation-conformance.json").read_text(encoding="utf-8"))["operations"]
+    if not matrix:
+        problems.append("operation-conformance.json contains no operations")
     for op, sdks in sorted(matrix.items()):
         if op not in internal and set(sdks) != set(HOSTS):
             problems.append(f"operation '{op}' is reached only by {sorted(sdks) or 'no SDK'} in conformance (needs all six)")

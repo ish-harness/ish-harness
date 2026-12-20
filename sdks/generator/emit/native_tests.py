@@ -35,7 +35,7 @@ def _js(value) -> str:
 
 
 def python(description: dict) -> str:
-    cases = ",\n".join(f"    ({n!r}, {e!r}, {c!r}, {o!r})" for n, e, c, o in lib.CASES)
+    cases = ",\n".join(f"    ({n!r}, {c!r}, {o!r})" for n, c, o in lib.CASES)
     bundled = ",\n".join(f"    ({s!r}, {m!r}, {p!r})" for s, m, p in lib.BUNDLED_CASES)
     return f'''# {BANNER}
 """The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py)."""
@@ -44,7 +44,7 @@ import os
 
 import pytest
 
-from ish import _kernel
+from ish import _kernel, _loader
 from ish.errors import IshError
 
 MESSAGE = {_message(description)!r}
@@ -70,20 +70,24 @@ def fill(text, paths):
     return None if text is None else text.format(**paths)
 
 
-@pytest.mark.parametrize(("name", "explicit", "configured", "outcome"), CASES, ids=[case[0] for case in CASES])
-def test_the_lookup_outcome_is_the_same_in_every_sdk(name, explicit, configured, outcome, paths):
-    explicit, configured, outcome = fill(explicit, paths), fill(configured, paths), fill(outcome, paths)
+@pytest.mark.parametrize(("name", "configured", "outcome"), CASES, ids=[case[0] for case in CASES])
+def test_the_lookup_outcome_is_the_same_in_every_sdk(name, configured, outcome, paths):
+    configured, outcome = fill(configured, paths), str(fill(outcome, paths))
     kind, _, text = outcome.partition(":")
     if kind == "not_found":
         with pytest.raises(IshError) as refused:
-            _kernel.locate(explicit, configured)
+            _kernel.locate(configured)
         assert refused.value.code == "library_not_found"
-        assert refused.value.details == {{"path": text}}
+        assert refused.value.details.path == text
         assert refused.value.message == MESSAGE.replace("{{path}}", text)
+    elif kind == "nul_byte":
+        with pytest.raises(IshError) as refused:
+            _kernel.locate(configured)
+        assert refused.value.code == "nul_byte"
     elif kind == "path":
-        assert _kernel.locate(explicit, configured) == text
+        assert _kernel.locate(configured) == text
     else:
-        assert os.path.basename(_kernel.locate(explicit, configured)) in FILES
+        assert os.path.basename(_kernel.locate(configured)) in FILES
 
 
 @pytest.mark.parametrize(("system", "machine", "path"), BUNDLED)
@@ -91,33 +95,24 @@ def test_the_bundled_copy_path_comes_from_the_one_platform_table(system, machine
     assert _kernel.bundled_relative(system, machine) == path
 
 
-def test_a_nul_byte_in_a_path_is_the_catalogue_nul_byte():
-    for explicit, configured in (("a\\0b", None), (None, "a\\0b")):
-        with pytest.raises(IshError) as refused:
-            _kernel.locate(explicit, configured)
-        assert refused.value.code == "nul_byte"
-
-
 def test_a_library_that_fails_the_abi_check_is_unloaded_and_one_that_passes_is_not(monkeypatch):
-    path = _kernel.locate(None, os.environ.get(_kernel.ENV))
+    path = _kernel.locate(os.environ.get(_kernel.ENV))
     unloaded = []
-    monkeypatch.setattr(_kernel, "_unload", unloaded.append)
+    monkeypatch.setattr(_loader, "_unload", unloaded.append)
 
     def refuse(opened):
-        raise IshError("the ABI check refused the library")
+        raise IshError("the ABI check refused the library", None, {{}})
 
-    monkeypatch.setattr(_kernel, "_check_abi", refuse)
     with pytest.raises(IshError):
-        _kernel._open(path)
+        _loader._open(path, refuse)
     assert len(unloaded) == 1
-    monkeypatch.setattr(_kernel, "_check_abi", lambda opened: None)
-    opened = _kernel._open(path)
+    opened = _loader._open(path, lambda opened: None)
     assert opened is not None and len(unloaded) == 1
 '''
 
 
 def typescript(description: dict) -> str:
-    cases = ",\n".join(f"  [{_js(n)}, {_js(e)}, {_js(c)}, {_js(o)}]" for n, e, c, o in lib.CASES)
+    cases = ",\n".join(f"  [{_js(n)}, {_js(c)}, {_js(o)}]" for n, c, o in lib.CASES)
     bundled = ",\n".join(f"  [{_js(s)}, {_js(m)}, {_js(p)}]" for s, m, p in lib.BUNDLED_CASES)
     return f'''// {BANNER}
 // The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py).
@@ -144,23 +139,25 @@ writeFileSync(join(root, "libish_core.test"), "not a library");
 const paths = {{ file: join(root, "libish_core.test"), directory: join(root, "directory"), missing: join(root, "missing", "libish_core.test") }};
 const fill = (text) => (text === null ? undefined : text.replace(/\\{{(file|directory|missing)\\}}/g, (_, key) => paths[key]));
 
-for (const [name, explicit, configured, outcome] of CASES) {{
+for (const [name, configured, outcome] of CASES) {{
   test(`the lookup outcome is the same in every SDK: ${{name}}`, () => {{
     const [kind, ...rest] = fill(outcome).split(":");
     const text = rest.join(":");
     if (kind === "not_found") {{
       assert.throws(
-        () => locateLibrary(fill(explicit), fill(configured)),
+        () => locateLibrary(fill(configured)),
         (error) =>
           error instanceof IshError &&
           error.code === "library_not_found" &&
           JSON.stringify(error.details) === JSON.stringify({{ path: text }}) &&
           error.message === MESSAGE.replace("{{path}}", text),
       );
+    }} else if (kind === "nul_byte") {{
+      assert.throws(() => locateLibrary(fill(configured)), (error) => error instanceof IshError && error.code === "nul_byte");
     }} else if (kind === "path") {{
-      assert.equal(locateLibrary(fill(explicit), fill(configured)), text);
+      assert.equal(locateLibrary(fill(configured)), text);
     }} else {{
-      assert.ok(FILES.includes(basename(locateLibrary(fill(explicit), fill(configured)))));
+      assert.ok(FILES.includes(basename(locateLibrary(fill(configured)))));
     }}
   }});
 }}
@@ -174,19 +171,22 @@ for (const [system, machine, path] of BUNDLED) {{
 
 
 def go(description: dict) -> str:
-    cases = "\n".join(f"\t\t{{{json.dumps(n)}, {json.dumps(e or '')}, {json.dumps(c or '')}, {json.dumps(o)}}}," for n, e, c, o in lib.CASES)
+    cases = "\n".join(f"\t\t{{{json.dumps(n)}, {json.dumps(c or '')}, {json.dumps(o)}}}," for n, c, o in lib.CASES)
     bundled = "\n".join(f"\t\t{{{json.dumps(s)}, {json.dumps(m)}, {json.dumps(p or '')}}}," for s, m, p in lib.BUNDLED_CASES)
     return f'''// {BANNER}
 
-package ish
+package ish_test
 
 import (
+	"errors"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 )
 
 // The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py); blank is none, as
@@ -198,53 +198,44 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 	_, file, _, _ := runtime.Caller(0)
 	directory := t.TempDir()
 	fill := strings.NewReplacer("{{file}}", file, "{{directory}}", directory, "{{missing}}", directory+"/missing/libish_core.test").Replace
-	codeOf := func(code any) string {{
-		if pointer, ok := code.(*string); ok && pointer != nil {{
-			return *pointer
+	codeOf := func(code *string) string {{
+		if code == nil {{
+			return ""
 		}}
-		text, _ := code.(string)
-		return text
+		return *code
 	}}
-	cases := []struct{{ name, explicit, configured, outcome string }}{{
+	cases := []struct{{ name, configured, outcome string }}{{
 {cases}
 	}}
 	for _, c := range cases {{
 		t.Run(c.name, func(t *testing.T) {{
-			explicit, configured := fill(c.explicit), fill(c.configured)
+			configured := fill(c.configured)
 			kind, text, _ := strings.Cut(fill(c.outcome), ":")
-			path, failure := native.Locate(explicit, configured)
+			path, failure := native.Locate(configured)
 			switch kind {{
 			case "not_found":
 				if failure == nil {{
-					t.Fatalf("Locate(%q, %q) = %q, want library_not_found", explicit, configured, path)
+					t.Fatalf("Locate(%q) = %q, want library_not_found", configured, path)
 				}}
-				refused, ok := loaderHostError(failure).(*NativeLibraryError)
-				if !ok || codeOf(refused.Code()) != "library_not_found" || refused.Message() != strings.ReplaceAll(message, "{{path}}", text) || len(refused.Details()) != 1 || refused.Details()["path"] != text {{
-					t.Fatalf("Locate(%q, %q) refused with %v", explicit, configured, refused)
+				refused, ok := core.LoaderHostError(failure).(*isherrors.NativeLibraryError)
+				var root *isherrors.Error
+				if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || refused.Message() != strings.ReplaceAll(message, "{{path}}", text) || len(root.Details) != 1 || root.Details["path"] != text {{
+					t.Fatalf("Locate(%q) refused with %v", configured, refused)
+				}}
+			case "nul_byte":
+				if failure == nil || failure.Code != "nul_byte" {{
+					t.Fatalf("Locate(%q) = %q, %v, want nul_byte", configured, path, failure)
 				}}
 			case "path":
 				if failure != nil || path != text {{
-					t.Fatalf("Locate(%q, %q) = %q, %v, want %q", explicit, configured, path, failure, text)
+					t.Fatalf("Locate(%q) = %q, %v, want %q", configured, path, failure, text)
 				}}
 			default:
 				if failure != nil || !slices.ContainsFunc(files, func(name string) bool {{ return strings.HasSuffix(path, name) }}) {{
-					t.Fatalf("Locate(%q, %q) = %q, %v, want a platform file name", explicit, configured, path, failure)
+					t.Fatalf("Locate(%q) = %q, %v, want a platform file name", configured, path, failure)
 				}}
 			}}
 		}})
-	}}
-}}
-
-// A NUL byte in an explicit path is the catalogue's nul_byte (invalid_argument), never an operating-system error.
-func TestANulByteInAPathIsNulByte(t *testing.T) {{
-	for _, explicit := range []string{{"a\\x00b", "  \\x00"}} {{
-		_, failure := native.Locate(explicit, "")
-		if failure == nil || failure.Code != "nul_byte" {{
-			t.Fatalf("Locate(%q) = %v, want nul_byte", explicit, failure)
-		}}
-	}}
-	if _, failure := native.Locate("", "a\\x00b"); failure == nil || failure.Code != "nul_byte" {{
-		t.Fatalf("Locate with a NUL in the configured path = %v, want nul_byte", failure)
 	}}
 }}
 
@@ -322,40 +313,6 @@ func TestADamagedExtractionIsReplacedAndOtherContentGetsOtherFiles(t *testing.T)
 '''
 
 
-def rust() -> str:
-    return f'''// {BANNER}
-//! The Rust SDK links the core in process and has no library to load: a `native_library` that is given is refused with Rust's own
-//! invalid_argument (host.options.validate, kind linked_client); a blank one is none (Rust decides), whatever the SDK holds.
-
-use ish_harness::*;
-
-#[test]
-fn a_native_library_path_is_refused() {{
-    for path in ["/opt/ish/libish_core.so", "libish_core.dylib", "x\\0y"] {{
-        let options = ClientOptions {{ native_library: Some(path.to_string()) }};
-        let error = IshClient::open(options).err().expect("a given native_library is refused");
-        assert_eq!(error.code(), Some("invalid_argument"), "{{path:?}}");
-        assert!(error.message().contains("unknown option 'native_library'"), "{{}}", error.message());
-        assert!(error.message().contains("links the core in-process"), "{{}}", error.message());
-    }}
-}}
-
-#[test]
-fn a_blank_native_library_is_none() {{
-    for path in ["", "   ", "\\t\\n"] {{
-        let client = IshClient::open(ClientOptions {{ native_library: Some(path.to_string()) }}).unwrap_or_else(|error| panic!("{{path:?}}: {{error}}"));
-        client.close().unwrap();
-    }}
-}}
-
-#[test]
-fn no_native_library_opens() {{
-    let client = IshClient::open(ClientOptions {{ native_library: None }}).unwrap();
-    client.close().unwrap();
-}}
-'''
-
-
 def _go_list(items: list[str]) -> str:
     return "[]string{" + ", ".join(json.dumps(i) for i in items) + "}"
 
@@ -387,17 +344,16 @@ public static class GeneratedLibraryLookupTests
     private static string? Fill(string? text, (string File, string Directory, string Missing) paths) =>
         text?.Replace("{{file}}", paths.File).Replace("{{directory}}", paths.Directory).Replace("{{missing}}", paths.Missing);
 
-    private static void Case(string? explicitPath, string? configured, string outcome)
+    private static void Case(string? configured, string outcome)
     {{
         var paths = Paths();
         var (kind, text) = Fill(outcome, paths)!.Split(':', 2) is {{ Length: 2 }} parts ? (parts[0], parts[1]) : (Fill(outcome, paths)!, "");
-        explicitPath = Fill(explicitPath, paths);
         configured = Fill(configured, paths);
         if (kind == "not_found")
         {{
             try
             {{
-                Library.Locate(explicitPath, configured);
+                Library.Locate(configured);
             }}
             catch (IshException refused)
             {{
@@ -408,12 +364,25 @@ public static class GeneratedLibraryLookupTests
             }}
             Check.That(false, "Locate answered; want library_not_found for " + text);
         }}
-        else if (kind == "path") Check.That(Library.Locate(explicitPath, configured) == text, "Locate answered another path than " + text);
-        else Check.That(Files.Contains(Path.GetFileName(Library.Locate(explicitPath, configured))), "Locate answered no platform file name");
+        else if (kind == "nul_byte")
+        {{
+            try
+            {{
+                Library.Locate(configured);
+            }}
+            catch (IshException refused)
+            {{
+                Check.That(refused.Code == "nul_byte", "code " + refused.Code);
+                return;
+            }}
+            Check.That(false, "Locate answered; want nul_byte");
+        }}
+        else if (kind == "path") Check.That(Library.Locate(configured) == text, "Locate answered another path than " + text);
+        else Check.That(Files.Contains(Path.GetFileName(Library.Locate(configured))), "Locate answered no platform file name");
     }}
 ''']
-    for n, e, c, o in lib.CASES:
-        out.append(f"\n    [Test]\n    public static void {_pascal(n)}() => Case({_cs(e)}, {_cs(c)}, {json.dumps(o)});\n")
+    for n, c, o in lib.CASES:
+        out.append(f"\n    [Test]\n    public static void {_pascal(n)}() => Case({_cs(c)}, {json.dumps(o)});\n")
     for index, (s, m, p) in enumerate(lib.BUNDLED_CASES):
         out.append(f"\n    [Test]\n    public static void BundledCopyPath{index}_{_pascal(s)}_{_pascal(m or 'empty')}() =>\n"
                    f"        Check.That(Library.BundledRelative({json.dumps(s)}, {json.dumps(m)}) == {_cs(p)}, \"bundled path of {s} {m}\");\n")
@@ -425,54 +394,3 @@ def _cs(value) -> str:
     return "null" if value is None else json.dumps(value)
 
 
-def java(description: dict) -> str:
-    out = [f'''// {BANNER}
-package io.github.ishharness;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Optional;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-/** The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py). */
-class GeneratedLibraryLookupTest {{
-  private static final String MESSAGE = {json.dumps(_message(description))};
-  private static final List<String> FILES = List.of({", ".join(json.dumps(f) for f in sorted(lib.FILES.values()))});
-
-  private static String fill(String text, Path root) {{
-    return text == null ? null : text.replace("{{file}}", root.resolve("libish_core.test").toString()).replace("{{directory}}", root.resolve("directory").toString()).replace("{{missing}}", root.resolve("missing").resolve("libish_core.test").toString());
-  }}
-
-  private static void check(Path root, String explicit, String configured, String outcome) throws IOException {{
-    Files.writeString(root.resolve("libish_core.test"), "not a library");
-    Files.createDirectories(root.resolve("directory"));
-    String[] parts = fill(outcome, root).split(":", 2);
-    String kind = parts[0];
-    String text = parts.length > 1 ? parts[1] : "";
-    if (kind.equals("not_found")) {{
-      IshException refused = assertThrows(IshException.class, () -> Kernel.locate(fill(explicit, root), fill(configured, root)));
-      assertEquals(Optional.of("library_not_found"), refused.code);
-      assertEquals(1, refused.details.size());
-      assertEquals(text, refused.details.get("path").asText());
-      assertEquals(MESSAGE.replace("{{path}}", text), refused.getMessage());
-    }} else if (kind.equals("path")) {{
-      assertEquals(text, Kernel.locate(fill(explicit, root), fill(configured, root)));
-    }} else {{
-      assertTrue(FILES.contains(Path.of(Kernel.locate(fill(explicit, root), fill(configured, root))).getFileName().toString()));
-    }}
-  }}
-''']
-    for n, e, c, o in lib.CASES:
-        out.append(f"\n  @Test\n  void {_camel(n)}(@TempDir Path root) throws IOException {{\n    check(root, {_cs(e)}, {_cs(c)}, {json.dumps(o)});\n  }}\n")
-    for index, (s, m, p) in enumerate(lib.BUNDLED_CASES):
-        want = f"Optional.of({json.dumps(p)})" if p else "Optional.empty()"
-        out.append(f"\n  @Test\n  void bundledCopyPath{index}() {{\n    assertEquals({want}, Kernel.bundledRelative({json.dumps(s)}, {json.dumps(m)}));\n  }}\n")
-    out.append("}\n")
-    return "".join(out)

@@ -101,6 +101,48 @@ class OperationReachTests(unittest.TestCase):
         untyped = {("c", "java"): [("abi.validate", '{"operation":"x","payload":{"a":null}}')]}
         self.assertEqual(ox.null_member_errors(untyped), [])
 
+    def test_a_null_any_json_member_is_data_but_a_null_typed_member_still_fails(self):
+        # abi.validate's `payload` is any JSON: validating the JSON value null is a request, not an SDK sending an unset member as null.
+        self.assertEqual(ox.null_member_errors({("c", "go"): [("abi.validate", '{"operation":"x","payload":null}')]}), [])
+        # a typed member of the same request (`operation` is text) stays refused when null.
+        self.assertTrue(any("/operation" in e for e in ox.null_member_errors({("c", "go"): [("abi.validate", '{"operation":null,"payload":null}')]})))
+
+    def test_spellings_of_one_request_compare_equal_but_a_real_difference_fails(self):
+        # a plain member (the schema's zero stands for absent) holding its zero value is absent: Rust's typed value cannot tell them apart
+        same = {("c", "go"): [("context.document.read", '{"handle":"h","key":"k","full":false}')],
+                ("c", "rust"): [("context.document.read", '{"handle":"h","key":"k"}')]}
+        self.assertEqual(ox.differential_errors(same), [])
+        # ... a non-zero value of that member, or a member the other SDK lacks, still differs
+        other = {("c", "go"): [("context.document.read", '{"handle":"h","key":"k","full":true}')],
+                 ("c", "rust"): [("context.document.read", '{"handle":"h","key":"k"}')]}
+        self.assertTrue(ox.differential_errors(other))
+        extra_member = {("c", "go"): [("context.document.read", '{"handle":"h","key":"k","start_line":3}')],
+                        ("c", "rust"): [("context.document.read", '{"handle":"h","key":"k"}')]}
+        self.assertTrue(ox.differential_errors(extra_member))
+        # the members of `extra` stand beside the object's own members
+        extra_same = {("c", "go"): [("context.document.read", '{"handle":"h","key":"k","zzz":3}')],
+                      ("c", "rust"): [("context.document.read", '{"handle":"h","key":"k","extra":{"zzz":3}}')]}
+        self.assertEqual(ox.differential_errors(extra_same), [])
+        # a key of `extra` that is a declared member (supplied or not) is refused by Rust, never folded
+        collides = {("c", "go"): [("context.document.read", '{"handle":"h","key":"k","start_line":3}')],
+                    ("c", "rust"): [("context.document.read", '{"handle":"h","key":"k","extra":{"start_line":3}}')]}
+        self.assertTrue(ox.differential_errors(collides))
+        # an optional member (zero is a value) is not dropped: `limit: 0` differs from an absent limit
+        optional = {("c", "go"): [("events.poll", '{"subscription":"s","limit":0}')],
+                    ("c", "rust"): [("events.poll", '{"subscription":"s"}')]}
+        self.assertTrue(ox.differential_errors(optional))
+
+    @unittest.skipIf(ox.native_library() is None, "layers are compared by Rust's own answer: build ish-core or set ISH_NATIVE_LIBRARY")
+    def test_layers_that_merge_to_one_request_are_one_request(self):
+        a = {("c", "go"): [("agent.request.layer", '{"layers":[{},{"name":"a","instructions":"i"},{"user_prompt":"p"}]}')]}
+        b = {("c", "rust"): [("agent.request.layer", '{"layers":[{"name":"a"},{"instructions":"i","user_prompt":"p"},{"user_prompt":"p"}]}')]}
+        self.assertEqual(ox.differential_errors({**a, **b}), [])
+        c = {("c", "rust"): [("agent.request.layer", '{"layers":[{"name":"a"},{"instructions":"other","user_prompt":"p"},{"user_prompt":"p"}]}')]}
+        self.assertTrue(ox.differential_errors({**a, **c}))
+        # a later layer replaces an earlier one's member
+        d = {("c", "rust"): [("agent.request.layer", '{"layers":[{"name":"z","instructions":"i"},{"name":"a"},{"user_prompt":"p"}]}')]}
+        self.assertEqual(ox.differential_errors({**a, **d}), [])
+
     def test_a_null_member_of_a_union_variant_fails(self):
         types = json.loads(ox.DESCRIPTION.read_text(encoding="utf-8"))["types"]
         union = {"k": "type", "name": "Condition"}

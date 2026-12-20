@@ -1,7 +1,10 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.IshException;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
@@ -21,7 +24,7 @@ public final class ConformanceRunner {
     } catch (Host.InvokeError error) {
       fail(stderr, error.message);
       return;
-    } catch (IshException error) {
+    } catch (IshError error) {
       fail(stderr, error.getMessage());
       return;
     } catch (Exception error) {

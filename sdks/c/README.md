@@ -2,7 +2,7 @@
 
 `ish-core` is the shared Rust implementation of ISH Harness. Every language SDK binds it through this C ABI: UTF-8 JSON operations plus opaque, process-local handles.
 
-The ABI is at version 4.0 and accepts 491 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
+The ABI is at version 5.0 and accepts 484 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
 
 ## How the SDKs use the ABI
 
@@ -101,11 +101,11 @@ target/release/ish_abi_smoke target/release/libish_core.so
 
 Include `include/ish.h`. The header is generated from the Rust entry points and their doc comments by `sdks/generator/targets/c_abi.py`; do not edit it by hand.
 
-- `ish_ffi_abi_version()` returns `0x00040000` for ABI 4.0.
+- `ish_ffi_abi_version()` returns `0x00050000` for ABI 5.0.
 - The high 16 bits are the ABI major; the low 16 bits are the minor.
 - `ISH_ABI_VERSION_MAJOR` and `ISH_ABI_VERSION_MINOR` in `ish.h` are the ABI the header describes.
 - Wrappers should reject an incompatible major (one other than `ISH_ABI_VERSION_MAJOR`) and a minor below `ISH_ABI_VERSION_MINOR`.
-- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`; 4.0 (package 0.1.6) removed `agent.request.plan`, which `agent.request.compose` folds in (it now takes the host facts of its `host` member), added `agent.request.layer`, completes a tool callback with the JSON of the tool's value, has Rust mint the staged-tool invocation token, returns run warnings on the run result, and makes the `tool.schema_from_signature` parameter kinds `positional`, `named` and `variadic`; it also removed `permissions.remove`, `events.durable_mailbox.close` and `mcp.transport.close` (`handle.close` closes every kind), made an error envelope's `details` always an object, and added `host.state.require` and `agent.stream.demand`; and, from the features work, changed `mcp.server.register`, `mcp.server.handle` and `mcp.server.serve_stdio` to take the `mcp.server.create` handle instead of descriptor lists, replaced the `connector_query` and `connector_scan` options of `ish_ffi_persistence_open_connector` with `connector_methods`, and added `runner.registers.*`, `mcp.server.create`, `mcp.server.configure`, `workflow.graph.*` builder operations, `workflow.condition.build` and `storage.callback.plan`).
+- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`; 4.0 (package 0.1.6) removed `agent.request.plan`, which `agent.request.compose` folds in (it now takes the host facts of its `host` member), added `agent.request.layer`, completes a tool callback with the JSON of the tool's value, has Rust mint the staged-tool invocation token, returns run warnings on the run result, and makes the `tool.schema_from_signature` parameter kinds `positional`, `named` and `variadic`; it also removed `permissions.remove`, `events.durable_mailbox.close` and `mcp.transport.close` (`handle.close` closes every kind), made an error envelope's `details` always an object, and added `host.state.require` and `agent.stream.demand`; and, from the features work, changed `mcp.server.register`, `mcp.server.handle` and `mcp.server.serve_stdio` to take the `mcp.server.create` handle instead of descriptor lists, replaced the `connector_query` and `connector_scan` options of `ish_ffi_persistence_open_connector` with `connector_methods`, and added `runner.registers.*, `mcp.server.create`, `mcp.server.configure`, `workflow.graph.*` builder operations, `workflow.condition.build` and `storage.callback.plan`); 5.0 (package 0.2.0) removed `ish_ffi_client_open`, `ish_ffi_client_close`, `ish_ffi_client_is_closed` and `ish_ffi_client_require_open` and the `client_closed` error code (every operation works without a client), the `events.durable_mailbox.open|send|pop|stats` operations (a mailbox created with a `path` is durable), the hash-only `cycle_detector.record` (`cycle_detector.record_event` is now `cycle_detector.record`), `data.blob.purge` (`data.blob.clear` deletes the files), and `permissions.explain_file_tool` (`permissions.check_file_tool` returns the decision), made the members the audit lists required on every call (a missing one is `invalid_argument`), made `ish_ffi_workflow_graph_run` and `workflow.graph.validate` take the graph handle (`graph_handle` / `handle`), derived the side-effect `idempotency_key` in Rust, and renamed `from`/`to` to `source`/`target` (graph edges), `input` to `text` (`model.decide`, `eval.case_id`) and the binary members to `data`, `module`, `stdin`, `stdout` and `stderr`.
 
 ### Calling an operation
 
@@ -270,7 +270,7 @@ See [CALLBACKS.md](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/C
 ### Schemas and validation
 
 - The machine-readable operation inventory (`sdks/c/abi/operations.json`, generated by `python3 sdks/generator/generate.py`) records the current ABI version and accepted operation names.
-- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 491 operations with a request and a response schema each.
+- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 484 operations with a request and a response schema each.
 - A new operation cannot land without its schemas: the checker fails when any manifest operation is missing from the catalog.
 - `abi.validate` asks the Rust validator to check a payload against a published request schema. Ordinary calls keep their existing defaulting behavior.
 - CI checks schema field reads and ensures the catalog uses only validator-supported keywords. Coverage is complete.
@@ -339,8 +339,8 @@ Portable `subagents` are recursive declarative child-agent definitions. Rust own
 #### Planning, guardrails and metrics
 
 - `prompt.assemble`, `plan.create`, `plan.update`, `plan.markdown`.
-- `cycle_detector.create|record|record_event|history`, `guardrail.create`, `guardrail.check`.
-- `cycle_detector.record_event` accepts the full JSON payload and retains detected cycle records. `cycle_detector.record` remains the hash-only compatibility operation.
+- `cycle_detector.create|record|history`, `guardrail.create`, `guardrail.check`.
+- `cycle_detector.record` accepts the full JSON payload, hashes it in Rust and retains detected cycle records.
 - `metrics.create|record_call|record_error|snapshot` stores interceptor counters and duration totals in Rust.
 - `metrics.observer` and `otel.exporter.observer` return the `agent.run` lifecycle observer (`kind`, `handle`, optional `events` and `entity_types`) for a metrics or OTel exporter handle; `otel.exporter.describe` returns the exporter settings Rust resolved (endpoint, headers, service name, export mode, preset).
 
@@ -396,7 +396,7 @@ Structured output is parsed and validated by Rust using the shared ABI schema su
 - `events.create|publish|publish_batch|subscribe|poll|unsubscribe`.
 - `events.mailbox.create|send|pop|stats|delivery_gaps`.
 
-`events.durable_mailbox.open|send|pop|claim|ack|stats|close` provides a persistent FIFO mailbox backed by SQLite.
+`events.mailbox.create` with a `path` opens a persistent FIFO mailbox backed by SQLite; `events.mailbox.send|pop|stats` work on it as on an in-memory mailbox, and `events.durable_mailbox.claim|ack` lease and acknowledge its messages.
 
 - Enqueue, claims and acknowledgements are committed transactionally.
 - `claim` leases a message until its bounded lease expires. A worker crash makes it available for reclamation.
@@ -669,7 +669,7 @@ The complete operation name reference is the last section of this page so that t
 
 ## Complete operation name reference
 
-This list contains all 491 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
+This list contains all 484 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
 
 ### a2a
 
@@ -851,7 +851,6 @@ This list contains all 491 operation names currently accepted by the Rust C ABI 
 - `cycle_detector.create`
 - `cycle_detector.history`
 - `cycle_detector.record`
-- `cycle_detector.record_event`
 
 ### data
 
@@ -865,7 +864,6 @@ This list contains all 491 operation names currently accepted by the Rust C ABI 
 - `data.blob.len`
 - `data.blob.metadata`
 - `data.blob.path`
-- `data.blob.purge`
 - `data.blob.store`
 - `data.object.clear`
 - `data.object.contains`
@@ -940,10 +938,6 @@ This list contains all 491 operation names currently accepted by the Rust C ABI 
 - `events.create`
 - `events.durable_mailbox.ack`
 - `events.durable_mailbox.claim`
-- `events.durable_mailbox.open`
-- `events.durable_mailbox.pop`
-- `events.durable_mailbox.send`
-- `events.durable_mailbox.stats`
 - `events.failures`
 - `events.history`
 - `events.inbox`
@@ -1080,7 +1074,6 @@ This list contains all 491 operation names currently accepted by the Rust C ABI 
 - `permissions.check_tool_call`
 - `permissions.create`
 - `permissions.describe`
-- `permissions.explain_file_tool`
 
 ### persistence
 

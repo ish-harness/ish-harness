@@ -455,7 +455,7 @@ mod tests {
         let bus: Value = serde_json::from_str(&bus).unwrap();
         let handle = bus["data"]["handle"].clone();
         let sub =
-            crate::ffi::ish_invoke_json("events.subscribe", &json!({"handle": handle}).to_string());
+            crate::ffi::ish_invoke_json("events.subscribe", &json!({"handle": handle, "pattern": crate::events::DEFAULT_EVENT_SUBSCRIPTION_PATTERN}).to_string());
         let sub: Value = serde_json::from_str(&sub).unwrap();
         let subscription = sub["data"]["subscription"].clone();
         let request = CString::new(

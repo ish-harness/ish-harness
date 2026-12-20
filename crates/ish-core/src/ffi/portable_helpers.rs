@@ -40,7 +40,6 @@ pub(super) const OPERATIONS: &[&str] = &[
     "a2a.stats",
     "data.blob.len",
     "data.blob.clear_cache",
-    "data.blob.purge",
     "persistence.info",
     "persistence.step.result",
     "persistence.span.list_all",
@@ -117,10 +116,11 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
         "agent.options.validate" => {
             let options = required(args, op, "options")?;
             super::validate_shared_agent_options(options)?;
+            super::agent_definition::prepare_agent_request(options)?;
             // The identity defaults a host keeps on its agent object come from Rust.
             let mut answer = json!({
                 "valid": true,
-                "agent_name": super::resolved_agent_name(options),
+                "name": super::resolved_agent_name(options),
                 "max_depth": super::resolved_max_depth(options),
             });
             if let Some(warning) = super::on_budget_exceeded_warning(options) {
@@ -256,11 +256,19 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                         .ok()
                         .filter(|value| !value.is_empty())
                 });
-            let provider = crate::models::config::resolve_provider(
-                optional_str(args, op, "provider")?,
-                model,
-                configured.as_deref(),
-            )?;
+            // `provider:name` names its provider; an explicit `provider` member must agree with the prefix.
+            let (prefixed, name) =
+                crate::models::config::parse_model_string(model, configured.as_deref())
+                    .map_err(super::invalid_argument)?;
+            let explicit = optional_str(args, op, "provider")?;
+            let provider = match explicit {
+                Some(explicit) if name.len() != model.len() && explicit != prefixed => {
+                    return Err(super::invalid_argument(format!(
+                        "model '{model}' names provider '{prefixed}' but provider '{explicit}' was given"
+                    )))
+                }
+                _ => crate::models::config::resolve_provider(explicit, name, configured.as_deref())?,
+            };
             Ok(json!({"provider": provider}))
         }
         "model.generate" => {
@@ -268,11 +276,18 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 None | Some(Value::Null) => None,
                 Some(value) => Some(value.as_f64().ok_or("timeout must be a number")?),
             };
-            let backend = crate::models::config::model_backend_from_config(
-                required(args, op, "model")?,
-                timeout,
-            )?;
-            let history = messages(args, op, "messages", false)?;
+            let configuration = super::agent_definition::resolve_model_members(args)?
+                .ok_or_else(|| super::invalid_argument("model.generate requires model"))?;
+            let backend =
+                crate::models::config::model_backend_from_config(&configuration, timeout)?;
+            // `prompt` is the user message that follows the earlier `messages`.
+            let mut history = match args.get("messages") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(_) => messages(args, op, "messages", false)?,
+            };
+            history.push(crate::types::ChatMessage::user(required_str(
+                args, op, "prompt",
+            )?));
             let tools = match args.get("tools") {
                 None | Some(Value::Null) => Vec::new(),
                 Some(Value::Array(tools)) => tools.clone(),
@@ -296,7 +311,7 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             Ok(json!({"demand": demand}))
         }
         "trace.context.parse_headers" => {
-            let value = required(args, op, "trace_context")?;
+            let value = required(args, op, "headers")?;
             let context = crate::interceptors::TraceContext::parse_headers(value)
                 .map_err(super::invalid_argument)?;
             Ok(json!({
@@ -327,11 +342,12 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             )?
         })),
         "guardrail.check_all" => {
-            let stage = required_str(args, op, "stage")?;
+            // The command a tool is about to run is checked at the `tool_input` stage unless a `stage` is given.
+            let stage = optional_str(args, op, "stage")?.unwrap_or("tool_input");
             if !matches!(stage, "tool_input" | "tool_output") {
                 return Err(format!("unsupported tool guardrail stage: {stage}"));
             }
-            let payload = required_str(args, op, "payload")?;
+            let payload = required_str(args, op, "command")?;
             let mut checkers = Vec::new();
             for name in array(args, op, "handles")? {
                 let name = name.as_str().ok_or("handles must be strings")?;
@@ -385,7 +401,7 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 .blob_tables
                 .get(handle(args))
                 .ok_or("Invalid blob table handle")?;
-            Ok(json!({"len": table.len(), "is_empty": table.is_empty()}))
+            Ok(json!({"len": table.len()}))
         }
         "data.blob.clear_cache" => {
             reg.blob_tables
@@ -394,19 +410,12 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 .clear_cache();
             Ok(json!({"cleared": true}))
         }
-        "data.blob.purge" => {
-            reg.blob_tables
-                .get(handle(args))
-                .ok_or("Invalid blob table handle")?
-                .purge_all();
-            Ok(json!({"purged": true}))
-        }
         "persistence.info" => {
             let logger = reg
                 .persistence
                 .get(handle(args))
                 .ok_or("Invalid persistence handle")?;
-            Ok(json!({"wal_mode": format!("{:?}", logger.wal_mode())}))
+            Ok(json!({"wal_mode": logger.wal_mode()}))
         }
         "persistence.step.result" => {
             let logger = reg
@@ -466,11 +475,11 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
     }
 }
 
-/// SHA-256 over raw bytes (`data_b64`) with an optional forced backend, answering the digest and
+/// SHA-256 over raw bytes (`data`, a `bytes` member) with an optional forced backend, answering the digest and
 /// the backend that computed it, as the native `hash_sha256` helper did.
 pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
     let data =
-        match args.get("data_b64") {
+        match args.get("data") {
             None | Some(Value::Null) => {
                 if args.get("forced_backend").is_none_or(Value::is_null) {
                     return Ok(None);
@@ -483,8 +492,8 @@ pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
             }
             Some(Value::String(encoded)) => base64::engine::general_purpose::STANDARD
                 .decode(encoded)
-                .map_err(|error| format!("data_b64 is not valid base64: {error}"))?,
-            Some(_) => return Err("data_b64 must be a base64 string".into()),
+                .map_err(|error| format!("data is not valid base64: {error}"))?,
+            Some(_) => return Err("data must be a base64 string".into()),
         };
     let forced = optional_str(args, "crypto.sha256", "forced_backend")?;
     let (digest, info) = crate::crypto::hash_sha256_with_backend(&data, forced);

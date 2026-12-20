@@ -190,7 +190,8 @@ fn prepare(args: &Value) -> Result<Value, String> {
         }
         _ => json!({}),
     };
-    request.insert("model".into(), model.unwrap_or(host_options));
+    request.remove("model");
+    request.insert("model_config".into(), model.unwrap_or(host_options));
     if let Some(max_turns) = args.get("max_turns").filter(|value| !value.is_null()) {
         if max_turns.as_u64().is_none() {
             return Err(super::invalid_argument(format!(
@@ -268,7 +269,7 @@ fn prepare(args: &Value) -> Result<Value, String> {
         .collect();
     tools.reverse();
     request.insert("tools".into(), Value::Array(tools));
-    request.retain(|key, value| !value.is_null() || key == "system_prompt");
+    request.retain(|key, value| !value.is_null() || key == "instructions");
     // The warnings always come back (an empty array when there are none): the host passes them on in its run
     // request as `host_warnings` and Rust returns them as `warnings` on the run result.
     Ok(
@@ -344,14 +345,14 @@ mod tests {
     #[test]
     fn config_text_with_a_wrong_typed_field_configures_nothing_and_warns() {
         let prepared = prepare(&json!({
-            "config_text": r#"{"max_turns": "x", "temperature": 0.1, "agent_name": 3}"#
+            "config_text": r#"{"max_turns": "x", "temperature": 0.1, "name": 3}"#
         }))
         .unwrap();
         assert_eq!(prepared["request"]["temperature"], Value::Null);
         assert_eq!(prepared["request"]["max_turns"], Value::Null);
         assert_eq!(
             prepared["warnings"],
-            json!(["config_text was ignored: agent_name, max_turns have the wrong JSON type"])
+            json!(["config_text was ignored: max_turns, name have the wrong JSON type"])
         );
         let ok =
             prepare(&json!({"config_text": r#"{"max_turns": 3, "temperature": 0.1}"#})).unwrap();
@@ -433,7 +434,7 @@ mod tests {
         let r = call(
             "agent.host_runner.prepare",
             json!({
-                "config": {"system_prompt": null, "tools": [{"name": "base"}], "drop": null},
+                "config": {"instructions": null, "tools": [{"name": "base"}], "drop": null},
                 "model_config": {"provider": "custom"},
                 "host_model_provider": true, "host_model_options": {"temperature": 0},
                 "max_turns": 3, "artifact_barrier": true, "max_artifact_retries": 2,
@@ -448,7 +449,7 @@ mod tests {
         assert_eq!(
             r["request"],
             json!({
-                "system_prompt": null, "model": {"temperature": 0}, "max_turns": 3, "artifact_barrier": true,
+                "instructions": null, "model_config": {"temperature": 0}, "max_turns": 3, "artifact_barrier": true,
                 "expected_artifacts": [], "max_artifact_retries": 2, "secret_masker_handle": "m1",
                 "speculative_draft_model": {"host": true},
                 "tools": [{"name": "base"}, {"name": "lookup", "description": "", "requires_approval": false}],
@@ -461,7 +462,7 @@ mod tests {
         .unwrap();
         assert_eq!(rust["host_model"], false);
         assert_eq!(
-            rust["request"]["model"],
+            rust["request"]["model_config"],
             json!({"provider": "anthropic", "timeout": 2})
         );
         assert_eq!(rust["request"]["artifact_barrier"], false);

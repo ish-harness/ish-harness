@@ -14,7 +14,7 @@ Findings are grouped by rule (the decided API shape, numbered as in the 0.1.6 pl
   signature       a member whose parameters or result differ between SDKs (name, type category, optional, arity, result)
   overload        a member declared more than once (overloads, aliases and shims are not allowed)
   async-form      a call without its blocking or its async form, or a name/result that disagrees about being async
-  request-shape   (1) a call that does not take ONE typed request object and return ONE typed response
+  request-shape   (1) a described method that does not take its required members positionally in required_order, then one options value
   implicit-client (3) a process-global/implicit client, an optional `client`, a module function that wraps an operation
   enum-shape      (4) an enum that is not an open string-backed value type, or whose values differ
   stream-api      (5) a stream without sync iteration, async iteration, result() and close(), or with an extra member
@@ -48,24 +48,25 @@ ERROR_BASE_MEMBERS = {"message", "cause"}
 # The language's own iteration / disposal protocol members: each is one member of the protocol (`__enter__` and `__aenter__` are two
 # protocols), never a blocking/async pair of one call.
 PROTOCOL_KEYS = {"iter", "aiter", "enter", "aenter", "exit", "aexit"}
-OPEN_STRING_SHAPE = "open-string"
-# The members runtime.json itself prescribes (the client's open/close/is_closed/abi_version, the stream's next/request/result/close)
-# have their own decided shape, so the request/response rule does not apply to them and the stream may carry next and request.
+OPEN_STRING_SHAPE = "string-enum"  # 0.2.0: an enum takes its strings in every language (design rule 18): Python `Literal`, TypeScript string union, Go string type with
+# untyped constants, C#/Java/Rust a string-backed value type with the constants; a closed language enum (Python `Enum`, C# `enum`, Rust variants) is the other shape
+# The members runtime.json itself prescribes (the stream's next/demand/result/close) have their own decided shape, so the request/response
+# rule does not apply to them. 0.2.0 has no client: CLIENT names the removed 0.1.x type (`IshClient`) so that a public type of that name,
+# or a `client` parameter, a process-global client or a module function wrapping an operation, is still found (check_implicit_client).
 RUNTIME = json.loads((ROOT / "sdks/generator/describe/runtime.json").read_text(encoding="utf-8"))
-CLIENT = key(RUNTIME["client"]["type"])  # the client class, named once in runtime.json, is the same in every SDK
+CLIENT = key("IshClient")
 STREAM_MEMBERS = {m["name"] for m in RUNTIME["streams"]["methods"]}
 # The operations whose Rust response is not an object (the description gives them no response type): the SDK returns the raw JSON value
-# in every language (a wrapper type would be an SDK-only type). Client methods and the facade methods that run such an operation.
+# in every language (a wrapper type would be an SDK-only type). The class methods that run such an operation.
 DESCRIPTION = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
-RAW_RESPONSE = {(CLIENT, key(m["name"])) for m in DESCRIPTION["client_methods"] if m["response"] is None} | {
-    (key(cls), key(m["name"])) for cls, f in DESCRIPTION["facades"].items()
-    for m in (*f["methods"], *f["callback_methods"], *f["dynamic_handler_methods"]) if m["response"] is None}
-CLIENT_MEMBERS = {key(m) for m in RUNTIME["client"]["methods"]}
+PUBLIC_CLASSES = {name: c for name, c in DESCRIPTION["classes"].items() if not c.get("internal")}
+RAW_RESPONSE = {(key(cls), key(m["name"])) for cls, c in PUBLIC_CLASSES.items() for m in c["methods"] if m["response"] is None}
+CLIENT_MEMBERS: set[str] = set()
 OPTIONAL_EVERYWHERE_TYPES = (
     {key(name) for name, t in DESCRIPTION["types"].items() if t.get("kind") == "struct"}
-    | {key(name + "Options") for name in DESCRIPTION["facades"]}
+    | {key(name + "Options") for name in PUBLIC_CLASSES}
     | {key(cls + "Details") for cls, spec in DESCRIPTION["errors"]["classes"].items() if spec.get("details")}
-    | {key(RUNTIME["client"]["options_type"]), key(RUNTIME["agent_handlers"]["type"])}
+    | {key("Agent")}  # the agent is a value built from its members: its callbacks and lists start empty, so each may be left out
 )
 
 
@@ -91,11 +92,27 @@ def eq_cat(a: str, b: str) -> bool:
     return bool(ma and mb and ma.group(1) == mb.group(1) and eq_cat(ma.group(2), mb.group(2)))
 
 
+HOST_PARAMS = {"options", "overrides", "cancellation"}
+
+
+def required_params(sig: sm.Sig) -> list:
+    """The leading required parameters: the trailing optional ones (C# spreads the option members as optional parameters) and the host
+    parameters are the options form that `check_request_shape` compares against api.json."""
+    params = [p for p in sig.params if p[0] not in HOST_PARAMS]
+    while params and params[-1][2]:
+        params.pop()
+    return params
+
+
 def eq_sig(a: sm.Sig, b: sm.Sig) -> str | None:
     """None when two canonical signatures agree, otherwise the first difference."""
-    if len(a.params) != len(b.params):
-        return f"arity {len(a.params)} vs {len(b.params)}"
-    for i, (pa, pb) in enumerate(zip(a.params, b.params)):
+    # The options value and the host `cancellation` are spelled per language by the host-ergonomics table (a trailing options value in
+    # Python/TypeScript/Java, spread optional parameters in C#, a builder or `With` form in Go and Rust): `check_request_shape` compares
+    # them against api.json, so the required members are what is compared here.
+    pa_all, pb_all = (required_params(x) for x in (a, b))
+    if len(pa_all) != len(pb_all):
+        return f"arity {len(pa_all)} vs {len(pb_all)}"
+    for i, (pa, pb) in enumerate(zip(pa_all, pb_all)):
         if pa[0] != pb[0]:
             return f"parameter {i + 1} name {pa[0]!r} vs {pb[0]!r}"
         if not eq_cat(pa[1], pb[1]):
@@ -135,12 +152,20 @@ def holder_move(models: dict) -> None:
             models[sdk].module.members.update(t.members)
 
 
+def is_tool_kind(models: dict, sdk: str, tkey: str) -> bool:
+    """`AsyncTool` / `AsyncSubagent` are `ish.Tool{..., IsAsync: true}` in Go (host-ergonomics table, "Tool kinds"): the type of an asynchronous kind
+    is not declared where the SDK's base type holds the `is_async` flag. The kind is the class api.json says extends the base."""
+    base = next((key(c["extends"]) for n, c in DESCRIPTION["classes"].items() if key(n) == tkey and c.get("extends")), None)
+    return sdk == "go" and base is not None and ("field", False, "isasync") in getattr(models[sdk].types.get(base), "members", {})
+
+
 def check_types(models: dict, f: Findings) -> None:
     keys = set().union(*(m.types for m in models.values()))
     for k in sorted(keys):
         have = [s for s in SDKS if k in models[s].types]
+        have += [s for s in SDKS if s not in have and is_tool_kind(models, s, k)]
         if len(have) < len(SDKS):
-            name = next(models[s].types[k].name for s in have)
+            name = next(models[s].types[k].name for s in have if k in models[s].types)
             f.add("type", name, f"missing in {', '.join(s for s in SDKS if s not in have)}", [s for s in SDKS if s not in have])
 
 
@@ -154,6 +179,119 @@ def enum_keys(models: dict) -> set:
     return {k for sdk, m in models.items() for k, t in m.types.items() if enum_shape(sdk, t)}
 
 
+def positional_in_python(tkey: str, field: str) -> bool:
+    """True when `field` of the request type `tkey` is one the described methods taking that type as their options pass positionally
+    (api.json `params`): Python spells the request as `**options: Unpack[XRequest]` (host-ergonomics table), so those are not its keys."""
+    for cls in DESCRIPTION["classes"].values():
+        for method in cls["methods"]:
+            if key(method.get("request") or "") == tkey and field in required_members(method):
+                return True
+    return False
+
+
+CLASS_MEMBERS = {key(n): {key(m["name"]) for m in c.get("members", [])} for n, c in DESCRIPTION["classes"].items()}
+HANDLE_FIELDS = {key(n): {key(c.get("handle_field") or "handle"), key(n) + "handle"} for n, c in DESCRIPTION["classes"].items()}
+HOST_MEMBER_FIELDS = {"cancellation"}
+# The optional functions of a described call (`engine`, `fallback`, `status_lookup`; api.json `options.host`, kind `function`): a host-side named
+# option of the call (design rule 23: a keyword-only parameter in Python, a key of the options object in TypeScript, a named parameter in C#),
+# a member of the request value in Go, Java and Rust. The request type of the call holds it only where the language has no named options.
+HOST_FUNCTION_OPTIONS = {(key(m["request"]), key(h["name"])) for c in DESCRIPTION["classes"].values() for m in c["methods"] if m.get("request")
+                         for h in m.get("options", {}).get("host", []) if h.get("kind") == "function"}
+NAMED_OPTION_SDKS = ("python", "typescript", "csharp")
+ERROR_BASE_FIELDS = {"code", "type", "details", "rawdetails", "message", "cause"}
+PY_TS_CONSTRUCTED = ("python", "typescript")  # keyword arguments / an object literal: a class's members are its constructor's, not separate fields
+
+
+EXTRA = {key(n): t.get("extra") for n, t in DESCRIPTION["types"].items()}
+CLASS_MEMBERS_ALL = {key(n) for n in DESCRIPTION["classes"]}
+
+
+def excused(sdk: str, tkey: str, mk: tuple) -> bool:
+    """True when `sdk` legitimately has no declared member `mk` on type `tkey`, by a rule of the approved design and api.json:
+    - the cancellation of a call is a host member passed beside the options, not a key of the request value (host-ergonomics table);
+    - Python's request TypedDicts are the keyword-only options: members the method takes positionally are not keys;
+    - a class's described members are constructor members in Python (keyword arguments) and TypeScript (object literal);
+    - a class's lazily created handle is private state, not a described member;
+    - the members of an error class are the `error-class` rule's (Rust's errors are one enum with typed variants)."""
+    kind, _, k = mk
+    if kind == "field" and k == "extra" and EXTRA.get(tkey) != "send":
+        return True  # contract section 23: only `extra: "send"` types declare `extra`; where an SDK declares it on a "keep" type, feature parity reports it
+    if kind == "ctor" and sdk == "go":
+        return True  # required constructor members are positional in five languages and struct members in Go (design rule 4): a Go value is a literal
+    if kind == "field" and k in HOST_MEMBER_FIELDS:
+        return True
+    if kind == "field" and sdk in NAMED_OPTION_SDKS and (tkey, k) in HOST_FUNCTION_OPTIONS:
+        return True
+    if kind == "field" and k == "extra" and EXTRA.get(tkey) == "keep":
+        return True  # api.json `extra: "keep"`: a response type keeps its unknown members to round-trip; `extra` is not a signature member
+    if kind == "field" and (k in HANDLE_FIELDS.get(tkey, ()) or k == "handleid" or k.endswith("handle")) and tkey in CLASS_MEMBERS_ALL:
+        return True  # a class's lazily created handle (and the handle ids that reach it) is private state
+    if kind == "field" and tkey.startswith("error:") and k in ERROR_BASE_FIELDS:
+        return True
+    if kind == "field" and sdk == "python" and positional_in_python(tkey, k):
+        return True
+    if kind == "field" and sdk in PY_TS_CONSTRUCTED and k in CLASS_MEMBERS.get(tkey, ()):
+        return True
+    return False
+
+
+FIELD_RENDER = {}
+FIELD_DIRECTION = {}
+EXTRA = {key(_n): _t.get("extra") for _n, _t in DESCRIPTION["types"].items() if _t.get("kind") == "struct"}  # "send" | "keep" | None (api.json)
+for _n, _t in DESCRIPTION["types"].items():
+    for _f in _t.get("fields", []):
+        FIELD_RENDER[(key(_n), key(_f["name"]))] = _f.get("render")
+        FIELD_DIRECTION[(key(_n), key(_f["name"]))] = _t.get("direction")
+
+
+def optionality_deviations(tkey: str, field: str, optional: dict) -> list:
+    """(sdk, optional?) for each SDK whose field optionality differs from what api.json's `render` and the host-ergonomics table prescribe:
+    `optional` members are optional everywhere; `plain` members are optional where absence is a null (Python, TypeScript, C#, Java) and
+    plain values in Go and Rust (zero means absent); `required` members of data the SDK returns are required where the language can say so (Python, TypeScript, Go, Rust; a request's
+    required members are the method's positional parameters, so its keys are optional); C# and Java annotate nullability instead (nullable getters / `T?`), so they are not held to it. Members the description does not
+    carry (class state, error fields) are not compared."""
+    render = FIELD_RENDER.get((tkey, field))
+    if render in (None, "filled"):
+        return []
+    out = []
+    for sdk, opt in optional.items():
+        if render == "optional" and not opt:
+            out.append((sdk, False))
+        elif render == "plain" and sdk in ("python", "typescript", "csharp", "java") and not opt:
+            out.append((sdk, False))
+        elif render == "required" and sdk in ("python", "typescript", "go", "rust") and opt and FIELD_DIRECTION.get((tkey, field)) != "request":
+            out.append((sdk, True))
+    return out
+
+
+def construction_form(tkey: str, mk: tuple, keys: set) -> bool:
+    """A member that is how a value is constructed, not part of the described API: Rust's zero-argument `new` (the builder entry),
+    a builder/`With` setter `with<member>` (Java, Rust) and Go's `<method>With` form of a method that takes options."""
+    kind, is_async, k = mk
+    if kind == "method" and k.startswith("with") and tkey in DESCRIBED:
+        return True
+    base = re.sub(r"with(async)?$", lambda m: m.group(1) or "", k)
+    return kind == "method" and base != k and (kind, is_async, base) in keys
+
+
+DESCRIBED = {key(n) for n in (*DESCRIPTION["types"], *DESCRIPTION["classes"])}
+
+
+def go_pulls(t: sm.TypeInfo) -> bool:
+    """Go iterates a stream with `Next()` / `NextAsync()` (host-ergonomics table, "Stream iteration"): a Go stream that declares both has the
+    asynchronous iteration the others spell `aiter`."""
+    return all(pull in t.members for pull in (("method", False, "next"), ("method", True, "next")))
+
+
+def pulls_instead(sdk: str, t: sm.TypeInfo, mk: tuple) -> bool:
+    return sdk == "go" and mk[2] == "aiter" and mk[0] in ("field", "method") and go_pulls(t)
+
+
+def inherits(model: sm.Model, t: sm.TypeInfo, mk: tuple) -> bool:
+    """A Python subclass without its own `__init__` is built by its base's (`AsyncTool(Tool)`)."""
+    return model.sdk == "python" and mk == ("ctor", False, "new") and any(("ctor", False, "new") in getattr(model.types.get(b), "members", {}) for b in t.bases)
+
+
 def check_members(models: dict, f: Findings) -> None:
     skip = enum_keys(models)
     modules = [("", "<module>", {s: models[s].module for s in SDKS})]
@@ -165,11 +303,21 @@ def check_members(models: dict, f: Findings) -> None:
     for tkey, tname, per in modules + types:
         keys = set().union(*(t.members for t in per.values()))
         for mk in sorted(keys):
+            if construction_form(tkey, mk, keys):
+                continue  # how a value is built (builder, With form, literal) is the `construction` rule's, not a member of the described API
             have = {s: t.members[mk] for s, t in per.items() if mk in t.members}
+            if mk == ("ctor", False, "new") and set(have) <= {"rust"}:
+                continue  # Rust's zero-argument `new` is the entry of its builder (host-ergonomics table); Go declaring one is a finding
             feature = f"{tname}.{member_label(mk)}"
-            if len(have) < len(per):
-                f.add("member", feature, f"missing in {', '.join(s for s in per if s not in have)}", [s for s in per if s not in have])
-                continue
+            # Python and Rust declare a constructor that takes nothing (`__init__(self)`, `new()`) where C#, Java and TypeScript have the implicit default one;
+            # Go's literal is not a constructor, so a Go `NewX()` stays a finding
+            default_only = mk == ("ctor", False, "new") and set(have) <= {"python", "rust"} and all(not sig.params for m in have.values() for sig in m.sigs)
+            absent = [s for s in per if s not in have and not excused(s, tkey, mk) and not pulls_instead(s, per[s], mk) and not inherits(models[s], per[s], mk)
+                      and not default_only]
+            if absent:
+                f.add("member", feature, f"missing in {', '.join(absent)}", absent)
+            if absent or len(have) < 2:
+                continue  # the differences among the SDKs that have it are compared once it is in all of those that must
             single = {}
             for s, m in have.items():
                 if len(m.sigs) > 1 and (mk[0] != "field" or len({x.ret for x in m.sigs}) > 1):  # a property's getter and setter are one field
@@ -178,13 +326,9 @@ def check_members(models: dict, f: Findings) -> None:
             if mk[0] == "field":
                 same = lambda a, b: None if eq_cat(a.ret, b.ret) else f"type {a.ret} vs {b.ret}"  # noqa: E731
                 gs = groups_of(single, same)
-                opts = {s: have[s].optional for s in have}
-                if len(set(opts.values())) > 1:
-                    f.add("signature", feature, "field optional in " + ", ".join(s for s in per if s in opts and opts[s]) + "; required in "
-                          + ", ".join(s for s in per if s in opts and not opts[s]), list(per))
-                elif tkey in OPTIONAL_EVERYWHERE_TYPES and not all(opts.values()):
-                    f.add("signature", feature, "required in " + ", ".join(s for s in per if s in opts and not opts[s])
-                          + " (every member of a generated type must be optional)", list(per))
+                for sdk, bad in optionality_deviations(tkey, mk[2], {s: have[s].optional for s in have}):
+                    f.add("signature", feature, f"{sdk}: field is {'optional' if bad else 'required'}; api.json renders it `{FIELD_RENDER[(tkey, mk[2])]}` "
+                          f"({'optional' if not bad else 'required'} expected in {sdk})", [sdk])
             else:
                 gs = groups_of(single, eq_sig)
             if len(gs) > 1:
@@ -225,33 +369,130 @@ def is_call(t: sm.TypeInfo, mk: tuple) -> bool:
     return kind == "method" and (("method", True, k) in t.members or is_async)
 
 
+def required_members(method: dict) -> list[str]:
+    """The members a described method takes positionally, in Rust's `required_order` (api.json `params`): their keys, in order."""
+    return [key(p.get("name") or p["kind"]) for p in method["params"]]
+
+
+def carried_keys(method: dict) -> set[str]:
+    """The request members the class carries for the method (api.json `carried`, contract section 24)."""
+    return {key(c["key"]) for c in method.get("carried", [])}
+
+
+def replaced_keys(method: dict) -> set[str]:
+    """The request members the method's positional arguments replace (their wire keys, which may differ from the argument's name: the
+    prompt is `user_prompt`) and the one its class's handle fills."""
+    keys = {key(p["key"]) for p in method["params"] if p.get("key")}
+    handle = (method.get("call") or {}).get("handle_field")
+    return keys | ({key(handle)} if handle else set())
+
+
+def option_members(method: dict) -> set[str]:
+    """The keys of the members a method's options value carries (api.json `options`: described members plus host members, and the
+    cancellation of a cancellable call)."""
+    opts = method.get("options", {})
+    names = {key(m["name"]) for m in opts.get("members", [])}
+    names |= {key(h.get("name") or h["kind"]) for h in opts.get("host", [])}
+    if method.get("cancellable"):
+        names.add("cancellation")
+    return names
+
+
+def design_options_names() -> dict:
+    """The name of a method's options value where the approved design spells one other than `options`: read from the before/after table
+    (docs/design/simple-api-before-after.md), e.g. `Agent.run(prompt, *, cancellation=None, **overrides: Unpack[...])` -> (python, agent, run) = overrides."""
+    text = (ROOT / "docs/design/simple-api-before-after.md").read_text(encoding="utf-8")
+    names = {}
+    for cls, method, name in re.findall(r"`(\w+)\.(\w+)\((?:[^`|]|\\\|)*?\*\*(\w+)", text):
+        if name != "options":
+            names[("python", key(cls), key(method))] = name
+    return names
+
+
+DESIGN_OPTIONS_NAME = design_options_names()
+# How each SDK spells "then one options value" (host-ergonomics table): Python `**options`, TypeScript and Java a trailing `options`
+# parameter, C# the options members as optional parameters, Go and Rust a separate builder/`With` form that the plain method does not have.
+# The SDKs whose options value is the whole request type (design table: Java's request object; Go's `With` and Rust's `_with` forms take it
+# as the last argument, which `check_request_shape` does not spell on the plain method): the request keeps every member, and the method's
+# positional arguments and the class's carried values replace some of them. For these the options names are a SUBSET of the request's
+# members, and the rest must be members the method takes positionally or the class carries.
+WHOLE_REQUEST = {"java", "go", "rust"}
+# Go and Rust spell the whole-request form as a second method beside the plain one: Go `<Method>With`, Rust `<method>_with` (both key to `<method>with`)
+WITH_FORM = {"go", "rust"}
+OPTIONS_FORM = {"python": "one", "typescript": "one", "java": "one", "csharp": "spread", "go": "none", "rust": "none"}
+
+
 def check_request_shape(models: dict, f: Findings) -> None:
-    for sdk, model in models.items():
-        for t in [*model.types.values(), model.module]:
-            for mk, m in t.members.items():
-                if not is_call(t, mk) or m.key in ("close", "exit", "aexit", "iter", "aiter", "enter", "aenter") or t.key == "":
-                    continue
-                if (t.key == CLIENT and m.key in CLIENT_MEMBERS) or ("stream" in t.key and m.key in STREAM_MEMBERS):
-                    continue
-                for sig in m.sigs:
-                    label = f"{t.name}.{member_label(mk)}"
-                    ps = [p for p in sig.params if not p[1].endswith(("handler", "handlers", "handler>")) and p[0] != "client"
-                          and not (mk[2] in ("create", "attach", "borrow") and p[1] == t.key + "options")]  # the explicit client and the handlers are what the host serves, not request data
-                    named = [p for p in ps if p[1] not in sm.PRIMS and not p[1].startswith(("list<", "map<", "union(", "callable"))
-                             and p[1] not in ("json", "inline-object", "generic", "number")]
-                    if len(ps) != 1:
-                        f.add("request-shape", label, f"{sdk}: takes {len(ps)} parameters ({', '.join(p[0] for p in ps[:4])}"
-                              f"{'...' if len(ps) > 4 else ''}), not one typed request object", [sdk])
-                    elif not (ps[0][1].endswith("request") or ps[0][1].endswith("options")) or ps[0][1].startswith(("union(", "map<")):
-                        f.add("request-shape", label, f"{sdk}: parameter {ps[0][0]!r} is {ps[0][1]}, not a typed request object", [sdk])
-                    elif ps[0] not in named and False:
-                        pass
-                    if (t.key, m.key) in RAW_RESPONSE:
-                        pass
-                    elif sig.ret in RAW_JSON or sig.ret.startswith(("map<", "list<", "union(")):
-                        f.add("request-shape", label, f"{sdk}: returns {sig.ret}, not a typed response", [sdk])
-                    if sig.ret == "void" and t.key == CLIENT:
-                        f.add("request-shape", label, f"{sdk}: returns nothing, not a typed response", [sdk])
+    """0.2.0 call shape, derived from api.json (replacing the 0.1.x one-typed-request-per-call rule): every described method takes its
+    required members positionally in Rust's `required_order`, then one options value, with the same names and order in all six SDKs."""
+    api = DESCRIPTION["classes"]
+    for cname, cls in api.items():
+        if cls.get("internal"):
+            continue
+        for method in cls["methods"]:
+            if method.get("internal"):
+                continue
+            expected = required_members(method)
+            options = option_members(method)
+            # host members (the caller's functions) and the cancellation are named parameters of their own beside the options value
+            host = {key(h.get("name") or h["kind"]) for h in method.get("options", {}).get("host", [])} | {"cancellation"}
+            mk = key(method["name"])
+            for sdk, model in models.items():
+                t = model.types.get(key(cname))
+                if t is None:
+                    continue  # a missing type is a `type` finding
+                if sdk in WITH_FORM:
+                    for is_async in (False, True):
+                        w = t.members.get(("method", is_async, mk + "with"))
+                        label = f"{cname}.{method['name']}With{'Async' if is_async else ''}"
+                        if w is None:
+                            if t.members.get(("method", is_async, mk)) is not None and method.get("options", {}).get("members"):
+                                f.add("request-shape", label, f"{sdk}: the method has options but no whole-request form (`With`/`_with`)", [sdk])
+                            continue
+                        for sig in w.sigs:
+                            got = [p[0] for p in sig.params]
+                            req = model.types.get(key(method.get("request") or ""))
+                            if got[:len(expected)] != expected or len(sig.params) != len(expected) + 1 or sig.params[-1][1] != key(method.get("request") or ""):
+                                f.add("request-shape", label, f"{sdk}: the whole-request form must take the required members ({', '.join(expected) or 'none'}) then the request "
+                                      f"`{method.get('request')}`, takes ({', '.join(f'{p[0]}: {p[1]}' for p in sig.params)})", [sdk])
+                            elif req is not None:
+                                fields = {k[2] for k, mem in req.members.items() if k[0] == "field"} - host - {"extra"}
+                                lacks = (options - host) - fields
+                                if lacks:
+                                    f.add("request-shape", label, f"{sdk}: the request value lacks the options {sorted(lacks)}", [sdk])
+                for is_async in (False, True):
+                    m = t.members.get(("method", is_async, mk))
+                    if m is None:
+                        continue  # a missing member is a `member` finding
+                    for sig in m.sigs:
+                        label = f"{cname}.{method['name']}{'Async' if is_async else ''}"
+                        got = [p[0] for p in sig.params]
+                        if got[:len(expected)] != expected or any(p[2] for p in sig.params[:len(expected)]):
+                            f.add("request-shape", label, f"{sdk}: positional parameters ({', '.join(got[:len(expected) or 3])}) are not the required "
+                                  f"members in required_order ({', '.join(expected) or 'none'})", [sdk])
+                            continue
+                        rest = sig.params[len(expected):]
+                        form = OPTIONS_FORM[sdk]
+                        if any(not p[2] for p in rest):
+                            f.add("request-shape", label, f"{sdk}: a parameter after the required members is required ({', '.join(p[0] for p in rest if not p[2])})", [sdk])
+                        elif form == "one" and rest and [p[0] for p in rest if p[0] not in host] != [DESIGN_OPTIONS_NAME.get((sdk, key(cname), mk), "options")]:
+                            f.add("request-shape", label, f"{sdk}: after the required members it must take one options value (`{DESIGN_OPTIONS_NAME.get((sdk, key(cname), mk), 'options')}`), takes ({', '.join(p[0] for p in rest)})", [sdk])
+                        elif form == "one" and rest and (named := [p for p in rest if p[0] not in host]) and model.types.get(named[0][1]) is not None \
+                                and (got_keys := {k[2] for k, mem in model.types[named[0][1]].members.items() if k[0] == "field"} - host - {"extra"}) \
+                                and (bad := ((options - host) - got_keys) if sdk in WHOLE_REQUEST else (got_keys ^ (options - host))):
+                            # the members of the options value (its type may be private or unnamed in an SDK) are api.json `options.names`, not its type name
+                            f.add("request-shape", label, f"{sdk}: the options value {'lacks' if sdk in WHOLE_REQUEST else 'differs in'} {sorted(bad)}; api.json options.names are {sorted(options - host)}, it carries {sorted(got_keys)}", [sdk])
+                        elif form == "one" and sdk in WHOLE_REQUEST and rest and (named := [p for p in rest if p[0] not in host]) and model.types.get(named[0][1]) is not None \
+                                and (stray := ({k[2] for k, mem in model.types[named[0][1]].members.items() if k[0] == "field"} - host - {"extra"}) - options - set(expected) - carried_keys(method) - replaced_keys(method)):
+                            # a whole-request value keeps every member; one that is neither an option, a positional argument nor a carried value is not the request
+                            f.add("request-shape", label, f"{sdk}: the request value has members {sorted(stray)} that are neither options, positional arguments nor carried by the class", [sdk])
+                        elif form == "none" and rest:
+                            f.add("request-shape", label, f"{sdk}: the plain method takes only the required members; options belong to its builder/With form, takes ({', '.join(p[0] for p in rest)})", [sdk])
+                        elif form == "spread" and not {p[0] for p in rest} <= options:
+                            f.add("request-shape", label, f"{sdk}: optional parameters {sorted({p[0] for p in rest} - options)} are not options members of the description", [sdk])
+
+
+DESCRIBED_METHODS = {(key(n), key(m["name"])) for n, c in DESCRIPTION["classes"].items() for m in c.get("methods", [])}
 
 
 def check_implicit_client(models: dict, f: Findings) -> None:
@@ -269,7 +510,8 @@ def check_implicit_client(models: dict, f: Findings) -> None:
                     for p in sig.params:
                         if p[0] == "client" and p[2]:
                             f.add("implicit-client", f"{t.name}.{m.name}", f"{sdk}: parameter client is optional (an explicit client is required)", [sdk])
-                takes_request = any(p[1].endswith("request") for sig in m.sigs for p in sig.params)  # an operation named `configure`
+                # an operation that happens to be named `configure`: api.json describes it as a method of its class (0.2.0 has no client to configure)
+                takes_request = any(p[1].endswith("request") for sig in m.sigs for p in sig.params) or (key(t.name), m.key) in DESCRIBED_METHODS
                 if GLOBAL_CLIENT.search(m.name) and kind != "field" and not takes_request:
                     f.add("implicit-client", f"{t.name}.{m.name}", f"{sdk}: process-global client configuration", [sdk])
 
@@ -281,14 +523,14 @@ def enum_shape(sdk: str, t: sm.TypeInfo) -> str | None:
         return None
     if sdk == "python":
         if d.type_kind == "enum":
-            return "closed-enum"
+            return "closed-enum" if any(b.split(".")[-1] in ("Enum", "IntEnum", "StrEnum") for b in d.bases) else OPEN_STRING_SHAPE  # a `Literal[...]` alias
         if t.constants and any(b.split(".")[-1] == "str" for b in d.bases):
             return OPEN_STRING_SHAPE
     elif sdk == "typescript":
         if "typeof" in d.ret and "keyof" in d.ret:
             return "closed-union"
-        if "string & {}" in d.ret and d.type_kind == "alias":
-            return OPEN_STRING_SHAPE
+        if d.type_kind == "alias" and ("string & {}" in d.ret or re.fullmatch(r"\s*=?\s*\"[^\"]*\"(?:\s*\|\s*\"[^\"]*\")*\s*", d.ret)):
+            return OPEN_STRING_SHAPE  # a string union
     elif sdk == "go":
         if d.type_kind == "alias" and d.ret.strip() == "string":
             return OPEN_STRING_SHAPE
@@ -333,7 +575,8 @@ def check_streams(models: dict, f: Findings) -> None:
         for k, t in model.types.items():
             members = {mk[2] for mk in t.members if mk[0] == "method" and not mk[1]} | {mk[2] for mk in t.members if mk[0] != "method"}
             if "stream" in k and (members & {"iter", "aiter"} or "result" in members) and not k.endswith(("request", "response", "event", "options")):
-                missing = [r for r in STREAM_REQUIRED if r not in members and not (r == "close" and "exit" in members)]
+                missing = [r for r in STREAM_REQUIRED if r not in members and not (r == "close" and "exit" in members)
+                           and not pulls_instead(sdk, t, ("method", False, r))]
                 if missing:
                     f.add("stream-api", t.name, f"{sdk}: lacks {', '.join(missing)}", [sdk])
                 extra = sorted(members - set(STREAM_REQUIRED) - {"exit", "aexit", "enter", "aenter", "new"} - STREAM_MEMBERS)
@@ -402,11 +645,24 @@ def check_handlers(models: dict, f: Findings) -> None:
                 f.add("handler", name, " vs ".join(f"{'/'.join(g)}={sigs[g[0]]}" for g in gs), list(sigs))
 
 
-def check_errors(models: dict, f: Findings) -> None:
+def wraps_root(sdk: str, k: str, t, rust_variants: set) -> bool:
+    """Go and Rust have no class inheritance (host-ergonomics table, error wrappers): a Go error wraps the root `*Error` and answers
+    `Unwrap` and `As`, so `errors.As` reaches the root; a Rust error is the variant of the same name of the root `Error` enum."""
+    if sdk == "go":
+        return t.name in rust_variants
+    return t.name.removesuffix("Error") in rust_variants or t.name in rust_variants
+
+
+def check_errors(models: dict, f: Findings, locks: Path | None = None) -> None:
     catalogue = json.loads(ERROR_CODES.read_text(encoding="utf-8"))
     # the classes are the types of `codes` (Rust's) and of `host_codes` (the host-side failures the catalogue defines)
     expected = {"error:" + key(spec["type"]) for spec in (*catalogue["codes"].values(), *catalogue["host_codes"].values())}
     expected.add("error:ish")
+    rust_lock = (locks or sm.LOCKS) / "rust.txt"
+    go_lock = (locks or sm.LOCKS) / "go.txt"
+    go_text = go_lock.read_text(encoding="utf-8") if go_lock.is_file() else ""
+    go_wrapped = {n for n in re.findall(r"^func \w+\.\(\*(\w+)\) Unwrap\(\) error$", go_text, re.M)} & set(re.findall(r"^func \w+\.\(\*(\w+)\) As\(target any\) bool$", go_text, re.M))
+    rust_variants = set(re.findall(r"^variant ish\.errors\.Error::(\w+)\(", rust_lock.read_text(encoding="utf-8"), re.M)) if rust_lock.is_file() else set()
     for sdk, model in models.items():
         builtin_bases = {"exception", "baseexception", "runtimeexception", "throwable", "error", "error:ish"}
         classes = {k: t for k, t in model.types.items() if k.startswith("error:")
@@ -419,6 +675,10 @@ def check_errors(models: dict, f: Findings) -> None:
             if k == "error:ish":
                 continue
             others = [b for b in t.bases if b != "error:ish"]
+            if sdk in ("go", "rust"):  # the error wrappers of the host-ergonomics table: no base class, the same catchable root by another means
+                if not wraps_root(sdk, k, t, go_wrapped if sdk == 'go' else rust_variants):
+                    f.add("error-class", t.name, f"{sdk}: {'does not unwrap to the root error (`Unwrap` and `As`)' if sdk == 'go' else 'is not a variant of the root `Error` enum'}", [sdk])
+                continue
             if others or "error:ish" not in t.bases:
                 f.add("error-class", t.name, f"{sdk}: bases {t.bases or ['(none)']}; the only base must be IshError", [sdk])
     root = {s: models[s].types.get("error:ish") for s in SDKS}
@@ -426,16 +686,31 @@ def check_errors(models: dict, f: Findings) -> None:
         if t is None:
             continue
         for need in ("code", "details"):  # `message` is the language exception base's own member
-            if not any(mk[2] == need and mk[0] == "field" for mk in t.members):
+            # Java's root error uses `rawDetails` because covariant override forbids `Map getDetails()` beside `XDetails getDetails()`.
+            alts = ("details", "rawdetails") if need == "details" and s == "java" else (need,)
+            if not any(mk[2] in alts and mk[0] == "field" for mk in t.members):
                 f.add("error-class", t.name, f"{s}: root error has no {need}", [s])
-        det = [m for mk, m in t.members.items() if mk[2] == "details" and mk[0] == "field"]
+        det_names = ("details", "rawdetails") if s == "java" else ("details",)
+        det = [m for mk, m in t.members.items() if mk[2] in det_names and mk[0] == "field"]
         if det and det[0].sigs[0].ret not in ("json", "map<string,json>"):  # details is a JSON object
             f.add("error-class", t.name, f"{s}: details is {det[0].sigs[0].ret}, not JSON", [s])
 
 
 def run(locks: Path | None = None) -> Findings:
     models = sm.load_models(locks)
+    if set(models) != set(SDKS):
+        raise ValueError("API locks must include every SDK")
+    for sdk, model in models.items():
+        if not model.types or not any(t.members for t in model.types.values()):
+            raise ValueError(f"{sdk}: API lock contains no types or members")
+
     holder_move(models)
+    py_lock = (locks or sm.LOCKS) / "python.txt"
+    private_problems: list[str] = []
+    if py_lock.is_file():
+        ok, private_problems = sm.verified_private_options(py_lock.read_text(encoding="utf-8"), DESCRIPTION)
+        for k in [k for k, t in models["python"].types.items() if t.name in ok]:
+            models["python"].types.pop(k)  # Python's private `_<Request>Options`, verified to be a method's options (keys equal api.json), not a type
     for m in models.values():
         for k in NATIVE_TYPES:
             m.types.pop(k, None)
@@ -444,11 +719,17 @@ def run(locks: Path | None = None) -> Findings:
             if root is not None and t is not root and t.key.startswith("error:") and "error:ish" in t.bases:
                 for mk, member in root.members.items():
                     t.members.setdefault(mk, member)
+            if ("field", False, "isasync") not in t.members:
+                for b in t.bases:
+                    if b in ("subagent", "tool") and b in m.types and ("field", False, "isasync") in m.types[b].members:
+                        t.members[("field", False, "isasync")] = m.types[b].members[("field", False, "isasync")]
         for t in m.types.values():  # `message` and `cause` are the host language exception base's own members (they are constructor parameters, compared there)
             if t.key.startswith("error:"):
                 for mk in [mk for mk in t.members if mk[2] in ERROR_BASE_MEMBERS]:
                     del t.members[mk]
     f = Findings()
+    for problem in private_problems:
+        f.add("type", problem.split(":")[0], f"python: private options type is not verified: {problem.split(': ', 1)[1]}", ["python"])
     for sdk, m in models.items():
         for p in m.problems:
             f.add("type", p, "lock line does not parse", [sdk])
@@ -463,7 +744,7 @@ def run(locks: Path | None = None) -> Findings:
     check_enums(models, f)
     check_streams(models, f)
     check_handlers(models, f)
-    check_errors(models, f)
+    check_errors(models, f, locks)
     return f
 
 

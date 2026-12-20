@@ -28,7 +28,8 @@ pub mod usage;
 pub use cascade::ModelCascade;
 pub use config::model_backend_from_config;
 pub use decisions::{
-    decide_from_args, DecisionAnswer, DecisionQuestion, DecisionResponse, DecisionsClient,
+    decide_from_args, decide_from_args_async, DecisionAnswer, DecisionQuestion, DecisionResponse,
+    DecisionsClient,
 };
 pub use host::{HostModelBackend, HostModelCallback, HostModelRequest};
 pub use mock::MockModel;

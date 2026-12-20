@@ -19,7 +19,7 @@ BANNED = [
     r"\btime\.(time|sleep|monotonic|perf_counter|time_ns)\b", r"(?<![\w.])(?<!def )open\(", r"\bos\.(environ|getenv|path|walk|remove|makedirs|"
     r"listdir|getpid|kill|replace|rename|unlink|fsync|fspath)\b", r"\bhttp\.(client|server)\b", r"\burllib\b",
     r"\bsys\.(stdin|stdout|stderr|exit)\b", r"\bctypes\b", r"\bContextVar\(", r"\bcopy_context\(", r"\bcontextvars\.",
-    r"\b_?inspect\.", r"\b_?importlib\.", r"\bweakref\b", r"\bexec\(", r"\beval\(",
+    r"\b_?inspect\.", r"\b_?importlib\.", r"\bweakref\b", r"(?<!def )\bexec\(", r"(?<!def )\beval\(",
 ]
 # Banned everywhere, declared glue included: portable decisions never belong in host glue.
 _RETRY = (r"\b(for|while)\b[^\n]*\b(retr(y|ies)|backoff|attempts?)\w*\b",

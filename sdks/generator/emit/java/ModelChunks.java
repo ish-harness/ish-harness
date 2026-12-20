@@ -1,5 +1,7 @@
 package io.github.ishharness;
 
+import io.github.ishharness.internal.Native;
+
 /** The chunk sink of a host model: partial text of the answer, streamed to Rust before the handler returns the final value. */
 public final class ModelChunks {
   private final Native lib;

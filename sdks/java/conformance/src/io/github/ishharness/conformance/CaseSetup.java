@@ -1,14 +1,12 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.IshException;
-import io.github.ishharness.McpServer;
-import io.github.ishharness.McpServerCreateRequest;
-import io.github.ishharness.McpServerHandleRequest;
-import io.github.ishharness.PersistenceOpenConnectorRequest;
-import io.github.ishharness.PersistenceStore;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -63,6 +61,7 @@ public final class CaseSetup {
     c.mockUrl = Probes.envStr("ISH_CONFORMANCE_MOCK_URL");
     c.ownedHandles = new ArrayList<>();
     c.tempGuards = new ArrayList<>();
+    SimpleApi.beforeBaseRun(c.testCase);
     return c;
   }
 
@@ -135,16 +134,13 @@ public final class CaseSetup {
           obj("user_prompt", "x", "tools", arr(obj("name", "lookup")), "registered_tools", arr()));
       ObjectNode mcpInfo;
       try {
-        McpServer mcpServer = McpServer.create(Host.client(),
-            Host.typed(McpServerCreateRequest.class, obj("server_name", "", "server_version", "")));
-        JsonNode response = mcpServer.handle(
-            Host.typed(McpServerHandleRequest.class, obj("request", obj("jsonrpc", "2.0", "id", 1, "method", "initialize",
-                "params", obj("protocolVersion", "2024-11-05")))),
-            new TreeMap<>(),
-            null).getResponse();
-        mcpInfo = obj("response", response);
+        McpServer mcpServer = new McpServer().withServerName("").withServerVersion("");
+        Object response = mcpServer.handle(
+            obj("jsonrpc", "2.0", "id", 1, "method", "initialize", "params", obj("protocolVersion", "2024-11-05")),
+            List.<Tool>of());
+        mcpInfo = obj("response", response == null ? Host.F.nullNode() : Host.toJson(response));
         mcpServer.close();
-      } catch (IshException error) {
+      } catch (IshError error) {
         throw Host.InvokeError.from(error);
       }
       ObjectNode results = obj(
@@ -269,17 +265,14 @@ public final class CaseSetup {
       String h;
       if (c.agentTraceConnector != null) {
         try {
-          PersistenceStore store = Host.client().openPersistenceConnector(
-              Host.typed(PersistenceOpenConnectorRequest.class, obj("mode", "Memory", "capacity", 128, "overflow_policy", "Reject")),
-              c.agentTraceConnector.handler(),
-              null);
+          Persistence store = Host.connector(c.agentTraceConnector.storage(), obj("mode", "memory", "capacity", 128, "overflow_policy", "reject"));
           h = store.handleId();
           c.connectorStores.add(store);
-        } catch (IshException error) {
+        } catch (IshError error) {
           throw Host.InvokeError.from(error);
         }
       } else {
-        h = handleOf(Host.invoke("persistence.create", obj("mode", "Memory")));
+        h = handleOf(Host.invoke("persistence.create", obj("mode", "memory")));
       }
       c.ownedHandles.add(h);
       c.agentTraceHandle = h;
@@ -293,7 +286,7 @@ public final class CaseSetup {
       Path cpDir = Probes.uniqueTempDir("ish-conformance-checkpoint-store-");
       Path dbPath = cpDir.resolve("runner-checkpoint.sqlite");
       c.tempGuards.add(new Probes.TempDirGuard(cpDir));
-      String h = handleOf(Host.invoke("persistence.create", obj("path", dbPath.toString(), "mode", "DiskSync")));
+      String h = handleOf(Host.invoke("persistence.create", obj("path", dbPath.toString(), "mode", "disk_sync")));
       c.ownedHandles.add(h);
       c.checkpointHandle = h;
     } else {
@@ -318,7 +311,7 @@ public final class CaseSetup {
       }
       c.tempGuards.add(new Probes.TempDirGuard(directory));
       String handle = handleOf(Host.invoke("persistence.create",
-          obj("path", directory.resolve("memory.sqlite3").toString(), "mode", "DiskSync")));
+          obj("path", directory.resolve("memory.sqlite3").toString(), "mode", "disk_sync")));
       c.ownedHandles.add(handle);
       c.durableMemoryPersistenceHandle = handle;
     } else {
@@ -392,7 +385,7 @@ public final class CaseSetup {
       ObjectNode storePayload = obj("handle", h);
       JsonNode bytes = present(testCase.get("object_table_payload_bytes"));
       if (bytes != null) {
-        storePayload.set("bytes", bytes.deepCopy());
+        storePayload.put("data", Host.base64(bytes));
       } else {
         storePayload.set("text", idx(testCase, "object_table_payload").deepCopy());
       }
@@ -414,7 +407,7 @@ public final class CaseSetup {
       ObjectNode storePayload = obj("handle", h);
       JsonNode bytes = present(testCase.get("blob_payload_bytes"));
       if (bytes != null) {
-        storePayload.set("bytes", bytes.deepCopy());
+        storePayload.put("data", Host.base64(bytes));
       } else {
         storePayload.set("text", idx(testCase, "blob_payload").deepCopy());
       }
@@ -642,10 +635,10 @@ public final class CaseSetup {
       }
     }
 
-    c.rustSubagents = Probes.buildSubagentsJson(testCase, mockUrl);
+    c.rustSubagents = Probes.buildSubagents(testCase, mockUrl);
     c.promptSubagents = new ArrayList<>();
-    for (JsonNode s : c.rustSubagents) {
-      c.promptSubagents.add(new AbstractMap.SimpleEntry<>(str(idx(s, "name")), str(idx(s, "description"))));
+    for (SubagentDefinition s : c.rustSubagents) {
+      c.promptSubagents.add(new AbstractMap.SimpleEntry<>(s.getName() == null ? "" : s.getName(), s.getDescription() == null ? "" : s.getDescription()));
     }
     if (kind.equals("host_subagent_callback")) {
       c.promptSubagents.add(new AbstractMap.SimpleEntry<>("reviewer", "Review source evidence"));
@@ -707,6 +700,9 @@ public final class CaseSetup {
     if (c.sharedContextHandle != null) {
       agentReq.put("context_handle", c.sharedContextHandle);
     }
+    if ((kind.equals("portable_subagent_nested") || kind.equals("portable_subagent_depth")) && !c.rustSubagents.isEmpty()) {
+      agentReq.set("subagents", Host.toJson(c.rustSubagents));
+    }
     if (c.skillCatalogHandle != null) {
       agentReq.put("skill_catalog_handle", c.skillCatalogHandle);
       agentReq.put("max_active_skills", 1);
@@ -714,9 +710,6 @@ public final class CaseSetup {
     String persistenceHandle = c.agentTraceHandle != null ? c.agentTraceHandle : c.checkpointHandle;
     if (persistenceHandle != null) {
       agentReq.put("persistence_handle", persistenceHandle);
-    }
-    if (!c.rustSubagents.isEmpty()) {
-      agentReq.set("subagents", arrOf(c.rustSubagents));
     }
     if (kind.equals("artifact_barrier") || kind.equals("artifact_barrier_complete")) {
       agentReq.put("artifact_barrier", true);
@@ -786,12 +779,12 @@ public final class CaseSetup {
         mc.put("base_url", mockUrl);
       }
       try {
-        JsonNode res = Host.invoke("agent.run", obj(
+        JsonNode res = Host.invoke("agent.run", Host.definition(obj(
             "agent_name", "provider-default-probe",
             "model", mc,
             "system_prompt", "Follow the user instruction exactly.",
             "user_prompt", "Return the expected response.",
-            "max_turns", 1));
+            "max_turns", 1)));
         c.streamedContent = textOrNull(res.get("content"));
         c.result = res;
       } catch (Host.InvokeError err) {
@@ -810,7 +803,7 @@ public final class CaseSetup {
           "model", idx(testCase, "model"),
           "base_url", mockUrl,
           "api_key", "conformance-test-key",
-          "input", idx(testCase, "input"),
+          "text", idx(testCase, "input"),
           "questions", idx(testCase, "questions"));
       JsonNode t = present(testCase.get("timeout"));
       if (t != null) {
@@ -875,9 +868,18 @@ public final class CaseSetup {
       JsonNode res = null;
       Host.InvokeError runError = null;
       try {
-        res = callAgent(runReq, false, c.hasPolicy, c.hasLifecycle, c.isHostModel, c.state);
+        if (SimpleApi.hasDefinition(testCase)) {
+          // The simple API: Agent(agent_definition).run(user_prompt) through the public surface, against the mock.
+          res = SimpleApi.baseRun(testCase, c.modelValue);
+        } else if (!c.rustSubagents.isEmpty() && !(kind.equals("portable_subagent_nested") || kind.equals("portable_subagent_depth"))) {
+          res = runWithSubagentDefinitions(c);
+        } else {
+          res = callAgent(runReq, false, c.hasPolicy, c.hasLifecycle, c.isHostModel, c.state);
+        }
       } catch (Host.InvokeError err) {
         runError = err;
+      } catch (IshError err) {
+        runError = Host.InvokeError.from(err);
       }
       if (runError == null) {
         if (kind.equals("agent_trace_context")) {
@@ -927,7 +929,7 @@ public final class CaseSetup {
             "system_prompt", "Follow the user instruction exactly.",
             "user_prompt", "Return the expected response.");
         try {
-          Host.invoke("agent.run", probeReq);
+          Host.invoke("agent.run", Host.definition(probeReq));
           errs.add(Host.F.nullNode());
         } catch (Host.InvokeError err) {
           errs.add(Host.F.textNode(err.message));
@@ -1190,12 +1192,67 @@ public final class CaseSetup {
     return new Probes.AgentCallbackState(kind, toolFlags);
   }
 
+  /** Runs a `subagent_definitions` case through the public `Agent` with typed `SubagentDefinition` values. */
+  private static JsonNode runWithSubagentDefinitions(Ctx c) {
+    JsonNode testCase = c.testCase;
+    Agent agent = new Agent()
+        .withName(c.agentName)
+        .withModelConfig(c.modelValue)
+        .withInstructions(c.systemPrompt)
+        .withSubagentDefinitions(c.rustSubagents);
+    if (testCase.hasNonNull("max_turns")) {
+      agent.withMaxTurns(testCase.get("max_turns").asLong());
+    }
+    if (testCase.hasNonNull("max_depth")) {
+      agent.withMaxDepth(testCase.get("max_depth").asLong());
+    }
+    if (testCase.hasNonNull("pass_by_reference")) {
+      agent.withPassByReference(testCase.get("pass_by_reference").asBoolean());
+    }
+    if (testCase.hasNonNull("initial_source_data")) {
+      Map<String, String> sourceData = new java.util.LinkedHashMap<>();
+      testCase.get("initial_source_data").fields().forEachRemaining(entry -> sourceData.put(entry.getKey(), entry.getValue().asText()));
+      agent.withInitialSourceData(sourceData);
+    }
+    AgentRunRequest runOptions = new AgentRunRequest();
+    if (!c.configuredTools.isEmpty()) {
+      List<Tool> tools = new ArrayList<>();
+      for (JsonNode entry : c.configuredTools) {
+        String name = entry.path("name").asText();
+        String description = entry.path("description").asText("");
+        Object schema = Host.MAPPER.convertValue(entry.path("parameters"), Object.class);
+        tools.add(new Tool(name, description, "", (args, cancel) -> Probes.toolCall(c.state, name, args)).withSchema(schema));
+      }
+      runOptions.withTools(tools); // the case's tools are the run's own layer, as in the other runners
+    }
+    Context context = null;
+    if (c.kind.equals("portable_subagent_nested") || c.kind.equals("portable_subagent_depth")) {
+      context = new Context();
+      JsonNode initial = testCase.get("initial_source_data");
+      if (initial != null && initial.isObject()) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = initial.fields(); it.hasNext();) {
+          Map.Entry<String, JsonNode> e = it.next();
+          context.set(e.getKey(), Host.MAPPER.convertValue(e.getValue(), Object.class));
+        }
+      }
+      agent.withContext(context);
+    }
+    String prompt = strOr(testCase.get("user_prompt"), "Return the expected response.");
+    try {
+      return Host.toJson(agent.run(prompt, runOptions));
+    } finally {
+      if (context != null) {
+        context.close();
+      }
+    }
+  }
+
   /** call_agent; an SDK error that escapes Probes still reaches the caller as the InvokeError Rust's Result carries. */
   private static JsonNode callAgent(JsonNode request, boolean stream, boolean hasPolicy, boolean hasLifecycle,
       boolean hasHostModel, Probes.AgentCallbackState state) {
     try {
       return Probes.callAgent(request, stream, hasPolicy, hasLifecycle, hasHostModel, state);
-    } catch (IshException error) {
+    } catch (IshError error) {
       throw Host.InvokeError.from(error);
     }
   }

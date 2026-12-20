@@ -41,8 +41,8 @@ LANG_OF_SDK = {sdk: sdk for sdk in SDKS}
 KERNEL_FILES = {
     "go": "sdks/go/internal/native/*",
     "csharp": "sdks/csharp/native/*.cs",
-    "java": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
-    "python": "sdks/python/src/ish/_kernel.py",
+    "java": "sdks/java/src/main/java/io/github/ishharness/internal/Kernel.java",
+    "python": "sdks/python/src/ish/_[kl]*.py",  # _kernel.py (runtime) and _loader.py (the native loader), as every other SDK's kernel holds its loader
     "typescript": "sdks/typescript/src/native.ts",
     "rust": "crates/ish-harness/src/runtime.rs",
 }

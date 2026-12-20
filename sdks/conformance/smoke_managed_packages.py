@@ -26,7 +26,7 @@ def main() -> None:
         os.environ.get("ISH_NUGET_PACKAGE_DIR", str(ROOT / "dist" / "nuget"))
     ).resolve()
     required_nugets = {
-        "Ish.Harness.0.1.8.nupkg",
+        "Ish.Harness.0.2.0.nupkg",
     }
     available_nugets = {package.name for package in nuget_source.glob("*.nupkg")}
     missing_nugets = required_nugets - available_nugets
@@ -52,7 +52,7 @@ def main() -> None:
                 "package",
                 "Ish.Harness",
                 "--version",
-                "0.1.8",
+                "0.2.0",
                 "--source",
                 str(nuget_source),
             ],
@@ -63,15 +63,13 @@ def main() -> None:
             "using System.Net.Http.Json;\n"
             "using System.Text.Json.Nodes;\n"
             "using Ish.Harness;\n"
-            "var path = Environment.GetEnvironmentVariable(\"ISH_NATIVE_LIBRARY\")!;\n"
-            "using var client = IshClient.Open(new ClientOptions { NativeLibrary = path });\n"
-            "var digest = client.CryptoSha256(new CryptoSha256Request { Text = \"hello\" }).Sha256;\n"
-            "if (digest.Length != 64 || !digest.All(Uri.IsHexDigit)) "
-            "throw new Exception(\"Installed NuGet package returned an invalid Rust digest.\");\n"
-            "using var server = client.OpenHttpServer(new HttpServerOpenRequest { Options = new HttpServerOptions { Port = 0 } }, "
-            "new Dictionary<string, ToolHandler> { [\"run\"] = ToolHandler.Blocking((name, arguments, cancellationToken) => "
-            "System.Text.Json.JsonSerializer.SerializeToElement(\"ok\")) });\n"
-            "var address = server.Start(new HttpServerStartRequest());\n"
+            "using var detector = new CycleDetector(maxRepeatedCalls: 2);\n"
+            "var first = detector.Record(\"lookup\");\n"
+            "var second = detector.Record(\"lookup\");\n"
+            "if (first.Cycle || !second.Cycle || second.RepeatedCalls != 2) "
+            "throw new Exception(\"Installed NuGet package returned a wrong Rust cycle answer.\");\n"
+            "var tool = new Tool(\"run\", \"Returns a smoke response.\", \"\", (arguments, cancellation) => \"ok\");\n"
+            "var address = new HttpServer([tool]).Start();\n"
             "using var http = new HttpClient();\n"
             "var health = await http.GetFromJsonAsync<JsonNode>(new Uri(address.Url + \"/health\"));\n"
             "if (health?[\"status\"]?.GetValue<string>() != \"ok\") "
@@ -95,7 +93,7 @@ def main() -> None:
   <modelVersion>4.0.0</modelVersion>
   <groupId>smoke</groupId><artifactId>ish-java-package-smoke</artifactId><version>1</version>
   <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
-  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.1.8</version></dependency></dependencies>
+  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.2.0</version></dependency></dependencies>
   <build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin></plugins></build>
 </project>
 """,
@@ -104,17 +102,30 @@ def main() -> None:
         (source / "PackageSmoke.java").write_text(
             """package smoke;
 
-import io.github.ishharness.CryptoSha256Request;
-import io.github.ishharness.IshClient;
-import io.github.ishharness.ClientOptions;
+import io.github.ishharness.CycleDetector;
+import io.github.ishharness.HttpServer;
+import io.github.ishharness.Tool;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
-    try (var client = IshClient.open(new ClientOptions().withNativeLibrary(System.getenv("ISH_NATIVE_LIBRARY")))) {
-      String digest = client.cryptoSha256(new CryptoSha256Request().withText("hello")).getSha256();
-      if (!digest.matches("[0-9a-f]{64}")) {
-        throw new IllegalStateException("Installed Maven package returned an invalid Rust digest.");
+    {
+      var detector = new CycleDetector().withMaxRepeatedCalls(2L);
+      var first = detector.record("lookup");
+      var second = detector.record("lookup");
+      if (first.getCycle() || !second.getCycle() || second.getRepeatedCalls() != 2L) {
+        throw new IllegalStateException("Installed Maven package returned a wrong Rust cycle answer.");
       }
+      detector.close();
+      var tool = new Tool("run", "Returns a smoke response.", "", (arguments, cancellation) -> "ok");
+      var address = new HttpServer(java.util.List.of(tool)).start();
+      try {
+        var connection = (java.net.HttpURLConnection) new java.net.URL(address.getUrl() + "/health").openConnection();
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(connection.getInputStream()))) {
+          if (!reader.lines().collect(java.util.stream.Collectors.joining()).contains("\\"status\\":\\"ok\\"")) {
+            throw new IllegalStateException("Installed Maven package did not serve the health route.");
+          }
+        }
+      } catch (java.io.IOException error) { throw new RuntimeException(error); }
     }
   }
 }
@@ -132,8 +143,8 @@ public final class PackageSmoke {
         maven_package_dir = os.environ.get("ISH_MAVEN_PACKAGE_DIR")
         if maven_package_dir:
             package_dir = pathlib.Path(maven_package_dir)
-            package_jar = package_dir / "ish-harness-0.1.8.jar"
-            package_pom = package_dir / "ish-harness-0.1.8.pom"
+            package_jar = package_dir / "ish-harness-0.2.0.jar"
+            package_pom = package_dir / "ish-harness-0.2.0.pom"
             if not package_jar.is_file() or not package_pom.is_file():
                 raise SystemExit(
                     "The Java package smoke requires both the published JAR and POM "

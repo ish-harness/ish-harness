@@ -1,13 +1,19 @@
-"""TypeScript emission of the classes: facades, entry classes, the agent entry points and the stream."""
+"""TypeScript emission of the classes (src/classes.ts): handle classes (values with a lazy handle), static classes, value classes
+(Agent, Tool, Subagent, Model, ...) and the agent stream, all from the `classes` of the SDK description.
+
+Every class is a value until first use (rule 19): its constructor stores the members it was given and never calls Rust; the first
+method (or property) that needs the handle runs the creator once. Required members are positional parameters, optional ones are
+the trailing options object (rules 4, 16, 23); a single-member response is returned bare (rule 5)."""
 
 from __future__ import annotations
 
 import json
 
+from typescript_agent import AgentMixin
 from typescript_util import BANNER, camel, doc, lit, param, pascal, prop
 
 
-class ClassesMixin:
+class ClassesMixin(AgentMixin):
     # ---- shared pieces ----
     def has_key(self, struct: str | None, key: str) -> bool:
         return bool(struct) and any(f["key"] == key for f in self.T[struct]["fields"])
@@ -15,572 +21,608 @@ class ClassesMixin:
     def member(self, struct: str, key: str) -> dict:
         return next(f for f in self.T[struct]["fields"] if f["key"] == key)
 
-    def access(self, expr: str, key: str) -> str:
-        return f"{expr}.{key}" if prop(key) == key else f"{expr}[{lit(key)}]"
+    def has_member(self, struct: str | None, key: str) -> bool:
+        return self.has_key(struct, key)
 
-    def result_type(self, resp: str | None, result: dict) -> tuple[str, str]:
-        """(TypeScript return type, expression turning `response` into it); the expression is empty for an acknowledgement."""
-        if result["kind"] == "ack":
-            return "void", ""
-        if result["kind"] == "whole":
-            return self.resp_ty(resp), "response"
-        f = self.member(resp, result["field"])
-        ty, optional = self.field_ty(self.T[resp], f)
-        return (f"{ty} | undefined" if optional else ty), self.access("response", f["key"])
+    def field_of(self, struct: str | None, key: str) -> dict | None:
+        return next((f for f in self.T[struct]["fields"] if f["key"] == key), None) if struct else None
 
-    def opt_ty(self, t: dict) -> str:
-        """Type a facade options member keeps a value in: an enum is kept as its text (any string is valid)."""
-        if t["k"] == "type" and self.T[t["name"]]["kind"] == "enum":
-            return "string"
-        return self.tty(t)
+    # ---- request building ----
+    def src(self, c: dict, m: dict) -> str:
+        """Where a class keeps the value of one of its members: handle classes in `m`, value classes as public fields."""
+        return f"this.m.{prop(m['name'])}" if c["kind"] == "handle" else f"this.{prop(m['name'])}"
 
-    def fills(self, request_type: str | None, fixed: dict, owner: dict) -> str:
-        """The expression of the request with its handle, the fixed members and the constructor values filled in."""
-        if request_type is None:
-            return "request"
-        values = []
-        if owner.get("handle_field") and self.has_key(request_type, owner["handle_field"]):
-            values.append(f"{prop(self.member(request_type, owner['handle_field'])['key'])}: this.cell.id()")
-        for key, value in fixed.items():
-            self.member(request_type, key)
-            values.append(f"{prop(key)}: {lit(value)}")
-        opts = [i for i in owner.get("constructor_fields", []) + owner.get("request_defaults", []) if self.has_key(request_type, i["key"])]
-        if not values and not opts:
-            return "request"
-        base = f"{{ {', '.join(f'{prop(i['key'])}: this.options.{prop(i['name'])}' for i in opts)} }}" if opts else "null"
-        pinned = f"{{ {', '.join(values)} }}" if values else "null"
-        expr = f"layer(request, {base}, {pinned})"
-        return expr
+    def ident(self, name: str) -> str:
+        n = param(name)
+        return n + "_" if n in self.LOCALS else n
 
-    def req_param(self, rq: str | None, later_required: bool = False) -> str:
-        default = ""
-        return f"request: {rq or 'unknown'}{default}"
+    def set_request(self, key: str, value: str) -> str:
+        return f"request[{lit(key)}] = {value};"
 
-    # ---- facades ----
-    def facade_ts(self, f: dict) -> str:
-        n = f["name"]
-        has_opts = bool(f["constructor_fields"] or f["request_defaults"])
-        opt_items = f["constructor_fields"] + f["request_defaults"]
-        out = []
-        if has_opts:
-            fields = "".join(f"  {prop(i['name'])}?: {self.opt_ty(i['type'])};\n" for i in opt_items)
-            out.append(f"/** Values the constructor of `{n}` carries and a request that leaves them unset gets. */\nexport interface {n}Options {{\n{fields}}}\n\n")
-        creator = f["creator"]
-        what = f["handle_kind"] or "uses the handle of " + str(f["owner_kind"])
-        out.append(doc(f"The {n} class: {what}.") + f"export class {n} {{\n")
-        stateless = not f["handle_kind"] and not f["uses_handle"] and not creator
-        if stateless:
-            assert not f["properties"], n
-            out.append(f"  private readonly cell: HandleCell;\n" + ("  private engine: ToolHandler | undefined = undefined;\n" if f["host_engine"] else "") + "\n")
-            out.append(f"  /** A {n} over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error after `close`. */\n"
-                       f"  constructor(private readonly client: %%CLIENT%%{', private readonly options: ' + n + 'Options' if has_opts else ''}) {{\n"
-                       f"    this.cell = new HandleCell(coreOf(client), \"\", false, {lit(n)});\n  }}\n\n")
-        else:
-            out.append("  private constructor(\n    private readonly client: %%CLIENT%%,\n    private readonly cell: HandleCell,\n")
-            out.append(f"    private readonly options: {n}Options,\n" if has_opts else "")
-            out.append(f"    private readonly created: {creator['response']} | undefined,\n" if f["properties"] else "")
-            out.append("    private engine: ToolHandler | undefined,\n" if f["host_engine"] else "")
-            out.append("  ) {}\n\n")
-        opts_param = f", options: {n}Options" if has_opts else ""
-        ctor_args = lambda owned, created: (f"client, new HandleCell(coreOf(client), {{h}}, {owned}, {lit(n)}), " + ("options, " if has_opts else "")
-                                            + (created + ", " if f["properties"] else "") + ("undefined, " if f["host_engine"] else "")).rstrip(", ")
-        if creator:
-            rq, rs = creator["request"], creator["response"]
-            hf = self.member(rs, "handle")
-            optional = self.field_ty(self.T[rs], hf)[1]
-            handle = "handleOf(response.handle)" if optional else "response.handle"
-            made = f"new {n}({ctor_args('true', 'response').format(h=handle)})"
-            default = ""
-            out.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  static create(client: %%CLIENT%%, request: {rq}{default}{opts_param}): {n} {{\n"
-                       f"    const response = clientCall(client, {lit(creator['op'])}, request) as {rs};\n    return {made};\n  }}\n\n"
-                       f"  /** The asynchronous counterpart of `create`. */\n  static async createAsync(client: %%CLIENT%%, request: {rq}{default}{opts_param}): Promise<{n}> {{\n"
-                       f"    const response = (await clientCallAsync(client, {lit(creator['op'])}, request)) as {rs};\n    return {made};\n  }}\n\n")
-        if f["handle_kind"]:
-            out.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  static attach(client: %%CLIENT%%, handle: string{opts_param}): {n} {{\n"
-                       f"    return new {n}({ctor_args('true', 'undefined').format(h='handle')});\n  }}\n\n")
-        if f["uses_handle"]:
-            out.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  static borrow(client: %%CLIENT%%, handle: string{opts_param}): {n} {{\n"
-                       f"    return new {n}({ctor_args('false', 'undefined').format(h='handle')});\n  }}\n\n")
-        out.append("  /** The handle this class is bound to. */\n  handleId(): string {\n    return this.cell.id();\n  }\n\n"
-                   "  /** Releases the handle when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  close(): void {\n    this.cell.close();\n  }\n\n"
-                   "  /** The asynchronous counterpart of `close`. */\n  async closeAsync(): Promise<void> {\n    await this.cell.closeAsync();\n  }\n\n"
-                   "  /** Disposes the handle synchronously. */\n  [Symbol.dispose](): void {\n    this.close();\n  }\n\n"
-                   "  /** Disposes the handle asynchronously. */\n  async [Symbol.asyncDispose](): Promise<void> {\n    await this.closeAsync();\n  }\n\n")
-        if f["host_engine"]:
-            out.append(f"  /** Installs the `{f['host_engine']}` handler the `*WithEngine` methods use when given none. */\n  withEngine(engine: ToolHandler): {n} {{\n    this.engine = engine;\n    return this;\n  }}\n\n")
-        for p in f["properties"]:
-            mf = self.member(creator["response"], p["field"])
-            ty = self.tty(p["type"])
-            read = self.access('this.created', mf['key']) if prop(mf['key']) == mf['key'] else 'this.created[' + lit(mf['key']) + ']'
-            shown = f"{ty} | undefined"  # every property is optional in every SDK: the creator's answer has only optional members
-            body_p = f"    return this.created === undefined ? undefined : ({read} ?? undefined);\n"
-            out.append(f"  /** `{p['field']}` of the creator's answer. */\n  {camel(p['name'])}(): {shown} {{\n{body_p}  }}\n\n")
-        for m in f["methods"]:
-            out.append(self.facade_method(f, m))
-        for c in f["callback_methods"]:
-            out.append(self.callback_method(f, c))
-        for m in f["dynamic_handler_methods"]:
-            out.append(self.dynamic_method(f, m))
-        if f["graph"]:
-            out.append(self.graph_methods(f))
-        out[-1] = out[-1].rstrip() + "\n}\n\n"
-        return "".join(out)
+    def convert(self, m: dict, src: str, is_async: bool) -> str:
+        """The wire value of a member's public value `src`: the handle id of an object member (created first when it has none)."""
+        h = m.get("handle")
+        if not h:
+            return src
+        if h.get("list"):
+            if is_async:
+                return f"await Promise.all({src}.map((item) => item[HANDLE_ASYNC]()))"
+            return f"{src}.map((item) => item[HANDLE]())"
+        return f"await {src}[HANDLE_ASYNC]()" if is_async else f"{src}[HANDLE]()"
 
-    def tail(self, ack: bool, extract: str) -> str:
+    def assign_member(self, m: dict, src: str, is_async: bool, required: bool, indent: str = "    ") -> str:
+        """One member's assignment into `request`: required ones always, optional ones when given."""
+        value = self.convert(m, src, is_async)
+        parent = m.get("wire_parent")
+        line = (f"((request[{lit(parent)}] ??= {{}}) as JsonObject)[{lit(m['key'])}] = {value}; // disjoint: nested-parents" if parent
+                else self.set_request(m["key"], value))
+        return f"{indent}{line}\n" if required else f"{indent}if ({src} !== undefined) {line}\n"
+
+    def assign_group(self, members: list[dict], root: str, is_async: bool) -> str:
+        """The optional members of `root` that need no conversion, set in one call (`setGiven`: the members that are given, by name and
+        wire key); the others one by one."""
+        plain = [o for o in members if not o.get("handle")]
+        rows = ", ".join(f"[{lit(o['name'])}, {lit(o['key'])}" + (f", {lit(o['wire_parent'])}" if o.get("wire_parent") else "") + "]" for o in plain)
+        out = f"    setGiven(request, {root}, [{rows}]);\n" if plain else ""
+        return out + "".join(self.assign_member(o, f"{root}?.{prop(o['name'])}" if root == "options" else f"{root}.{prop(o['name'])}", is_async, False)
+                             for o in members if o.get("handle"))
+
+    def host_param_ty(self, p: dict) -> str:
+        kind = p["kind"]
+        if kind == "cancellation":
+            return "Cancellation"
+        if kind == "tools":
+            return "Tool[]"
+        if kind == "subagents":
+            return "Subagent[]"
+        return self.fn_ty(p["signature"], str(p.get("name", "")).startswith("async_"))
+
+    def param_ty(self, p: dict) -> str:
+        if p["kind"] == "member":
+            return self.member_ty(p)
+        return self.host_param_ty(p)
+
+    # ---- the value of a method result ----
+    def result_of(self, method: dict) -> tuple[str, str, bool]:
+        """(TypeScript return type, expression turning `response` into it, whether it is an acknowledgement)."""
+        r = method["result"]
+        resp = method["response"]
+        rs = self.resp_ty(resp)
+        if r["kind"] == "ack":
+            return "void", "", True
+        if r["kind"] == "whole":
+            return self.tty(r["type"]), f"response as {rs}", False
+        if r["kind"] == "object":
+            return r["class"], f"adopted<{r['class']}>({r['class']}, filled(response, {lit(r.get('handle_field') or 'handle')}) as string)", False
+        f = self.field_of(resp, r["field"])
+        optional = r.get("nullable") or (f is not None and not f.get("required")) or (f is not None and f.get("nullable"))
+        ty = self.member_ty(f) if f is not None else self.tty(r["type"])
+        access = f"(response as {rs}).{prop(r['field'])}" if prop(r["field"]) == r["field"] else f"(response as {rs})[{lit(r['field'])}]"
+        if optional:
+            return f"{ty} | undefined", f"{access} ?? undefined", False
+        return ty, f"{access} as {ty}", False
+
+    # ---- option interfaces ----
+    def init_name(self, cls: str) -> str:
+        """The interface of a class's constructor options (never the name of a schema type)."""
+        name = f"{cls}Options"
+        return name + "Init" if name in self.T else name
+
+    def options_name(self, cls: str, method: str) -> str:
+        name = f"{pascal(cls)}{pascal(method)}Options"
+        return name + "Init" if name in self.T else name
+
+    def options_ts(self, name: str, host: list[dict], members: list[dict]) -> str:
+        lines = []
+        for p in host:
+            lines.append(doc(p.get("doc", ""), "  ") + f"  {prop(p['name'])}?: {self.host_param_ty(p)};\n")
+        for m in members:
+            lines.append(doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}?: {self.member_ty(m)};\n")
+        return f"export interface {name} {{\n" + "".join(lines) + "}\n\n"
+
+    # ---- function wrapping ----
+    LOCALS = {"request", "response", "options", "handlers", "routes", "fallback", "session", "storage", "wire", "own", "over", "fn", "prepared", "composed"}
+
+    def wrap_function(self, p: dict, expr: str, is_async: bool) -> str:
+        """The internal handler of a public plain function: the handler kind of its signature, blocking or asynchronous."""
+        kind = self.d["runtime"]["functions"]["kinds"][p["signature"]]["handler_kind"]
+        deferred = is_async or p.get("async_function")
+        return f"{pascal(kind)}Handler.{'asynchronous' if deferred else 'blocking'}({self.adapter(p['signature'], expr, bool(deferred))})"
+
+    def adapter(self, signature: str, fn: str, deferred: bool = False) -> str:
+        """The arrow function that gives the internal handler's parameters to the public function (the callback name is dropped)."""
+        fn = f"({fn}){'!' if fn.startswith('options?.') else ''}"
+        a = "async " if deferred else ""
+        return {
+            "tool": f"{a}(_name: string, args: unknown, cancellation: Cancellation) => {fn}(args as JsonObject, cancellation)",
+            "tool_stage": f"{a}(_name: string, args: unknown, cancellation: Cancellation) => {fn}(args as JsonObject, cancellation)",
+            "event": f"{a}(event: {{ [key: string]: unknown }}) => {fn}(event as unknown as StreamEvent)",
+            "lifecycle": f"{a}(request: LifecycleRequest) => {fn}(request)",
+            "model": f"{a}(request: HostModelRequest, chunks: ModelChunks) => {fn}(request, chunks)",
+            "policy": f"{a}(request: unknown) => {fn}(request)",
+            "storage": f"{a}(request: StorageRequest) => {fn}(request)",
+            "storage_close": f"{a}() => {fn}()",
+        }[signature]
+
+    # ---- class members ----
+    def class_members(self, c: dict) -> tuple[list[dict], list[dict]]:
+        """(positional members, the other members) of a class, in the description's order."""
+        ms = [m for m in c.get("members", []) if not m.get("host")]
+        return [m for m in ms if m.get("positional")], [m for m in ms if not m.get("positional")]
+
+    def ctor_params(self, c: dict, with_host: list[dict]) -> tuple[str, str]:
+        """(parameter list, the options interface text) of a class constructor: positional members, positional host members
+        (functions, tools), then the trailing options object."""
+        pos, rest = self.class_members(c)
+        host_pos = [m for m in c.get("members", []) if m.get("host") and m.get("positional")]
+        host_opt = [m for m in c.get("members", []) if m.get("host") and not m.get("positional")]
+        ordered = sorted(pos + host_pos, key=lambda m: c["members"].index(m))
+        params = ", ".join(f"{self.ident(m['name'])}: {self.member_ty(m)}" for m in ordered)
+        opts = rest + host_opt
+        return params, ""
+
+    # ---- classes ----
+    def classes_ts(self) -> str:
+        names = [n for n, c in self.d["classes"].items() if not c["internal"]]
+        body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
+        head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, HandleCell, ModelChunks, Session, StreamPump, adopted, callEntry, callEntryAsync, callOp, callOpAsync,\n"
+                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
+                "  routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
+                '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
+                'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
+                + self.type_imports(body) + "\n")
+        return head + body
+
+    def _ordered(self, names: list[str]) -> list[str]:
+        base = [n for n in names if not self.d["classes"][n].get("extends")]
+        return base + [n for n in names if self.d["classes"][n].get("extends")]
+
+    def class_ts(self, c: dict) -> str:
+        kind = c["kind"]
+        if kind == "static":
+            return self.static_class_ts(c)
+        if kind == "value":
+            return self.value_class_ts(c)
+        if kind == "stream":
+            return self.stream_class_ts(c)
+        return self.handle_class_ts(c)
+
+    # ---- methods ----
+    def normalized(self, m: dict) -> dict:
+        """The method with an object parameter where the description gives the handle of one (`graph`: the Graph, not its handle)."""
+        g = m.get("graph")
+        if not g or not any(p.get("key") == "graph_handle" for p in m["params"]):
+            return m
+        params = [({**p, "name": g["member"], "type": {"k": "class", "name": g["class"]}, "handle": {"kind": "workflow_graph", "class": g["class"], "list": False}}
+                    if p.get("key") == "graph_handle" else p) for p in m["params"]]
+        return {**m, "params": params}
+
+    def method_ts(self, c: dict, m: dict) -> tuple[str, str]:
+        """(the options interface text, the method text with its asynchronous form) of one public method."""
+        m = self.normalized(m)
+        n = c["name"]
+        opts = m.get("options") or {"host": [], "members": []}
+        optname = self.options_name(n, m["name"])
+        has_opts = bool(opts["host"] or opts["members"])
+        iface = self.options_ts(optname, opts["host"], opts["members"]) if has_opts else ""
+        plist = ", ".join(f"{self.ident(p['name'])}: {self.param_ty(p)}" for p in m["params"]) + (f"{', ' if m['params'] else ''}options?: {optname}" if has_opts else "")
+        rt, extract, ack = self.result_of(m)
+        name = camel(m["name"])
+        static = "static " if m.get("static") else ""
+        text = ""
+        for is_async in (False, True):
+            body = self.method_body(c, m, is_async)
+            if is_async:
+                text += (f"  /** The asynchronous counterpart of `{name}`. */\n  {static}async {name}Async({plist}): Promise<{rt}> {{\n{body}  }}\n\n")
+            else:
+                text += doc(m.get("doc", ""), "  ") + f"  {static}{name}({plist}): {rt} {{\n{body}  }}\n\n"
+        return iface, text
+
+    def result_tail(self, m: dict) -> str:
+        rt, extract, ack = self.result_of(m)
         return "" if ack else f"    return {extract};\n"
 
-    def call_pair(self, name: str, doc_text: str, params: str, rt: str, body_sync: str, body_async: str, ack: bool, extract: str) -> str:
-        n = camel(name)
-        ret = "" if ack else f"    return {extract};\n"
-        return (doc(doc_text, "  ") + f"  {n}({params}): {rt} {{\n{body_sync}{ret}  }}\n\n"
-                + f"  /** The asynchronous counterpart of `{n}`. */\n  async {n}Async({params}): Promise<{rt}> {{\n{body_async}{ret}  }}\n\n")
+    def self_handle(self, c: dict, is_async: bool) -> str:
+        cr = c.get("creator") or {}
+        if cr.get("kind") == "borrowed":
+            member = this = f"this.{prop(cr['member'])}" if c["kind"] != "handle" else f"this.m.{prop(cr['member'])}"
+            return f"await {member}[HANDLE_ASYNC]()" if is_async else f"{member}[HANDLE]()"
+        return "await this[CELL].idAsync()" if is_async else "this[CELL].id()"
 
-    def facade_method(self, f: dict, m: dict) -> str:
-        rt, extract = self.result_type(m["response"], m["result"])
+    def request_lines(self, c: dict, m: dict, is_async: bool) -> str:
+        """The statements that build `request`: the parameters and options, then the handle, the fixed members and the carried members laid
+        over it by Rust (`agent.request.layer`: a member of the later layer wins), as in every SDK."""
+        call = m["call"]
+        out = ["    let request: JsonObject = {};\n"]
+        if call["kind"] == "self_request":
+            out.append(self.assign_group([cm for cm in c.get("members", []) if not cm.get("host") and cm.get("key") and cm["name"] != call.get("prompt_key")],
+                                         "this.m" if c["kind"] == "handle" else "this", is_async))
+        for p in m["params"]:
+            if p["kind"] == "member":
+                out.append(self.assign_member(p, self.ident(p["name"]), is_async, True))
+        opts = m.get("options") or {}
+        allowed = [o["name"] for o in opts.get("host", [])] + [o["name"] for o in opts.get("members", [])]
+        if allowed:
+            out.append(f"    rejectUnknown(options, [{', '.join(lit(n) for n in allowed)}]);\n")
+        out.append(self.assign_group(opts.get("members", []), "options", is_async))
+        pinned = []
+        if call.get("handle_field") and not m.get("static"):
+            pinned.append(f"    request[{lit(call['handle_field'])}] = {self.self_handle(c, is_async)};\n")
+        for key, value in (call.get("fixed") or {}).items():
+            pinned.append(f"    request[{lit(key)}] = {lit(value)};\n")
+        pinned.append(self.carried_lines(c, m, is_async))
+        text = "".join(pinned)
+        if text.strip():
+            text = text.replace("request[", "pinned[").replace("setGiven(request,", "setGiven(pinned,")
+            out.append("    const pinned: JsonObject = {};\n" + text + "    request = layer(request, null, pinned);\n")
+        return "".join(out)
+
+    def carried_lines(self, c: dict, m: dict, is_async: bool) -> str:
+        """The members the class holds and the method does not take (the description's per-method `carried`): sent as the class has them."""
+        held = {cm["name"]: cm for cm in c.get("members", [])}
+        carried = [(held[x["member"]], x["key"]) for x in m.get("carried", [])]
+        root = "this.m" if c["kind"] == "handle" else "this"
+        out = []
+        plain = [(cm, key) for cm, key in carried if not cm.get("handle")]
+        if plain:
+            out.append(f"    setGiven(request, {root}, [{', '.join('[' + lit(cm['name']) + ', ' + lit(key) + ']' for cm, key in plain)}]);\n")
+        for cm, key in carried:
+            if cm.get("handle"):
+                src = self.src(c, cm)
+                out.append(f"    if ({src} !== undefined) {self.set_request(key, self.convert(cm, src, is_async))}\n")
+        return "".join(out)
+
+    def cancellation_arg(self, m: dict) -> str:
+        return "options?.cancellation" if any(p["kind"] == "cancellation" for p in (m.get("options") or {}).get("host", [])) else "undefined"
+
+    def function_table(self, m: dict, is_async: bool) -> str:
+        """The handler table of a call that serves functions: each function under the registered handler name its parameter names."""
+        entries = []
+        for p in m["params"] + (m.get("options") or {}).get("host", []):
+            if p["kind"] == "function":
+                src = self.ident(p["name"]) if p in m["params"] else f"options?.{prop(p['name'])}"
+                key = p.get("handler") or p.get("callback") or p["name"]
+                wrapped = self.wrap_function(p, src, is_async)
+                entries.append(f"...({src} === undefined ? [] : [[{lit(key)}, {wrapped}]])" if p not in m["params"] else f"[{lit(key)}, {wrapped}]")
+            elif p["kind"] == "tools":
+                src = self.ident(p["name"])
+                entries.append(f"...{src}.map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
+        return "Object.fromEntries([" + ", ".join(entries) + "])"
+
+    def method_body(self, c: dict, m: dict, is_async: bool) -> str:
+        m = self.normalized(m)
+        call = m["call"]
+        kind = call["kind"]
+        aw = "await " if is_async else ""
+        suffix = "Async" if is_async else ""
+        if kind in ("agent_run", "agent_stream") or (kind == "self_request" and c["name"] == "Agent"):
+            return self.agent_method_body(c, m, is_async)
+        head = self.request_lines(c, m, is_async)
+        cancel = self.cancellation_arg(m)
         ack = m["result"]["kind"] == "ack"
-        rs = self.resp_ty(m["response"])
-        filled = self.fills(m["request"], m["fixed"], f)
-        if m["handlers"]:
-            return self.handler_method(f, m, rt, extract, ack, rs, filled)
-        param, arg = (", cancellation?: Cancellation", ", cancellation") if m["cancellable"] else ("", "")
-        return self.call_pair(m["name"], m["doc"], self.req_param(m["request"]) + param, rt,
-                              f"    const response = clientCall(this.client, {lit(m['op'])}, {filled}{arg}) as {rs};\n",
-                              f"    const response = (await clientCallAsync(this.client, {lit(m['op'])}, {filled}{arg})) as {rs};\n", ack, extract)
+        bind = "" if ack else "const response = "
+        stored = next((p for p in m["params"] if p["kind"] == "function" and p.get("stored")), None)
+        if kind == "operation" and stored is not None:
+            # Rust names the handler (the node id, or the one given): the function is kept under the name it answers.
+            under = stored["stored_under_response_member"]
+            return (head + f"    const response = {aw}callOp{suffix}({lit(call['op'])}, request, {cancel}) as {{ {prop(under)}: string }};\n"
+                    f"    this.functions.set(response.{prop(under)}, {self.ident(stored['name'])});\n" + self.result_tail(m))
+        if kind == "operation" and m.get("stored_functions"):
+            handlers = f"this[HANDLERS]({'true' if is_async else 'false'}) as Handlers"
+            return head + f"    {bind}{aw}callWithHandlers{suffix}({lit(call['op'])}, request, {handlers}, {cancel});\n" + self.result_tail(m)
+        if kind in ("operation", "self_request"):
+            return head + f"    {bind}{aw}callOp{suffix}({lit(call['op'])}, request, {cancel});\n" + self.result_tail(m)
+        if kind == "handlers":
+            return self.handlers_body(c, m, is_async, head, cancel, bind)
+        if kind == "callback":
+            return self.callback_body(c, m, is_async, head, cancel, bind)
+        if kind == "graph_run":
+            return self.graph_run_body(c, m, is_async, head, cancel, bind)
+        if kind == "connector":
+            return self.connector_body(c, m, is_async, head, cancel)
+        raise ValueError(f"{c['name']}.{m['name']}: call kind {kind}")
 
-    def handler_method(self, f, m, rt, extract, ack, rs, filled) -> str:
-        names = [camel(h) for h in m["handlers"]]
-        engine = f.get("host_engine")
-        params = self.req_param(m["request"], True) + "".join(f", {camel(h)}?: ToolHandler" for h in m["handlers"]) + ", cancellation?: Cancellation"
-        table = ", ".join(f"{prop(h)}: {camel(h)}{' ?? this.engine' if engine == h else ''}" for h in m["handlers"])
-        return self.call_pair(m["name"], m["doc"], params, rt,
-                              f"    const response = clientWithHandlers(this.client, {lit(m['op'])}, {filled}, {{ {table} }}, cancellation) as {rs};\n",
-                              f"    const response = (await clientWithHandlersAsync(this.client, {lit(m['op'])}, {filled}, {{ {table} }}, cancellation)) as {rs};\n", ack, extract)
+    def host_params(self, m: dict) -> list[tuple[dict, str]]:
+        """Every function, tools or subagents parameter of a method with the expression that reads it."""
+        out = [(p, self.ident(p["name"])) for p in m["params"] if p["kind"] != "member"]
+        out += [(p, f"options?.{prop(p['name'])}") for p in (m.get("options") or {}).get("host", []) if p["kind"] not in ("cancellation",)]
+        return out
+
+    def handlers_body(self, c, m, is_async, head, cancel, bind) -> str:
+        """`op` through the call that serves host functions: the tools, and the functions under the handler names Rust fixed."""
+        aw = "await " if is_async else ""
+        suffix = "Async" if is_async else ""
+        call = m["call"]
+        entries, stores, prelude = [], [], ""
+        for p, src in self.host_params(m):
+            if p["kind"] == "tools" and p.get("registers"):
+                # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the server keeps the handler of the registration Rust says was added).
+                reg = p["registers"]
+                prelude += (f"    const registered: [string, ToolHandler][] = [];\n    for (const tool of {src}) {{\n"
+                            f"      const entry = {aw}callOp{suffix}({lit(reg['op'])}, {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, descriptor: tool[DESCRIPTOR](), has_handler: true }}, undefined) as {{ handler: string; added: boolean }};\n"
+                            f"      if (entry.added) this.served.set(entry.handler, tool[HANDLER]());\n      registered.push([entry.handler, this.served.get(entry.handler) as ToolHandler]);\n    }}\n")
+                entries.append("...registered")
+            elif p["kind"] == "tools":
+                entries.append(f"...{src}.map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
+            elif p["kind"] == "function" and p.get("stored"):
+                stores.append((p, src))
+            elif p["kind"] == "function":
+                key = p.get("handler") or p["name"]
+                wrapped = self.wrap_function(p, src, is_async)
+                entries.append(f"[{lit(key)}, {wrapped}]" if p.get("required") else f"...({src} === undefined ? [] : [[{lit(key)}, {wrapped}]])")
+        if stores:
+            p, src = stores[0]
+            under = p["stored_under_response_member"]
+            return (head + f"    const response = {aw}callOp{suffix}({lit(call['op'])}, request, {cancel}) as {{ {prop(under)}: string }};\n"
+                    f"    this.functions.set(response.{prop(under)}, {src});\n" + self.result_tail(m))
+        table = "Object.fromEntries([" + ", ".join(entries) + "] as [string, ToolHandler | StorageHandler][])"
+        return (head + prelude + f"    const handlers = {table} as Handlers;\n"
+                f"    {bind}{aw}callWithHandlers{suffix}({lit(call['op'])}, request, handlers, {cancel});\n" + self.result_tail(m))
 
     def completion(self, entry_name: str) -> str:
         entry = self.d["entries"][entry_name.removeprefix("ish_ffi_")]
         return entry["completion_entry"] or entry_name + "_completion"
 
-    def callback_method(self, f: dict, c: dict) -> str:
-        rq = c["request"]
-        rt, extract = self.result_type(c["response"], c["result"])
-        ack = c["result"]["kind"] == "ack"
-        rs = self.resp_ty(c["response"])
-        filled = self.fills(rq, {}, f)
-        entry = self.d["entries"][c["entry"].removeprefix("ish_ffi_")]
+    def callback_body(self, c, m, is_async, head, cancel, bind) -> str:
+        """A host callback entry point: one function serves every callback name; reserved names have their own functions."""
+        aw = "await " if is_async else ""
+        suffix = "Async" if is_async else ""
+        call = m["call"]
+        entry = self.d["entries"][call["entry"].removeprefix("ish_ffi_")]
         by = (entry["dispatch"] or {}).get("by")
-        reg_field = (entry["dispatch"] or {}).get("registered_field")
-        reserved = [r.removeprefix("__ish_") for r in c["reserved"]]
-        params = f"request: {rq}, handler: ToolHandler" + "".join(f", {camel(r)}?: ToolHandler" for r in reserved) + ", cancellation?: Cancellation"
-        routes = "{ " + ", ".join(f"{lit('__ish_' + r)}: {camel(r)}" for r in reserved) + " }" if reserved else "{}"
-        prep = f"    const routes: Handlers = {routes};\n"
-        payload = filled
-        if reg_field and self.has_key(rq, reg_field):
-            primary = f"request.{by}" if by and self.has_key(rq, by) else "undefined"
-            payload = f"withMember({filled}, {json.dumps(reg_field)}, registeredNames({primary}, routes))"
-        completion = self.completion(c["entry"])
-        return self.call_pair(c["name"], f"Runs the host callback entry point `{c['entry']}`: the request, the handler that serves every callback and the cancellation token.", params, rt,
-                              prep + f"    const response = clientEntry(this.client, {lit(completion)}, {payload}, routes, handler, cancellation) as {rs};\n",
-                              prep + f"    const response = (await clientEntryAsync(this.client, {lit(completion)}, {payload}, routes, handler, cancellation)) as {rs};\n", ack, extract)
+        primary = next(p for p, _ in self.host_params(m) if p["kind"] == "function" and not p.get("reserved"))
+        reserved = [(p, src) for p, src in self.host_params(m) if p["kind"] == "function" and p.get("reserved")]
+        routes = ", ".join(f"[{lit(p['reserved'])}, routed({self.wrap_function(p, src, is_async)} as unknown as Routable)]" if False else
+                           f"{lit(p['reserved'])}: {src} === undefined ? undefined : {self.wrap_function(p, src, is_async)}" for p, src in reserved)
+        register = next((p.get("register_field") for p, _ in self.host_params(m) if p.get("register_field")), None)
+        prep = f"    const routes: Handlers = {{ {routes} }};\n"
+        if register:
+            primary_name = f"String(request[{lit(by)}])" if by else "undefined"
+            prep += f"    request[{lit(register)}] = [{primary_name}, ...namesOf(routes)];\n"
+        fn = self.wrap_function(primary, self.ident(primary["name"]), is_async)
+        return (head + prep + f"    {bind}{aw}callEntry{suffix}({lit(self.completion(call['entry']))}, request, routes, {fn}, {cancel});\n" + self.result_tail(m))
 
-    def dynamic_method(self, f: dict, m: dict) -> str:
-        rt, extract = self.result_type(m["response"], m["result"])
-        ack = m["result"]["kind"] == "ack"
-        rs = self.resp_ty(m["response"])
-        filled = self.fills(m["request"], {}, f)
-        params = f"request: {m['request']}, handlers: {{ [name: string]: ToolHandler }}, cancellation?: Cancellation"
-        return self.call_pair(m["name"], f"Runs `{m['op']}` with one host handler per registered name (the names `register` answered).", params, rt,
-                              f"    const response = clientWithHandlers(this.client, {lit(m['op'])}, {filled}, handlers, cancellation) as {rs};\n",
-                              f"    const response = (await clientWithHandlersAsync(this.client, {lit(m['op'])}, {filled}, handlers, cancellation)) as {rs};\n", ack, extract)
+    def graph_run_body(self, c, m, is_async, head, cancel, bind) -> str:
+        aw = "await " if is_async else ""
+        suffix = "Async" if is_async else ""
+        call = m["call"]
+        g = m["graph"]
+        fallback = next((src for p, src in self.host_params(m) if p["kind"] == "function"), None)
+        fb_p = next((p for p, src in self.host_params(m) if p["kind"] == "function"), None)
+        register = (fb_p or {}).get("register_field", "registered_handlers")
+        gname = g["member"]
+        prep = f"    const handlers = {self.ident(gname)}[HANDLERS]({'true' if is_async else 'false'}) as Handlers;\n"
+        if fallback and fb_p.get("register_omitted_when_given"):
+            # the description's flag: with the function given, the names are not sent (Rust serves the unnamed calls with it)
+            prep += f"    const fallback = {fallback} === undefined ? undefined : {self.wrap_function(fb_p, fallback, is_async)};\n"
+            prep += f"    if (fallback === undefined) request[{lit(register)}] = namesOf(handlers);\n"
+        elif fallback:
+            prep += f"    const fallback = {fallback} === undefined ? undefined : {self.wrap_function(fb_p, fallback, is_async)};\n"
+            prep += f"    request[{lit(register)}] = namesOf(handlers);\n"
+        else:
+            prep += f"    const fallback = undefined;\n    request[{lit(register)}] = namesOf(handlers);\n"
+        return (head + prep + f"    {bind}{aw}callEntry{suffix}({lit(self.completion(call['entry']))}, request, handlers, fallback, {cancel});\n" + self.result_tail(m))
 
-    def graph_methods(self, f: dict) -> str:
-        g = f["graph"]
-        rq, rs = g["run_request"], g["run_response"]
-        vrq, vrs = g["validate_request"], g["validate_response"]
-        filled = self.fills(rq, {}, f)
-        vfilled = self.fills(vrq, {}, f)
-        reg = self.member(rq, "registered_handlers")
-        completion = self.completion(g["run_entry"])
-        payload = f"fallback === undefined ? withMember({filled}, {json.dumps(reg['key'])}, Object.keys(handlers)) : {filled}"
-        return (call := self.call_pair("validate_graph", f"Validates a graph definition or a graph builder handle (`{g['validate_op']}`).", self.req_param(vrq), vrs,
-                                       f"    return clientCall(this.client, {lit(g['validate_op'])}, {vfilled}) as {vrs};\n",
-                                       f"    return (await clientCallAsync(this.client, {lit(g['validate_op'])}, {vfilled})) as {vrs};\n", True, "")) + \
-            self.call_pair("run_graph", "Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation token.",
-                           f"request: {rq}, handlers: {{ [name: string]: ToolHandler }}, fallback?: ToolHandler, cancellation?: Cancellation", rs,
-                           f"    return clientEntry(this.client, {lit(completion)}, {payload}, handlers, fallback, cancellation) as {rs};\n",
-                           f"    return (await clientEntryAsync(this.client, {lit(completion)}, {payload}, handlers, fallback, cancellation)) as {rs};\n", True, "")
+    def connector_body(self, c, m, is_async, head, cancel) -> str:
+        call = m["call"]
+        rc = self.d["runtime"]["connector"]
+        storage = next(p for p in m["params"] if p["kind"] == "function")
+        close = next((p for p in (m.get("options") or {}).get("host", []) if p["kind"] == "function"), None)
+        storage_h = self.wrap_function(storage, self.ident(storage["name"]), is_async)
+        close_h = self.wrap_function(close, f"options?.{prop(close['name'])}", is_async) if close else None
+        out = head + (f"    const storage = {storage_h};\n")
+        out += f"    const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(rc['close_notice'])}]);\n"
+        out += f"    const response = retain({lit(rc['entry'])}, request, session);\n"
+        if close_h:
+            out += (f"    const onClosed = session.onClosed;\n    session.onClosed = () => {{\n      onClosed?.();\n"
+                    f"      fireAndForget(core(), options?.{prop(close['name'])} === undefined ? undefined : {close_h});\n    }};\n")
+        out += f"    return adopted<{c['name']}>({c['name']}, handleOf(filled(response, \"handle\")));\n"
+        return out if not is_async else out  # the open answers at once: it never blocks the event loop
 
-    def facades_ts(self) -> str:
-        body = "".join(self.facade_ts(f) for f in self.d["facades"].values())
-        head = (BANNER + 'import type { %%CLIENT%% } from "./client.js";\nimport type { ToolHandler } from "./handlers.js";\n'
-                'import { Cancellation, HandleCell, coreOf, requireState, clientCall, clientCallAsync, clientWithHandlers, clientWithHandlersAsync, clientEntry, clientEntryAsync, layer, withMember, handleOf, registeredNames, type Handlers } from "./runtime.js";\n' + self.type_imports(body) + "\n")
-        return head + body
+    def entry_create(self, c: dict) -> str:
+        cr = c["creator"]
+        sess = cr["session"]
+        h = sess["handlers"]
+        host = next(m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents"))
+        names_field = h["names_field"]
+        body = self.creator_request(c, False)
+        body += (f"    const handlers = Object.fromEntries(this.m.{prop(host['name'])}.map((item): [string, ToolHandler] => [item.name, item[HANDLER]()])) as Handlers;\n"
+                 f"    request[{lit(names_field)}] = namesOf(handlers);\n"
+                 f"    const session = new Session(core(), new Map(), tableRoute(handlers), [{lit(cr['close_notice'])}]);\n"
+                 f"    const response = retain({lit(cr['completion_entry'])}, request, session) as unknown as {cr['response']};\n"
+                 f"    this.created = response;\n    return handleOf(filled(response, {lit(cr['handle_response_field'])}));\n")
+        return (f"  private create(): string {{\n{body}  }}\n\n"
+                f"  private async createAsync(): Promise<string> {{\n    return offload(() => this.create());\n  }}\n\n")
 
-    def type_imports(self, text: str) -> str:
-        """`import type { ... } from "./types.js"` of exactly the schema types a module's text names (outside strings and comments)."""
-        import re
-        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
-        code = re.sub(r'"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`', '""', code)
-        used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.T})
-        return "import type { " + ", ".join(used) + ' } from "./types.js";\n' if used else ""
+    # ---- handle classes ----
+    def close_methods(self) -> str:
+        return ("  /** Releases the handle, if one was created. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  close(): void {\n    this[CELL].close();\n  }\n\n"
+                "  /** The asynchronous counterpart of `close`. */\n  async closeAsync(): Promise<void> {\n    await this[CELL].closeAsync();\n  }\n\n"
+                "  /** Disposes the object synchronously. */\n  [Symbol.dispose](): void {\n    this.close();\n  }\n\n"
+                "  /** Disposes the object asynchronously. */\n  async [Symbol.asyncDispose](): Promise<void> {\n    await this.closeAsync();\n  }\n\n")
 
-    # ---- entry classes (fleet, HTTP server), the persistence connector and the agent entry points ----
-    def entry_class_ts(self, c: dict) -> str:
+    def constructor_parts(self, c: dict) -> tuple[str, str, str]:
+        """(options interface text, constructor parameter list, the expression of the stored members)."""
         n = c["name"]
-        owner = {"handle_field": "handle", "constructor_fields": [], "request_defaults": []}
+        members = c.get("members", [])
+        pos = [m for m in members if m.get("positional")]
+        rest = [m for m in members if not m.get("positional")]
+        iface = ""
+        plist = ", ".join(f"{self.ident(m['name'])}: {self.member_ty(m)}" for m in pos)
+        stored = ", ".join(f"{prop(m['name'])}: {self.ident(m['name'])}" for m in pos)
+        if rest:
+            iface = (f"export interface {self.init_name(n)} {{\n" + "".join(doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}?: {self.member_ty(m)};\n" for m in rest) + "}\n\n")
+            plist += f"{', ' if pos else ''}options?: {self.init_name(n)}"
+            stored = ", ".join([x for x in [stored] if x] + [f"{prop(m['name'])}: options?.[{lit(m['name'])}]" for m in rest])
+        return iface, plist, "{ " + stored + " }" if stored else "{}"
+
+    def members_type(self, c: dict) -> str:
+        fields = "".join(f"{prop(m['name'])}{'' if m.get('positional') else '?'}: {self.member_ty(m)}; " for m in c.get("members", []))
+        return "{ " + fields + "}"
+
+    def creator_request(self, c: dict, is_async: bool) -> str:
+        lines = ["    const request: JsonObject = {};\n"]
+        lines.append(self.assign_group([m for m in c.get("members", []) if not (m.get("host") or m.get("carried_only"))], "this.m", is_async))
+        return "".join(lines)
+
+    def create_methods(self, c: dict) -> str:
+        cr = c["creator"]
+        n = c["name"]
+        if cr["kind"] == "entry":
+            return self.entry_create(c)
+        out = []
+        for is_async in (False, True):
+            aw = "await " if is_async else ""
+            suffix = "Async" if is_async else ""
+            alts = cr.get("alternatives") or []
+            body = self.creator_request(c, is_async)
+            for alt in alts:
+                fns = {m["host"]["signature"]: m for m in c["members"] if m.get("host") and m["host"].get("alternative") == alt["when_member"]}
+                main = fns[alt["when_member"]]
+                head = f"    if (this.m.{prop(main['name'])} !== undefined) {{\n"
+                handler = self.wrap_function({"signature": main["host"]["signature"]}, f"this.m.{prop(main['name'])}!", is_async)
+                head += f"      const storage = {handler};\n"
+                head += f"      const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(alt['close_notice'])}]);\n"
+                head += f"      const opened = retain({lit(alt['completion_entry'])}, request, session) as unknown as {alt['response']};\n"
+                close = next((m for sig, m in fns.items() if sig != alt["when_member"]), None)
+                if close:
+                    ch = self.wrap_function({"signature": close["host"]["signature"]}, f"this.m.{prop(close['name'])}!", is_async)
+                    head += (f"      const onClosed = session.onClosed;\n      session.onClosed = () => {{\n        onClosed?.();\n"
+                             f"        if (this.m.{prop(close['name'])} !== undefined) fireAndForget(core(), {ch});\n      }};\n")
+                head += f"      return handleOf(filled(opened, {lit(alt['handle_response_field'])}));\n    }}\n"
+                body += head
+            resp = cr["response"]
+            body += f"    const response = {aw}callOp{suffix}({lit(cr['op'])}, request) as {resp};\n    this.created = response;\n    return handleOf(filled(response, {lit(cr.get('handle_response_field') or 'handle')}));\n"
+            out.append(f"  private {'async ' if is_async else ''}create{suffix}(): {'Promise<string>' if is_async else 'string'} {{\n{body}  }}\n\n")
+        return "".join(out)
+
+    def handle_class_ts(self, c: dict) -> str:
+        n = c["name"]
+        cr = c["creator"] or {"kind": "none"}
+        iface, plist, stored = self.constructor_parts(c)
+        borrowed = cr["kind"] == "borrowed"
+        props = c.get("properties", []) + c.get("shadowed_properties", [])  # a shadowed member is read only from the creator's answer (issues-checkers.md section 24)
+        out = [iface]
+        out.append(doc(c.get("doc", "")) + f"export class {n} {{\n")
+        out.append("  \n  readonly [CELL]: HandleCell;\n")
+        out.append(f"  private readonly m: {self.members_type(c)};\n")
+        if cr["kind"] in ("operation", "entry") and c.get("constructible", True):
+            out.append(f"  private created: {cr['response']} | undefined = undefined;\n")
+        if any(p.get("registers") for m in c["methods"] for p in m["params"]):
+            out.append("  private readonly served = new Map<string, ToolHandler>();\n")
+        out.append("\n")
+        if c.get("constructible", True):
+            known = ", ".join(lit(m["name"]) for m in c.get("members", []) if not m.get("positional"))
+            refuse = f"    rejectUnknown(options, [{known}]);\n" if known else ""
+            out.append(f"  constructor({plist}) {{\n{refuse}    this.m = {stored};\n    this[CELL] = new HandleCell({lit(n)}, () => this.create(), () => this.createAsync(), \"handle\");\n  }}\n\n")
+        else:
+            out.append(f"  private constructor() {{\n    this.m = {{}};\n    this[CELL] = new HandleCell({lit(n)}, undefined, undefined, \"handle\");\n  }}\n\n")
+        if borrowed:
+            member = cr["member"]
+            out.append(f"  \n  [HANDLE](): string {{\n    return this.m.{prop(member)}[HANDLE]();\n  }}\n\n"
+                       f"  \n  [HANDLE_ASYNC](): Promise<string> {{\n    return this.m.{prop(member)}[HANDLE_ASYNC]();\n  }}\n\n")
+        else:
+            out.append("  \n  [HANDLE](): string {\n    return this[CELL].id();\n  }\n\n"
+                       "  \n  [HANDLE_ASYNC](): Promise<string> {\n    return this[CELL].idAsync();\n  }\n\n")
+            if cr["kind"] in ("operation", "entry") and c.get("constructible", True):
+                out.append(self.create_methods(c))
+        stored = [p for m in c.get("methods", []) for p in m["params"] if p["kind"] == "function" and p.get("stored")]
+        if stored:
+            sig = stored[0]["signature"]
+            kind = self.d["runtime"]["functions"]["kinds"][sig]["handler_kind"]
+            out.append(f"  private readonly functions = new Map<string, {self.fn_ty(sig)}>();\n\n"
+                       f"  /** The functions of the nodes, by name, as the handlers that serve them. */\n  [HANDLERS](deferred: boolean): {{ [name: string]: {pascal(kind)}Handler }} {{\n"
+                       f"    return Object.fromEntries([...this.functions].map(([name, fn]) => [name, deferred ? {pascal(kind)}Handler.asynchronous({self.adapter(sig, 'fn', True)}) : {pascal(kind)}Handler.blocking({self.adapter(sig, 'fn')})]));\n  }}\n\n")
+        if c.get("close"):
+            out.append(self.close_methods())
+        for p in props:
+            out.append(self.property_ts(c, p))
+        ifaces = []
         methods = []
-        for m in c["methods"]:
-            rt, extract = self.result_type(m["response"], m["result"])
-            ack = m["result"]["kind"] == "ack"
-            rs = self.resp_ty(m["response"])
-            filled = self.fills(m["request"], {}, owner)
-            methods.append(self.call_pair(m["name"], m["doc"], self.req_param(m["request"]), rt,
-                                          f"    const response = clientCall(this.client, {lit(m['op'])}, {filled}) as {rs};\n",
-                                          f"    const response = (await clientCallAsync(this.client, {lit(m['op'])}, {filled})) as {rs};\n", ack, extract))
-        return (doc(c["doc"]) + f"export class {n} {{\n  private constructor(\n    private readonly client: %%CLIENT%%,\n    private readonly cell: HandleCell,\n    private readonly response: {c['response']},\n  ) {{}}\n\n  /** The typed open response, as Rust answered the open call. */\n  opened(): {c['response']} {{\n    return this.response;\n  }}\n\n" +
-                "  /** The handle of the opened object. */\n  handleId(): string {\n    return this.cell.id();\n  }\n\n"
-                "  /** Releases the handle; Rust ends the host session with its closed notice. Idempotent. */\n  close(): void {\n    this.cell.close();\n  }\n\n"
-                "  /** The asynchronous counterpart of `close`. */\n  async closeAsync(): Promise<void> {\n    await this.cell.closeAsync();\n  }\n\n"
-                "  /** Disposes the handle synchronously. */\n  [Symbol.dispose](): void {\n    this.close();\n  }\n\n"
-                "  /** Disposes the handle asynchronously. */\n  async [Symbol.asyncDispose](): Promise<void> {\n    await this.closeAsync();\n  }\n\n" + "".join(methods).rstrip() + "\n}\n\n")
+        for m in c.get("methods", []):
+            i, t = self.method_ts(c, m)
+            ifaces.append(i)
+            methods.append(t)
+        out.append("".join(methods).rstrip() + "\n}\n\n")
+        return "".join(ifaces) + "".join(out)
 
-    def client_entry_open(self, c: dict) -> str:
-        h = c["handlers"]
-        names_field = self.member(c["request"], h["names_field"])
-        key = prop(names_field["key"])
-        body = (f"    coreOf(this).requireOpen();\n"
-                f"    const session = new Session(coreOf(this), new Map(), tableRoute(handlers), [{lit(c['close_notice'])}]);\n"
-                f"    const response = clientRetain(this, {lit(c['entry'])}, withMember(request, {json.dumps(key)}, namesOf(handlers)), session) as unknown as {c['response']};\n"
-                f"    return construct<{c['name']}>({c['name']}, this, new HandleCell(coreOf(this), handleOf(response.handle), true, {lit(c['name'])}), response);\n")
-        n = camel(c["open"])
-        return (f"  /** {c['doc']} The handlers' names are the request's `{h['names_field']}`. */\n  {n}(request: {c['request']}, handlers: {{ [name: string]: ToolHandler }}): {c['name']} {{\n{body}  }}\n\n"
-                f"  /** The asynchronous counterpart of `{n}`. */\n  async {n}Async(request: {c['request']}, handlers: {{ [name: string]: ToolHandler }}): Promise<{c['name']}> {{\n    return offload(() => this.{n}(request, handlers));\n  }}\n\n")
+    def property_ts(self, c: dict, p: dict) -> str:
+        cr = c["creator"]
+        ty = self.tty(p["type"])
+        name = prop(p["name"])  # a property: the wire name, like every member
+        read = f"this.created?.{prop(p['field'])}" if prop(p["field"]) == p["field"] else f"this.created?.[{lit(p['field'])}]"
+        return (f"  /** `{p['field']}` of the creator's answer (the handle is created first). */\n  get {name}(): {ty} | undefined {{\n    this[CELL].id();\n    return ({read}) ?? undefined;\n  }}\n\n")
 
-    def client_connector(self) -> str:
-        c = self.d["connector"]
-        n = camel(c["open"])
-        return (f"  /** {c['doc']} */\n  {n}(request: {c['request']}, storage: StorageHandler, storageClose?: StorageCloseHandler): PersistenceStore {{\n"
-                f"    const core = coreOf(this);\n    core.requireOpen();\n"
-                f"    const session = new Session(core, new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(c['close_notice'])}]);\n"
-                f"    const response = clientRetain(this, {lit(c['entry'])}, request, session);\n"
-                f"    const onClosed = session.onClosed;\n"
-                f"    session.onClosed = () => {{\n      onClosed?.();\n      fireAndForget(core, storageClose);\n    }};\n"
-                f"    return PersistenceStore.attach(this, handleOf(response.handle));\n  }}\n\n"
-                f"  /** The asynchronous counterpart of `{n}`. */\n  async {n}Async(request: {c['request']}, storage: StorageHandler, storageClose?: StorageCloseHandler): Promise<PersistenceStore> {{\n"
-                f"    return offload(() => this.{n}(request, storage, storageClose));\n  }}\n\n")
+    # ---- static classes ----
+    def static_class_ts(self, c: dict) -> str:
+        n = c["name"]
+        ifaces, methods = [], []
+        for m in c.get("methods", []):
+            i, t = self.method_ts(c, m)
+            ifaces.append(i)
+            methods.append(t)
+        return "".join(ifaces) + doc(c.get("doc", "")) + f"export class {n} {{\n  private constructor() {{}}\n\n" + "".join(methods).rstrip() + "\n}\n\n"
 
-    def client_agent_ts(self) -> str:
-        entries = self.d["runtime"]["agent_handlers"]["entries"]
-        return f'''
-  /** Runs the agent (`agent.run`): the request, the handlers and the cancellation token. */
-  agentRun(request: AgentRunRequest, handlers: AgentHandlers, cancellation?: Cancellation): AgentRunResponse {{
-    const core = coreOf(this);
-    core.requireOpen();
-    const composed = composeAgent(clientCall(this, "agent.request.compose", composeInput(request, handlers)) as JsonObject, handlers);
-    return decodeShape(core.runBlocking(makeCall(core, {lit(entries['run'])}, composed.request, composed.routes, undefined, composed.mask, false), cancellation), ["s", "AgentRunResponse"]) as AgentRunResponse;
-  }}
+    # ---- value classes ----
+    def field_decl(self, m: dict, optional: bool) -> str:
+        return doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}{'?' if optional else ''}: {self.member_ty(m)};\n"
 
-  /** The asynchronous counterpart of `agentRun`. */
-  async agentRunAsync(request: AgentRunRequest, handlers: AgentHandlers, cancellation?: Cancellation): Promise<AgentRunResponse> {{
-    const core = coreOf(this);
-    core.requireOpen();
-    const composed = composeAgent((await clientCallAsync(this, "agent.request.compose", composeInput(request, handlers))) as JsonObject, handlers);
-    return decodeShape(await core.runAsync(makeCall(core, {lit(entries['run'])}, composed.request, composed.routes, undefined, composed.mask, false), cancellation), ["s", "AgentRunResponse"]) as AgentRunResponse;
-  }}
+    def value_class_ts(self, c: dict) -> str:
+        if c["name"] == "Agent":
+            return self.agent_class_ts(c)
+        n = c["name"]
+        base = c.get("extends")
+        members = [m for m in (self.d["classes"][base]["members"] if base else c.get("members", [])) if m["name"] != "is_async"]
+        pos = [m for m in members if m.get("positional")]
+        rest = [m for m in members if not m.get("positional")]
+        has_function = any(m.get("host") and m["host"]["kind"] == "function" for m in members)
+        iface = ""
+        mty = lambda m: (self.fn_ty(m["host"]["signature"], True) if c.get("is_async") and m.get("host") and m["host"]["kind"] == "function" else self.member_ty(m))
+        plist = ", ".join(f"{self.ident(m['name'])}: {mty(m)}" for m in pos)
+        if rest:
+            iface = (f"export interface {self.init_name(n)} {{\n" + "".join(doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}?: {self.member_ty(m)};\n" for m in rest) + "}\n\n")
+            plist += f"{', ' if pos else ''}options?: {self.init_name(n)}"
+        out = [iface, doc(c.get("doc", "")) + f"export class {n}{' extends ' + base if base else ''} {{\n"]
+        if not base:
+            out.extend(self.field_decl(m, not m.get("positional")) for m in members)
+        if has_function:
+            out.append(f"  /** Whether the function is asynchronous: it holds no run thread while it waits. */\n  {'override ' if base else ''}readonly is_async: boolean;\n")
+        out.append("\n")
+        if base:
+            args = ", ".join([self.ident(m["name"]) for m in pos] + (["options"] if rest else []))
+            out.append(f"  constructor({plist}) {{\n    super({args});\n{('    this.is_async = ' + ('true' if c.get('is_async') else 'false') + ';' + chr(10)) if has_function else ''}  }}\n\n")
+        else:
+            assigns = "".join(f"    this.{prop(m['name'])} = {self.ident(m['name'])};\n" for m in pos)
+            assigns += "".join(f"    this.{prop(m['name'])} = options?.{prop(m['name'])};\n" for m in rest)
+            if has_function:
+                assigns += f"    this.is_async = {'true' if c.get('is_async') else 'false'};\n"
+            out.append(f"  constructor({plist}) {{\n{assigns}  }}\n\n")
+        if has_function and not base:
+            out.append(self.function_value_internals(c, members))
+        if c.get("close"):
+            out.append(self.noop_close())
+        ifaces, methods = [], []
+        for m in c.get("methods", []):
+            i, t = self.method_ts(c, m)
+            ifaces.append(i)
+            methods.append(t)
+        out.append("".join(methods).rstrip() + "\n}\n\n")
+        return "".join(ifaces) + "".join(out)
 
-  /** Starts an agent stream (`agent.stream.open` and the run entry point); Rust holds the model call until the first pull. */
-  agentStream(request: AgentRunRequest, handlers: AgentHandlers, cancellation?: Cancellation): AgentStream {{
-    coreOf(this).requireOpen();
-    const opened = clientCall(this, "agent.stream.open", {{}}) as AgentStreamOpenResponse;
-    const composed = composeAgent(clientCall(this, "agent.request.compose", composeInput(request, handlers)) as JsonObject, handlers);
-    return streamOf(this, handleOf(opened.stream), composed, {lit(entries['run'])}, cancellation);
-  }}
+    def noop_close(self) -> str:
+        return ("  /** Nothing to release: the object holds no handle. Idempotent. */\n  close(): void {}\n\n"
+                "  /** The asynchronous counterpart of `close`. */\n  async closeAsync(): Promise<void> {}\n\n"
+                "  /** Disposes the object synchronously. */\n  [Symbol.dispose](): void {}\n\n"
+                "  /** Disposes the object asynchronously. */\n  async [Symbol.asyncDispose](): Promise<void> {}\n\n")
 
-  /** The asynchronous counterpart of `agentStream`. */
-  async agentStreamAsync(request: AgentRunRequest, handlers: AgentHandlers, cancellation?: Cancellation): Promise<AgentStream> {{
-    coreOf(this).requireOpen();
-    const opened = (await clientCallAsync(this, "agent.stream.open", {{}})) as AgentStreamOpenResponse;
-    const composed = composeAgent((await clientCallAsync(this, "agent.request.compose", composeInput(request, handlers))) as JsonObject, handlers);
-    return streamOfAsync(this, handleOf(opened.stream), composed, {lit(entries['run'])}, cancellation);
-  }}
-
-''' + "".join(self.client_entry_open(c) for c in self.d["entry_classes"]) + self.client_connector().rstrip() + "\n"
-
-    def agent_ts(self) -> str:
-        ah = self.d["runtime"]["agent_handlers"]
-        masked = [f for f in ah["fields"] if f.get("mask")]
-        table = ",\n".join(f"  [{lit(f['name'])}, {lit(f['callback'])}, {f['mask']}]" for f in masked)
-        classes = "".join(self.entry_class_ts(c) for c in self.d["entry_classes"])
-        per = next(f for f in ah["fields"] if f["name"] == "host_persistence")
-        lists = [f for f in ah["fields"] if f.get("list")]
-        offsets, seen = {}, []
-        for f in lists:
-            offsets[f["name"]] = " + ".join(f"{camel(g['name'])}.length" for g in seen) or "0"
-            seen.append(f)
-        prims = ", ".join(f"...primitives({lit(f['fact'])}, listOf(handlers.{f['name']}))" for f in lists)
-        list_decls = "\n".join(f"  const {camel(f['name'])} = listOf(handlers.{f['name']});" for f in lists)
-        route_lines = []
-        for f in lists:
-            by = f"byName(order, {camel(f['name'])}, {offsets[f['name']]})"
-            if f.get("callback"):
-                route_lines.append(f"    ...reserved({lit(f['callback'])}, {by}, {lit(f['select'])}, {lit(f['select'].removesuffix('_name'))}),")
-            else:
-                route_lines.append(f"    ...{by},")
-        routes_text = "\n".join(route_lines)
-        stream_event = self.tty(self.member("AgentStreamAdvanceResponse", "event")["type"])
-        text = BANNER + f'''import type {{ %%CLIENT%% }} from "./client.js";
-import type {{ AgentHandlers, ToolHandler }} from "./handlers.js";
-import {{ Cancellation, HandleCell, tokenIdOf, construct, coreOf, listOf, tableOf, clientCall, clientCallAsync, decode, drain, layer, withMember, openEnvelope, selectedRoute, routed, spawn, StreamPump, type Id, type Call, type Handlers, type JsonObject, type Routable, makeCall }} from "./runtime.js";
-
-/** One primitive the host reports to `agent.request.compose`. */
-interface Primitive {{ kind: string; name: string | undefined; has_executor: boolean; descriptor: unknown }}
-
-function primitives(kind: string, list: {{ descriptor?: {{ name?: string | null }}; handler?: ToolHandler }}[]): Primitive[] {{
-  return list.map((item): Primitive => ({{ kind, name: item.descriptor?.name ?? undefined, has_executor: item.handler !== undefined, descriptor: item.descriptor }}));
-}}
-
-function hostModels(handlers: AgentHandlers): JsonObject[] {{
-  const given = [["model_provider", handlers.model], ["draft_model_provider", handlers.draft_model]].filter(([, handler]) => handler !== undefined);
-  return given.map(([field]) => ({{ field, host_provider: true }}));
-}}
-
-/** The request `agent.request.compose` is given: the request and the host facts (the primitives, the persistence hooks, the host models). */
-export function composeInput(request: AgentRunRequest, handlers: AgentHandlers): JsonObject {{
-  const models = hostModels(handlers);
-  const host = {{
-    primitives: [@@PRIMS@@],
-    persistence_hooks: Object.keys(tableOf(handlers.{per['name']})),
-    model_arguments: models,
-    model_provider_options: request.model,
-  }};
-  return {{ request, host }};
-}}
-
-/** The handlers of a composed run: Rust's answer names the order of the primitives; the table is built by zipping it with what was sent. */
-export interface Composed {{ request: JsonObject; routes: Handlers; mask: number }}
-
-const CALLBACKS: [string, string, number][] = [
-{table},
-];
-
-function byName(order: string[], handlers: {{ handler?: ToolHandler }}[], offset: number): Handlers {{
-  return Object.fromEntries(handlers.flatMap((h, index) => (order[offset + index] === undefined ? [] : [[order[offset + index], h.handler]])));
-}}
-
-/** The one reserved callback name that serves the handlers `routes` hold. */
-function reserved(name: string, routes: Handlers, field: string, subject: string): Handlers {{
-  return {{ [name]: routed(selectedRoute(routes, field, subject)) }};
-}}
-
-/** The call Rust's composed request describes: its request, the handlers it serves by callback name and the callback kinds it announces. */
-export function composeAgent(composed: JsonObject, handlers: AgentHandlers): Composed {{
-  const order = (composed["primitive_order"] as unknown[]).map(String);
-@@LISTS@@
-  const given = CALLBACKS.filter(([field]) => (handlers as unknown as Record<string, unknown>)[field] !== undefined);
-  const routes: Handlers = {{
-@@ROUTES@@
-    ...reserved({lit(per['callback'])}, tableOf(handlers.{per['name']}), {lit(per['select'])}, "host_persistence"),
-    ...Object.fromEntries(given.map(([field, callback]) => [callback, (handlers as unknown as Record<string, Routable>)[field]])),
-  }};
-  return {{ request: composed["request"] as JsonObject, routes, mask: given.reduce((mask, [, , bit]) => mask | bit, 0) }};
-}}
-
-/** One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `result` and `close`. */
-export class AgentStream {{
-  private readonly cell: HandleCell;
-  private ended = false;
-
-  private constructor(
-    private readonly client: %%CLIENT%%,
-    id: string,
-    private readonly call: Call,
-    private pumped: StreamPump | undefined,
-    private run: Promise<string> | undefined,
-  ) {{
-    this.cell = new HandleCell(coreOf(client), id, true, "", "stream");
-  }}
-
-  private finish(envelope: string): undefined {{
-    this.ended = true;
-    openEnvelope(envelope, this.call.session);
-    return undefined;
-  }}
-
-  private finishPumped(pumped: StreamPump): undefined {{
-    this.pumped = undefined;
-    try {{
-      return this.finish(pumped.finish());
-    }} finally {{
-      pumped.release();
-    }}
-  }}
-
-  private finishAsync(): undefined {{
-    this.ended = true;
-    return undefined;
-  }}
-
-  private pullPumped(): unknown {{
-    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}, "event") as {{ event?: unknown }};
-    return response.event ?? this.finishPumped(this.pumped!);
-  }}
-
-  private pullDirect(): unknown {{
-    const response = clientCall(this.client, "agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call.session) as {{ event?: unknown }};
-    return response.event ?? this.finishAsync();
-  }}
-
-  private pull(): unknown {{
-    this.cell.id();
-    return this.pumped !== undefined ? this.pullPumped() : this.pullDirect();
-  }}
-
-  private async pullAsync(): Promise<unknown> {{
-    this.cell.id();
-    if (this.pumped !== undefined) return this.pull();
-    const response = (await clientCallAsync(this.client, "agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call.session)) as {{ event?: unknown }};
-    return response.event ?? (await this.settled());
-  }}
-
-  private async settled(): Promise<undefined> {{
-    this.ended = true;
-    if (this.run !== undefined) {{
-      const done = this.run;
-      this.run = undefined;
-      openEnvelope(await done, this.call.session);
-    }}
-    return undefined;
-  }}
-
-  /** Takes the next event (`agent.stream.advance`); undefined at the end. */
-  next(): {stream_event} | undefined {{
-    return this.pull() as {stream_event} | undefined;
-  }}
-
-  /** The asynchronous counterpart of `next`. */
-  async nextAsync(): Promise<{stream_event} | undefined> {{
-    return (await this.pullAsync()) as {stream_event} | undefined;
-  }}
-
-  /** Adds `n` to the stream's outstanding demand (`agent.stream.demand`). */
-  request(n: number): AgentStreamDemandResponse {{
-    return clientCall(this.client, "agent.stream.demand", {{ stream: this.cell.id(), n }}) as AgentStreamDemandResponse;
-  }}
-
-  /** The asynchronous counterpart of `request`. */
-  async requestAsync(n: number): Promise<AgentStreamDemandResponse> {{
-    return (await clientCallAsync(this.client, "agent.stream.demand", {{ stream: this.cell.id(), n }})) as AgentStreamDemandResponse;
-  }}
-
-  /** The events of the run, until its end. */
-  *[Symbol.iterator](): Generator<{stream_event}, void> {{
-    for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
-  }}
-
-  /** The events of the run, until its end, without blocking the event loop. */
-  async *[Symbol.asyncIterator](): AsyncGenerator<{stream_event}, void> {{
-    for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};
-  }}
-
-  /** Waits for the run and returns its response; undefined after an early stop (`agent.stream.result`). */
-  result(): AgentRunResponse | undefined {{
-    return this.pumped !== undefined ? this.resultPumped(this.pumped) : this.resultDirect();
-  }}
-
-  private resultPumped(pumped: StreamPump): AgentRunResponse | undefined {{
-    const answered = this.takeResult(pumped).result ?? undefined;
-    return answered === undefined ? undefined : this.finishedWith(pumped, answered);
-  }}
-
-  private takeResult(pumped: StreamPump): {{ result?: AgentRunResponse | null }} {{
-    try {{
-      return pumped.take("agent.stream.result", {{ stream: this.cell.id() }}, "result") as {{ result?: AgentRunResponse | null }};
-    }} catch (error) {{
-      this.pumped = undefined;
-      pumped.release();
-      throw error;
-    }}
-  }}
-
-  private finishedWith(pumped: StreamPump, response: AgentRunResponse): AgentRunResponse {{
-    this.finishPumped(pumped);
-    return response;
-  }}
-
-  private resultDirect(): AgentRunResponse | undefined {{
-    const response = clientCall(this.client, "agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call.session) as {{ result?: AgentRunResponse | null }};
-    return response.result ?? undefined;
-  }}
-
-  /** The asynchronous counterpart of `result`. */
-  async resultAsync(): Promise<AgentRunResponse | undefined> {{
-    if (this.pumped !== undefined) return this.result();
-    const response = (await clientCallAsync(this.client, "agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call.session)) as {{ result?: AgentRunResponse | null }};
-    if (this.run !== undefined) {{
-      const done = this.run;
-      this.run = undefined;
-      openEnvelope(await done, this.call.session);
-    }}
-    return response.result ?? undefined;
-  }}
-
-  /** Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent. */
-  close(): void {{
-    try {{
-      this.cell.closed() || clientCall(this.client, "agent.stream.close", {{ stream: this.cell.id() }}, undefined, this.call.session);
-    }} finally {{
-      this.abandon();
-      this.cell.close();
-    }}
-  }}
-
-  /** The asynchronous counterpart of `close`. */
-  async closeAsync(): Promise<void> {{
-    try {{
-      this.cell.closed() || (await clientCallAsync(this.client, "agent.stream.close", {{ stream: this.cell.id() }}, undefined, this.call.session));
-    }} finally {{
-      this.abandon();
-      await this.cell.closeAsync();
-    }}
-  }}
-
-  private abandon(): void {{
-    this.pumped?.release();
-    this.pumped = undefined;
-    this.ended = true;
-  }}
-
-  /** Disposes the stream synchronously. */
-  [Symbol.dispose](): void {{
-    this.close();
-  }}
-
-  /** Disposes the stream asynchronously. */
-  async [Symbol.asyncDispose](): Promise<void> {{
-    await this.closeAsync();
-  }}
-}}
-
-/** A stream over the composed run: the run entry spawns immediately on open and Rust holds the model call until the first pull. */
-export function streamOf(client: %%CLIENT%%, id: string, composed: Composed, entry: string, cancellation: Cancellation | undefined): AgentStream {{
-  const core = coreOf(client);
-  const call = makeCall(core, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
-  const token = tokenIdOf(cancellation);
-  call.session.callToken = token;
-  return construct<AgentStream>(AgentStream, client, id, call, new StreamPump(core, call, token), undefined);
-}}
-
-/** The asynchronous stream: spawns the run on open so callbacks run on the event loop. */
-export function streamOfAsync(client: %%CLIENT%%, id: string, composed: Composed, entry: string, cancellation: Cancellation | undefined): AgentStream {{
-  const core = coreOf(client);
-  const call = makeCall(core, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
-  const token = tokenIdOf(cancellation);
-  call.session.callToken = token;
-  const run = spawn(core, call, token);
-  run.catch(() => undefined);
-  return construct<AgentStream>(AgentStream, client, id, call, undefined, run);
-}}
-
-{classes.rstrip()}
-'''
-        text = text.replace("@@PRIMS@@", prims).replace("@@LISTS@@", list_decls).replace("@@ROUTES@@", routes_text)
-        return text.replace("\n/** One primitive", "\n" + self.type_imports(text) + "\n/** One primitive", 1)
+    def function_value_internals(self, c: dict, members: list[dict]) -> str:
+        """Tool and Subagent: the descriptor Rust is given and the handler that serves the function."""
+        fn = next(m for m in members if m.get("host") and m["host"]["kind"] == "function")
+        data = [m for m in members if not m.get("host")]
+        items = ", ".join(f"[{lit(m['key'])}, this.{prop(m['name'])}]" for m in data)
+        kind = self.d["runtime"]["functions"]["kinds"][fn["host"]["signature"]]["handler_kind"]
+        return (f"  /** The descriptor Rust is given: every member that is set. */\n  [DESCRIPTOR](): JsonObject {{\n"
+                f"    return Object.fromEntries(([{items}] as [string, unknown][]).filter(([, value]) => value !== undefined));\n  }}\n\n"
+                f"  /** The handler that serves the function: asynchronous when the function is. */\n  [HANDLER](): {pascal(kind)}Handler {{\n"
+                f"    const fn = this.{prop(fn['name'])};\n"
+                f"    return this.is_async ? {pascal(kind)}Handler.asynchronous({self.adapter(fn['host']['signature'], 'fn', True)}) : {pascal(kind)}Handler.blocking({self.adapter(fn['host']['signature'], 'fn')});\n  }}\n\n")

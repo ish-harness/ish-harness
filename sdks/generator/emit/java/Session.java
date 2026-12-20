@@ -11,9 +11,14 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import io.github.ishharness.errors.IshError;
+import io.github.ishharness.internal.Errors;
+import io.github.ishharness.internal.HostErrors;
+import io.github.ishharness.internal.Wire;
+import io.github.ishharness.internal.Native;
 
 /** The completion session of one call (or of a retained object): the handlers of the call by callback name, the requests Rust has outstanding and the notices Rust sends with request id 0. */
-final class Session {
+final class Session implements Native.Sink {
   /** What a route does with one request: run the handler and answer with its result, now or later. */
   @FunctionalInterface
   interface Route {
@@ -55,7 +60,6 @@ final class Session {
   /** The envelope of a spawned call, completed by the `__ish_done` notice. */
   final CompletableFuture<String> done = new CompletableFuture<>();
 
-  private final %%CLIENT%% client;
   private final Map<String, Route> routes;
   private final Route fallback;
   private final boolean allowAsync;
@@ -65,15 +69,14 @@ final class Session {
   private volatile Runnable onClosed = () -> {};
   private volatile long callToken;
 
-  Session(%%CLIENT%% client, Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
-    this.client = client;
+  Session(Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
     this.routes = routes;
     this.fallback = fallback;
     this.allowAsync = allowAsync;
     notices.put("__ish_cancel", this::cancelRequest);
     notices.put("__ish_done", this::finish);
     closed.forEach(name -> notices.put(name, this::closedNotice));
-    this.key = client.library().register(this);
+    this.key = Ish.library().register(this);
   }
 
   /** The token the call runs under (0: none): the parent of every handler's Cancellation. */
@@ -98,19 +101,28 @@ final class Session {
 
   /** Ends the session: Rust sends no further notification. */
   void release() {
-    client.library().unregister(key);
+    Ish.library().unregister(key);
   }
 
   /** The error of a call that failed because of one of its requests carries that request's error as its cause. */
-  IshException withCause(IshException error) {
-    Optional.ofNullable(error.details.get("callback_id")).filter(JsonNode::isNumber).flatMap(id -> failure(id.asLong())).ifPresent(error::initCause);
+  IshError withCause(IshError error) {
+    Optional.ofNullable(error.getRawDetails().get("callback_id")).filter(JsonNode::isNumber).flatMap(id -> failure(id.asLong())).ifPresent(error::initCause);
     return error;
   }
 
   /** One host notification, delivered on a Rust thread that must not block. */
-  void notify(long id, String name, String arguments) {
+  public void notify(long id, String name, String arguments) {
     if (id != 0) {
-      Thread.ofPlatform().daemon().start(() -> serve(id, name, arguments));
+      // Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
+      Cancellation cancel = new Cancellation(callToken, !allowAsync);
+      pending.put(id, cancel);
+      try {
+        Thread.ofPlatform().daemon().start(() -> serve(id, name, arguments, cancel));
+      } catch (Throwable error) {
+        pending.remove(id);
+        cancel.release();
+        fail(id, error);
+      }
       return;
     }
     Consumer<String> notice = notices.get(name);
@@ -120,7 +132,7 @@ final class Session {
   }
 
   private void cancelRequest(String arguments) {
-    Optional.ofNullable(pending.get(Json.parse(arguments).path("id").asLong())).ifPresent(cancel -> cancel.cancel());
+    Optional.ofNullable(pending.get(Wire.parse(arguments).path("id").asLong())).ifPresent(cancel -> cancel.cancel());
   }
 
   private void finish(String envelope) {
@@ -134,14 +146,12 @@ final class Session {
   }
 
   private Route route(String name) {
-    return Optional.ofNullable(routes.get(name)).or(() -> Optional.ofNullable(fallback)).orElseThrow(() -> client.require("handler", "not_registered", name));
+    return Optional.ofNullable(routes.get(name)).or(() -> Optional.ofNullable(fallback)).orElseThrow(() -> Ish.require("handler", "not_registered", name));
   }
 
-  private void serve(long id, String name, String arguments) {
-    Cancellation cancel = new Cancellation(client.library(), callToken, !allowAsync);
-    pending.put(id, cancel);
+  private void serve(long id, String name, String arguments, Cancellation cancel) {
     try {
-      answer(id, route(name).serve(name, Json.parse(arguments), cancel, id), cancel);
+      answer(id, route(name).serve(name, Wire.parse(arguments), cancel, id), cancel);
     } catch (Throwable error) {
       fail(id, error);
     } finally {
@@ -153,18 +163,18 @@ final class Session {
   private void answer(long id, CompletableFuture<JsonNode> work, Cancellation cancel) throws Exception {
     if (Pending.class.isInstance(work) && !allowAsync) {
       cancel.release();
-      client.library().callbackRejectAsync(id);
+      Ish.library().callbackRejectAsync(id);
       return;
     }
     JsonNode result = work.get();
     cancel.release();
-    client.library().callbackComplete(id, Json.text(result == null ? NullNode.getInstance() : result));
+    Ish.library().callbackComplete(id, Wire.text(result == null ? NullNode.getInstance() : result));
   }
 
   private void fail(long id, Throwable thrown) {
     Throwable error = unwrap(thrown);
     failures.put(id, error);
-    client.library().callbackFail(id, Json.text(IshException.reportAsJson(error)));
+    Ish.library().callbackFail(id, Wire.text(Errors.report(error)));
   }
 
   private static Throwable unwrap(Throwable error) {

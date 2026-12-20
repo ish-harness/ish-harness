@@ -149,10 +149,10 @@ fn run(payload: Value, host: &Host, handlers: u32) -> Value {
 
 fn staged_payload() -> Value {
     json!({
-        "agent_name": "staged",
-        "system_prompt": "s",
+        "name": "staged",
+        "instructions": "s",
         "user_prompt": "p",
-        "model": {"provider": "openai_chat", "name": "m"},
+        "model_config": {"provider": "openai_chat", "name": "m"},
         "tools": [{
             "name": "echo", "description": "d", "staged": true,
             "parameters": {"type": "object", "properties": {"x": {"type": "integer"}}},
@@ -259,10 +259,10 @@ fn fatal_stage_failure_fails_the_run() {
 
 fn draft_payload(draft: Value) -> Value {
     json!({
-        "agent_name": "draft",
-        "system_prompt": "s",
+        "name": "draft",
+        "instructions": "s",
         "user_prompt": "p",
-        "model": {"provider": "openai_chat", "name": "m"},
+        "model_config": {"provider": "openai_chat", "name": "m"},
         "tools": [{
             "name": "echo", "description": "d", "read_only": true,
             "parameters": {"type": "object", "properties": {}},
@@ -575,10 +575,10 @@ fn mcp_agent_tools_run_through_the_transport() {
     let host = Host::default();
     let out = run(
         json!({
-            "agent_name": "mcp",
-            "system_prompt": "s",
+            "name": "mcp",
+            "instructions": "s",
             "user_prompt": "p",
-            "model": {"provider": "openai_chat", "name": "m"},
+            "model_config": {"provider": "openai_chat", "name": "m"},
             "tools": tools,
         }),
         &host,
@@ -599,13 +599,13 @@ fn mcp_agent_tools_run_through_the_transport() {
 
 fn persistence_payload(host_persistence: Value) -> Value {
     json!({
-        "agent_name": "keeper",
-        "system_prompt": "s",
+        "name": "keeper",
+        "instructions": "s",
         "user_prompt": "p",
         "trace_id": "tr_host",
         "session_id": "sess-1",
         "history": [{"role": "user", "content": "caller turn"}],
-        "model": {"provider": "openai_chat", "name": "m"},
+        "model_config": {"provider": "openai_chat", "name": "m"},
         "tools": [{"name": "echo", "description": "d", "parameters": {"type": "object", "properties": {}}}],
         "registered_tools": ["echo"],
         "host_persistence": host_persistence,
@@ -738,7 +738,7 @@ fn host_persistence_declares_its_hooks_and_failures_follow_0_1_2() {
     }
     let store: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
         "persistence.create",
-        r#"{"mode":"Memory"}"#,
+        r#"{"mode":"memory"}"#,
     ))
     .unwrap();
     let mut both = persistence_payload(json!(true));

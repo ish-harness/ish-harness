@@ -1,12 +1,15 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import static io.github.ishharness.conformance.UErrors.at;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -184,7 +187,7 @@ public final class Leftovers {
    * no claim; a resume session that began and was never finished (the process stopped mid-resume) leaves a `running`
    * claim, which `reconcile_resume` authorizes for a retry; a snapshot that does not exist is not reconciled. */
   public static JsonNode agentResumeClaim() {
-    JsonNode store = at(call("persistence.create", obj().put("mode", "Memory")), "data", "handle");
+    JsonNode store = at(call("persistence.create", obj().put("mode", "memory")), "data", "handle");
     ObjectNode save = obj().put("snapshot_id", "snap_claim");
     save.set("handle", store);
     save.putObject("payload")
@@ -451,12 +454,12 @@ public final class Leftovers {
     return types;
   }
 
-  private static IshException unwrap(Throwable error) {
+  private static IshError unwrap(Throwable error) {
     Throwable cause = error;
     while ((cause instanceof CompletionException || cause instanceof ExecutionException) && cause.getCause() != null) {
       cause = cause.getCause();
     }
-    if (cause instanceof IshException typed) {
+    if (cause instanceof IshError typed) {
       return typed;
     }
     if (cause instanceof RuntimeException runtime) {
@@ -481,12 +484,7 @@ public final class Leftovers {
       if (blocking) {
         return Host.runAgent(request, handlers, null);
       }
-      AgentRunRequest typed = Host.agentRequest(request);
-      try {
-        return Host.toJson(Host.client().agentRunAsync(typed, handlers, null).join());
-      } catch (CompletionException error) {
-        throw unwrap(error);
-      }
+      return Host.runAgentAsync(request, handlers, null);
     });
   }
 
@@ -666,11 +664,11 @@ public final class Leftovers {
   private static JsonNode invalidText() {
     ObjectNode shown = obj();
     try {
-      Host.client().hostValueRequire(new HostValueRequireRequest().withRule("callable").withKind("null").withName("lone \ud800 surrogate"));
+      Host.call("host.value.require", Host.toJson(new HostValueRequireRequest().withRule("callable").withKind("null").withName("lone \ud800 surrogate")));
       shown.putNull("code");
       shown.putNull("message");
-    } catch (IshException error) {
-      shown.put("code", error.code.orElse(null));
+    } catch (IshError error) {
+      shown.put("code", error.getCode());
       shown.put("message", error.getMessage().substring(0, 21));
     }
     return shown;
@@ -679,7 +677,7 @@ public final class Leftovers {
   /** `required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error. */
   public static JsonNode requiredMemberMissing() {
     ObjectNode descriptor = obj().put("description", "d");
-    descriptor.putObject("parameters");
+    descriptor.putObject("schema");
     ObjectNode request = obj();
     request.putArray("descriptors").add(descriptor);
     return refused("tool.from_descriptors", request);
@@ -707,13 +705,13 @@ public final class Leftovers {
     try {
       JsonNode schema = Host.MAPPER.readTree(NESTED_SCHEMA);
       ObjectNode descriptor = obj().put("name", "t").put("description", "d");
-      descriptor.set("parameters", schema.deepCopy());
+      descriptor.set("schema", schema.deepCopy());
       descriptor.set("output_schema", schema.deepCopy());
       ObjectNode request = obj();
       request.putArray("descriptors").add(descriptor);
       JsonNode tool = Host.invoke("tool.from_descriptors", request).path("tools").path(0);
       ObjectNode out = obj();
-      out.set("parameters", tool.path("parameters"));
+      out.set("parameters", tool.path("schema"));
       out.set("output_schema", tool.path("output_schema"));
       return out;
     } catch (com.fasterxml.jackson.core.JsonProcessingException error) {

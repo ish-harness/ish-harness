@@ -1,5 +1,5 @@
 #nullable enable
-// Conformance support: the typed client method of an operation, called from an operation name and a JSON payload. Every request and
+// Conformance support: the typed operation, called from an operation name and a JSON payload. Every request and
 // response passes through the SDK's types.
 
 using System.Text.Json;
@@ -13,8 +13,8 @@ public static class Dispatch
 
     private static T Typed<T>(JsonElement payload) => Codec.Decode<T>(payload);
 
-    /// <summary>The answer of the typed client method of `operation`; null when the SDK has no client method for it.</summary>
-    public static JsonElement? Call(%%CLIENT%% client, string operation, JsonElement payload, Cancellation? cancel = null)
+    /// <summary>The answer of the typed operation `operation`; null when the SDK has no typed operation for it.</summary>
+    public static JsonElement? Call(string operation, JsonElement payload, Cancellation? cancel = null)
     {
         return operation switch
         {

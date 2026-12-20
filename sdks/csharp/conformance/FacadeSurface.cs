@@ -2,10 +2,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     /// <summary>The facade_surface_* cases: each generated facade method is one Rust operation (sdks/c/abi/facades.json).</summary>
     public static JsonNode? FacadeSurfaceResults(string kind)
@@ -39,13 +41,7 @@ public static partial class Runner
                 {
                     recorded.Add(Js.Clone(Js.At(Host.Invoke(
                         "cycle_detector.record",
-                        Js.Obj(("handle", detector), ("tool_name", "search"), ("payload_hash", "h1"))), "cycle")));
-                }
-                for (var i = 0; i < 3; i++)
-                {
-                    Host.Invoke(
-                        "cycle_detector.record_event",
-                        Js.Obj(("handle", detector), ("tool_name", "search"), ("payload", Js.Obj(("a", 1)))));
+                        Js.Obj(("handle", detector), ("tool_name", "search"), ("payload", Js.Obj(("a", 1))))), "cycle")));
                 }
                 var history = Js.Clone(Js.At(Host.Invoke("cycle_detector.history", Js.Obj(("handle", detector))), "cycles"));
                 var rows = Js.AsArray(history)?.ToList() ?? new List<JsonNode?>();
@@ -54,7 +50,7 @@ public static partial class Runner
                     Js.Obj(("handle", guard), ("payload", "please run rm -rf /"))), "violation"));
                 var both = Js.Clone(Js.At(Host.Invoke(
                     "guardrail.check_all",
-                    Js.Obj(("handles", Js.Arr(guard)), ("stage", "tool_input"), ("payload", "a forbidden word"))), "violation"));
+                    Js.Obj(("handles", Js.Arr(guard)), ("stage", "tool_input"), ("command", "a forbidden word"))), "violation"));
                 var clean = Js.Clone(Js.At(Host.Invoke(
                     "guardrail.check",
                     Js.Obj(("handle", guard), ("payload", "hello"))), "violation"));
@@ -103,8 +99,9 @@ public static partial class Runner
                 var path = Js.Str(Js.At(Host.Invoke(
                     "data.blob.path",
                     Js.Obj(("handle", blobs), ("reference", blobRef))), "path")) ?? "";
+                var pathExists = path != "" && (File.Exists(path) || Directory.Exists(path));
                 Host.Invoke("data.blob.clear", Js.Obj(("handle", blobs)));
-                var afterClear = Js.Clone(Js.At(Host.Invoke("data.blob.len", Js.Obj(("handle", blobs))), "is_empty"));
+                var afterClear = Js.Clone(Js.At(Host.Invoke("data.blob.len", Js.Obj(("handle", blobs))), "len"));
                 close(objects);
                 close(blobs);
                 return Js.Obj(
@@ -115,10 +112,9 @@ public static partial class Runner
                     ("object_len_after_delete", objectLenAfter),
                     ("blob_mime_type", Js.Clone(Js.At(metadata, "mime_type"))),
                     ("blob_len", Js.Clone(Js.At(blobLen, "len"))),
-                    ("blob_is_empty", Js.Clone(Js.At(blobLen, "is_empty"))),
                     ("blob_contains", blobContains),
-                    ("blob_path_exists", File.Exists(path) || Directory.Exists(path)),
-                    ("blob_is_empty_after_clear", afterClear));
+                    ("blob_path_exists", pathExists),
+                    ("blob_len_after_clear", afterClear));
             }
             case "facade_surface_scratchpad":
             {
@@ -217,12 +213,12 @@ public static partial class Runner
             case "facade_surface_durable_mailbox":
             {
                 var mailbox = handleOf(Host.Invoke(
-                    "events.durable_mailbox.open",
+                    "events.mailbox.create",
                     Js.Obj(("path", Path.Combine(tmp, "mailbox.sqlite")), ("max_queue_messages", 5))));
-                Func<string, JsonNode?> stats = h => Host.Invoke("events.durable_mailbox.stats", Js.Obj(("handle", h)));
+                Func<string, JsonNode?> stats = h => Host.Invoke("events.mailbox.stats", Js.Obj(("handle", h)));
                 var empty = Js.Clone(Js.At(stats(mailbox), "is_empty"));
                 Host.Invoke(
-                    "events.durable_mailbox.send",
+                    "events.mailbox.send",
                     Js.Obj(("handle", mailbox), ("topic", "jobs"), ("payload", Js.Obj(("n", 1)))));
                 var after = stats(mailbox);
                 close(mailbox);
@@ -335,6 +331,8 @@ public static partial class Runner
             case "facade_surface_side_effect":
             {
                 var store = handleOf(Host.Invoke("persistence.create", Js.Obj()));
+                // The store object outlives the calls (released after the explicit close, as the Rust runner's attached object is).
+                using var storeObject = Persistence.Adopt(store);
                 var executed = new JsonArray();
                 var lookedUp = new JsonArray();
                 Func<string, string, string, JsonNode?, bool, JsonNode?> run = (intentId, key, tier, lookup, hasLookup) =>
@@ -350,7 +348,7 @@ public static partial class Runner
                     JsonNode? result;
                     try
                     {
-                        result = SideEffectEntry(request, probe);
+                        result = SideEffectEntry(request, probe, storeObject);
                     }
                     catch (InvokeError error)
                     {
@@ -379,20 +377,20 @@ public static partial class Runner
                     Host.Invoke(
                         "persistence.intent.save",
                         Js.Obj(("handle", store), ("intent", Js.Obj(("intent_id", intentId), ("step_id", "s1"), ("idempotency_key", key),
-                            ("tool_name", "charge"), ("arguments", Js.Obj(("amount", 5))), ("capability_tier", "StatusLookup"),
-                            ("status", "PendingIntent"), ("created_at", 1), ("updated_at", 1)))));
-                var first = run("i1", "k1", "StableIdempotency", null, false);
-                var replay = run("i1", "k1", "StableIdempotency", null, false);
+                            ("tool_name", "charge"), ("arguments", Js.Obj(("amount", 5))), ("capability_tier", "status_lookup"),
+                            ("status", "pending_intent"), ("created_at", 1), ("updated_at", 1)))));
+                var first = run("i1", "k1", "stable_idempotency", null, false);
+                var replay = run("i1", "k1", "stable_idempotency", null, false);
                 pending("i2", "k2");
                 var found = run(
                     "i2-retry",
                     "k2",
-                    "StatusLookup",
+                    "status_lookup",
                     Js.Obj(("charged", "found")), true);
                 pending("i3", "k3");
-                var missed = run("i3-retry", "k3", "StatusLookup", null, true);
+                var missed = run("i3-retry", "k3", "status_lookup", null, true);
                 pending("i4", "k4");
-                var unregistered = run("i4-retry", "k4", "StatusLookup", null, false);
+                var unregistered = run("i4-retry", "k4", "status_lookup", null, false);
                 close(store);
                 return Js.Obj(("first", first), ("replay", replay), ("lookup_found", found), ("lookup_missed", missed),
                     ("lookup_unregistered", unregistered), ("execute_inputs", executed), ("lookup_inputs", lookedUp));
@@ -405,9 +403,10 @@ public static partial class Runner
                         Js.Obj(("id", "fetch"), ("handler", "fetch"), ("kind", "step"), ("output_key", "page")),
                         Js.Obj(("id", "summarize"), ("handler", "summarize"), ("kind", "step"), ("requires_approval", true)))),
                     ("edges", Js.Obj(("fetch", Js.Arr("summarize")), ("summarize", Js.Arr("END")))));
+                using var built = Bridge.BuildGraph(graph);
                 var validated = Host.Invoke(
                     "workflow.graph.validate",
-                    Js.Obj(("graph", Js.Clone(graph)), ("registered_handlers", Js.Arr("fetch", "summarize"))));
+                    Js.Obj(("handle", built.HandleId()), ("registered_handlers", Js.Arr("fetch", "summarize"))));
                 return Js.Obj(("graph", graph), ("valid", Js.Clone(Js.At(validated, "valid"))), ("node_count", Js.Clone(Js.At(validated, "node_count"))));
             }
             default:
@@ -429,7 +428,11 @@ public static partial class Runner
         {
             try
             {
-                return Js.Parse(Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MCP_SERVER_COMMAND") ?? "");
+                // mcp.transport.start takes the server command line as one string (shlex.join of the words).
+                var words = Js.AsArray(Js.Parse(Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MCP_SERVER_COMMAND") ?? "")) ?? new JsonArray();
+                string Quote(string word) => word.Length > 0 && word.All(ch => char.IsAsciiLetterOrDigit(ch) || "@%+=:,./-_".Contains(ch))
+                    ? word : "'" + word.Replace("'", "'\"'\"'") + "'";
+                return JsonValue.Create(string.Join(" ", words.Select(word => Quote(Js.Str(word) ?? ""))));
             }
             catch (JsonException e)
             {
@@ -524,9 +527,9 @@ public static partial class Runner
                 // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
                 Func<bool, JsonNode?> memorySpans = genai =>
                 {
-                    var opened = handleOf(Host.Invoke(
-                        "otel.exporter.create",
-                        Js.Obj(("service_name", "conformance-otel"), ("trace_export_data", "full"), ("export_to_memory", true), ("genai", genai))));
+                    var exporterOptions = Js.Obj(("service_name", "conformance-otel"), ("trace_export_data", "full"), ("export_to_memory", true), ("genai", genai));
+                    if (!genai) exporterOptions.Remove("genai");
+                    var opened = handleOf(Host.Invoke("otel.exporter.create", exporterOptions));
                     foreach (var request in requests)
                     {
                         Host.Invoke("otel.exporter.on_lifecycle", Js.Obj(("handle", opened), ("request", request)));
@@ -670,9 +673,9 @@ public static partial class Runner
                 Host.Invoke("mcp.transport.close", Js.Obj(("handle", client)));
                 return Js.Obj(
                     ("owned_tool_names", names(ownedTools, "name")),
-                    ("owned_required", Js.Clone(Js.Get(Js.At(ownedTools, 0), "parameters", "required"))),
+                    ("owned_required", Js.Clone(Js.Get(Js.At(ownedTools, 0), "schema", "required"))),
                     ("borrowed_tool_names", names(borrowedTools, "name")),
-                    ("client_open_after_borrowed_close", pong));
+                    ("owner_usable_after_borrowed_close", pong));
             }
             default:
                 return null;

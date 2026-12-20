@@ -1,0 +1,90 @@
+"""The signature scanners of `sdks/generator/check_member_optionality.py` read the forms the generated sources use, and a parameter they
+cannot read is a finding (never a crash or a skip)."""
+
+import sys
+from pathlib import Path
+
+GENERATOR = Path(__file__).resolve().parents[2] / "generator"
+sys.path.insert(0, str(GENERATOR))
+
+import check_member_optionality as cmo  # noqa: E402
+
+
+def test_python_positional_only_marker_is_not_a_parameter():
+    src = (
+        "class Sandbox:\n"
+        "    def execute(self, command: str, /, *, cancellation: Cancellation | None = None, **options: Unpack[types._SandboxExecuteOptions]) -> str:\n"
+        "        pass\n"
+        "    def run(self, a: str, b: int, /, **options: Unpack[types.X]) -> str:\n"
+        "        pass\n"
+    )
+    cmo.PARSE_FAILURES.clear()
+    table = cmo._py(src)
+    assert table[("Sandbox", "execute")] == ["command"]
+    assert table[("Sandbox", "run")] == ["a", "b"]
+    assert cmo.PARSE_FAILURES == []
+
+
+def test_an_unreadable_python_parameter_is_recorded_not_raised():
+    cmo.PARSE_FAILURES.clear()
+    table = cmo._py("class A:\n    def m(self, @bad, ok: str) -> None:\n        pass\n")
+    assert table[("A", "m")] == ["ok"]
+    assert cmo.PARSE_FAILURES == [("python", "A.m", "@bad")]
+    cmo.PARSE_FAILURES.clear()
+
+
+def test_an_unreadable_typescript_parameter_is_recorded_not_raised():
+    cmo.PARSE_FAILURES.clear()
+    table = cmo._ts("export class A {\n  m({ a, b }: Pair, ok: string): void {\n  }\n}\n")
+    assert table[("A", "m")] == ["ok"]
+    assert [f[:2] for f in cmo.PARSE_FAILURES] == [("typescript", "A.m")]
+    cmo.PARSE_FAILURES.clear()
+
+
+def test_a_carried_member_is_read_from_api_json_including_internal_methods():
+    import json
+    api = json.loads((GENERATOR / "describe/api.json").read_text(encoding="utf-8"))
+    assert "Workflow.run_step" in cmo.carried_by(api, "WorkflowCallbackStepRunRequest", "workflow_id")
+    assert "Workflow.run_step_plain" in cmo.carried_by(api, "WorkflowRunStepRequest", "workflow_id")  # an internal method
+    assert cmo.carried_by(api, "ContextAgentToolsRequest", "default_key") == ["ProgressiveContext.agent_tools"]
+    assert cmo.carried_by(api, "SandboxExecuteRequest", "command") == []  # a positional parameter is not carried
+    assert "carried member left out of the type" in cmo.absent_kind(api, "WorkflowRunStepRequest", "workflow_id")
+    assert "carried" not in cmo.absent_kind(api, "SandboxExecuteRequest", "command")
+
+
+RUST_SRC = """pub struct RunRequest {
+    pub subagents: Option<Vec<Subagent>>,
+    pub subagent_definitions: Vec<SubagentDefinition>,
+    pub strict_definitions: Vec<SubagentDefinition>,
+}
+
+struct RunRequestWire {
+    #[serde(skip)]
+    subagents: Option<Vec<Subagent>>,
+    #[serde(rename = "subagents", default, skip_serializing_if = "Vec::is_empty")]
+    subagent_definitions: Vec<SubagentDefinition>,
+    #[serde(rename = "strict", default)]
+    strict_definitions: Vec<SubagentDefinition>,
+}
+"""
+
+
+def test_a_rust_member_whose_wire_key_is_another_members_name_is_read_by_its_own_name(monkeypatch):
+    monkeypatch.setattr(cmo, "all_text", lambda sdk: RUST_SRC)
+    got = cmo.scan_rust()
+    assert got[("RunRequest", "subagents")] == ("optional", False)  # the host list
+    assert got[("RunRequest", "subagent_definitions")] == ("plain", False)  # omitted when empty
+    assert got[("RunRequest", "strict_definitions")] == ("required", False), "a renamed member that is always sent is still required"
+
+
+def test_only_a_wire_key_that_is_another_members_name_is_looked_up_by_name():
+    api = {"types": {"T": {"kind": "struct", "fields": [
+        {"name": "subagents", "key": "host_subagents", "host": {"kind": "subagents"}},
+        {"name": "subagent_definitions", "key": "subagents", "host": None},
+        {"name": "blob_table_handle", "key": "blob_table", "host": None}]}}, "classes": {}}
+    assert cmo.member_names(api) == {("T", "subagents"): "subagent_definitions"}
+
+
+def test_a_source_that_exists_but_yields_no_member_fails_the_gate_instead_of_passing(monkeypatch):
+    monkeypatch.setitem(cmo.SCANNERS, "python", lambda: {})
+    assert cmo.main([]) == 2

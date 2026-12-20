@@ -38,6 +38,8 @@ def lock_inventory() -> dict:
             "members": sum(len(t.members) for t in model.types.values()) + len(model.module.members),
             "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
         }
+    if not out or any(not v["types"] or not v["members"] or not v["declarations"] for v in out.values()):
+        raise ValueError("API inventory requires nonempty SDK locks")
     return out
 
 

@@ -1,35 +1,22 @@
 {
-  "runtime_spec_version": 1,
-  "description": "The authored part of the one SDK description: what the Rust schemas and specs cannot say. Everything here is data the emitters follow, identically in every language; the rest of the description (types, operations, facades, errors) is derived from the ABI manifest, operation-schemas.json, error-codes.json, facades.json and host-callbacks.json by sdks/generator/describe/build.py. Only casing, the async primitive and the cancellation primitive may differ between languages.",
+  "runtime_spec_version": 2,
+  "description": "The authored part of the one SDK description: what the Rust schemas and specs cannot say. Everything here is data the emitters follow, identically in every language; the rest of the description (types, operations, classes, errors) is derived from the ABI manifest, operation-schemas.json, error-codes.json, facades.json and host-callbacks.json by sdks/generator/describe/build.py. Only casing, the async primitive and the cancellation primitive may differ between languages.",
   "forms": {
-    "blocking_and_async": "Every operation method, facade method, callback method, entry method and stream method exists in a blocking form <name> and an async form <name>_async. No method has one form only.",
-    "request": "One typed request object in, one typed response out. Every request member is optional in every language (the SDK sends exactly the members that are set and never checks presence: Rust validates and refuses a missing required member with invalid_argument). An operation without request members still takes the (empty) request object; Go passes a pointer that may be nil, every other language a value that may be omitted where the language has a default argument.",
+    "blocking_and_async": "Every method of every class, stream and static class exists in a blocking form <name> and an async form <name>_async. No method has one form only. A class's close() is the exception: it has a close_async form like every method.",
+    "request": "A call takes its required request members as positional parameters (classes.*.methods[].params, in required_order), then required functions or tools, then named options (methods[].options): host options first (cancellation, optional functions), then the optional request members. The SDK sends exactly the members that are set and never checks presence: Rust validates and refuses a missing required member with invalid_argument. Go and Rust also have the short form (params only) and the With form (params and options) when options is not empty; Java has overloads.",
     "response": "Responses are decoded verbatim: a member the schema requires and that is not nullable is non-optional, every other member is optional; no SDK default is ever filled in.",
-    "result": "A facade method whose facade result is a response field returns that field's typed value; '*' returns the whole typed response; null returns nothing (the call only succeeds or fails).",
-    "client": "An explicit client is required by every class and method; there is no process-global client."
+    "result": "A method returns what methods[].result says: nothing for an acknowledgement (ack), the one response member for a bare result, the typed response for a whole result, or an object (a class built over the response's handle member).",
+    "no_client": "There is no client: no class, method or option names one. The native library is loaded on first use (path from ISH_NATIVE_LIBRARY or the packaged default, as runtime.library says) and stays loaded until the process exits.",
+    "lazy_handle": "A handle class is a value built from its members; construction never calls Rust and cannot fail. The first call that needs the handle runs the creator once with the class's members and stores the returned handle id; close() releases it.",
+    "plain_values": "Members marked plain are plain values in Go and Rust (the empty value means not set); every other optional member is a pointer / Option (rules 13, 21)."
   },
   "client": {
-    "type": "IshClient",
-    "options_type": "ClientOptions",
-    "options": [
-      {
-        "name": "native_library",
-        "type": {
-          "k": "string"
-        },
-        "doc": "Path of the native ISH library to load (all languages except Rust, which links the core in-process and ignores it)."
-      }
-    ],
-    "methods": [
-      "open",
-      "close",
-      "is_closed",
-      "abi_version"
-    ],
-    "close": "close() is idempotent and releases the client; every later call on the client, on a class made from it and on a stream made from it fails with the error Rust builds through host.state.require {subject: client, state: closed} (code client_closed). The check runs before any native call. Handles the client created are not closed by close(); each class closes its own handle."
+    "type": "Operations",
+    "public": false,
+    "doc": "The internal typed operation layer (api.json operation_methods): one method per Rust operation that is not rust-internal. It is the layer the generated classes, the kernels and the conformance runners are built on; no public symbol names it, takes it or returns it. There is no open/close, no options and no closed state (rule 1)."
   },
   "handlers": {
-    "description": "One handler type per host-callback kind (host-callbacks.json callback_kinds). A handler is a plain function value of the language (an async function in languages with one, where the async form of the call is used). Every handler also receives the cancellation primitive of its request (Rust abandons a request with the __ish_cancel notice). A handler that fails reports its own message verbatim (a typed ISH error also carries its code and details).",
+    "description": "INTERNAL layer: one handler type per host-callback kind (host-callbacks.json callback_kinds). It is not public: every public function is a plain function (runtime.functions) that the generated glue wraps into one of these (dropping the callback name). A handler is a plain function value of the language (an async function in languages with one, where the async form of the call is used). Every handler also receives the cancellation primitive of its request (Rust abandons a request with the __ish_cancel notice). A handler that fails reports its own message verbatim (a typed ISH error also carries its code and details).",
     "kinds": {
       "tool": {
         "callback_kind": "tool",
@@ -169,172 +156,6 @@
       "A failing handler's failure report is {\"type\": <error class name>, \"message\": <message>} plus \"code\" and \"details\" when the error is a typed ISH error."
     ]
   },
-  "agent_handlers": {
-    "type": "AgentHandlers",
-    "description": "The handlers of one agent run or stream. Rust decides everything else (tool dispatch, host subagents, persistence hooks); the SDK only serves the names it was given and reports them as host facts to agent.request.compose.",
-    "fields": [
-      {
-        "name": "tools",
-        "kind": "tool",
-        "list": "HostTool",
-        "descriptor": "ToolDescriptor",
-        "fact": "tool",
-        "doc": "Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name."
-      },
-      {
-        "name": "workflows",
-        "kind": "tool",
-        "list": "HostWorkflow",
-        "descriptor": "ToolDescriptor",
-        "fact": "workflow",
-        "doc": "Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name."
-      },
-      {
-        "name": "host_subagents",
-        "kind": "tool",
-        "list": "HostSubagent",
-        "descriptor": "HostSubagentDescriptor",
-        "fact": "host_subagent",
-        "callback": "__ish_host_subagent",
-        "select": "subagent_name",
-        "doc": "Host subagents: each HostSubagent pairs the descriptor (name, description, return_direct, requires_approval) with its handler. The name is whatever the descriptor says, identically in every language; Rust decides its fallback ('subagent'), its refusals (a duplicate name) and the handler table order (agent.request.compose primitive_order). No SDK ever requires, derives or defaults a name."
-      },
-      {
-        "name": "host_persistence",
-        "kind": "tool",
-        "map": true,
-        "callback": "__ish_host_persistence",
-        "select": "hook",
-        "fact_field": "persistence_hooks",
-        "doc": "Host persistence hooks by hook name (host-callbacks.json callbacks.host_persistence): the names given are reported to agent.request.compose, which orders and validates them."
-      },
-      {
-        "name": "stream",
-        "kind": "stream",
-        "mask": 32,
-        "callback": "__ish_event",
-        "doc": "Receives every stream event."
-      },
-      {
-        "name": "lifecycle",
-        "kind": "lifecycle",
-        "mask": 2,
-        "callback": "__ish_lifecycle",
-        "doc": "Lifecycle hook."
-      },
-      {
-        "name": "model",
-        "kind": "model",
-        "mask": 4,
-        "callback": "__ish_model",
-        "doc": "Host-defined model."
-      },
-      {
-        "name": "draft_model",
-        "kind": "model",
-        "mask": 16,
-        "callback": "__ish_draft_model",
-        "doc": "Host-defined draft model of speculative decoding."
-      },
-      {
-        "name": "policy_decision",
-        "kind": "policy_decision",
-        "mask": 1,
-        "callback": "__ish_policy_decision",
-        "doc": "Host policy decision."
-      },
-      {
-        "name": "tool_stages",
-        "kind": "tool",
-        "mask": 8,
-        "callback": "__ish_tool_stage",
-        "doc": "Stages of staged host tools (prepare, normalize, before, invoke, after, discard, finish)."
-      }
-    ],
-    "entries": {
-      "run": "ish_ffi_agent_run_completion_v2",
-      "stream": "ish_ffi_agent_stream_completion_v2"
-    },
-    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, then one per HostWorkflow {kind: workflow, name: descriptor.name, has_executor: true, descriptor}, then one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
-  },
-  "entry_classes": {
-    "description": "Public classes created by a completion entry point that keeps host callbacks beyond the call (a retained session). Each has the blocking and async open forms, the methods of its operations (typed request in, typed response out, handle filled by the class), close() and a read-only `opened` property holding the typed open response (an HTTP server: host, port, max_body_bytes, public_base_url, as Rust answered the open call).",
-    "classes": [
-      {
-        "name": "AsyncDelegationFleet",
-        "entry": "ish_ffi_async_jobs_open_fleet_completion",
-        "spec_entry": "ish_ffi_async_jobs_open_fleet",
-        "open": "open_async_fleet",
-        "handlers": {
-          "field": "subagents",
-          "kind": "tool",
-          "map": true,
-          "names_field": "subagents",
-          "doc": "Subagent handlers by name; their names are the request's subagents."
-        },
-        "prefix": "async_fleet.",
-        "close_notice": "__ish_fleet_closed",
-        "owns_handle": "async_fleet",
-        "creator_response": "handle",
-        "excluded": [
-          "async_fleet.close"
-        ],
-        "doc": "A fleet of asynchronous subagent jobs run by host handlers."
-      },
-      {
-        "name": "AgentHttpServer",
-        "entry": "ish_ffi_http_server_open_completion",
-        "spec_entry": "ish_ffi_http_server_open",
-        "open": "open_http_server",
-        "handlers": {
-          "field": "handlers",
-          "kind": "tool",
-          "map": true,
-          "fixed": [
-            "run",
-            "stream",
-            "events",
-            "stream_next",
-            "stream_close",
-            "approval_lookup",
-            "approval_resume",
-            "on_approval_required"
-          ],
-          "names_field": "handlers",
-          "unlisted": [
-            "stream_next",
-            "stream_close"
-          ],
-          "doc": "The HttpAgentAdapter: one handler per served route (run is required). stream_next and stream_close serve the producer a stream or events handler opened (Rust pulls it one item at a time and releases it): they are in the handler table but never in the request's handlers, which names only the routes."
-        },
-        "prefix": "http_server.",
-        "close_notice": "__ish_http_server_closed",
-        "owns_handle": "http_server",
-        "creator_response": "handle",
-        "excluded": [],
-        "methods_extra": [],
-        "doc": "The agent HTTP server: Rust owns the socket, the host serves the routes."
-      }
-    ],
-    "persistence_connector": {
-      "entry": "ish_ffi_persistence_open_connector_completion",
-      "spec_entry": "ish_ffi_persistence_open_connector",
-      "open": "open_persistence_connector",
-      "returns_facade": "PersistenceStore",
-      "handlers": [
-        {
-          "name": "storage",
-          "kind": "storage"
-        },
-        {
-          "name": "storage_close",
-          "kind": "storage_close"
-        }
-      ],
-      "close_notice": "__ish_storage_closed",
-      "doc": "A persistence store whose records the host stores (a storage connector)."
-    }
-  },
   "streams": {
     "type": "AgentStream",
     "description": "One stream API in every language, over the Rust pull stream (agent.stream.*).",
@@ -344,20 +165,20 @@
         "doc": "Takes the next event (agent.stream.advance); the first call starts the run. None/null at the end."
       },
       {
-        "name": "request",
+        "name": "demand",
         "doc": "Adds n to the stream's outstanding demand (agent.stream.demand); pulls with demanded true take one unit."
       },
       {
         "name": "result",
-        "doc": "Waits for the run and returns its typed response (agent.stream.result); an early stop returns nothing."
+        "doc": "Waits for the run and returns its typed response (agent.stream.result). Never null: before the end of the stream it fails with Rust's stream_not_finished error."
       },
       {
         "name": "close",
         "doc": "Stops the stream early and releases it (agent.stream.close, handle.close). Idempotent."
       }
     ],
-    "iteration": "Synchronous iteration calls next until the end. Asynchronous iteration calls next_async. result() and result_async() are the typed run response. Dropping an iterated stream without close() releases it through the finalizer rule.",
-    "start": "agent_stream(request, handlers) opens the stream (agent.stream.open), sets stream_handle on the composed request, spawns the stream entry point (ish_ffi_spawn_completion) and returns at once; the run starts with the first pull."
+    "iteration": "Synchronous iteration calls next until the end (AgentStream is iterable in every language, including TypeScript). Asynchronous iteration calls next_async. result() and result_async() are the typed run response. Dropping an iterated stream without close() releases it through the finalizer rule.",
+    "start": "Agent.stream(prompt, options) opens the stream (agent.stream.open) from the agent's members and the options, sets stream_handle on the composed request, spawns the stream entry point (ish_ffi_spawn_completion) and returns at once; the run starts with the first pull."
   },
   "session": {
     "description": "The completion session: how every SDK serves host callbacks. It is the same algorithm in every language.",
@@ -410,7 +231,7 @@
     "rules": [
       "One class per error `type` of error-codes.json, named <Type>Error (Rust, Python, TypeScript, Go) or <Type>Exception (C#, Java); each extends the base error (no language builtin exception base); several codes may share a class and a class's constructor uses its first code.",
       "The base error carries `code` (a string, empty when the error has none), `message` (Rust's text verbatim, never prefixed, wrapped or extended) and `details` (a JSON object, {} when Rust sent none) and, where the language has one, the `cause`.",
-      "A class whose code documents details members has one typed accessor, `typedDetails()`, returning its Details type (a record of those members; a member that is absent or has another type reads as the language's absent value, no exception); a class without documented details members has none. The classes' constructors are (message, details?) and the base constructor is (message, code?, details?, cause?).",
+      "Every error class has one `details` property (rule 18): a typed record of the documented members for a class whose code documents details members (a member that is absent or has another type reads as the language's absent value, no exception), a plain JSON object otherwise. The classes' constructors are (message, details?) and the base constructor is (message, code?, details?, cause?). There is no typedDetails() accessor.",
       "A failure the host found itself (library_not_found, library_load_failed, native_null, ...) is the catalogue's host error of error-codes.json `host_codes`: its code, its message and its details; the operating system's own text is only the cause."
     ]
   },
@@ -420,5 +241,384 @@
   "adapters": {
     "stdio": "serve_stdio-style loops are Rust's (mcp.server.serve_stdio): the SDK passes the host's stdin and stdout as byte streams and max_line_bytes unchanged and flushes stdout after every message Rust writes.",
     "http": "The agent HTTP server's socket is Rust's (http_server.*). The SDK serves only the routes of the HttpAgentAdapter handlers; a route that is not provided is not registered (Rust answers 501 not_configured)."
+  },
+  "functions": {
+    "description": "The public function signatures. Every one is a plain function of the language (an async function where the async form of the call is used); the SDK wraps it into the internal handler kind of `handlers` (which also receives the callback name; the wrapper drops it). Every function that can run under a call receives that call's cancellation primitive.",
+    "kinds": {
+      "tool": {
+        "params": [
+          {
+            "name": "arguments",
+            "type": {
+              "k": "json_object"
+            }
+          },
+          {
+            "name": "cancellation",
+            "type": {
+              "k": "cancellation"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "handler_kind": "tool",
+        "doc": "A tool, subagent, graph node, workflow step, side effect, engine, fallback or status lookup: receives the JSON arguments object, returns any JSON-serialisable value."
+      },
+      "event": {
+        "params": [
+          {
+            "name": "event",
+            "type": {
+              "k": "type",
+              "name": "StreamEvent"
+            }
+          }
+        ],
+        "returns": null,
+        "handler_kind": "stream",
+        "doc": "Agent.on_event: receives every stream event."
+      },
+      "lifecycle": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "LifecycleRequest"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "handler_kind": "lifecycle",
+        "doc": "Agent.on_lifecycle: receives a lifecycle context and returns the replacement (null: no change)."
+      },
+      "model": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "HostModelRequest"
+            }
+          },
+          {
+            "name": "chunks",
+            "type": {
+              "k": "chunk_sink"
+            }
+          }
+        ],
+        "returns": {
+          "k": "type",
+          "name": "ModelResponse"
+        },
+        "handler_kind": "model",
+        "doc": "Agent.model_handler / async_model_handler / draft_model_handler: a host-defined model; chunks.send(text) streams a partial answer."
+      },
+      "policy": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "json"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "handler_kind": "policy_decision",
+        "doc": "Agent.policy_handler: a host policy decision."
+      },
+      "tool_stage": {
+        "params": [
+          {
+            "name": "arguments",
+            "type": {
+              "k": "json_object"
+            }
+          },
+          {
+            "name": "cancellation",
+            "type": {
+              "k": "cancellation"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "handler_kind": "tool",
+        "doc": "Agent.on_tool_stage: stages of staged host tools (prepare, normalize, before, invoke, after, discard, finish)."
+      },
+      "storage": {
+        "params": [
+          {
+            "name": "request",
+            "type": {
+              "k": "type",
+              "name": "StorageRequest"
+            }
+          }
+        ],
+        "returns": {
+          "k": "json"
+        },
+        "handler_kind": "storage",
+        "doc": "Persistence.connect(storage): a storage connector, one request per storage operation."
+      },
+      "storage_close": {
+        "params": [],
+        "returns": null,
+        "handler_kind": "storage_close",
+        "doc": "Persistence.connect(storage_close): called once when the connector's handle is released."
+      }
+    },
+    "chunk_sink": {
+      "name": "ModelChunks",
+      "public": true,
+      "methods": [
+        {
+          "name": "send",
+          "params": [
+            {
+              "name": "text",
+              "type": {
+                "k": "string"
+              }
+            }
+          ],
+          "returns": null
+        }
+      ],
+      "doc": "The second parameter of every model function (Agent.model_handler, async_model_handler, draft_model_handler): send(text) streams a partial answer. It is a public type because the function signatures name it; it has no constructor and the SDK creates it."
+    }
+  },
+  "agent": {
+    "description": "The host members of Agent (and of the per-run options type AgentRunRequest) and how the SDK serves them. Rust decides everything else (tool dispatch, host subagents, persistence hooks); the SDK only serves the names it was given and reports them as host facts to agent.request.compose.",
+    "members": [
+      {
+        "name": "tools",
+        "kind": "tools",
+        "item": "Tool",
+        "wire": "tools",
+        "replaces": [
+          "tools"
+        ],
+        "handler_kind": "tool",
+        "fact": "tool",
+        "descriptor": "ToolDescriptor",
+        "doc": "Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name."
+      },
+      {
+        "name": "workflows",
+        "kind": "tools",
+        "item": "Tool",
+        "wire": "workflows",
+        "replaces": [
+          "workflows"
+        ],
+        "handler_kind": "tool",
+        "fact": "workflow",
+        "descriptor": "ToolDescriptor",
+        "doc": "Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name."
+      },
+      {
+        "name": "subagents",
+        "kind": "subagents",
+        "item": "Subagent",
+        "wire": "host_subagents",
+        "replaces": [
+          "host_subagents"
+        ],
+        "handler_kind": "tool",
+        "fact": "host_subagent",
+        "descriptor": "HostSubagentDescriptor",
+        "callback": "__ish_host_subagent",
+        "select": "subagent_name",
+        "doc": "Host subagents: each HostSubagent pairs the descriptor (name, description, return_direct, requires_approval) with its handler. The name is whatever the descriptor says, identically in every language; Rust decides its fallback ('subagent'), its refusals (a duplicate name) and which handler serves it (agent.request.compose host_primitives). No SDK ever requires, derives or defaults a name."
+      },
+      {
+        "name": "persistence_hooks",
+        "kind": "functions_by_name",
+        "signature": "tool",
+        "wire": "host_persistence",
+        "replaces": [
+          "host_persistence"
+        ],
+        "handler_kind": "tool",
+        "callback": "__ish_host_persistence",
+        "select": "hook",
+        "fact_field": "persistence_hooks",
+        "doc": "Host persistence hooks by hook name (host-callbacks.json callbacks.host_persistence): the names given are reported to agent.request.compose, which orders and validates them."
+      },
+      {
+        "name": "on_event",
+        "kind": "function",
+        "signature": "event",
+        "handler_kind": "stream",
+        "mask": 32,
+        "callback": "__ish_event",
+        "doc": "Receives every stream event."
+      },
+      {
+        "name": "on_lifecycle",
+        "kind": "function",
+        "signature": "lifecycle",
+        "handler_kind": "lifecycle",
+        "mask": 2,
+        "callback": "__ish_lifecycle",
+        "doc": "Lifecycle hook."
+      },
+      {
+        "name": "model_handler",
+        "kind": "function",
+        "signature": "model",
+        "handler_kind": "model",
+        "mask": 4,
+        "callback": "__ish_model",
+        "async_pair": "async_model_handler",
+        "doc": "A host-defined model served by a blocking function. Rust refuses model_handler together with async_model_handler."
+      },
+      {
+        "name": "async_model_handler",
+        "kind": "function",
+        "signature": "model",
+        "handler_kind": "model",
+        "mask": 4,
+        "callback": "__ish_model",
+        "async_pair": "model_handler",
+        "async_function": true,
+        "doc": "A host-defined model served by an async function (the async form of the call)."
+      },
+      {
+        "name": "draft_model_handler",
+        "kind": "function",
+        "signature": "model",
+        "handler_kind": "model",
+        "mask": 16,
+        "callback": "__ish_draft_model",
+        "doc": "Host-defined draft model of speculative decoding."
+      },
+      {
+        "name": "policy_handler",
+        "kind": "function",
+        "signature": "policy",
+        "handler_kind": "policy_decision",
+        "mask": 1,
+        "callback": "__ish_policy_decision",
+        "doc": "Host policy decision."
+      },
+      {
+        "name": "on_tool_stage",
+        "kind": "function",
+        "signature": "tool_stage",
+        "handler_kind": "tool",
+        "mask": 8,
+        "callback": "__ish_tool_stage",
+        "doc": "Stages of staged host tools (prepare, normalize, before, invoke, after, discard, finish)."
+      }
+    ],
+    "run": {
+      "entry": "ish_ffi_agent_run_completion_v2",
+      "op": "agent.run"
+    },
+    "stream": {
+      "entry": "ish_ffi_agent_stream_completion_v2",
+      "op": "agent.stream.open"
+    },
+    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {layers}}: one layer for the agent's own host members and one for the run's own (lowest first), each listing the host members it carries (a member it does not carry is not listed) as {member: <the member's name>, primitives | model_arguments | persistence_hooks}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, per HostWorkflow {kind: workflow, ...} and per HostSubagent {kind: host_subagent, ...} in the member's order; a model/draft_model handler member carries {field: model_provider|draft_model_provider, host_provider: true}; the persistence hooks member carries the hook names. Rust chooses the layer that serves each member (the rule of agent.request.layer: the highest layer that carries it, whatever it holds) and answers host_members [{member, layer}] and host_primitives [{name, member, layer, index}]. The SDK keeps the callables of both layers, runs the request Rust returns and routes every callback by the layer, member and position Rust named; it never builds, merges, defaults, selects or validates a request member or a host member itself.",
+    "host_facts": {
+      "doc": "What the SDK reports to agent.request.compose under `host.layers[].members[]` for each host member a layer carries: facts about what the host provides, never what to do with it or which layer serves it.",
+      "facts": {
+        "primitives": {
+          "from": "tools|workflows|subagents",
+          "doc": "One {kind, name, has_executor, descriptor} per tool, workflow and host subagent of the member."
+        },
+        "persistence_hooks": {
+          "from": "persistence_hooks",
+          "doc": "The names of the given hook functions."
+        },
+        "model_arguments": {
+          "from": "model_handler|async_model_handler|draft_model_handler",
+          "doc": "One {field, host_provider: true} per given model function. The model options are the request's own `model_config`: Rust reads them from the layered request."
+        }
+      }
+    },
+    "opaque_members": {
+      "doc": "A request member whose wire value the SDK carries unchanged, as any JSON: the description types it `json`, so a caller (or a case probing Rust's validation) can pass the exact payload Rust must accept or refuse. The typed form stays on responses.",
+      "members": {
+        "AgentRunRequest": {
+          "delegation": "DelegationState: an opaque value a host subagent invocation received; passed back unchanged to a nested run."
+        }
+      }
+    },
+    "renamed_members": {
+      "subagents": "subagent_definitions"
+    }
+  },
+  "retained_sessions": {
+    "Fleet": {
+      "entry": "ish_ffi_async_jobs_open_fleet_completion",
+      "spec_entry": "ish_ffi_async_jobs_open_fleet",
+      "handlers": {
+        "field": "subagents",
+        "kind": "tool",
+        "map": true,
+        "names_field": "subagents",
+        "doc": "Subagent handlers by name; their names are the request's subagents."
+      },
+      "close_notice": "__ish_fleet_closed",
+      "owns_handle": "async_fleet",
+      "creator_response": "handle",
+      "doc": "A fleet of asynchronous subagent jobs run by host handlers."
+    },
+    "HttpServer": {
+      "entry": "ish_ffi_http_server_open_completion",
+      "spec_entry": "ish_ffi_http_server_open",
+      "handlers": {
+        "field": "handlers",
+        "kind": "tool",
+        "map": true,
+        "fixed": [
+          "run",
+          "stream",
+          "events",
+          "stream_next",
+          "stream_close",
+          "approval_lookup",
+          "approval_resume",
+          "on_approval_required"
+        ],
+        "names_field": "handlers",
+        "doc": "The HttpAgentAdapter: one handler per served route (run is required). stream_next and stream_close serve the producer a stream or events handler opened (Rust pulls it one item at a time and releases it): they are in the handler table and in the request's handlers, and Rust itself registers no route for them."
+      },
+      "close_notice": "__ish_http_server_closed",
+      "owns_handle": "http_server",
+      "creator_response": "handle",
+      "doc": "The agent HTTP server: Rust owns the socket, the host serves the routes."
+    }
+  },
+  "connector": {
+    "entry": "ish_ffi_persistence_open_connector_completion",
+    "spec_entry": "ish_ffi_persistence_open_connector",
+    "open": "open_persistence_connector",
+    "returns_facade": "Persistence",
+    "handlers": [
+      {
+        "name": "storage",
+        "kind": "storage"
+      },
+      {
+        "name": "storage_close",
+        "kind": "storage_close"
+      }
+    ],
+    "close_notice": "__ish_storage_closed",
+    "doc": "A persistence store whose records the host stores (a storage connector)."
   }
 }

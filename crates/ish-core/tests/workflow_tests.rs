@@ -209,7 +209,7 @@ fn test_eval_case_validates_structured_output_schema_in_rust() {
 
     let valid_tool_call_schema = ish_invoke_json(
         "abi.validate",
-        r#"{"operation":"eval.case","payload":{"expected_tool_calls":[{"name":"lookup","arguments":{"query":"rust"}}]}}"#,
+        r#"{"operation":"eval.case","payload":{"content":"","expected_tool_calls":[{"name":"lookup","arguments":{"query":"rust"}}]}}"#,
     );
     let valid_tool_call_schema: Value = serde_json::from_str(&valid_tool_call_schema).unwrap();
     assert_eq!(valid_tool_call_schema["data"]["valid"], true);
@@ -580,7 +580,7 @@ fn plan_steps_are_normalized_and_readable_through_generic_abi() {
         steps["data"]["steps"],
         serde_json::json!([
             {"id": "inspect", "title": "Inspect repository", "status": "in_progress", "notes": "Read code"},
-            {"id": "2", "title": "Verify behavior", "status": "pending", "notes": null}
+            {"id": "2", "title": "Verify behavior", "status": "pending"}
         ])
     );
 

@@ -1,0 +1,471 @@
+"""TypeScript emission of the Agent value and of AgentStream (part of src/classes.ts).
+
+An `Agent` is a value: its members are the definition of a run. A run sends the agent's members, laid under the per-run options by
+Rust (`agent.request.layer`), and the facts about the host's tools, subagents and callbacks to `agent.request.compose`; Rust decides
+the rest (the order of the primitives, every refusal). `AgentStream` pulls events with `agent.stream.advance` and reads the result
+with `agent.stream.result` (rule 6.10, 6.11)."""
+
+from __future__ import annotations
+
+from typescript_util import camel, doc, lit, pascal, prop
+
+
+class AgentMixin:
+    def agent_members(self) -> list[dict]:
+        return self.d["runtime"]["agent"]["members"]
+
+    # ---- the wire request ----
+    def wire_function(self, c: dict, is_async: bool) -> str:
+        """`agentWire`: the agent's members laid under the per-run options, by Rust; host members stay on the host."""
+        suffix = "Async" if is_async else ""
+        aw = "await " if is_async else ""
+        members = [m for m in c["members"] if not m.get("host")]
+        plain = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}]" for m in members if not m.get("handle"))
+        handles = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}, {'true' if m['handle'].get('list') else 'false'}]" for m in members if m.get("handle"))
+        # The per-run options (run and stream options beside the agent's own members), from the description.
+        own_names = {m["name"] for m in c["members"]}
+        per_run: dict[str, str] = {}
+        for method in c.get("methods", []):
+            if method["call"]["kind"] in ("agent_run", "agent_stream"):
+                for m in method["options"]["members"]:
+                    if m["name"] not in own_names and not m.get("host") and not m.get("handle"):
+                        per_run[m["name"]] = m["key"]
+        run_only = ", ".join(f"[{lit(n)}, {lit(k)}]" for n, k in per_run.items())
+        over_plain = f"{plain}, {run_only}" if run_only else plain
+        allowed = ", ".join(lit(n) for n in [m["name"] for m in c["members"]] + list(per_run) + ["cancellation"])
+        lines = [f"  rejectUnknown(options, [{allowed}]);\n", f"  setGiven(own, agent, [{plain}]);\n", f"  setGiven(over, options, [{over_plain}]);\n",
+                 f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n", f"  {aw}setHandles{suffix}(over, options, [{handles}]);\n"]
+        prompt_key = (self.agent_run_call(c) or {}).get("prompt_key", "user_prompt")
+        head = (f"async function agentWireAsync(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): Promise<JsonObject> {{\n" if is_async
+                else f"function agentWire(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): JsonObject {{\n")
+        return (head + "  const own: JsonObject = {};\n  const over: JsonObject = {};\n" + "".join(lines)
+                + f"  return layer(over, own, prompt === undefined ? null : {{ {prop(prompt_key)}: prompt }});\n}}\n\n")
+
+    def agent_run_call(self, c: dict) -> dict | None:
+        for m in c.get("methods", []):
+            if m["call"]["kind"] == "self_request":
+                return m["call"]
+        return None
+
+    # ---- the host facts and the routes ----
+    def agent_support_ts(self, c: dict) -> str:
+        ra = self.d["runtime"]["agent"]
+        lists = [f for f in ra["members"] if f["kind"] in ("tools", "subagents")]
+        funcs = [f for f in ra["members"] if f["kind"] == "function"]
+        hooks = next(f for f in ra["members"] if f["kind"] == "functions_by_name")
+        subagents = next(f for f in lists if f["kind"] == "subagents")
+        list_rows = "\n".join(f"  [{lit(f['name'])}, {lit(f['fact'])}]," for f in lists)
+        call_lines = []
+        for f in funcs:
+            is_async = bool(f.get("async_function"))
+            wrapped = self.wrap_function({"signature": f["signature"], "async_function": is_async}, "fn", False)
+            call_lines.append(f"  [{lit(f['name'])}, {lit(f['callback'])}, {f['mask']}, (fn: {self.fn_ty(f['signature'], is_async)}) => {wrapped}],")
+        field_of = {"model_handler": "model_provider", "async_model_handler": "model_provider", "draft_model_handler": "draft_model_provider"}
+        host_models = [f["name"] for f in funcs if f["signature"] == "model"]
+        providers = ", ".join(f"{lit(n)}: {lit(field_of[n])}" for n in host_models)
+        return f"""/** One primitive the host reports to `agent.request.compose`. */
+interface Primitive {{ kind: string; name: string | undefined; has_executor: boolean; descriptor: unknown }}
+
+function primitives(kind: string, list: {{ [DESCRIPTOR](): JsonObject }}[]): Primitive[] {{
+  return list.map((item): Primitive => {{
+    const descriptor = item[DESCRIPTOR]();
+    return {{ kind, name: (descriptor as JsonObject | undefined)?.name as string | undefined, has_executor: true, descriptor }};
+  }});
+}}
+
+/** A host member one layer (the agent's own, or the run's own) carries: the facts reported to Rust, and what serves it. */
+interface Carried {{
+  facts: JsonObject;
+  handlers?: Routable[];
+  handler?: Routable;
+  callback?: string;
+  bit: number;
+}}
+
+/** The host members of one layer by name; a member the layer does not carry is not in it. Rust chooses the layer that serves each member. */
+type Layer = Map<string, Carried>;
+
+/** The host lists (tools, workflows, subagents) by member name, with the kind of primitive each is. */
+const LISTS: [name: string, fact: string][] = [
+{list_rows}
+];
+
+/** The host functions by member name: the reserved callback each is served under, the bit that names it to Rust and the wrapper of the user's function. */
+const FUNCTIONS: [name: string, callback: string, mask: number, wrap: (fn: never) => Routable][] = [
+{chr(10).join(call_lines)}
+] as [string, string, number, (fn: never) => Routable][];
+
+/** The model argument each host model function provides. */
+const PROVIDERS: {{ [member: string]: string }} = {{ {providers} }};
+
+/** The host members the agent carries and the host members the run's options carry: the two layers of one run. */
+function hostLayers(agent: Agent, options: AgentRunOptions | undefined): Layer[] {{
+  return [agent, options].map((source) => {{
+    const given = (name: string): unknown => (source as JsonObject | undefined)?.[name];
+    return new Map([listEntries(given), hookEntries(given), functionEntries(given)].flat());
+  }});
+}}
+
+function listMember(name: string, fact: string, items: {{ [DESCRIPTOR](): JsonObject; [HANDLER](): Routable }}[]): Carried {{
+  return {{ facts: {{ member: name, primitives: primitives(fact, items) }}, handlers: items.map((item) => item[HANDLER]()), bit: 0 }};
+}}
+
+function listEntries(given: (name: string) => unknown): [string, Carried][] {{
+  return LISTS.filter(([name]) => given(name) !== undefined).map(([name, fact]) => [name, listMember(name, fact, itemsOf(given(name) as {{ [DESCRIPTOR](): JsonObject; [HANDLER](): Routable }}[]))]);
+}}
+
+/** The persistence hooks member: served under one reserved callback that picks the hook by the name Rust sends. */
+function hookMember(hooks: {{ [name: string]: (args: JsonObject, cancellation: Cancellation) => unknown }}): Carried {{
+  const routes: Handlers = Object.fromEntries(Object.entries(hooks).map(([name, fn]) => [name, ToolHandler.blocking((_n: string, args: unknown, cancellation: Cancellation) => fn(args as JsonObject, cancellation))]));
+  return {{ facts: {{ member: {lit(hooks['name'])}, {lit(hooks['fact_field'])}: Object.keys(hooks) }}, handler: routed(selectedRoute(routes, {lit(hooks['select'])}, "host_persistence")), callback: {lit(hooks['callback'])}, bit: 0 }};
+}}
+
+function hookEntries(given: (name: string) => unknown): [string, Carried][] {{
+  const hooks = given({lit(hooks['name'])}) as {{ [name: string]: (args: JsonObject, cancellation: Cancellation) => unknown }} | undefined;
+  return hooks === undefined ? [] : [[{lit(hooks['name'])}, hookMember(hooks)]];
+}}
+
+function functionEntries(given: (name: string) => unknown): [string, Carried][] {{
+  return FUNCTIONS.filter(([name]) => given(name) !== undefined).map(([name, callback, mask, wrap]) => [name, functionMember(name, callback, mask, wrap(given(name) as never))]);
+}}
+
+function functionMember(name: string, callback: string, bit: number, handler: Routable): Carried {{
+  const facts: JsonObject = {{ member: name }};
+  if (name in PROVIDERS) facts["model_arguments"] = [{{ field: PROVIDERS[name], host_provider: true }}];
+  return {{ facts, handler, callback, bit }};
+}}
+
+/** The host facts of `agent.request.compose`: what each layer carries, never which layer serves it. */
+function hostFacts(layers: Layer[]): JsonObject {{
+  return {{ layers: layers.map((layer) => ({{ members: [...layer.values()].map((carried) => carried.facts) }})) }};
+}}
+
+/** The handlers of the primitives Rust named (the host subagents, or all the others), each from the layer, member and position Rust gave. */
+function primitiveRoutes(composed: JsonObject, layers: Layer[], hosted: boolean): Handlers {{
+  const chosen = composed["host_primitives"] as {{ name: string; member: string; layer: number; index: number }}[];
+  return Object.fromEntries(chosen.filter((item) => (item.member === {lit(subagents['name'])}) === hosted).map((item) => [item.name, layers[item.layer]!.get(item.member)!.handlers![item.index]!]));
+}}
+
+/** The call Rust's composed request describes: its request, the handlers it serves by callback name (each from the layer Rust chose) and the callback kinds it announces. */
+function composeAgent(composed: JsonObject, layers: Layer[]): {{ request: JsonObject; routes: Handlers; mask: number }} {{
+  const routes = primitiveRoutes(composed, layers, false);
+  const carried = (composed["host_members"] as {{ member: string; layer: number }}[]).map((chosen) => layers[chosen.layer]!.get(chosen.member)!);
+  for (const member of carried) {{
+    if (member.callback !== undefined) routes[member.callback] = member.handler!;
+  }}
+  routes[{lit(subagents['callback'])}] = routed(selectedRoute(primitiveRoutes(composed, layers, true), {lit(subagents['select'])}, {lit(subagents['select'].removesuffix('_name'))}));
+  return {{ request: composed["request"] as JsonObject, routes, mask: carried.reduce((mask, member) => mask | member.bit, 0) }};
+}}
+
+"""
+
+    def raw_agent_ts(self, c: dict) -> str:
+        """The internal layer under run and stream: a wire request with the host functions given as handlers (what runners and kernels drive)."""
+        ra = self.d["runtime"]["agent"]
+        lists = [f for f in ra["members"] if f["kind"] in ("tools", "subagents")]
+        names = ", ".join(lit(f["name"]) for f in lists)
+        hooks = next(f for f in ra["members"] if f["kind"] == "functions_by_name")
+        run_entry = ra["run"]["entry"]
+        stream_entry = ra["stream"]["entry"] if "stream" in ra else run_entry
+        return f"""/** One host function or descriptor of a raw run: the descriptor Rust sees and the handler that serves it. */
+export interface RawListed {{ descriptor: JsonObject; handler: Routable }}
+
+/** The host side of a raw run, one layer: the lists in member order ({", ".join(f["name"] for f in lists)}) and the handlers by callback name. */
+export interface RawHost {{
+  lists: (RawListed[] | undefined)[];
+  given?: [callback: string, mask: number, handler: Routable][];
+  hooks?: {{ [name: string]: (args: JsonObject, cancellation: Cancellation) => unknown }};
+}}
+
+const listed = (item: RawListed) => ({{ [DESCRIPTOR]: () => item.descriptor, [HANDLER]: () => item.handler }});
+
+/** The two layers of a raw run: the callbacks the host gave (the agent's own), then the lists and hooks it gave that carry something (the run's own). */
+function rawLayers(host: RawHost): Layer[] {{
+  const lists: [string, Carried][] = LISTS.filter((_, index) => host.lists[index] !== undefined).map(([name, fact]) => [name, listMember(name, fact, host.lists[LISTS.findIndex(([known]) => known === name)]!.map(listed))]);
+  const hooks: [string, Carried][] = host.hooks === undefined ? [] : [[{lit(hooks['name'])}, hookMember(host.hooks)]];
+  const given = itemsOf(host.given);
+  const first = (callback: string, index: number) => FUNCTIONS.findIndex(([, known]) => known === callback) === index;
+  const functions: [string, Carried][] = FUNCTIONS.filter(([, callback], index) => first(callback, index) && given.some(([known]) => known === callback))
+    .map(([name, callback, mask]) => [name, functionMember(name, callback, mask, given.find(([known]) => known === callback)![2])]);
+  return [new Map(functions), new Map([lists, hooks].flat())];
+}}
+
+export function runWire(wire: JsonObject, host: RawHost, cancellation?: Cancellation): AgentRunResponse {{
+  const layers = rawLayers(host);
+  const composed = composeAgent(callOp("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
+  const core_ = core();
+  return decodeShape(core_.runBlocking(makeCall(core_, {lit(run_entry)}, composed.request, composed.routes, undefined, composed.mask, false), cancellation), ["s", "AgentRunResponse"]) as AgentRunResponse;
+}}
+
+export async function runWireAsync(wire: JsonObject, host: RawHost, cancellation?: Cancellation): Promise<AgentRunResponse> {{
+  const layers = rawLayers(host);
+  const composed = composeAgent(await callOpAsync("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
+  const core_ = core();
+  return decodeShape(await core_.runAsync(makeCall(core_, {lit(run_entry)}, composed.request, composed.routes, undefined, composed.mask, false), cancellation), ["s", "AgentRunResponse"]) as AgentRunResponse;
+}}
+
+export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cancellation): AgentStream {{
+  const layers = rawLayers(host);
+  const composed = composeAgent(callOp("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
+  const opened = callOp("agent.stream.open", {{}}) as AgentStreamOpenResponse;
+  return streamOf(handleOf(opened.stream), composed, {lit(stream_entry)}, cancellation);
+}}
+
+"""
+
+    # ---- Agent ----
+    def agent_class_ts(self, c: dict) -> str:
+        n = c["name"]
+        members = c["members"]
+        iface = (f"export interface {self.init_name(n)} {{\n" + "".join(doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}?: {self.member_ty(m)};\n" for m in members) + "}\n\n")
+        fields = "".join(self.field_decl(m, True) for m in members)
+        assigns = "".join(f"    this.{prop(m['name'])} = options?.{prop(m['name'])};\n" for m in members)
+        ifaces, methods = [], []
+        for m in c.get("methods", []):
+            i, t = self.method_ts(c, m)
+            ifaces.append(i)
+            methods.append(t)
+        wire = self.wire_function(c, False) + self.wire_function(c, True)
+        return (self.agent_support_ts(c) + self.raw_agent_ts(c) + wire + iface + "".join(ifaces) + doc(c.get("doc", "")) + f"export class {n} {{\n" + fields + "\n"
+                + f"  constructor(options?: {self.init_name(n)}) {{\n{assigns}  }}\n\n" + "".join(methods).rstrip() + "\n}\n\n")
+
+    def agent_method_body(self, c: dict, m: dict, is_async: bool) -> str:
+        """`run`, `stream` and `validate`: the wire request, Rust's composition, the entry point."""
+        aw = "await " if is_async else ""
+        suffix = "Async" if is_async else ""
+        ra = self.d["runtime"]["agent"]
+        name = m["name"]
+        wire = f"{aw}agentWire{suffix}(this, {'prompt' if name != 'validate' else 'undefined'}, {'options' if name != 'validate' else '{}'})"
+        compose = (f"    const wire = {wire};\n"
+                   f"    const layers = hostLayers(this, {'options' if name != 'validate' else '{}'});\n"
+                   f"    const composed = composeAgent({aw}callOp{suffix}(\"agent.request.compose\", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);\n")
+        if name == "validate":
+            return (f"    const wire = {wire};\n    {aw}callOp{suffix}({lit(self.validate_op(c, m))}, {{ {prop(m['call'].get('members_key') or 'options')}: wire }});\n")
+        if name == "run":
+            entry = ra["run"]["entry"]
+            if is_async:
+                return (compose + f"    const core_ = core();\n"
+                        f"    return decodeShape(await core_.runAsync(makeCall(core_, {lit(entry)}, composed.request, composed.routes, undefined, composed.mask, false), options?.cancellation), [\"s\", \"AgentRunResponse\"]) as AgentRunResponse;\n")
+            return (compose + f"    const core_ = core();\n"
+                    f"    return decodeShape(core_.runBlocking(makeCall(core_, {lit(entry)}, composed.request, composed.routes, undefined, composed.mask, false), options?.cancellation), [\"s\", \"AgentRunResponse\"]) as AgentRunResponse;\n")
+        entry = ra["run"]["entry"] if "stream" not in ra else ra["stream"]["entry"]
+        opened = f"    const opened = {aw}callOp{suffix}(\"agent.stream.open\", {{}}) as AgentStreamOpenResponse;\n"
+        return (compose + opened + f"    return streamOf{suffix}(handleOf(opened.stream), composed, {lit(entry)}, options?.cancellation);\n")
+
+    def validate_op(self, c: dict, m: dict) -> str:
+        return m["call"].get("op") or "agent.options.validate"
+
+    # ---- AgentStream ----
+    def stream_class_ts(self, c: dict) -> str:
+        stream_event = "StreamEvent"
+        return f'''/** One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `result` and `close`. */
+export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{stream_event}> {{
+    private readonly cell: HandleCell;
+  private ended = false;
+
+  private constructor(
+    cell: HandleCell,
+    private readonly call: Call,
+    private pumped: StreamPump | undefined,
+    private run: Promise<string> | undefined,
+  ) {{
+    this.cell = cell;
+  }}
+
+  private finish(envelope: string): undefined {{
+    this.ended = true;
+    openEnvelope(envelope, this.call.session);
+    return undefined;
+  }}
+
+  private finishPumped(pumped: StreamPump): undefined {{
+    this.pumped = undefined;
+    try {{
+      return this.finish(pumped.finish());
+    }} finally {{
+      pumped.release();
+    }}
+  }}
+
+  private finishAsync(): undefined {{
+    this.ended = true;
+    return undefined;
+  }}
+
+  private pullPumped(): unknown {{
+    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}, "event") as {{ event?: unknown }};
+    return response.event ?? this.finishPumped(this.pumped!);
+  }}
+
+  private pullDirect(): unknown {{
+    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call.session) as {{ event?: unknown }};
+    return response.event ?? this.finishAsync();
+  }}
+
+  private pull(): unknown {{
+    this.cell.id();
+    return this.pumped !== undefined ? this.pullPumped() : this.pullDirect();
+  }}
+
+  private async pullAsync(): Promise<unknown> {{
+    this.cell.id();
+    if (this.pumped !== undefined) return this.pull();
+    const response = (await callOpAsync("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call.session)) as {{ event?: unknown }};
+    return response.event ?? (await this.settled());
+  }}
+
+  private async settled(): Promise<undefined> {{
+    this.ended = true;
+    if (this.run !== undefined) {{
+      const done = this.run;
+      this.run = undefined;
+      openEnvelope(await done, this.call.session);
+    }}
+    return undefined;
+  }}
+
+  /** Takes the next event (`agent.stream.advance`); undefined at the end. */
+  next(): {stream_event} | undefined {{
+    return this.pull() as {stream_event} | undefined;
+  }}
+
+  /** The asynchronous counterpart of `next`. */
+  async nextAsync(): Promise<{stream_event} | undefined> {{
+    return (await this.pullAsync()) as {stream_event} | undefined;
+  }}
+
+  /** Adds `n` to the stream's outstanding demand (`agent.stream.demand`). */
+  demand(n: number): AgentStreamDemandResponse {{
+    return callOp("agent.stream.demand", {{ stream: this.cell.id(), n }}) as AgentStreamDemandResponse;
+  }}
+
+  /** The asynchronous counterpart of `demand`. */
+  async demandAsync(n: number): Promise<AgentStreamDemandResponse> {{
+    return (await callOpAsync("agent.stream.demand", {{ stream: this.cell.id(), n }})) as AgentStreamDemandResponse;
+  }}
+
+  /** The events of the run, until its end. */
+  *[Symbol.iterator](): Generator<{stream_event}, void> {{
+    for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
+  }}
+
+  /** The events of the run, until its end, without blocking the event loop. */
+  async *[Symbol.asyncIterator](): AsyncGenerator<{stream_event}, void> {{
+    for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};
+  }}
+
+  /** The response of the run; Rust fails with `stream_not_finished` before the end of the stream (`agent.stream.result`). */
+  result(): AgentRunResponse {{
+    return this.pumped !== undefined ? this.resultPumped(this.pumped) : this.resultDirect();
+  }}
+
+  private resultPumped(pumped: StreamPump): AgentRunResponse {{
+    const answered = this.takeResult(pumped);
+    this.finishPumped(pumped);
+    return answered;
+  }}
+
+  private takeResult(pumped: StreamPump): AgentRunResponse {{
+    try {{
+      return pumped.take("agent.stream.result", {{ stream: this.cell.id() }}, "trace_id") as AgentRunResponse;
+    }} catch (error) {{
+      throw error;
+    }}
+  }}
+
+  private resultDirect(): AgentRunResponse {{
+    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call.session) as AgentRunResponse;
+    return response;
+  }}
+
+  /** The asynchronous counterpart of `result`. */
+  async resultAsync(): Promise<AgentRunResponse> {{
+    if (this.pumped !== undefined) return this.result();
+    const response = (await callOpAsync("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call.session)) as AgentRunResponse;
+    if (this.run !== undefined) {{
+      const done = this.run;
+      this.run = undefined;
+      openEnvelope(await done, this.call.session);
+    }}
+    return response;
+  }}
+
+  /** Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent. */
+  close(): void {{
+    try {{
+      this.cell.closed() || callOp("agent.stream.close", {{ stream: this.cell.id() }}, undefined, this.call.session);
+    }} finally {{
+      this.abandon();
+      this.cell.close();
+    }}
+  }}
+
+  /** The asynchronous counterpart of `close`. */
+  async closeAsync(): Promise<void> {{
+    try {{
+      this.cell.closed() || (await callOpAsync("agent.stream.close", {{ stream: this.cell.id() }}, undefined, this.call.session));
+    }} finally {{
+      this.abandon();
+      await this.cell.closeAsync();
+    }}
+  }}
+
+  private abandon(): void {{
+    this.pumped?.release();
+    this.pumped = undefined;
+    this.ended = true;
+  }}
+
+  /** Disposes the stream synchronously. */
+  [Symbol.dispose](): void {{
+    this.close();
+  }}
+
+  /** Disposes the stream asynchronously. */
+  async [Symbol.asyncDispose](): Promise<void> {{
+    await this.closeAsync();
+  }}
+}}
+
+/** A stream over the composed run: the run entry spawns immediately on open and Rust holds the model call until the first pull. */
+function streamOf(id: string, composed: {{ request: JsonObject; routes: Handlers; mask: number }}, entry: string, cancellation: Cancellation | undefined): AgentStream {{
+  const cell = HandleCell.of("", id, "stream");
+  try {{
+    const core_ = core();
+    const call = makeCall(core_, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
+    const token = tokenIdOf(cancellation);
+    call.session.callToken = token;
+    return construct<AgentStream>(AgentStream, cell, call, new StreamPump(core_, call, token), undefined);
+  }} catch (error) {{
+    releaseOpened(cell);
+    throw error;
+  }}
+}}
+
+/** The asynchronous stream: spawns the run on open so callbacks run on the event loop. */
+function streamOfAsync(id: string, composed: {{ request: JsonObject; routes: Handlers; mask: number }}, entry: string, cancellation: Cancellation | undefined): AgentStream {{
+  const cell = HandleCell.of("", id, "stream");
+  try {{
+    const core_ = core();
+    const call = makeCall(core_, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
+    const token = tokenIdOf(cancellation);
+    call.session.callToken = token;
+    const run = spawn(core_, call, token);
+    run.catch(() => undefined);
+    return construct<AgentStream>(AgentStream, cell, call, undefined, run);
+  }} catch (error) {{
+    releaseOpened(cell);
+    throw error;
+  }}
+}}
+
+/** Anything that fails after the stream was opened releases the opened handle; the failure that is raised is the original one. */
+function releaseOpened(cell: HandleCell): void {{
+  try {{
+    cell.close();
+  }} catch {{
+    // The error being raised is the failure of the open, not of its cleanup.
+  }}
+}}
+
+'''

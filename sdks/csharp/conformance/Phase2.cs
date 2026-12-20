@@ -2,10 +2,13 @@
 // provider defaults, checkpoints, OTel exporters, model decisions, streaming, implicit context, trace context) and the
 // context result publication.
 using System.Text.Json.Nodes;
+using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     public static void Phase2(Ctx c)
     {
@@ -26,9 +29,9 @@ public static partial class Runner
                         ("api_key", "conformance-test-key"));
                     m[field] = Js.Clone(val);
                     var probeReq = Js.Obj(
-                        ("agent_name", "model-option-probes"),
+                        ("name", "model-option-probes"),
                         ("model", m),
-                        ("system_prompt", "Follow the user instruction exactly."),
+                        ("instructions", "Follow the user instruction exactly."),
                         ("user_prompt", "Return the expected response."));
                     JsonNode? outcome;
                     try
@@ -67,9 +70,9 @@ public static partial class Runner
                 var res = Host.Invoke(
                     "agent.run",
                     Js.Obj(
-                        ("agent_name", "provider-default-probe"),
+                        ("name", "provider-default-probe"),
                         ("model", mc),
-                        ("system_prompt", "Follow the user instruction exactly."),
+                        ("instructions", "Follow the user instruction exactly."),
                         ("user_prompt", "Return the expected response."),
                         ("max_turns", 1)));
                 c.StreamedContent = Js.Str(Js.At(res, "content"));
@@ -280,7 +283,7 @@ public static partial class Runner
                 ("model", Js.At(c.TestCase, "model")),
                 ("base_url", c.MockUrl),
                 ("api_key", "conformance-test-key"),
-                ("input", Js.At(c.TestCase, "input")),
+                ("text", Js.At(c.TestCase, "input")),
                 ("questions", Js.At(c.TestCase, "questions")));
             if (Js.At(c.TestCase, "timeout") is { } t)
             {
@@ -296,7 +299,7 @@ public static partial class Runner
                 c.DecisionResults = Js.Obj(
                     ("model", Js.At(resp, "model")),
                     ("provider", Js.At(resp, "provider")),
-                    ("answers", Js.At(resp, "answers")),
+                    ("answers", Bridge.WithoutNulls(Js.At(resp, "answers"))),
                     ("input_tokens", Js.At(resp, "input_tokens")),
                     ("output_tokens", Js.At(resp, "output_tokens")));
             }
@@ -354,7 +357,7 @@ public static partial class Runner
                     var cp = Js.Str(Js.At(Host.Invoke("context.prompt", Js.Obj(("handle", ctxH))), "prompt")) ?? "";
                     string? cb = cp.Length == 0 ? null : cp;
                     var sp2 = AssembleAgentPrompt(c.BaseInstructions, c.PromptSubagents, cb);
-                    req2Map["system_prompt"] = sp2;
+                    req2Map["instructions"] = sp2;
                 }
                 second = CallAgent(req2Map, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
                 ok = true;
@@ -388,7 +391,11 @@ public static partial class Runner
             var ok = false;
             try
             {
-                res = CallAgent(runReq, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
+                res = Js.At(c.TestCase, "agent_definition") is JsonObject
+                    ? Definition.BaseRun(c.TestCase, Js.At(c.AgentReq, "model"))
+                    : c.RustSubagents.Count != 0 && c.Kind is not ("portable_subagent_nested" or "portable_subagent_depth")
+                        ? RunWithSubagentDefinitions(c)
+                        : CallAgent(runReq, false, c.HasPolicy, c.HasLifecycle, c.IsHostModel, c.State);
                 ok = true;
             }
             catch (InvokeError err)
@@ -542,6 +549,59 @@ public static partial class Runner
                     ("value", Js.At(entry, "value")),
                     ("author", Js.At(entry, "author")));
             }
+        }
+    }
+
+    private static JsonNode? RunWithSubagentDefinitions(Ctx c)
+    {
+        var testCase = c.TestCase;
+        var modelConfig = Js.At(c.AgentReq, "model") is { } m ? Codec.Decode<ModelConfig>(Js.El(m)) : null;
+        List<Tool>? tools = null;
+        if (c.ConfiguredTools.Count != 0)
+        {
+            tools = new List<Tool>();
+            foreach (var entry in c.ConfiguredTools)
+            {
+                var toolName = Js.Str(Js.At(entry, "name")) ?? "";
+                var description = Js.Str(Js.At(entry, "description")) ?? "";
+                var schema = Js.Clone(Js.At(entry, "parameters"));
+                tools.Add(new Tool(toolName, description, "", (args, _) => ToolCall(c.State, toolName, args), schema: schema));
+            }
+        }
+        Context? context = null;
+        if (c.Kind is "portable_subagent_nested" or "portable_subagent_depth")
+        {
+            context = new Context();
+            if (Js.AsObject(Js.At(testCase, "initial_source_data")) is { } initial)
+            {
+                foreach (var (k, v) in initial)
+                {
+                    if (v is not null) context.Set(k, v.DeepClone());
+                }
+            }
+        }
+        var agent = new Agent(
+            name: c.AgentName,
+            modelConfig: modelConfig,
+            instructions: c.SystemPrompt,
+            subagentDefinitions: c.RustSubagents,
+            maxTurns: Js.At(testCase, "max_turns")?.GetValue<long>(),
+            maxDepth: Js.At(testCase, "max_depth")?.GetValue<long>(),
+            passByReference: Js.Bool(Js.At(testCase, "pass_by_reference")),
+            initialSourceData: Js.AsObject(Js.At(testCase, "initial_source_data"))?.ToDictionary(item => item.Key, item => Js.Str(item.Value) ?? ""),
+            context: context);
+        var prompt = Js.Str(Js.At(testCase, "user_prompt")) ?? "Return the expected response.";
+        try
+        {
+            return Host.ToJson(agent.Run(prompt, tools: tools)); // the case's tools are the run's own layer, as in the other runners
+        }
+        catch (IshException error)
+        {
+            throw InvokeError.From(error);
+        }
+        finally
+        {
+            context?.Dispose();
         }
     }
 }

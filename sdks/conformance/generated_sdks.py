@@ -15,6 +15,7 @@ Gates call ``verify()`` and print ``SUMMARY`` so the retirement is visible in th
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
@@ -36,15 +37,42 @@ SOURCES = {
     "rust": ("crates/ish-harness/src", "*.rs"),
 }
 LITERAL = re.compile(r"""["'`]([a-z_0-9]+(?:\.[a-z_0-9]+)+)["'`]""")
+RUNTIME = ROOT / "sdks/generator/describe/runtime.json"
+
+
+@functools.lru_cache(maxsize=1)
+def entry_names() -> dict[str, str]:
+    """operation -> the C entry point that stands for it, for the `entry_only` operations whose entry runtime.json names.
+
+    An entry-only operation (`agent.run`) is not a plain `ish_ffi_call`: the SDK reaches it through the completion entry point
+    that runtime.json's `agent` section declares (`agent.run` -> `ish_ffi_agent_run_completion_v2`), so that entry name spelled in
+    a generated callable is the evidence that stands for the operation. Both the operation set (api.json `entry_only`) and the
+    entry names (runtime.json) are data; nothing here is a name list.
+    """
+    entry_only = {op for op, spec in json.loads(DESCRIPTION.read_text(encoding="utf-8"))["operations"].items() if spec["entry_only"]}
+    agent = json.loads(RUNTIME.read_text(encoding="utf-8"))["agent"]
+    return {m["op"]: m["entry"] for m in agent.values() if isinstance(m, dict) and m.get("entry") and m.get("op") in entry_only}
+
+
+def spells_entry(text: str, operation: str) -> bool:
+    """True when `text` spells the operation's runtime.json entry point name as a string literal."""
+    entry = entry_names().get(operation)
+    return bool(entry) and any(f"{q}{entry}{q}" in text for q in ('"', "'", "`"))
 
 
 def spelled(sdk: str, namespaces: set[str]) -> set[str]:
     root, pattern = SOURCES[sdk]
     names: set[str] = set()
-    for path in sorted((ROOT / root).rglob(pattern)):
+    paths = [path for path in sorted((ROOT / root).rglob(pattern))
+             if path.is_file() and not EXCLUDED_PARTS & set(path.relative_to(ROOT / root).parts)]
+    if not paths:
+        raise ValueError(f"{sdk}: no source files matching {root}/{pattern}")
+    for path in paths:
         if EXCLUDED_PARTS & set(path.relative_to(ROOT / root).parts):
             continue
-        names |= {m.group(1) for m in LITERAL.finditer(path.read_text(encoding="utf-8", errors="ignore")) if m.group(1).split(".")[0] in namespaces}
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        names |= {m.group(1) for m in LITERAL.finditer(text) if m.group(1).split(".")[0] in namespaces}
+        names |= {op for op in entry_names() if spells_entry(text, op)}
     return names
 SUMMARY = ("python, typescript, go, csharp, java and rust are generated SDKs: every file is generated, enforced by "
            "sdks/generator/check_generated.py (generated banner on every file, no operation names in the loader and native "

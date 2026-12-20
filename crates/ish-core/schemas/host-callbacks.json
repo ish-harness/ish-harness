@@ -56,7 +56,7 @@
         "required": [
           "handle",
           "workflow_id",
-          "graph",
+          "graph_handle",
           "initial_state"
         ],
         "properties": {
@@ -69,8 +69,11 @@
             "type": "string",
             "minLength": 1
           },
-          "graph": {
-            "$ref": "#/$defs/WorkflowGraph"
+          "graph_handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create; Rust builds the graph and runs it. A `graph` member is refused.",
+            "x-ish-handle": "workflow_graph"
           },
           "initial_state": {
             "description": "Initial workflow state (any JSON value, normally an object)."
@@ -98,307 +101,7 @@
             "description": "When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: <reason>' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false."
           }
         },
-        "additionalProperties": false,
-        "$defs": {
-          "Condition": {
-            "description": "JSON predicate evaluated by Rust against the workflow state. Exactly one variant applies.",
-            "oneOf": [
-              {
-                "$ref": "#/$defs/ConditionAll"
-              },
-              {
-                "$ref": "#/$defs/ConditionAny"
-              },
-              {
-                "$ref": "#/$defs/ConditionNot"
-              },
-              {
-                "$ref": "#/$defs/ConditionCompare"
-              },
-              {
-                "$ref": "#/$defs/ConditionUnary"
-              }
-            ]
-          },
-          "ConditionAll": {
-            "type": "object",
-            "required": [
-              "all"
-            ],
-            "properties": {
-              "all": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/Condition"
-                }
-              }
-            },
-            "additionalProperties": false
-          },
-          "ConditionAny": {
-            "type": "object",
-            "required": [
-              "any"
-            ],
-            "properties": {
-              "any": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/Condition"
-                }
-              }
-            },
-            "additionalProperties": false
-          },
-          "ConditionNot": {
-            "type": "object",
-            "required": [
-              "not"
-            ],
-            "properties": {
-              "not": {
-                "$ref": "#/$defs/Condition"
-              }
-            },
-            "additionalProperties": false
-          },
-          "ConditionCompare": {
-            "type": "object",
-            "description": "Compares the state value at a dotted path with a literal.",
-            "required": [
-              "op",
-              "path"
-            ],
-            "properties": {
-              "op": {
-                "type": "string",
-                "enum": [
-                  "eq",
-                  "ne",
-                  "gt",
-                  "gte",
-                  "lt",
-                  "lte",
-                  "in",
-                  "not_in",
-                  "contains",
-                  "starts_with"
-                ],
-                "title": "CompareOperator"
-              },
-              "path": {
-                "type": "string",
-                "minLength": 1
-              },
-              "value": {
-                "description": "Literal to compare with; an absent value is the same as null."
-              }
-            },
-            "additionalProperties": false
-          },
-          "ConditionUnary": {
-            "type": "object",
-            "description": "Tests the state value at a dotted path without a literal.",
-            "required": [
-              "op",
-              "path"
-            ],
-            "properties": {
-              "op": {
-                "type": "string",
-                "enum": [
-                  "exists",
-                  "is_empty"
-                ],
-                "title": "UnaryOperator"
-              },
-              "path": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "additionalProperties": false
-          },
-          "ConditionalBranch": {
-            "type": "object",
-            "required": [
-              "when",
-              "to"
-            ],
-            "properties": {
-              "when": {
-                "$ref": "#/$defs/Condition"
-              },
-              "to": {
-                "type": "string"
-              }
-            },
-            "additionalProperties": false
-          },
-          "ConditionalEdges": {
-            "type": "object",
-            "description": "First matching branch wins; default is taken when none match.",
-            "required": [
-              "branches",
-              "default"
-            ],
-            "properties": {
-              "branches": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/ConditionalBranch"
-                }
-              },
-              "default": {
-                "type": "string"
-              }
-            },
-            "additionalProperties": false
-          },
-          "StateReducer": {
-            "type": "string",
-            "enum": [
-              "replace",
-              "append",
-              "merge_object",
-              "sum",
-              "min",
-              "max"
-            ],
-            "default": "replace"
-          },
-          "GraphNode": {
-            "type": "object",
-            "required": [
-              "id",
-              "handler"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "step",
-                  "map_fan_out"
-                ],
-                "default": "step",
-                "title": "NodeKind"
-              },
-              "handler": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Host handler name Rust calls for this node."
-              },
-              "output_key": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "State key that receives a map_fan_out result."
-              },
-              "items_path": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Dotted state path of the items a map_fan_out node maps over."
-              },
-              "max_concurrency": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "minimum": 1
-              },
-              "max_visits": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "minimum": 1
-              },
-              "requires_approval": {
-                "type": "boolean",
-                "default": false
-              },
-              "compensate": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Handler name called to undo this node when compensate_on_failure is set."
-              },
-              "join": {
-                "type": "boolean",
-                "default": false,
-                "description": "Marks the join node of a parallel fan-out."
-              }
-            },
-            "additionalProperties": false
-          },
-          "WorkflowGraph": {
-            "type": "object",
-            "description": "Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it.",
-            "required": [
-              "entry"
-            ],
-            "properties": {
-              "entry": {
-                "type": "string",
-                "minLength": 1
-              },
-              "max_steps": {
-                "type": "integer",
-                "minimum": 1,
-                "default": 50
-              },
-              "nodes": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/GraphNode"
-                }
-              },
-              "edges": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "conditional_edges": {
-                "type": "object",
-                "additionalProperties": {
-                  "$ref": "#/$defs/ConditionalEdges"
-                }
-              },
-              "parallel_edges": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "reducers": {
-                "type": "object",
-                "additionalProperties": {
-                  "$ref": "#/$defs/StateReducer"
-                }
-              },
-              "compensate_on_failure": {
-                "type": "boolean",
-                "default": false
-              }
-            },
-            "additionalProperties": false
-          }
-        }
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -461,7 +164,7 @@
                   },
                   "arguments": {
                     "type": "object",
-                    "x-ish-type": "json"
+                    "x-ish-type": "json_object"
                   },
                   "id": {
                     "type": "string",
@@ -477,7 +180,12 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "workflow_id",
+        "graph_handle",
+        "initial_state"
+      ]
     },
     "ish_ffi_workflow_callback_step_run": {
       "cancellable": true,
@@ -571,7 +279,12 @@
           }
         },
         "additionalProperties": false
-      }
+      },
+      "required_order": [
+        "workflow_id",
+        "step_name",
+        "step_key"
+      ]
     },
     "ish_ffi_persistence_open_connector": {
       "callback": "storage",
@@ -592,21 +305,21 @@
           "mode": {
             "type": "string",
             "enum": [
-              "Memory",
-              "Tiered",
-              "DiskSync"
+              "memory",
+              "tiered",
+              "disk_sync"
             ],
-            "description": "Unknown strings fall back to DiskSync",
+            "description": "Unknown strings fall back to disk_sync",
             "title": "WalMode"
           },
           "overflow_policy": {
             "type": "string",
             "enum": [
-              "Reject",
-              "ForceFlush",
-              "Block"
+              "reject",
+              "force_flush",
+              "block"
             ],
-            "default": "Reject",
+            "default": "reject",
             "title": "WalOverflowPolicy"
           },
           "scan_mode": {
@@ -1068,7 +781,7 @@
         "missing_handler_error": "no callback registered for tool '<name>'",
         "reserved_names": {
           "__ish_status_lookup": {
-            "description": "Status query for an uncertain earlier attempt. Delivered only for capability_tier StatusLookup, when an intent was committed but its outcome is unknown.",
+            "description": "Status query for an uncertain earlier attempt. Delivered only for capability_tier status_lookup, when an intent was committed but its outcome is unknown.",
             "arguments": {
               "$schema": "https://json-schema.org/draft/2020-12/schema",
               "title": "__ish_status_lookup arguments",
@@ -1096,7 +809,6 @@
           "handle",
           "intent_id",
           "step_id",
-          "idempotency_key",
           "tool_name",
           "capability_tier"
         ],
@@ -1116,7 +828,8 @@
           },
           "idempotency_key": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Optional: Rust derives it from intent_id and step_id."
           },
           "tool_name": {
             "type": "string",
@@ -1126,9 +839,9 @@
           "capability_tier": {
             "type": "string",
             "enum": [
-              "StableIdempotency",
-              "StatusLookup",
-              "Neither"
+              "stable_idempotency",
+              "status_lookup",
+              "neither"
             ],
             "description": "What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted.",
             "title": "SideEffectCapabilityTier"
@@ -1150,7 +863,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ish_ffi_transactional_side_effect_run response data",
         "description": "The side effect's JSON result: the callback's own result, or the stored result on replay. Any JSON value."
-      }
+      },
+      "required_order": [
+        "intent_id",
+        "step_id",
+        "tool_name",
+        "capability_tier"
+      ]
     },
     "ish_ffi_async_jobs_open_fleet": {
       "callback": "tool",
@@ -1358,7 +1077,8 @@
                   "null"
                 ],
                 "description": "Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.",
-                "minimum": 0
+                "minimum": 0,
+                "default": 1048576
               },
               "request_timeout_seconds": {
                 "type": [
@@ -1381,7 +1101,8 @@
                   "number",
                   "null"
                 ],
-                "description": "SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15."
+                "description": "SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15.",
+                "default": 15
               },
               "public_base_url": {
                 "type": [
@@ -2127,7 +1848,10 @@
                 "name": {
                   "type": "string"
                 },
-                "arguments": {}
+                "arguments": {
+                  "type": "object",
+                  "x-ish-type": "json_object"
+                }
               },
               "required": [
                 "id",

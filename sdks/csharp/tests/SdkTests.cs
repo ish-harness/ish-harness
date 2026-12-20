@@ -1,122 +1,141 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Tests;
 
 /// <summary>Behaviour of the generated C# SDK against the in-process core (the same facts as crates/ish-harness/tests/sdk.rs).</summary>
 public static class SdkTests
 {
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static T Host<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
 
-    private static readonly CryptoSha256Request Abc = new() { Text = "abc" };
+    private static Func<HostModelRequest, ModelChunks, ModelResponse> HostModel(int[] calls) => (request, _) =>
+    {
+        var n = calls[0]++;
+        var sawToolResult = (request.Messages ?? []).Any(m => m.Role == "tool");
+        if (n == 0 && !sawToolResult)
+        {
+            return new ModelResponse { ToolCalls = [Host<ToolCall>("""{"id":"call_1","name":"echo","arguments":{"text":"hi"}}""")] };
+        }
+        return new ModelResponse { Content = "done" };
+    };
+
+    private static Tool Echo(Func<JsonObject, Cancellation, object> run) => new("echo", "Echo", "text: string", run);
 
     [Test]
-    public static void AnOperationReturnsItsTypedResponse()
+    public static void AnOperationReturnsItsBareResponse()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        Check.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", client.CryptoSha256(Abc).Sha256, "sha256 of abc");
+        Check.That(Security.CheckDomain("https://example.com/page", ["example.com"]), "an allowed domain");
+        Check.That(!Security.CheckDomain("https://evil.test/page", ["example.com"]), "a domain that is not allowed");
     }
 
     [Test]
     public static void ABlockingAndAnAsyncFormAgree()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var blocking = client.CryptoSha256(Abc);
-        var asynchronous = client.CryptoSha256Async(Abc).GetAwaiter().GetResult();
-        Check.Equal(blocking.Sha256, asynchronous.Sha256, "async form");
+        var blocking = Security.Sanitize("key sk-live-1234567890abcdef", maskSecrets: true);
+        var asynchronous = Security.SanitizeAsync("key sk-live-1234567890abcdef", maskSecrets: true).GetAwaiter().GetResult();
+        Check.Equal(blocking, asynchronous, "async form");
     }
 
     [Test]
     public static void ACancellationReachesAHostToolAndFailsTheRun()
     {
-        using var client = IshClient.Open(new ClientOptions());
         var cancel = new Cancellation();
         var saw = new ManualResetEventSlim();
-        var handlers = new AgentHandlers
-        {
-            Tools = [new HostTool
+        var agent = new Agent(
+            tools: [Echo((arguments, handlerCancel) =>
             {
-                Descriptor = new ToolDescriptor { Name = "echo", Description = "Echo", Parameters = System.Text.Json.JsonDocument.Parse("{}").RootElement },
-                Handler = ToolHandler.Blocking((_, _, handlerCancel) =>
-                {
-                    _ = Task.Delay(50).ContinueWith(_ => cancel.Cancel());
-                    for (var i = 0; i < 1000 && !handlerCancel.IsCancelled(); i++) Thread.Sleep(10);
-                    if (handlerCancel.IsCancelled()) saw.Set();
-                    return Json("\"stopped\"");
-                }),
-            }],
-            Model = HostModel([0]),
-        };
-        var error = Check.Throws<IshException>(() => client.AgentRun(new AgentRunRequest { UserPrompt = "x" }, handlers, cancel), "cancelled run");
+                _ = Task.Delay(50).ContinueWith(_ => cancel.Cancel());
+                for (var i = 0; i < 1000 && !handlerCancel.IsCancelled(); i++) Thread.Sleep(10);
+                if (handlerCancel.IsCancelled()) saw.Set();
+                return "stopped";
+            })],
+            modelHandler: HostModel([0]));
+        var error = Check.Throws<IshException>(() => agent.Run("x", cancellation: cancel), "cancelled run");
         Check.That(saw.Wait(TimeSpan.FromSeconds(5)), "the host tool saw the cancellation");
         Check.That(error.Message.Length > 0, "Rust's error message");
     }
 
     [Test]
-    public static void AClosedClientFailsWithRustsError()
-    {
-        var client = IshClient.Open(new ClientOptions());
-        client.Close();
-        client.Close();
-        var error = Check.Throws<ClientClosedException>(() => client.CryptoSha256(new CryptoSha256Request()), "closed client");
-        Check.Equal("client_closed", error.Code, "code");
-        Check.Equal("the ISH client is closed", error.Message, "message");
-        Check.Equal("ClientClosed", error.Type, "type");
-        Check.That(error.Details.Count == 0, "details are an empty object");
-    }
-
-    [Test]
     public static void ARequestRustRefusesFailsWithInvalidArgument()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var request = new ToolFromDescriptorsRequest { Descriptors = [new ToolDescriptor { Description = "Echo" }] };
-        var error = Check.Throws<InvalidArgumentException>(() => client.ToolFromDescriptors(request), "a descriptor without a name");
+        var error = Check.Throws<InvalidArgumentError>(() => new Agent(modelHandler: HostModel([1])).Run("x", timeout: double.NaN), "non-finite number");
         Check.Equal("invalid_argument", error.Code, "code");
     }
 
     [Test]
-    public static void ANonFiniteNumberIsRefusedByRust()
+    public static void AMemberRustSentAsNullIsWrittenBackAsNullAndAnAbsentOneStaysAbsent()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var error = Check.Throws<InvalidArgumentException>(() => client.AgentRun(new AgentRunRequest { Timeout = double.NaN }, new AgentHandlers()), "non-finite number");
-        Check.Equal("invalid_argument", error.Code, "code");
+        var decoded = Codec.Decode<MailboxMessage>(Codec.Parse("{\"seq\":1,\"topic\":null}"));
+        var written = Codec.Encode(decoded);
+        Check.That(written.Contains("\"topic\":null", StringComparison.Ordinal), "an explicit null is written back as null: " + written);
+        Check.That(!written.Contains("payload", StringComparison.Ordinal), "an absent member stays absent: " + written);
+        var built = new MailboxMessage { Seq = 1 };
+        Check.That(!Codec.Encode(built).Contains("topic", StringComparison.Ordinal), "a host-built unset member is omitted");
+        decoded.Topic = "jobs";
+        Check.That(Codec.Encode(decoded).Contains("\"topic\":\"jobs\"", StringComparison.Ordinal), "a set member is written as its value");
     }
 
     [Test]
-    public static void AFacadeOwnsItsHandleAndCloseIsIdempotent()
+    public static void AGraphRunsItsHostNodesInOrder()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var scratch = Scratchpad.Create(client, new ScratchpadCreateRequest());
-        Check.That(scratch.HandleId().Length > 0, "a handle id");
-        scratch.Close();
-        scratch.Close();
-        var error = Check.Throws<HandleClosedException>(() => scratch.HandleId(), "closed facade");
+        var graph = new Graph(entry: "plan");
+        var seen = new List<string>();
+        graph.AddNode("plan", (args, cancel) => { lock (seen) seen.Add("plan"); return new { step = "planned" }; });
+        graph.AddNode("act", (args, cancel) => { lock (seen) seen.Add("act"); return new { step = "acted" }; });
+        graph.AddEdge("plan", "act");
+        graph.AddEdge("act", "END");
+        var run = new Workflow("graph-1").RunGraph(graph, new { city = "Oslo" });
+        Check.Equal("completed", run.Status.ToString(), "run status");
+        Check.Equal("plan,act", string.Join(",", seen), "node order");
+    }
+
+    [Test]
+    public static void AGraphNodeHandlerIsServedByNameAndAsync()
+    {
+        var graph = new Graph(entry: "only");
+        graph.AddNode("only", (args, cancel) => new { ok = true });
+        graph.AddEdge("only", "END");
+        var run = new Workflow("graph-2").RunGraphAsync(graph, new { }).GetAwaiter().GetResult();
+        Check.Equal("completed", run.Status.ToString(), "async run status");
+    }
+
+    [Test]
+    public static void AnObjectOwnsItsHandleAndCloseIsIdempotent()
+    {
+        var pad = new Scratchpad();
+        pad.Set("draft", "v1");
+        Check.Equal("v1", pad.Get("draft").Value?.ToString(), "the value written");
+        pad.Close();
+        pad.Close();
+        var error = Check.Throws<HandleClosedError>(() => pad.Get("draft"), "closed object");
+        Check.Equal("handle_closed", error.Code, "code");
+    }
+
+    [Test]
+    public static void ClosingBeforeTheFirstUseMarksTheObjectClosed()
+    {
+        var pad = new Scratchpad();
+        pad.Close();
+        pad.Close();
+        var error = Check.Throws<HandleClosedError>(() => pad.Get("draft"), "object closed before its first use");
         Check.Equal("handle_closed", error.Code, "code");
     }
 
     [Test]
     public static void ACancelledPollEndsWithStreamCancelled()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var bus = client.EventsCreate(new EventsCreateRequest());
-        var subscription = client.EventsSubscribe(new EventsSubscribeRequest { Handle = bus.Handle, Pattern = "*" }).Subscription;
+        using var bus = new EventBus();
+        var subscription = bus.Subscribe("*")!;
         var cancellation = new Cancellation();
         _ = Task.Run(() =>
         {
             Thread.Sleep(100);
             cancellation.Cancel();
         });
-        var error = Check.Throws<CancelledException>(() => client.EventsPoll(new EventsPollRequest { Subscription = subscription, WaitMs = 10_000 }, cancellation), "cancelled poll");
+        var error = Check.Throws<CancelledError>(() => bus.Poll(subscription, cancellation: cancellation, waitMs: 10_000), "cancelled poll");
         Check.Equal("stream_cancelled", error.Code, "code");
-    }
-
-    [Test]
-    public static void ABorrowedHandleIsNeverReleased()
-    {
-        using var client = IshClient.Open(new ClientOptions());
-        using var owner = PersistenceStore.Create(client, new PersistenceCreateRequest());
-        var borrowed = RunnerCheckpointStore.Borrow(client, owner.HandleId());
-        borrowed.Close();
-        Check.That(owner.HandleId().Length > 0, "the owner still holds its handle");
     }
 
     [Test]
@@ -125,71 +144,37 @@ public static class SdkTests
         ProviderKind known = "openai_chat";
         Check.Equal("openai_chat", known.Value, "implicit conversion");
         Check.That(known == new ProviderKind("openai_chat"), "value equality");
-        using var client = IshClient.Open(new ClientOptions());
-        var error = Check.Throws<IshException>(() => client.AgentRun(
-            new AgentRunRequest { UserPrompt = "x", Model = new ModelConfig { Provider = "no_such_provider", Name = "m" } }, new AgentHandlers()), "unknown provider");
+        var agent = new Agent(modelConfig: new ModelConfig { Provider = "no_such_provider", Name = "m" });
+        var error = Check.Throws<IshException>(() => agent.Run("x"), "unknown provider");
         Check.That(error.Message.Length > 0, "Rust names the problem");
     }
-
-    private static ModelHandler HostModel(int[] calls) => ModelHandler.Blocking((request, _, _) =>
-    {
-        var n = calls[0]++;
-        var sawToolResult = (request.Messages ?? []).Any(m => m.Role == "tool");
-        if (n == 0 && !sawToolResult)
-        {
-            return new ModelResponse
-            {
-                ToolCalls = [Host<ToolCall>("""{"id":"call_1","name":"echo","arguments":{"text":"hi"}}""")],
-            };
-        }
-        return new ModelResponse { Content = "done" };
-    });
-
-    private static T Host<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
 
     [Test]
     public static void AnAgentRunServesHostToolsAndAHostModel()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var seen = new List<JsonElement>();
-        var handlers = new AgentHandlers
+        var seen = new List<JsonObject>();
+        var agent = new Agent(tools: [Echo((arguments, _) =>
         {
-            Tools = [new HostTool
-            {
-                Descriptor = new ToolDescriptor { Name = "echo", Description = "Echo", Parameters = System.Text.Json.JsonDocument.Parse("{}").RootElement },
-                Handler = ToolHandler.Blocking((name, arguments, _) =>
-                {
-                    Check.Equal("echo", name, "tool name");
-                    lock (seen) seen.Add(arguments);
-                    return Json("\"echoed\"");
-                }),
-            }],
-            Model = HostModel([0]),
-        };
-        var response = client.AgentRun(new AgentRunRequest { UserPrompt = "say hi" }, handlers);
+            lock (seen) seen.Add(arguments);
+            return "echoed";
+        })], modelHandler: HostModel([0]));
+        var response = agent.Run("say hi");
         Check.Equal("done", response.Content, "content");
         Check.Equal(1L, response.ToolCallsCount, "tool calls");
         Check.Equal(1, seen.Count, "the host tool ran once");
+        Check.Equal("hi", seen[0]["text"]!.GetValue<string>(), "the tool's arguments");
     }
 
     [Test]
-    public static void AnAsyncAgentRunAcceptsAsynchronousHandlers()
+    public static void AnAsyncAgentRunAcceptsAsynchronousTools()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var handlers = new AgentHandlers
+        var page = new AsyncTool("echo", "Echo", "text: string", async (_, _) =>
         {
-            Tools = [new HostTool
-            {
-                Descriptor = new ToolDescriptor { Name = "echo", Description = "Echo", Parameters = System.Text.Json.JsonDocument.Parse("{}").RootElement },
-                Handler = ToolHandler.Asynchronous(async (_, _, _) =>
-                {
-                    await Task.Delay(5);
-                    return Json("\"echoed\"");
-                }),
-            }],
-            Model = HostModel([0]),
-        };
-        var response = client.AgentRunAsync(new AgentRunRequest { UserPrompt = "x" }, handlers).GetAwaiter().GetResult();
+            await Task.Delay(5);
+            return "echoed";
+        });
+        Check.That(page.IsAsync, "an AsyncTool is asynchronous");
+        var response = new Agent(tools: [page], modelHandler: HostModel([0])).RunAsync("x").GetAwaiter().GetResult();
         Check.Equal("done", response.Content, "content");
         Check.Equal(1L, response.ToolCallsCount, "tool calls");
     }
@@ -197,18 +182,8 @@ public static class SdkTests
     [Test]
     public static void AFailingHostToolReportsItsOwnMessage()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var handlers = new AgentHandlers
-        {
-            Tools = [new HostTool
-            {
-                Descriptor = new ToolDescriptor { Name = "echo", Description = "Echo", Parameters = System.Text.Json.JsonDocument.Parse("{}").RootElement },
-                Handler = ToolHandler.Blocking((_, _, _) => throw new IshException("boom")),
-            }],
-            Model = HostModel([0]),
-        };
-        var error = Check.Throws<HostCallbackFailedException>(() => client.AgentRun(
-            new AgentRunRequest { UserPrompt = "x", ToolErrors = "raise" }, handlers), "failing tool");
+        var agent = new Agent(tools: [Echo((_, _) => throw new InvalidOperationException("boom"))], modelHandler: HostModel([0]), toolErrors: "raise");
+        var error = Check.Throws<HostCallbackFailedError>(() => agent.Run("x"), "failing tool");
         Check.Equal("host_callback_failed", error.Code, "code");
         Check.That(error.Message.Contains("boom"), error.Message);
     }
@@ -216,13 +191,11 @@ public static class SdkTests
     [Test]
     public static void AnAgentStreamIteratesEventsAndReturnsTheResult()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var handlers = new AgentHandlers { Model = HostModel([1]) };
-        using var stream = client.AgentStream(new AgentRunRequest { UserPrompt = "x" }, handlers);
+        using var stream = new Agent(modelHandler: HostModel([1])).Stream("x");
         var events = stream.ToList();
         Check.That(events.Count > 0, "events");
         Check.That(stream.Next() is null && stream.Next() is null, "Rust answers after the end");
-        Check.Equal("done", stream.Result()!.Content, "result");
+        Check.Equal("done", stream.Result().Content, "result");
         stream.Close();
         stream.Close();
     }
@@ -230,36 +203,18 @@ public static class SdkTests
     [Test]
     public static async Task AnAgentStreamIteratesAsynchronously()
     {
-        using var client = IshClient.Open(new ClientOptions());
-        var handlers = new AgentHandlers { Model = HostModel([1]) };
-        await using var stream = await client.AgentStreamAsync(new AgentRunRequest { UserPrompt = "x" }, handlers);
+        await using var stream = await new Agent(modelHandler: HostModel([1])).StreamAsync("x");
         var count = 0;
         await foreach (var _ in stream) count++;
         Check.That(count > 0, "events");
-        Check.Equal("done", (await stream.ResultAsync())!.Content, "result");
-    }
-
-    [Test]
-    public static void ANativeLibraryThatIsNotAFileIsRefused()
-    {
-        var error = Check.Throws<IshException>(() => IshClient.Open(new ClientOptions { NativeLibrary = "/no/such/libish_core.dylib" }), "missing library");
-        Check.That(error.Code is "library_load_failed" or "library_already_loaded", $"unexpected host error code: {error.Code}");
-        Check.That(error.Message.Contains("set ISH_NATIVE_LIBRARY or pass the library path") || error.Message.Contains("already loaded"), error.Message);
-    }
-
-    [Test]
-    public static void TheAbiVersionIsRustsMajor()
-    {
-        using var client = IshClient.Open(new ClientOptions());
-        Check.Equal(4u, (uint)client.AbiVersion().Major!.Value, "ABI major");
+        Check.Equal("done", (await stream.ResultAsync()).Content, "result");
     }
 
     [Test]
     public static void AnAgentStreamPreservesHostCallbackCauseOnResult()
     {
-        using var client = IshClient.Open(new ClientOptions());
         var cause = new InvalidOperationException("stream host boom");
-        var handlers = new AgentHandlers { Model = ModelHandler.Blocking((_, _, _) => throw cause) };
+        var agent = new Agent(modelHandler: (_, _) => throw cause);
 
         IshException Drain(AgentStream stream)
         {
@@ -289,41 +244,105 @@ public static class SdkTests
             }
         }
 
-        using var streamSync = client.AgentStream(new AgentRunRequest { UserPrompt = "x" }, handlers);
-        var syncErr = Drain(streamSync);
-        Check.That(ReferenceEquals(cause, syncErr.InnerException), "sync stream preserves host callback cause");
-
-        using var streamAsync = client.AgentStreamAsync(new AgentRunRequest { UserPrompt = "x" }, handlers).GetAwaiter().GetResult();
-        var asyncErr = DrainAsync(streamAsync).GetAwaiter().GetResult();
-        Check.That(ReferenceEquals(cause, asyncErr.InnerException), "async stream preserves host callback cause");
+        using var streamSync = agent.Stream("x");
+        Check.That(ReferenceEquals(cause, Drain(streamSync).InnerException), "sync stream preserves host callback cause");
+        using var streamAsync = agent.StreamAsync("x").GetAwaiter().GetResult();
+        Check.That(ReferenceEquals(cause, DrainAsync(streamAsync).GetAwaiter().GetResult().InnerException), "async stream preserves host callback cause");
     }
 
     [Test]
     public static void ANonStringOpenEnumFailsWithDecodeFailed()
     {
-        var err = Check.Throws<CodecException>(() => JsonSerializer.Deserialize<ProviderKind>("123"), "non-string open enum");
+        var err = Check.Throws<CodecError>(() => JsonSerializer.Deserialize<ProviderKind>("123"), "non-string open enum");
         Check.Equal("decode_failed", err.Code, "code");
     }
 
     [Test]
-    public static void ANulByteInLibraryPathFailsWithNulByte()
+    public static void ACodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope()
     {
-        var err = Check.Throws<NativeCallException>(() => IshClient.Open(new ClientOptions { NativeLibrary = "bad\0path" }), "nul byte in path");
-        Check.Equal("nul_byte", err.Code, "code");
+        var unknown = Check.Throws<NativeCallError>(() => ErrorTable.Raise<int>(ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "not_in_the_catalogue" }, null)), "unknown code");
+        Check.Equal("envelope_malformed", unknown.Code, "the catalogue's code");
+        var known = ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "invalid_argument" }, null);
+        Check.That(known.Code == "invalid_argument" && known.Message == "x", "a known code keeps its text");
     }
 
     [Test]
-    public static void ATypedExceptionWithNullDetailsHasEmptyDetails()
+    public static void AMemberTheSdkFillsIsOnTheWireButInNoPrintedOrSerialisedForm()
     {
-        var err = new ApprovalRequiredException("msg", null);
-        Check.Equal(0, err.Details.Count, "empty details");
+        var response = Codec.Decode<Ish.Harness.Types.A2aCreateResponse>(Codec.Parse("""{"handle":"hsecret"}"""));
+        Check.That(!response.ToString().Contains("hsecret"), "not in ToString");
+        Check.That(!System.Text.Json.JsonSerializer.Serialize(response).Contains("hsecret"), "not in a caller's serialisation");
+        Check.That(Codec.Encode(response).Contains("hsecret"), "still in what the SDK sends");
+        var fleet = Codec.Decode<Ish.Harness.Types.AsyncJobsOpenFleetResponse>(Codec.Parse("""{"handle":"fleet1","store_handle":"store1"}"""));
+        Check.That(fleet.Handle == "fleet1" && fleet.StoreHandle == "store1", "every filled member of a type is read, not only the first");
     }
 
     [Test]
-    public static async Task CloseAsyncClosesTheClient()
+    public static void AnAnswersUnknownMemberIsKeptButNotShown()
     {
-        var client = IshClient.Open(new ClientOptions());
-        await client.CloseAsync();
-        Check.That(client.IsClosed(), "client is closed after CloseAsync");
+        var response = Codec.Decode<Ish.Harness.Types.A2aMessageRouteResponse>(Codec.Parse("""{"error":"x","future_member":"kept-value"}"""));
+        Check.That(!response.ToString().Contains("kept-value"), "not in ToString");
+        Check.That(Codec.Encode(response).Contains("kept-value"), "round-trips through the SDK's codec");
+    }
+
+    [Test]
+    public static void ARequestsExtraIsSentAsTheExtraMemberAndRustRefusesACollision()
+    {
+        var request = new Ish.Harness.Types.ScratchpadSetRequest { Key = "k", Extra = new() { ["value"] = Codec.Parse("2") } };
+        Check.That(Codec.Encode(request).Contains("\"extra\":{\"value\":2}"), "extra is one member, exactly as given");
+        using var pad = new Scratchpad();
+        var error = Check.Throws<InvalidArgumentError>(() => Core.Call<object>("scratchpad.set", new Dictionary<string, object?> { ["handle"] = pad.Handle(), ["key"] = "k", ["value"] = 1, ["extra"] = new Dictionary<string, object?> { ["value"] = 2 } }), "collision");
+        Check.That(error.Message.Contains("value"), "Rust names the key");
+    }
+
+    [Test]
+    public static void AHostErrorIsBuiltByRustWithTheCataloguesMessage()
+    {
+        var error = HostErrors.Make("state_unexpected", null, ("subject", "the stream"), ("state", "closed"));
+        Check.Equal("state_unexpected", error.Code, "the catalogue's code");
+        Check.That(error.Message.Contains("the stream") && error.Message.Contains("closed"), "Rust filled the template: " + error.Message);
+    }
+
+    [Test]
+    public static void AHandleMemberOfARequestIsTheObjectOnTheCallerSideAndItsIdOnTheWire()
+    {
+        using var persistence = new Persistence();
+        var request = new Ish.Harness.Types.ContextCreateRequest { Persistence = persistence };
+        Check.That(Codec.Encode(request).Contains("\"persistence_handle\":\"" + persistence.Handle() + "\""), "the wire carries the handle id");
+    }
+
+    [Test]
+    public static void ATypedErrorTakesItsDetails()
+    {
+        var err = new ApprovalRequiredError("msg", new ApprovalRequiredDetails());
+        Check.Equal("approval_required", err.Code, "the class's own code");
+        Check.Equal("msg", err.Message, "message");
+    }
+
+    [Test]
+    public static void AToolThatRequiresApprovalRaisesApprovalRequired()
+    {
+        var delete = new Tool("delete_files", "Delete files.", "path: string", (_, _) => "deleted", requiresApproval: true);
+        var model = (HostModelRequest request, ModelChunks _) => (request.Messages ?? []).Any(m => m.Role == "tool")
+            ? new ModelResponse { Content = "done" }
+            : new ModelResponse { ToolCalls = [Host<ToolCall>("""{"id":"call_1","name":"delete_files","arguments":{"path":"/tmp/demo"}}""")] };
+        var error = Check.Throws<ApprovalRequiredError>(() => new Agent(tools: [delete], modelHandler: model).Run("Delete the files."), "approval");
+        Check.That(error.Details?.Reason is not null, "the reason is typed");
+    }
+
+    [Test]
+    public static void ANestedValueIsBuiltWithTargetTypedNew()
+    {
+        using var plan = new Plan();
+        plan.UpdateSteps([new() { Title = "outline", Status = "in_progress" }, new() { Title = "write", Status = "pending" }]);
+        Check.Equal(2, plan.Steps().Count, "steps");
+    }
+
+    [Test]
+    public static void BytesAreByteArrays()
+    {
+        using var blobs = new BlobTable();
+        var reference = blobs.Store("", data: [1, 2, 3, 255]).Reference;
+        Check.That(blobs.Get(reference!).Data!.SequenceEqual(new byte[] { 1, 2, 3, 255 }), "the bytes round-trip as byte[]");
     }
 }

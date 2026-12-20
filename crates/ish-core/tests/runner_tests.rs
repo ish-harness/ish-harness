@@ -1603,8 +1603,8 @@ fn test_universal_ffi_json_bridge_for_all_languages() {
         "idempotency_key": "ffi-approval",
         "tool_name": "external_write",
         "arguments": {},
-        "capability_tier": "Neither",
-        "status": "PendingIntent",
+        "capability_tier": "neither",
+        "status": "pending_intent",
         "created_at": 1.0,
         "updated_at": 1.0,
         "error_message": null
@@ -1623,7 +1623,7 @@ fn test_universal_ffi_json_bridge_for_all_languages() {
         &serde_json::json!({
             "handle": persistence_handle,
             "intent_id": "ffi-approval",
-            "status": "Completed",
+            "status": "completed",
             "result": {"ok": true}
         })
         .to_string(),

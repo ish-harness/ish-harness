@@ -9,7 +9,10 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Ish.Harness.Errors;
 using Ish.Harness.Native;
 
 namespace Ish.Harness;
@@ -78,6 +81,41 @@ internal abstract class UnionConverter<T> : JsonConverter<T> where T : class
     }
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, value.GetType(), options);
+}
+
+/// <summary>A handle member of a request is typed as the object that holds the handle; on the wire it is that object's handle id.</summary>
+internal sealed class HandleConverter<T> : JsonConverter<T> where T : class
+{
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        HostErrors.Raise<T>("decode_failed", null);
+
+    internal static string Id(T value) =>
+        (string)typeof(T).GetMethod("Handle", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.Invoke(value, null)!;
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => writer.WriteStringValue(Id(value));
+}
+
+/// <summary>A list of handle members: the handle ids of the objects.</summary>
+internal sealed class HandleListConverter<T> : JsonConverter<IReadOnlyList<T>> where T : class
+{
+    public override IReadOnlyList<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        NotRead();
+
+    private static IReadOnlyList<T> NotRead()
+    {
+        HostErrors.Fail("decode_failed", null);
+        return default!;
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<T> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var item in value)
+        {
+            writer.WriteStringValue(HandleConverter<T>.Id(item));
+        }
+        writer.WriteEndArray();
+    }
 }
 
 /// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
@@ -226,6 +264,7 @@ internal static class Codec
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             MaxDepth = int.MaxValue,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, WriteRecordedNulls } },
         };
         options.Converters.Add(new FloatConverter());
         options.Converters.Add(new TextConverter());
@@ -234,6 +273,82 @@ internal static class Codec
     }
 
     internal static JsonElement Null { get; } = Parse("null");
+
+    /// <summary>The members of a decoded value that Rust sent as an explicit null: written back as null (any other unset member is omitted).</summary>
+    private static readonly ConditionalWeakTable<object, HashSet<string>> Nulls = new();
+
+    /// <summary>The members the SDK fills (a handle, the registered handlers) are internal: the codec reads and writes them for Rust, while no
+    /// printed or serialised form a caller makes of the value has them.</summary>
+    private static void AddWireOnlyMembers(JsonTypeInfo info)
+    {
+        if (WireOnly.Kept.TryGetValue(info.Type, out var kept))
+        {
+            var extra = info.CreateJsonPropertyInfo(typeof(Dictionary<string, JsonElement>), "Extra");
+            extra.IsExtensionData = true;
+            extra.Get = kept.Get;
+            extra.Set = kept.Set;
+            info.Properties.Add(extra);
+        }
+        if (!WireOnly.Members.TryGetValue(info.Type, out var members)) return;
+        foreach (var (key, type, get, set) in members)
+        {
+            var property = info.CreateJsonPropertyInfo(type, key);
+            property.Get = get;
+            property.Set = set;
+            info.Properties.Add(property);
+        }
+    }
+
+    private static void WriteRecordedNulls(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object || info.Type.Namespace != "Ish.Harness.Types") return;
+        foreach (var property in info.Properties)
+        {
+            var name = property.Name;
+            property.ShouldSerialize = (owner, value) => value is not null || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
+        }
+    }
+
+    /// <summary>Records, in a value decoded from `element`, the known members that arrived as an explicit null (and those of the values inside it).</summary>
+    private static void DecodeNulls(object? value, JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Array && value is System.Collections.IList list)
+        {
+            DecodeNullsOfList(list, element);
+            return;
+        }
+        var info = DecodedInfo(value, element);
+        if (info is not null) DecodeNullsOfMembers(info, value!, element);
+    }
+
+    private static JsonTypeInfo? DecodedInfo(object? value, JsonElement element) =>
+        value is not null && element.ValueKind == JsonValueKind.Object && value.GetType().Namespace == "Ish.Harness.Types" ? Options.GetTypeInfo(value.GetType()) : null;
+
+    private static void DecodeNullsOfList(System.Collections.IList list, JsonElement element)
+    {
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            if (index < list.Count) DecodeNulls(list[index], item);
+            index++;
+        }
+    }
+
+    private static void DecodeNullsOfMembers(JsonTypeInfo info, object value, JsonElement element)
+    {
+        foreach (var member in element.EnumerateObject())
+        {
+            DecodeNullsOfMember(info, value, member);
+        }
+    }
+
+    private static void DecodeNullsOfMember(JsonTypeInfo info, object value, JsonProperty member)
+    {
+        var property = info.Properties.FirstOrDefault(p => p.Name == member.Name);
+        if (property?.Get is null) return;
+        if (member.Value.ValueKind != JsonValueKind.Null) DecodeNulls(property.Get(value), member.Value);
+        else if (property.Get(value) is null) Nulls.GetOrCreateValue(value).Add(member.Name);
+    }
 
     internal static JsonElement Parse(string? text)
     {
@@ -309,16 +424,28 @@ internal static class Codec
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
+    /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
+    /// <summary>A member of a JSON object value (none when the value is not an object or lacks it).</summary>
+    internal static JsonElement? ParseMember(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var member) ? member : null;
+
+    internal static JsonObject ParseArguments(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();
+
+    private static readonly IReadOnlyDictionary<string, JsonElement> NoMembers = new Dictionary<string, JsonElement>();
+
     /// <summary>The members of a JSON object value (empty for null).</summary>
-    internal static IReadOnlyDictionary<string, JsonElement>? ToObject(object? value) =>
-        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options);
+    internal static IReadOnlyDictionary<string, JsonElement> ToObject(object? value) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options) ?? NoMembers;
 
     internal static T Decode<T>(JsonElement element)
     {
         if (typeof(T) == typeof(JsonElement)) return (T)(object)element;
         try
         {
-            return element.Deserialize<T>(Options) ?? HostErrors.Raise<T>("decode_failed", null);
+            var decoded = element.Deserialize<T>(Options) ?? HostErrors.Raise<T>("decode_failed", null);
+            DecodeNulls(decoded, element);
+            return decoded;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
         {
@@ -406,10 +533,10 @@ internal static class Runtime
     internal static JsonElement OpenEnvelope(string? text, Session? session = null)
     {
         var envelope = ReadEnvelope(Library.EnvelopeNormalize(text));
-        return envelope.Ok == true ? envelope.Data ?? Codec.Null : Errors.Raise<JsonElement>(Errors.FromEnvelope(envelope, session));
+        return envelope.Ok == true ? envelope.Data ?? Codec.Null : ErrorTable.Raise<JsonElement>(ErrorTable.FromEnvelope(envelope, session));
     }
 
-    private static Envelope ReadEnvelope(string? text)
+    internal static Envelope ReadEnvelope(string? text)
     {
         if (text is null) return HostErrors.Raise<Envelope>("native_null", null);
         try
@@ -456,7 +583,7 @@ internal static class Runtime
         }
         catch (IshException error)
         {
-            return Errors.Raise<T>(error);
+            return ErrorTable.Raise<T>(error);
         }
         return HostErrors.StateUnexpected<T>(subject, state);
     }
@@ -626,7 +753,7 @@ internal sealed unsafe class Session
     private static string? Utf8(byte* text) => Marshal.PtrToStringUTF8((nint)text);
 
     /// <summary>A notice (id 0) is told to the session; a request runs on its own worker so the native thread is never blocked.</summary>
-    private void Receive(ulong id, string name, string? arguments)
+    internal void Receive(ulong id, string name, string? arguments)
     {
         if (id == 0) Notice(name, arguments);
         else Spawn(id, name, arguments);
@@ -634,12 +761,17 @@ internal sealed unsafe class Session
 
     private void Spawn(ulong id, string name, string? arguments)
     {
+        // Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
+        var cancel = new Cancellation(CallToken);
+        _pending[id] = cancel;
         try
         {
-            Task.Factory.StartNew(() => Serve(id, name, arguments), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Task.Factory.StartNew(() => Serve(id, name, arguments, cancel), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
         catch (Exception error)
         {
+            _pending.TryRemove(id, out _);
+            cancel.Release();
             Library.CallbackFail(id, Runtime.Report(error));
         }
     }
@@ -674,10 +806,8 @@ internal sealed unsafe class Session
         Release();
     }
 
-    private void Serve(ulong id, string name, string? arguments)
+    private void Serve(ulong id, string name, string? arguments, Cancellation cancel)
     {
-        var cancel = new Cancellation(CallToken);
-        _pending[id] = cancel;
         try
         {
             Answer(id, Begin(id, name, arguments, cancel));

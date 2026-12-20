@@ -21,15 +21,15 @@ fn handle_of(op: &str, args: Value) -> String {
 fn validators_accept_good_input_and_reject_bad_input() {
     let defaults = call("agent.options.validate", json!({"options": {}})).unwrap();
     assert_eq!(defaults["valid"], true);
-    assert_eq!(defaults["agent_name"], "agent");
+    assert_eq!(defaults["name"], "agent");
     assert_eq!(defaults["max_depth"], 3);
     let named = call(
         "agent.options.validate",
-        json!({"options": {"agent_name": "planner", "max_depth": 5}}),
+        json!({"options": {"name": "planner", "max_depth": 5}}),
     )
     .unwrap();
     assert_eq!(
-        (named["agent_name"].as_str(), named["max_depth"].as_i64()),
+        (named["name"].as_str(), named["max_depth"].as_i64()),
         (Some("planner"), Some(5))
     );
     let warned = call(
@@ -162,13 +162,13 @@ fn pure_helpers_match_the_functions_they_wrap() {
     let tp = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
     let parsed = call(
         "trace.context.parse_headers",
-        json!({"trace_context": {"traceparent": tp}}),
+        json!({"headers": {"traceparent": tp}}),
     )
     .unwrap();
     assert_eq!(parsed["trace_id"], "0af7651916cd43dd8448eb211c80319c");
     assert!(call(
         "trace.context.parse_headers",
-        json!({"trace_context": {"traceparent": tp, "x": 1}})
+        json!({"headers": {"traceparent": tp, "x": 1}})
     )
     .is_err());
     assert_eq!(
@@ -217,19 +217,19 @@ fn guardrail_check_all_reports_the_first_violation_in_order() {
     let second = handle_of("guardrail.create", json!({"blocked_keywords": ["abc"]}));
     let found = call(
         "guardrail.check_all",
-        json!({"handles": [first, second], "stage": "tool_input", "payload": "abcdef"}),
+        json!({"handles": [first, second], "command": "abcdef"}),
     )
     .unwrap();
     assert_eq!(found["violation"]["stage"], "tool_input");
     let clean = call(
         "guardrail.check_all",
-        json!({"handles": [], "stage": "tool_output", "payload": "x"}),
+        json!({"handles": [], "stage": "tool_output", "command": "x"}),
     )
     .unwrap();
     assert!(clean["violation"].is_null());
     assert!(call(
         "guardrail.check_all",
-        json!({"handles": [], "stage": "other", "payload": "x"})
+        json!({"handles": [], "stage": "other", "command": "x"})
     )
     .is_err());
 }
@@ -249,26 +249,42 @@ fn handle_accessors_report_state() {
         (Some(7), Some(1000), Some(0))
     );
 
-    let blobs = handle_of("data.blob.create", json!({}));
+    let blob_dir = tempfile::tempdir().unwrap();
+    let blobs = handle_of("data.blob.create", json!({"directory": blob_dir.path()}));
     assert_eq!(
-        call("data.blob.len", json!({"handle": blobs})).unwrap()["is_empty"],
-        true
+        call("data.blob.len", json!({"handle": blobs})).unwrap(),
+        json!({"len": 0})
     );
     assert!(call("data.blob.clear_cache", json!({"handle": blobs})).is_ok());
-    assert!(call("data.blob.purge", json!({"handle": blobs})).is_ok());
+    let stored = call(
+        "data.blob.store",
+        json!({"handle": blobs, "text": "kept on disk"}),
+    )
+    .unwrap();
+    assert!(stored["reference"].is_string());
+    let files = || {
+        std::fs::read_dir(blob_dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().is_file())
+            .count()
+    };
+    assert!(files() > 0, "the stored blob is a file on disk");
+    assert!(call("data.blob.clear", json!({"handle": blobs})).is_ok());
+    assert_eq!(files(), 0, "clear deletes the files, not only the index");
     assert_eq!(
         call("data.blob.len", json!({"handle": blobs})).unwrap()["len"],
         0
     );
     assert!(call("data.blob.len", json!({"handle": "missing"})).is_err());
 
-    let created = call("persistence.create", json!({"mode": "Memory"})).unwrap();
-    assert_eq!(created["wal_mode"], "Memory");
+    let created = call("persistence.create", json!({"mode": "memory"})).unwrap();
+    assert_eq!(created["wal_mode"], "memory");
     assert!(created["db_path"].is_null());
     let wal = created["handle"].as_str().unwrap().to_string();
     assert_eq!(
         call("persistence.info", json!({"handle": wal})).unwrap()["wal_mode"],
-        "Memory"
+        "memory"
     );
     assert!(call(
         "persistence.step.result",
@@ -349,7 +365,7 @@ fn sha256_accepts_raw_bytes_and_a_forced_backend() {
     let plain = call("crypto.sha256", json!({"text": "abc"})).unwrap();
     let forced = call(
         "crypto.sha256",
-        json!({"data_b64": "YWJj", "forced_backend": "software-scalar"}),
+        json!({"data": "YWJj", "forced_backend": "software-scalar"}),
     )
     .unwrap();
     assert_eq!(plain["sha256"], forced["sha256"]);
@@ -361,7 +377,7 @@ fn sha256_accepts_raw_bytes_and_a_forced_backend() {
     assert_eq!(info["payload_bytes"], 42);
     assert_eq!(call("crypto.info", json!({})).unwrap()["payload_bytes"], 0);
     assert!(plain.get("backend").is_none());
-    assert!(call("crypto.sha256", json!({"data_b64": "***"})).is_err());
+    assert!(call("crypto.sha256", json!({"data": "***"})).is_err());
 }
 
 #[test]

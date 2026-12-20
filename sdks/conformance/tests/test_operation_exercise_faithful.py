@@ -1,0 +1,155 @@
+"""The cross-SDK request comparison keeps every distinction Rust makes: it normalizes only where the request schema (or Rust's
+own answer) makes two spellings one request."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+
+import operation_exercise as ox  # noqa: E402
+
+needs_rust = pytest.mark.skipif(ox.native_library() is None, reason="build ish-core (cargo build --release -p ish-core) or set ISH_NATIVE_LIBRARY")
+
+
+def same(op, a, b):
+    return ox.shape(json.dumps(a), op) == ox.shape(json.dumps(b), op)
+
+
+def test_empty_allowlist_differs_from_an_absent_one():
+    child = {"name": "child"}
+    assert not same("agent.run", {"subagents": [{**child, "tools": []}]}, {"subagents": [child]})
+    assert not same("agent.run", {"subagents": [{**child, "tools": []}]}, {"subagents": [{**child, "tools": ["x"]}]})
+    assert same("agent.run", {"subagents": [{**child, "tools": []}]}, {"subagents": [{**child, "tools": []}]})
+
+
+def test_any_json_values_keep_nulls_and_empty_containers():
+    base = {"model_config": {"a": None, "b": [], "c": {}, "d": [None, {}]}}
+    assert same("agent.run", base, {"model_config": {"d": [None, {}], "c": {}, "b": [], "a": None}})
+    for broken in ({"a": None, "b": [], "c": {}, "d": [None]}, {"b": [], "c": {}, "d": [None, {}]}, {"a": None, "c": {}, "d": [None, {}]},
+                   {"a": None, "b": [], "d": [None, {}]}):
+        assert not same("agent.run", base, {"model_config": broken})
+
+
+def test_a_plain_member_at_its_zero_is_still_absent():
+    assert same("agent.run", {"name": "a", "model": ""}, {"name": "a"})
+    assert same("agent.run", {"name": "a", "sovereign": False}, {"name": "a"})
+    assert not same("agent.run", {"name": "a", "max_turns": 0}, {"name": "a"})  # an optional member's zero is a value
+
+
+def test_extra_folds_beside_members_but_a_collision_is_refused():
+    assert same("agent.run", {"name": "a", "extra": {"zzz": 1}}, {"name": "a", "zzz": 1})
+    supplied = ox.shape(json.dumps({"name": "a", "extra": {"name": "b"}}), "agent.run")
+    assert ox.INVALID in supplied
+    assert supplied != ox.shape(json.dumps({"name": "b"}), "agent.run")
+    assert supplied != ox.shape(json.dumps({"name": "a"}), "agent.run")
+    declared = ox.shape(json.dumps({"extra": {"max_turns": 3}}), "agent.run")  # declared, not supplied
+    assert ox.INVALID in declared and declared != ox.shape(json.dumps({"max_turns": 3}), "agent.run")
+    assert ox.INVALID in ox.shape(json.dumps({"name": "a", "extra": "x"}), "agent.run")
+    traces = {("c", "go"): [("agent.run", '{"name":"a","extra":{"name":"b"}}')], ("c", "rust"): [("agent.run", '{"name":"b"}')]}
+    assert ox.differential_errors(traces)
+    assert same("agent.run", {"name": "a", "extra": None}, {"name": "a"})
+
+
+def test_a_collision_inside_a_nested_typed_member_is_refused():
+    nested = ox.shape(json.dumps({"subagents": [{"name": "c", "extra": {"name": "d"}}]}), "agent.run")
+    assert ox.INVALID in nested
+
+
+@needs_rust
+def test_layers_keep_a_present_null():
+    first, nulled = {"model": "first"}, {"model": None}
+    assert not same("agent.request.layer", {"layers": [first, nulled]}, {"layers": [first]})
+    assert same("agent.request.layer", {"layers": [first, nulled]}, {"layers": [{}, nulled]})
+    assert same("agent.request.layer", {"layers": [{"name": "a"}, {"instructions": "i"}]}, {"layers": [{"name": "a", "instructions": "i"}]})
+    assert same("agent.request.layer", {"layers": [None, {"name": "a"}]}, {"layers": [{"name": "a"}]})
+    assert not same("agent.request.layer", {"layers": [{"name": "a"}, {"name": "b"}]}, {"layers": [{"name": "a"}]})
+
+
+@needs_rust
+def test_layers_that_rust_refuses_stay_refused():
+    bad = ox.shape(json.dumps({"layers": [{"name": "a"}, 3]}), "agent.request.layer")
+    assert ox.INVALID in bad
+    assert bad != ox.shape(json.dumps({"layers": [{"name": "a"}]}), "agent.request.layer")
+    assert ox.INVALID in ox.shape(json.dumps({"layers": "x"}), "agent.request.layer")
+
+
+@needs_rust
+def test_layered_empty_allowlist_survives():
+    with_empty = {"layers": [{"subagents": [{"name": "child", "tools": []}]}]}
+    without = {"layers": [{"subagents": [{"name": "child"}]}]}
+    assert not same("agent.request.layer", with_empty, without)
+
+
+def primitive(name, descriptor, **members):
+    return {"kind": "tool", "name": name, "descriptor": descriptor, **members}
+
+
+def compose(*primitives, tools=()):
+    members = [{"member": "tools", "primitives": list(primitives)}] if primitives else []
+    return {"request": {"tools": list(tools)}, "host": {"layers": [{"members": members}]}}
+
+
+@needs_rust
+def test_primitive_name_overwrites_the_descriptor_name_and_order_is_kept():
+    alpha_beta = compose(primitive("alpha", {"name": "same"}), primitive("beta", {"name": "same"}))
+    both_alpha = compose(primitive("alpha", {"name": "same"}), primitive("alpha", {"name": "same"}))
+    assert not same("agent.request.compose", alpha_beta, both_alpha)
+    named = compose(primitive("alpha", {"name": "same"}), primitive("beta", {"name": "same"}))
+    plain = compose(primitive("alpha", {}), primitive("beta", {}))
+    assert same("agent.request.compose", named, plain)  # Rust writes the primitive's name over the descriptor's
+    assert not same("agent.request.compose", compose(primitive("alpha", {}), primitive("beta", {})),
+                    compose(primitive("beta", {}), primitive("alpha", {})))  # appended in order, never sorted
+    assert not same("agent.request.compose", compose(primitive("alpha", {})), compose(primitive("alpha", {}), primitive("beta", {})))
+
+
+@needs_rust
+def test_parameters_is_a_string_and_schema_is_json():
+    string_form = compose(primitive("alpha", {"parameters": "city: string"}))
+    schema_form = compose(primitive("alpha", {"schema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}))
+    assert same("agent.request.compose", string_form, schema_form)  # Rust expands the short form into the schema
+    object_params = ox.shape(json.dumps(compose(primitive("alpha", {"parameters": {"type": "object"}}))), "agent.request.compose")
+    assert ox.INVALID not in object_params  # Rust accepts the JSON object under `parameters` as the schema, only if it does
+    different = compose(primitive("alpha", {"parameters": "city: integer"}))
+    assert not same("agent.request.compose", string_form, different)
+
+
+@needs_rust
+def test_a_tool_listed_in_request_or_as_primitive_is_one_tool_but_an_executor_is_a_fact():
+    listed = compose(tools=[{"name": "alpha", "parameters": "a: string"}])
+    lifted = compose(primitive("alpha", {"parameters": "a: string"}))
+    assert not same("agent.request.compose", listed, lifted)  # a primitive tool is one the host registers (executors differ)
+    with_executor = compose(primitive("alpha", {"parameters": "a: string"}, has_executor=True))
+    assert not same("agent.request.compose", lifted, with_executor)
+
+
+@needs_rust
+def test_refusals_of_compose_are_compared():
+    nameless = compose({"kind": "tool", "descriptor": {"name": "x"}})
+    assert ox.INVALID in ox.shape(json.dumps(nameless), "agent.request.compose")
+    assert not same("agent.request.compose", nameless, compose(primitive("x", {})))
+
+
+def layered(*layers):
+    return {"request": {}, "host": {"layers": [{"members": [{"member": "tools", "primitives": [primitive(n, {"name": "same"}) for n in names]}]} for names in layers]}}
+
+
+@needs_rust
+def test_the_same_primitives_in_a_different_layer_or_position_differ():
+    assert not same("agent.request.compose", layered(["alpha"], ["beta"]), layered(["beta"], ["alpha"]))  # position
+    assert not same("agent.request.compose", layered(["alpha"], []), layered([], ["alpha"]))  # layer index is Rust's answer
+    assert not same("agent.request.compose", layered(["alpha", "beta"]), layered(["alpha"], ["beta"]))
+    assert same("agent.request.compose", layered(["alpha"], ["beta"]), layered(["alpha"], ["beta"]))
+
+
+@needs_rust
+def test_null_layers_and_null_members_are_rust_answers():
+    base = {"request": {}, "host": {"layers": [{"members": [{"member": "tools", "primitives": [primitive("alpha", {})]}]}]}}
+    null_layer = {"request": {}, "host": {"layers": [None, *base["host"]["layers"]]}}
+    null_members = {"request": {}, "host": {"layers": [{"members": None}, *base["host"]["layers"]]}}
+    for variant in (null_layer, null_members):
+        shaped = ox.shape(json.dumps(variant), "agent.request.compose")
+        assert shaped != ox.shape(json.dumps(base), "agent.request.compose")

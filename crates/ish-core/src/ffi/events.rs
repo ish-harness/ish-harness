@@ -345,10 +345,10 @@ pub(super) fn dispatch(
                 .event_buses
                 .get(handle)
                 .ok_or("Invalid event bus handle")?;
-            let pattern = args
-                .get("pattern")
-                .and_then(Value::as_str)
-                .unwrap_or(crate::events::DEFAULT_EVENT_SUBSCRIPTION_PATTERN);
+            // The pattern is required (the caller says what it listens to); a non-string is refused.
+            let pattern = args.get("pattern").and_then(Value::as_str).ok_or_else(|| {
+                super::invalid_argument("events.subscribe requires a string pattern")
+            })?;
             let (receiver, subscriber_id) = bus.subscribe_with_id(pattern);
             let subscription = next_handle("sub");
             reg.event_subscriptions.insert(
@@ -682,8 +682,11 @@ mod tests {
     fn a_waiting_poll_ends_with_stream_cancelled_when_its_token_fires() {
         let registry = UniversalHandleRegistry::default();
         let bus = dispatch_ok("events.create", json!({}), &registry)["handle"].clone();
-        let subscription = dispatch_ok("events.subscribe", json!({"handle": bus}), &registry)
-            ["subscription"]
+        let subscription = dispatch_ok(
+            "events.subscribe",
+            json!({"handle": bus, "pattern": "*"}),
+            &registry,
+        )["subscription"]
             .clone();
         let token = crate::ffi::c_api::ish_ffi_cancellation_token_create();
         let call_token = crate::ffi::c_api::token_by_id(token)
@@ -729,8 +732,11 @@ mod tests {
         let registry = UniversalHandleRegistry::default();
         let bus = dispatch_ok("events.create", json!({}), &registry)["handle"].clone();
         let other = dispatch_ok("events.create", json!({}), &registry)["handle"].clone();
-        let subscription = dispatch_ok("events.subscribe", json!({"handle": bus}), &registry)
-            ["subscription"]
+        let subscription = dispatch_ok(
+            "events.subscribe",
+            json!({"handle": bus, "pattern": "*"}),
+            &registry,
+        )["subscription"]
             .clone();
         dispatch_ok(
             "events.publish",

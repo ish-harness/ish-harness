@@ -1,11 +1,13 @@
 // The runner's entry point (port of run_case's driver and `fn main` of sdks/conformance/rust/src/main.rs).
 using System.Text;
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
 /// <summary>An early `return Ok(json!(..))` of run_case: the case's result, thrown out of the phase that produced it.</summary>
-public sealed class Return : Exception
+internal sealed class Return : Exception
 {
     public JsonNode? Value;
 
@@ -15,7 +17,7 @@ public sealed class Return : Exception
     }
 }
 
-public static partial class Runner
+internal static partial class Runner
 {
     /// <summary>run_case: the phases in order; an early return ends the case with its value.</summary>
     public static JsonNode? RunCase()

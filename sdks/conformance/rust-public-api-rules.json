@@ -1,0 +1,969 @@
+{
+  "schema_version": 1,
+  "note": "Approved reasons for native-only declarations and the module rules that link the native crates' declarations to the described API (sdks/generator/describe/api.json). Verified by rust_public_api_inventory.py --check and sdks/conformance/tests/test_rust_public_api_map.py.",
+  "reasons": {
+    "internal-operation-type": {
+      "crates": [
+        "ish_harness"
+      ],
+      "kinds": [
+        "struct",
+        "enum",
+        "struct_field",
+        "variant",
+        "function",
+        "assoc_const"
+      ],
+      "text": "A request, response or nested type that only Rust-internal operations (api.json operations marked internal) carry. No SDK exposes those operations, so no SDK declares or calls the type; the declaration exists because the Rust crate is generated from the whole description. Verified against api.json: the owning type must be reached by no non-internal operation."
+    },
+    "rust-module-path": {
+      "crates": [
+        "ish_caps",
+        "ish_context",
+        "ish_core",
+        "ish_data_plane",
+        "ish_engine",
+        "ish_eval",
+        "ish_models",
+        "ish_server",
+        "ish_storage",
+        "ish_workflows"
+      ],
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "text": "A Rust module declaration or re-export statement of a native crate. It names a path to items that are classified on their own and has no callable, data or behavior of its own."
+    },
+    "native-constant": {
+      "crates": [
+        "ish_caps",
+        "ish_context",
+        "ish_core",
+        "ish_data_plane",
+        "ish_engine",
+        "ish_eval",
+        "ish_models",
+        "ish_server",
+        "ish_storage",
+        "ish_workflows"
+      ],
+      "kinds": [
+        "constant"
+      ],
+      "text": "A compile-time constant of a native crate: a default limit, tuning value, marker string or error-text prefix. SDKs never name it; the behavior it sets is observed through the operations of the module that declares it and is covered there."
+    },
+    "test-support-crate": {
+      "crates": [
+        "ish_testkit"
+      ],
+      "kinds": [
+        "module",
+        "use",
+        "function",
+        "struct",
+        "struct_field",
+        "trait",
+        "enum",
+        "variant",
+        "constant",
+        "type_alias",
+        "assoc_const"
+      ],
+      "text": "ish-testkit is the workspace's test-support crate (mock model, mock tools, test harness for Rust unit tests). It is not shipped with any SDK and no operation implements or exposes it."
+    },
+    "platform-path-normalization": {
+      "crates": [
+        "ish_data_plane"
+      ],
+      "kinds": [
+        "function",
+        "struct",
+        "enum",
+        "struct_field",
+        "variant",
+        "trait",
+        "type_alias"
+      ],
+      "sources": [
+        "paths.rs"
+      ],
+      "text": "Operating-system path canonicalization (Windows verbatim-prefix stripping and canonical-prefix helpers). A native build detail with no counterpart in the described API; the sandbox and context operations that use it are covered through their own module rules."
+    },
+    "model-http-transport": {
+      "crates": [
+        "ish_models"
+      ],
+      "kinds": [
+        "function",
+        "struct",
+        "enum",
+        "struct_field",
+        "variant",
+        "trait",
+        "type_alias"
+      ],
+      "sources": [
+        "transport.rs",
+        "sse.rs"
+      ],
+      "text": "The provider HTTP client and server-sent-event line parser (connect/retry/backoff settings, shared client, gateway header parsing). Network plumbing under model.generate; SDKs never configure or call it, and conformance runs against a deterministic mock model."
+    },
+    "host-binding-error": {
+      "crates": [
+        "ish_harness"
+      ],
+      "kinds": [
+        "struct",
+        "enum",
+        "struct_field",
+        "variant",
+        "function"
+      ],
+      "sources": [
+        "errors.rs"
+      ],
+      "text": "An error class the host SDKs raise about their own native binding: loading the native library, the call envelope and the JSON codec (api.json errors.host: NativeLibrary, NativeCall, Codec). The Rust crate calls the core in process, so Rust never raises them and no cross-SDK conformance case can trigger them; the class exists in the crate so the error catalogue is the same in all six SDKs. Verified against api.json: the error class must be listed under errors.host."
+    }
+  },
+  "native": [
+    {
+      "crate": "ish_caps",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_caps",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_context",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_context",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_core",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_core",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_data_plane",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_data_plane",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_engine",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_engine",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_eval",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_eval",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_models",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_models",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_server",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_server",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_storage",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_storage",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_workflows",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_workflows",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_testkit",
+      "reason": "test-support-crate"
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "paths.rs",
+      "reason": "platform-path-normalization"
+    },
+    {
+      "crate": "ish_models",
+      "source": "transport.rs",
+      "reason": "model-http-transport"
+    },
+    {
+      "crate": "ish_models",
+      "source": "sse.rs",
+      "reason": "model-http-transport"
+    },
+    {
+      "crate": "ish_caps",
+      "source": "mcp/",
+      "link": {
+        "kind": "operation_group",
+        "id": "mcp."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "os_sandbox.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "sandbox_tools.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "wasm.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "safe_expression.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_context",
+      "source": "document.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "document_index."
+      }
+    },
+    {
+      "crate": "ish_context",
+      "source": "memory.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "memory."
+      }
+    },
+    {
+      "crate": "ish_context",
+      "source": "search.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "bm25."
+      }
+    },
+    {
+      "crate": "ish_context",
+      "source": "skills.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "skills."
+      }
+    },
+    {
+      "crate": "ish_context",
+      "source": "store.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "context."
+      }
+    },
+    {
+      "crate": "ish_core",
+      "source": "ffi.rs",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
+    {
+      "crate": "ish_core",
+      "source": "ffi/",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
+    {
+      "crate": "ish_core",
+      "source": "lib.rs",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
+    {
+      "crate": "ish_core",
+      "source": "http_server.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "http_server.|server."
+      }
+    },
+    {
+      "crate": "ish_eval",
+      "link": {
+        "kind": "operation_group",
+        "id": "eval."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "anthropic.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "cascade.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "config.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "decisions.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "gateway.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "gemini.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "host.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "lib.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "mock.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "openai.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "providers/",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "usage.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "schema_annotations.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "schema."
+      }
+    },
+    {
+      "crate": "ish_server",
+      "source": "lib.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "control_plane.|server."
+      }
+    },
+    {
+      "crate": "ish_storage",
+      "source": "mailbox.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "events."
+      }
+    },
+    {
+      "crate": "ish_storage",
+      "source": "async_jobs.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "async_jobs."
+      }
+    },
+    {
+      "crate": "ish_storage",
+      "source": "claims.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "async_jobs."
+      }
+    },
+    {
+      "crate": "ish_storage",
+      "source": "connector.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_storage",
+      "source": "wal.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_storage",
+      "source": "wal/",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_storage",
+      "source": "lib.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_workflows",
+      "link": {
+        "kind": "operation_group",
+        "id": "workflow."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "agent.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "agent_presets.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "approval_resume.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "approval."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "async_delegation.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "async_fleet."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "batch.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "compaction.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "context."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "config.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "context_archive.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "context."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "data_plane.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "context.|data."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "lib.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "loop_engine.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "native_agent_tools.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "context.|memory.|skills."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "plan.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "plan.|prompt."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "resumable.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "runner."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "speculative.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "subagents.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "subagent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "transcript.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "runner."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "turn_loop.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "runner."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "errors.rs",
+      "link": {
+        "kind": "error",
+        "id": "IshError"
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "abi.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "abi."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "approvals.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "approval."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "barrier.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent.|context."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "blob_table.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "data.blob"
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "crypto.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "crypto."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "fingerprint.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "runner.|env."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "guardrails.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "data_policy.|guardrail."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "http_wire.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "server."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "interceptors.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent.|trace.|otel."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "lib.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "masking.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "security."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "object_table.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "data.object"
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "permissions.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "permissions."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "protocols.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "a2a.|acp.|agui.|eval."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "protocols/artifact_io.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "context."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "protocols/async_jobs.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "async_jobs.|async_fleet.|async_job."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "protocols/evaluation.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "eval."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "schema.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "schema."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "tool_backend.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "tool."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "types.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "host_error.rs",
+      "link": {
+        "kind": "error",
+        "id": "IshError"
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "callback_failure.rs",
+      "link": {
+        "kind": "error",
+        "id": "IshError"
+      }
+    }
+  ],
+  "type_links": {
+    "AbiVersion": {
+      "kind": "operation_group",
+      "id": "abi."
+    },
+    "Skill": {
+      "kind": "operation_group",
+      "id": "skills."
+    },
+    "DelegationState": {
+      "kind": "operation_group",
+      "id": "subagent.|async_fleet."
+    },
+    "HostSubagentRequest": {
+      "kind": "operation_group",
+      "id": "subagent.|async_fleet."
+    },
+    "FleetSubagentRequest": {
+      "kind": "operation_group",
+      "id": "async_fleet."
+    },
+    "HostPersistenceRequest": {
+      "kind": "operation_group",
+      "id": "persistence."
+    },
+    "PersistenceHook": {
+      "kind": "operation_group",
+      "id": "persistence."
+    },
+    "HostEntityType": {
+      "kind": "operation_group",
+      "id": "persistence."
+    },
+    "DurableStepOptions": {
+      "kind": "operation_group",
+      "id": "persistence."
+    },
+    "HostDurableStepOptions": {
+      "kind": "operation_group",
+      "id": "persistence."
+    },
+    "PersistentStateOptions": {
+      "kind": "operation_group",
+      "id": "persistence."
+    }
+  },
+  "type_links_note": "Described types that no operation, class or entry request/response carries (host-callback payloads, plain value types) are linked to the operation group that produces or consumes them. A type_links entry applies only while the type reaches no operation by itself; the check rejects an entry for a type that does."
+}

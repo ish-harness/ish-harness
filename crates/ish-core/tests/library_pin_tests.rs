@@ -98,10 +98,35 @@ mod os {
     }
 }
 
+/// Loads a private copy of the cdylib. The file Cargo builds sits in a target directory other builds
+/// (a second `cargo build`, an SDK run) rewrite in place; a host that loads it mid-write sees a truncated or
+/// unsigned library. A copy is stable once it loads, and a copy taken during a rewrite is retried.
+fn load_snapshot(built: &std::path::Path) -> (PathBuf, *mut c_void) {
+    let dir = std::env::temp_dir().join(format!("ish-pin-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the snapshot directory");
+    let copy = dir.join(built.file_name().expect("the library has a file name"));
+    for _ in 0..50 {
+        let before = std::fs::metadata(built)
+            .and_then(|meta| meta.modified())
+            .ok();
+        if std::fs::copy(built, &copy).is_ok() {
+            let stable = std::fs::metadata(built)
+                .and_then(|meta| meta.modified())
+                .ok()
+                == before;
+            let module = os::open(&copy);
+            if stable && !module.is_null() {
+                return (copy, module);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    (copy.clone(), os::open(&copy))
+}
+
 #[test]
 fn a_host_unloading_the_library_after_calling_in_leaves_it_mapped() {
-    let path = cdylib();
-    let module = os::open(&path);
+    let (path, module) = load_snapshot(&cdylib());
     assert!(!module.is_null(), "could not load {}", path.display());
     let version = os::symbol(module, "ish_ffi_abi_version");
     assert!(!version.is_null(), "ish_ffi_abi_version is not exported");
@@ -115,4 +140,6 @@ fn a_host_unloading_the_library_after_calling_in_leaves_it_mapped() {
         "{} was unmapped while Rust threads may still run in it",
         path.display()
     );
+    // The copy stays mapped (the point of the test), so only its directory entry can go.
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
