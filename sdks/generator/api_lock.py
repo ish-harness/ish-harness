@@ -61,43 +61,53 @@ const enumObject = (source, statement) => {
   if (!declaration.type || !ts.isTypeLiteralNode(declaration.type) || !ts.isIdentifier(declaration.name)) return false;
   return source.statements.some((other) => ts.isTypeAliasDeclaration(other) && other.name.text === declaration.name.text);
 };
-// `export * from "./module.js"` re-exports that module's declarations: they are index declarations too.
-const statements = (file) => {
+// `export * from "./module.js"` re-exports that module's declarations: they are index declarations too. `export * as ns from
+// "./module.js"` (the `types` and `errors` namespaces of 0.2.0) re-exports them under the namespace `ns`: each statement carries it.
+const moduleOf = (file, statement) => file.slice(0, file.lastIndexOf("/") + 1) + statement.moduleSpecifier.text.replace(/^\.\//, "").replace(/\.js$/, ".d.ts");
+const statements = (file, space = "") => {
   const source = ts.createSourceFile(file, emitted.get(file), ts.ScriptTarget.Latest, true);
   return source.statements.flatMap((statement) => {
     if (ts.isExportDeclaration(statement) && !statement.exportClause && statement.moduleSpecifier && !statement.isTypeOnly) {
-      const target = file.slice(0, file.lastIndexOf("/") + 1) + statement.moduleSpecifier.text.replace(/^\.\//, "").replace(/\.js$/, ".d.ts");
-      if (emitted.has(target)) return statements(target);
+      const target = moduleOf(file, statement);
+      if (emitted.has(target)) return statements(target, space);
+    }
+    if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamespaceExport(statement.exportClause) && statement.moduleSpecifier) {
+      const target = moduleOf(file, statement);
+      if (emitted.has(target)) return statements(target, statement.exportClause.name.text);
     }
     // `export { A, type B } from "./module.js"` re-exports the named declarations of that module.
     if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause) && statement.moduleSpecifier) {
-      const target = file.slice(0, file.lastIndexOf("/") + 1) + statement.moduleSpecifier.text.replace(/^\.\//, "").replace(/\.js$/, ".d.ts");
+      const target = moduleOf(file, statement);
       const names = new Set(statement.exportClause.elements.filter((e) => !e.propertyName).map((e) => e.name.text));
-      if (emitted.has(target)) return statements(target).filter(([, s]) => names.has((s.name ?? s.declarationList?.declarations?.[0]?.name)?.text));
+      if (emitted.has(target)) return statements(target, space).filter(([, s]) => names.has((s.name ?? s.declarationList?.declarations?.[0]?.name)?.text));
     }
-    return [[source, statement]];
+    return [[source, statement, space]];
   });
 };
-for (const [source, statement] of statements(index)) {
+for (const [source, statement, space] of statements(index)) {
   if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
   if (ts.isClassDeclaration(statement) || ts.isInterfaceDeclaration(statement)) {
     const text = statement.getText(source);
-    rows.push([null, text.slice(0, statement.members.pos - statement.getStart(source) - 1).trim()]);  // the header, up to the body's brace
-    for (const member of statement.members) if (!hidden(member)) rows.push([statement.name.text, member.getText(source)]);
+    rows.push([null, text.slice(0, statement.members.pos - statement.getStart(source) - 1).trim(), space]);  // the header, up to the body's brace
+    for (const member of statement.members) if (!hidden(member)) rows.push([statement.name.text, member.getText(source), space]);
   } else if (ts.isModuleDeclaration(statement) && statement.body && ts.isModuleBlock(statement.body)) {
     // `export namespace T { function f(...) }` merged with the type T: its functions are static members of T.
     for (const inner of statement.body.statements) {
       if (!ts.isFunctionDeclaration(inner) || !inner.name) continue;
       const text = inner.getText(source);
-      rows.push([statement.name.text, "static " + text.slice(text.indexOf(inner.name.text)).replace(/;$/, "")]);
+      rows.push([statement.name.text, "static " + text.slice(text.indexOf(inner.name.text)).replace(/;$/, ""), space]);
     }
   } else if (enumObject(source, statement)) {
     // `export const E = {...} as const` beside `export type E = ...` (a string enum, spelled as the Op table): its
     // values are members of the type E.
     const declaration = statement.declarationList.declarations[0];
-    for (const member of declaration.type.members) rows.push([declaration.name.text, member.getText(source)]);
+    for (const member of declaration.type.members) rows.push([declaration.name.text, member.getText(source), space]);
   } else {
-    rows.push([null, statement.getText(source)]);
+    rows.push([null, statement.getText(source), space]);
+    // `export type D = { a?: string; ... }` is a record: each member is a declaration of D, as an interface's member is.
+    if (ts.isTypeAliasDeclaration(statement) && ts.isTypeLiteralNode(statement.type)) {
+      for (const member of statement.type.members) rows.push([statement.name.text, member.getText(source), space]);
+    }
   }
 }
 process.stdout.write(JSON.stringify(rows));
@@ -110,7 +120,42 @@ def typescript_api() -> list[str]:
     out = subprocess.run(["node", "--input-type=module", "-e", TS_DECLARATIONS], cwd=TS_DIR, capture_output=True, text=True)
     if out.returncode:
         raise SystemExit(f"api_lock.py: emitting index.d.ts failed:\n{out.stderr}")
-    return sorted({squash(f"index: {owner + '.' if owner else ''}{text.rstrip(';')}") for owner, text in json.loads(out.stdout)})
+    # a declaration of a namespace (`export * as types`) is `index.types: ...`, the way a Python module's is `ish.types: ...`
+    return sorted({squash(f"index{'.' + space if space else ''}: {owner + '.' if owner else ''}{text.rstrip(';')}") for owner, text, space in json.loads(out.stdout)})
+
+
+def python_private_classes() -> dict[str, ast.ClassDef]:
+    """The private classes of the package by name: every class of a private module (`_kernel`, ...) and every `_Name` class of any module.
+    They are the bases a public class may inherit public members from."""
+    found: dict[str, ast.ClassDef] = {}
+    for path in sorted((ROOT / "sdks/python/src/ish").glob("*.py")):
+        private_module = path.name.startswith("_") and path.name != "__init__.py"
+        found.update({n.name: n for n in ast.parse(path.read_text(encoding="utf-8")).body
+                      if isinstance(n, ast.ClassDef) and (private_module or n.name.startswith("_"))})
+    return found
+
+
+def dataclass_init(node: ast.ClassDef) -> str:
+    """The `__init__` a `@dataclass` class gets from its fields (for the value classes: it is how they are built, so it is public API): `self`, then the fields
+    without a default, then those with one, the keyword-only ones after `*`. Empty when the class is no dataclass."""
+    call = next((d for d in node.decorator_list if (isinstance(d, ast.Name) and d.id == "dataclass") or (isinstance(d, ast.Call) and ast.unparse(d.func) == "dataclass")), None)
+    if call is None:
+        return ""
+    if isinstance(call, ast.Call) and any(k.arg == "init" and isinstance(k.value, ast.Constant) and k.value.value is False for k in call.keywords):
+        return ""
+    all_kw = isinstance(call, ast.Call) and any(k.arg == "kw_only" and isinstance(k.value, ast.Constant) and k.value.value is True for k in call.keywords)
+    plain, keyword = [], []
+    for m in node.body:
+        if not (isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)) or ast.unparse(m.annotation).startswith("ClassVar"):
+            continue
+        value, kw = m.value, all_kw
+        if isinstance(value, ast.Call) and ast.unparse(value.func) == "field":
+            kw = kw or any(k.arg == "kw_only" and isinstance(k.value, ast.Constant) and k.value.value is True for k in value.keywords)
+            default = next((k.value for k in value.keywords if k.arg == "default"), None)
+            value = default
+        text = f"{m.target.id}: {ast.unparse(m.annotation)}" + (f"={ast.unparse(value)}" if value is not None else "")
+        (keyword if kw else plain).append(text)
+    return ", ".join(["self", *plain, *(["*", *keyword] if keyword else [])])
 
 
 def python_api(path: Path) -> list[str]:
@@ -123,6 +168,7 @@ def python_api(path: Path) -> list[str]:
         return []
     mod = ".".join(parts)
     tree = ast.parse(path.read_text(encoding="utf-8"))
+    private = python_private_classes()
     out: list[str] = []
 
     def public(name: str) -> bool:
@@ -136,27 +182,59 @@ def python_api(path: Path) -> list[str]:
         returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
         return f"{mod}: {deco(node)}{head} {owner}{node.name}({ast.unparse(node.args)}){returns}"
 
+    def emit_class(node: ast.ClassDef) -> None:
+        bases = ", ".join(ast.unparse(b) for b in [*node.bases, *node.keywords])
+        out.append(f"{mod}: {deco(node)}class {node.name}({bases})")
+        # A member inherited from a base the package keeps private (`_kernel.Object`: close, close_async, with / async with) is
+        # public API of this class too: the lock lists it under the class, unless the class defines it itself.
+        def declared(m) -> str:
+            return m.target.id if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name) else getattr(m, "name", "")
+
+        inherited, pending, own = [], [b for b in node.bases if isinstance(b, ast.Name)], {declared(m) for m in node.body}
+        while pending:
+            base = private.get(pending.pop(0).id)
+            if base is not None:
+                inherited += [m for m in base.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef, ast.AnnAssign)) and declared(m)
+                              and public(declared(m)) and declared(m) not in own]
+                own |= {declared(m) for m in base.body}
+                pending += [b for b in base.bases if isinstance(b, ast.Name)]
+        init = dataclass_init(node) if mod == "ish.values" else ""  # the value classes (Agent, Tool, Subagent) are built by it; data types are not
+        if init and "__init__" not in own:
+            out.append(f"{mod}: def {node.name}.__init__({init}) -> None")
+        for member in [*node.body, *inherited]:
+            if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and public(member.name):
+                out.append(func(member, f"{node.name}."))
+            elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name) and public(member.target.id):
+                value = f" = {ast.unparse(member.value)}" if member.value is not None else ""
+                out.append(f"{mod}: field {node.name}.{member.target.id}: {ast.unparse(member.annotation)}{value}")
+            elif isinstance(member, ast.Assign):
+                for target in member.targets:
+                    for name in ast.walk(target):
+                        if isinstance(name, ast.Name) and public(name.id):
+                            out.append(f"{mod}: attribute {node.name}.{name.id}")
+
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and public(node.name):
             out.append(func(node, ""))
-        elif isinstance(node, ast.ClassDef) and public(node.name):
-            bases = ", ".join(ast.unparse(b) for b in [*node.bases, *node.keywords])
-            out.append(f"{mod}: {deco(node)}class {node.name}({bases})")
-            for member in node.body:
-                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and public(member.name):
-                    out.append(func(member, f"{node.name}."))
-                elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name) and public(member.target.id):
-                    value = f" = {ast.unparse(member.value)}" if member.value is not None else ""
-                    out.append(f"{mod}: field {node.name}.{member.target.id}: {ast.unparse(member.annotation)}{value}")
-                elif isinstance(member, ast.Assign):
-                    for target in member.targets:
-                        for name in ast.walk(target):
-                            if isinstance(name, ast.Name) and public(name.id):
-                                out.append(f"{mod}: attribute {node.name}.{name.id}")
+        elif isinstance(node, ast.ClassDef) and (public(node.name) or re.fullmatch(r"_\w+Options", node.name)):
+            emit_class(node)  # the private `_<Request>Options` TypedDict a method's `**options: Unpack[...]` names is public by reference: its keys are API
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             value = node.value
+            if (isinstance(node, ast.Assign) and len(targets) == 1 and isinstance(targets[0], ast.Name) and public(targets[0].id)
+                    and isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "TypedDict"
+                    and len(value.args) == 2 and isinstance(value.args[1], ast.Dict)):
+                # a functional `TypedDict("X", {...})` (used where a key is a Python keyword, e.g. ConditionNot.not): the class and its keys
+                name = targets[0].id
+                bases = ", ".join(["TypedDict", *(ast.unparse(k) for k in value.keywords)])
+                out.append(f"{mod}: class {name}({bases})")
+                for k, v in zip(value.args[1].keys, value.args[1].values):
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str) and public(k.value):
+                        out.append(f"{mod}: field {name}.{k.value}: {v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else ast.unparse(v)}")
+                continue
             for target in targets:
+                if isinstance(target, ast.Attribute):  # `X.__doc__ = ...` documents X, it declares no name
+                    continue
                 for name in ast.walk(target):
                     if isinstance(name, ast.Name) and public(name.id) and name.id != "__all__":
                         alias = f" = {ast.unparse(value)}" if isinstance(value, (ast.Name, ast.Attribute, ast.Subscript)) else ""
@@ -166,6 +244,8 @@ def python_api(path: Path) -> list[str]:
         elif package and isinstance(node, ast.ImportFrom):
             for alias in node.names:
                 name = alias.asname or alias.name
+                if public(name) and alias.name in private and (node.module or "").startswith("_"):
+                    emit_class(private[alias.name])  # a class of a private module the package re-exports is declared here, under its public module
                 if public(name):
                     out.append(f"{mod}: export {name} from {'.' * node.level}{node.module or ''}.{alias.name}")
     return [squash(line) for line in out]
@@ -181,6 +261,9 @@ def go_api(path: Path) -> list[str]:
     lines = path.read_text(encoding="utf-8").splitlines()
     current_type = None
     block = None  # "struct" | "const" | "var" | "interface"
+    # A static class is the exported package value of an unexported type (`var Security security`): the methods of that type are the
+    # public static methods of the class, so they are public API under the value's name (Go has no static methods).
+    statics = {m.group(2): m.group(1) for m in (re.match(r"^var ([A-Z]\w*) ([a-z]\w*)$", ln) for ln in lines) if m}
     for raw in lines:
         line = raw.rstrip()
         if block:
@@ -201,6 +284,10 @@ def go_api(path: Path) -> list[str]:
                 out.append(squash(f"{block} {owner}{m.group(1)}{body} {tag.group(0) if tag else ''}"))
             continue
         m = re.match(r"^func (\([^)]*\) )?([A-Z]\w*)(.*)\{?\s*$", line)
+        static = re.match(r"^\(\w+ (\*?)\[?([a-z]\w*)", m.group(1)) if m and m.group(1) else None
+        if static and static.group(2) in statics:
+            out.append(squash(f"func {pkg}.({statics[static.group(2)]}) {m.group(2)}{m.group(3).rstrip('{').rstrip()}"))
+            continue
         if m and m.group(1) and re.match(r"^\(\w+ \*?\[?[a-z]", m.group(1)):
             continue  # a method of an unexported type is not public API (it is reachable only through an exported interface)
         if m:
@@ -215,6 +302,16 @@ def go_api(path: Path) -> list[str]:
         m = re.match(r"^type ([A-Z]\w*)(.*)$", line)
         if m:
             out.append(squash(f"type {pkg}.{m.group(1)}{m.group(2)}"))
+            # An alias of a type of an internal package (`type Future[T any] = core.Future[T]`) is that type under a public name: its
+            # exported methods are public API of the alias, and are locked with it.
+            alias = re.match(r"^(\[[^\]]*\])?\s*=\s*(\w+)\.([A-Z]\w*)(?:\[[^\]]*\])?\s*$", m.group(2).strip()) if "=" in m.group(2) else None
+            internal = ROOT / "sdks/go/internal" / alias.group(2) if alias else None
+            if alias and internal.is_dir():
+                for source in sorted(internal.glob("*.go")):
+                    for body in source.read_text(encoding="utf-8").splitlines():
+                        method = re.match(rf"^func \(\w+ (\*?){alias.group(3)}(\[[^\]]*\])?\) ([A-Z]\w*)(.*?)\s*\{{?\s*$", body)
+                        if method:
+                            out.append(squash(f"func {pkg}.({method.group(1)}{m.group(1)}{method.group(2) or ''}) {method.group(3)}{method.group(4)}"))
             continue
         m = re.match(r"^(const|var) \($", line)
         if m:
@@ -328,7 +425,7 @@ def brace_api(path: Path, lang: str) -> list[str]:
 
 
 def normalise(decl: str, lang: str, file_stem: str) -> str:
-    decl = re.sub(r"@\w+(\([^)]*\))?\s*", "", decl)          # Java annotations
+    decl = re.sub(r"@\w+(\([^)]*\))?\s*", "", decl) if lang != "csharp" else decl  # Java annotations (in C# `@case` is an escaped identifier)
     decl = re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", decl) if lang == "csharp" else decl  # C# attributes
     decl = re.sub(r"\basync\s+", "", decl) if lang == "csharp" else decl            # `async` is an implementation detail
     decl = re.split(r"\s*(=>|\{(?!\s*get|\s*init|\s*set))", decl)[0]               # drop bodies, keep { get; init; }
@@ -551,24 +648,29 @@ def fn_line(header: str, owner: str) -> str:
 
 def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
     """One line per public declaration of the crate: the items `lib.rs` re-exports and their public members."""
-    lib = rust_clean((src / "lib.rs").read_text(encoding="utf-8"))
-    exports: dict[str, set | None] = {}  # module -> exported names (None: all)
+    raw = (src / "lib.rs").read_text(encoding="utf-8")
+    hidden = set(re.findall(r"#\[doc\(hidden\)\]\s*pub mod (\w+)", raw))  # not part of the public API (the conformance runner's typed calls)
+    lib = rust_clean(raw)
+    exports: list[tuple[str, set | None, str]] = []  # (module, exported names (None: all), namespace prefix of the names)
     for header, body in rust_items(lib):
         m = re.match(r"^pub use (\w+)::(\*|\w+)?$", header)
         if m:  # `pub use module::*`, `pub use module::Name`, `pub use module::{A, B}`
             names = None if m.group(2) == "*" else {n.strip() for n in (body if m.group(2) is None else m.group(2)).split(",")}
-            exports[m.group(1)] = names
+            exports.append((m.group(1), names, ""))
+        pm = re.match(r"^pub mod (\w+)$", header)
+        if pm and pm.group(1) not in hidden:  # `pub mod types;`: every public item of the module, under `ish.types.`
+            exports.append((pm.group(1), None, pm.group(1) + "."))
     out: set[str] = set()
     pending_impls = []
     public_types: set[str] = set()
-    for module, names in exports.items():
+    for module, names, ns in exports:
         text = rust_clean((src / f"{module}.rs").read_text(encoding="utf-8"))
         for header, body in rust_items(text):
             has_default = header.startswith("@default ")
             if has_default:
                 header = header[len("@default "):]
             if header.startswith("impl"):
-                pending_impls.append((header, body))
+                pending_impls.append((header, body, ns))
                 continue
             m = RUST_ITEM.match(header)
             if not m:
@@ -579,17 +681,18 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
                 path = u.group(1) + ("::" + u.group(2) if u.group(2) else "")
                 name = u.group(3) or path.split("::")[-1]
                 if names is None or name in names:
-                    out.add(f"type ish.{name} = {path}")
+                    out.add(f"type ish.{ns}{name} = {path}")
                 continue
             if kind == "fn":
                 name = re.match(r"^pub (?:async )?fn (\w+)", header).group(1)
                 if names is None or name in names:
-                    out.add(fn_line(header, ""))
+                    out.add(fn_line(header, ns.rstrip(".")))
                 continue
             nm = re.match(rf"^pub {kind} (\w+)", header)
             name = nm.group(1)
             if names is not None and name not in names:
                 continue
+            name = ns + name
             rest = header[nm.end():]
             if kind == "struct":
                 public_types.add(name)
@@ -619,9 +722,13 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
                 out.add(f"type ish.{name}{rest}")
             elif kind in ("const", "static"):
                 out.add(f"const ish.{name}{rest.split(' = ')[0]}")
-    for header, body in pending_impls:
-        im = re.match(r"^impl (\w+)$", header)  # inherent impls only; trait impls are the trait's API
+    for header, body, ns in pending_impls:
+        im = re.match(r"^impl (\w+)$", header)
+        if im:
+            im = re.match(r"^impl (.+)$", f"impl {ns}{im.group(1)}")  # inherent impls only; trait impls are the trait's API
         tm = re.match(r"^impl ([\w:]+) for (\w+)$", header)
+        if tm:
+            tm = re.match(r"^impl (.+) for (.+)$", f"impl {tm.group(1)} for {ns}{tm.group(2)}")
         if tm and tm.group(2) in public_types and tm.group(1) == "Default":
             out.add(f"impl ish.{tm.group(2)}: Default")
             continue
@@ -642,6 +749,23 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
             elif m.group(2) == "const":
                 cm = re.match(r"^pub const (\w+): (.*?) = ", h)
                 out.add(f"const ish.{owner}::{cm.group(1)}: {cm.group(2)}")
+    # A handler type (`enum X { Blocking(Arc<dyn Fn..>), Async(Arc<dyn Fn..>) }`) of a module the crate does not export is still named by public
+    # declarations (a request's `Option<ModelHandler>`): the lock says what the name stands for, a callback, as `callback ish.X = <the blocking function>`.
+    exported = {module for module, _, _ in exports}
+    for path in sorted(src.glob("*.rs")):
+        if path.stem in exported or path.stem == "lib":
+            continue
+        for header, body in rust_items(rust_clean(path.read_text(encoding="utf-8"))):
+            em = re.match(r"^pub enum (\w+)$", header)
+            if not em or not any(re.search(rf"\b{em.group(1)}\b", line) for line in out):
+                continue
+            variants = {}
+            for v in rust_split(rust_squash(body or "")):
+                vm = re.match(r"^(\w+)\((Arc<dyn Fn\(.*)\)$", v)
+                if vm:
+                    variants[vm.group(1)] = vm.group(2)
+            if set(variants) == {"Blocking", "Async"} and len(rust_split(rust_squash(body or ""))) == 2:
+                out.add(f"callback ish.{em.group(1)} = {variants['Blocking']}")
     return sorted(out)
 
 
@@ -656,7 +780,7 @@ def extract(lang: str) -> list[str]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob(EXT[lang])):
-            if any(part in ("bin", "obj", "tests", "conformance") for part in path.relative_to(ROOT).parts):
+            if any(part in ("bin", "obj", "tests", "conformance") for part in path.relative_to(ROOT).parts) or (lang == "java" and "internal" in path.relative_to(base).parts):
                 continue
             if path.name.endswith("_test.go"):  # a Go test file is not part of the package's API
                 continue
@@ -683,6 +807,8 @@ def main(argv: list[str]) -> int:
     failed = False
     for lang in langs:
         current = extract(lang)
+        if not current:
+            raise ValueError(f"{lang}: no public declarations extracted")
         lock = LOCK_DIR / f"{lang}.txt"
         locked = lock.read_text(encoding="utf-8").splitlines() if lock.is_file() else []
         removed, added, verdict = classify(locked, current)

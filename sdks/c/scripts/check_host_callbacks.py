@@ -196,9 +196,11 @@ def check(spec: dict, header: str, catalog: dict) -> list[str]:
         check_entry_operations(name, entry)
 
     graph = spec.get("entry_points", {}).get("ish_ffi_workflow_graph_run", {})
-    published = catalog["operations"]["workflow.graph.validate"]["request_schema"].get("$defs")
-    if graph.get("request_schema", {}).get("$defs") != published:
-        err("ish_ffi_workflow_graph_run request $defs must equal the $defs of workflow.graph.validate")
+    run_schema = graph.get("request_schema", {})
+    if "graph_handle" not in run_schema.get("properties", {}) or "graph" in run_schema.get("properties", {}):
+        err("ish_ffi_workflow_graph_run runs a graph by handle: its request takes graph_handle and no graph member")
+    if "graph" in catalog["operations"]["workflow.graph.validate"]["request_schema"].get("properties", {}):
+        err("workflow.graph.validate validates a graph by handle: its request takes no graph member")
     dispatch = graph.get("dispatch", {})
     registered = dispatch.get("registered_field")
     if registered not in graph.get("request_schema", {}).get("properties", {}):

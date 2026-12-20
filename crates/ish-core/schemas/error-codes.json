@@ -579,11 +579,6 @@
       "description": "A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list (\"no callback registered for tool '<name>'\", \"no callback registered for workflow step '<handler>'\"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method (\"no host handler for <name>\", \"host subagent '<name>' is not registered\", \"host persistence does not implement <hook>\", \"the connector does not implement <method>\").",
       "details": {}
     },
-    "client_closed": {
-      "type": "ClientClosed",
-      "description": "A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK.",
-      "details": {}
-    },
     "runner_closed": {
       "type": "RunnerClosed",
       "description": "A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed).",
@@ -592,6 +587,11 @@
     "stream_closed": {
       "type": "StreamClosed",
       "description": "A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed).",
+      "details": {}
+    },
+    "stream_not_finished": {
+      "type": "StreamNotFinished",
+      "description": "agent.stream.result was called before the stream ended (every event taken, or closed after a run took it), or on a stream closed before any run took it, so there is no run response yet. The error text is 'the stream has not finished: its result is available after the last event'.",
       "details": {}
     },
     "stream_not_open": {
@@ -695,7 +695,7 @@
     "not_implemented": {
       "type": "Unimplemented",
       "python_builtin": "NotImplementedError",
-      "description": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.",
+      "description": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. sandbox.execute and the other sandbox command operations refuse a strict CPU or memory limit on a platform without process resource limits (Windows): 'process resource limits are unavailable on this platform'; the limits apply on Unix.",
       "details": {}
     },
     "feature_disabled": {
@@ -722,25 +722,6 @@
       },
       "required": [
         "path"
-      ]
-    },
-    "library_already_loaded": {
-      "type": "NativeLibrary",
-      "message": "libish_core is already loaded from {loaded}; a process loads one library (asked for {asked})",
-      "description": "A process loads one native library: a later explicit path naming a different file (by resolved real path) is refused. Raised by an SDK before the native library is loaded.",
-      "details": {
-        "loaded": {
-          "type": "string",
-          "description": "The path the process loaded"
-        },
-        "asked": {
-          "type": "string",
-          "description": "The path the later load asked for"
-        }
-      },
-      "required": [
-        "loaded",
-        "asked"
       ]
     },
     "library_load_failed": {

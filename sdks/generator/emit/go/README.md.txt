@@ -1,6 +1,6 @@
 # Go SDK for `ish`
 
-Go bindings for the `ish-core` Rust runtime. Agents, tools, workflows, storage and policy all run in Rust through the versioned C ABI; Go loads the library, carries bytes across it and serves host callbacks. Every SDK of the project has the same public surface: one typed request in and one typed response out per operation, a blocking form `Name` and an async form `NameAsync`, an explicit client, and Rust's error message verbatim.
+Go bindings for the `ish-core` Rust runtime. Agents, tools, workflows, storage and policy all run in Rust through the versioned C ABI; Go loads the library, carries bytes across it and serves host callbacks. Every SDK of the project has the same public surface: one typed request in and one typed response out per operation, a blocking form `Name` and an async form `NameAsync`, no client to open, and Rust's error message verbatim.
 
 ## Install
 
@@ -14,7 +14,7 @@ go get github.com/ish-harness/ish-harness/sdks/go
 
 ## Quick start
 
-Call any Rust operation through its typed method. This needs no model provider:
+There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; Rust creates the handle on first use. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```go
 package main
@@ -23,25 +23,36 @@ import (
 	"fmt"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
-func main() {
-	client, err := ish.New%%CLIENT%%(ish.ClientOptions{})
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
+func getWeather(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return fmt.Sprintf("Sunny in %v", args["city"]), nil
+}
 
-	text := "hello"
-	digest, err := client.CryptoSha256(ish.CryptoSha256Request{Text: &text})
+func main() {
+	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string", Function: getWeather}
+	agent := ish.Agent{
+		Name:         new("assistant"),
+		Model:        "openai:gpt-4o",
+		Instructions: new("You are a helpful assistant."),
+		Tools:        []ish.Tool{weather},
+	}
+
+	result, err := agent.Run("What's the weather in Oslo?")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(digest.Sha256)
+	fmt.Println(result.Content)
+	next, err := agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(next.Content)
 }
 ```
 
-Run an agent with a host tool and a host model. The model handler answers with Rust's model response; the tool handler receives the arguments the model chose:
+The model is a `provider:model` string. An agent does not remember the conversation between runs: pass `History`, or a session id with persistence. Go has no async functions, so an async tool is the same `ish.Tool` with `IsAsync: true`, whose function starts the work and returns what awaits it; `RunAsync` returns an `*ish.Future` whose `Wait()` returns the result:
 
 ```go
 package main
@@ -52,65 +63,162 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-func main() {
-	client, err := ish.New%%CLIENT%%(ish.ClientOptions{})
-	if err != nil {
-		panic(err)
-	}
-	defer client.Close()
+func lookupPrice(args map[string]any, _ *ish.Cancellation) (any, error) {
+	return map[string]any{"item": args["item"], "price": 240.0}, nil
+}
 
-	prompt, toolName, toolDescription := "say hi", "echo", "Echo the input."
-	model := ish.ModelHandler{}.Blocking(func(request ish.HostModelRequest, chunks *ish.ModelChunks, cancellation *ish.Cancellation) (ish.ModelResponse, error) {
-		answer := "done"
-		return ish.ModelResponse{Content: &answer}, nil
-	})
-	echo := ish.ToolHandler{}.Blocking(func(name string, arguments any, cancellation *ish.Cancellation) (any, error) {
-		return "echoed", nil
-	})
-	handlers := ish.AgentHandlers{
-		Tools: []ish.HostTool{{
-			Descriptor: &ish.ToolDescriptor{Name: &toolName, Description: &toolDescription, Parameters: map[string]any{"type": "object"}},
-			Handler:    &echo,
-		}},
-		Model: &model,
-	}
-	response, err := client.AgentRun(ish.AgentRunRequest{UserPrompt: &prompt}, handlers, nil)
+func main() {
+	price := ish.Tool{Name: "lookup_price", Description: "Look up an item's list price.", Parameters: "item: string",
+		Function: lookupPrice, ReadOnly: new(true), IsAsync: true}
+	agent := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{price}}
+
+	result, err := agent.RunAsync("What is 15% off the lamp?").Wait()
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(*response.Content)
+	fmt.Println(result.Content)
 }
 ```
 
 ## Calls, async forms and cancellation
 
-- Every operation is one method on `%%CLIENT%%` taking one request value and returning one response value; every method has an `Async` twin returning an `*ish.Future[T]` (an exported generic type) whose `Wait()` returns `(T, error)`.
-- An operation Rust declares cancellable (`AgentRun`, `AgentStream`, `EventsPoll`, the MCP transport calls, `Sandbox.Execute`, ...) takes an optional last `*ish.Cancellation` (`nil` for none). `ish.NewCancellation()` makes one; `Cancel()`, `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function) are its whole surface. No public signature takes a `context.Context`.
-- Optional request members are pointers. Enums are open string-backed types: Rust validates the value.
-
-## Classes
-
-Host classes (stores, workflows, policies, servers) are generated from the SDK description: `ish.X{}.Create(client, request)` creates and owns a handle, `ish.X{}.Attach(client, handle)` takes ownership of a handle you hold, `ish.X{}.Borrow(client, handle)` wraps a handle another class owns (each with a `CreateAsync`/`AttachAsync` form). `HandleID()` returns the handle, `Close()` releases it (idempotent; later calls fail with Rust's `handle_closed` error).
+- Every class is a value built from its members as a struct literal of plain values: `&ish.Sandbox{RootDir: new("./work")}`. An empty value means not set (`omitzero`); a member whose Rust default is not the empty value (such as `RootDir`, default `.`, or `MaxTurns`), and a number or boolean with no declared default (such as `ReadOnly`), is a pointer, written `new("./work")`, `new(12)` or `new(true)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
+- Every method has an `Async` twin returning an `*ish.Future[T]` (an exported generic type) whose `Wait()` returns `(T, error)`. Optional members of a call go in the `With` form, which takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`).
+- Stateless classes are package values called directly: `ish.Security`, `ish.CodeEvaluator`, `ish.Evaluation`, `ish.Decisions`, `ish.Web`, `ish.Trace` (`ish.CodeEvaluator.Eval("2 + 2")`).
+- `ish.NewCancellation()` makes a `Cancellation`; `Cancel()`, `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function) are its whole surface. It is a member of the per-run request. No public signature takes a `context.Context`.
+- Request and response types live in `ish/types` and errors in `ish/errors`. Enums are open string-backed types: Rust validates the value.
 
 ## Streams
 
-`client.AgentStream(request, handlers, nil)` returns an `*ish.AgentStream`: `Iter()` is synchronous iteration, `AIter()` iterates over the async form, `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state (`agent.stream.demand`).
+`agent.Stream(prompt)` returns an `*ish.AgentStream`: `Events()` is synchronous iteration (`for event := range stream.Events()`), `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state.
 
-## Host handlers
+```go
+package main
 
-One handler type exists per callback kind (`ToolHandler`, `ModelHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `StorageHandler`, ...). Build one with `ish.XHandler{}.Blocking(f)` or `ish.XHandler{}.Asynchronous(f)` (the asynchronous function starts the work and returns the function that awaits its result); a blocking call refuses an asynchronous handler with Rust's own error.
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
+)
+
+func main() {
+	agent := ish.Agent{Model: "openai:gpt-4o"}
+	cancellation := ish.NewCancellation()
+	stream, err := agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation})
+	if err != nil {
+		panic(err)
+	}
+	for event := range stream.Events() {
+		fmt.Println(event.EventType)
+	}
+	result, err := stream.Result()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(result.Content)
+}
+```
+
+## State, policy and servers
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+func main() {
+	context, memory := &ish.Context{}, &ish.Memory{}
+	sandbox := &ish.Sandbox{RootDir: new("./work")}
+	persistence := &ish.Persistence{Path: "ish.db"}
+	_ = ish.Agent{Model: "openai:gpt-4o", Context: context, Memory: memory, Sandbox: sandbox, Persistence: persistence}
+
+	if _, err := context.Set("plan", map[string]any{"steps": 3}); err != nil {
+		panic(err)
+	}
+	plan, err := context.Get("plan")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(plan)
+	if err := memory.Store("policy", "All changes need a review."); err != nil {
+		panic(err)
+	}
+
+	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string",
+		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "Sunny", nil }}
+	started, err := (&ish.HttpServer{Tools: []ish.Tool{weather}}).Start()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(started)
+	status, err := (&ish.ControlPlaneServer{Port: 8787}).Status()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(status)
+}
+```
 
 ## Errors
 
-Every failure is an `*ish.Error`-based class from the error catalogue (`ish.ClientClosedError`, `ish.InvalidArgumentError`, ...). `Error()` is Rust's message verbatim, `Code()` the stable code, `Details()` the details object and `Cause()` the host error that caused a failed callback.
+Every failure is an `*ish.Error`-based class from the error catalogue, in `ish/errors` (`errors.ApprovalRequiredError`, `errors.InvalidArgumentError`, ...). `Error()` is Rust's message verbatim, `Code()` the stable code, `Details()` the details object and `Cause()` the host error that caused a failed callback. Check a class with `errors.AsType` (Go 1.26).
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+)
+
+func main() {
+	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
+		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
+	_, err := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{deleteFiles}}.Run("Delete the files in /tmp/demo.")
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
+		fmt.Println("needs approval:", approval.Details.Reason)
+	}
+}
+```
 
 ## Native library and ABI
 
-@LIBRARY_LOOKUP@
+### Library lookup
+
+The first step that yields a path decides, in this order, identically in every ISH SDK:
+
+1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
+2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted to a content-addressed temporary file before loading).
+3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
+
+A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+
+The library is loaded once, on first use, and stays loaded for the process.
+
+| OS | Architecture | Bundled copy |
+| --- | --- | --- |
+| linux | x86_64 | `native/linux-x86_64/libish_core.so` |
+| linux | aarch64 | `native/linux-aarch64/libish_core.so` |
+| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |
+| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |
+| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |
+| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |
+
+The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.
+
+The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
 
 ### ABI version check
 
-`New%%CLIENT%%` rejects a library whose ABI major differs from @ABI_MAJOR@ or whose minor is below @ABI_MINOR@.
+The first call rejects a library whose ABI major differs from 5 or whose minor is below 5.0.
 
 ## Building from source
 

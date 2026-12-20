@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"math/big"
@@ -15,7 +16,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	iserrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 // errorType is the catalogue type of the SDK error (the error class without its Error suffix); IshError (the base
@@ -49,7 +53,7 @@ func errorTypeOfCode(code any) any {
 	if !ok || text == "" {
 		return "IshError"
 	}
-	return errorType(ish.NewError("", &text, nil, nil))
+	return errorType(iserrors.NewError("", &text, nil, nil))
 }
 
 // uProbe is a scripted host model and one host tool (its arguments and its own cancellation in, the answer or the host
@@ -76,15 +80,15 @@ func toolRequest(tool string) map[string]any {
 	return map[string]any{
 		"user_prompt": "go",
 		"tools": []any{map[string]any{"name": tool, "description": "probe tool",
-			"parameters": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}}},
+			"schema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}}}},
 	}
 }
 
 // handlers are the probe's model and tool; request (a copy) loses its host tools to them.
-func (p *uProbe) handlers(request map[string]any) (map[string]any, ish.AgentHandlers, error) {
+func (p *uProbe) handlers(request map[string]any) (map[string]any, a_handlers, error) {
 	request = cloneMap(request)
-	var handlers ish.AgentHandlers
-	tool := ish.ToolHandler{}.Blocking(func(_ string, arguments any, cancellation *ish.Cancellation) (any, error) {
+	var handlers a_handlers
+	tool := a_blocking(func(_ string, arguments map[string]any, cancellation *ish.Cancellation) (any, error) {
 		ctx := contextOf(cancellation)
 		answer, err := p.tool(ctx, arguments)
 		if err != nil {
@@ -110,46 +114,46 @@ func (p *uProbe) handlers(request map[string]any) (map[string]any, ish.AgentHand
 }
 
 // runRaw runs request with the probe's model and tool; the SDK error of a failed run.
-func (p *uProbe) runRaw(ctx context.Context, c ish.IshClient, request map[string]any) (any, error) {
+func (p *uProbe) runRaw(ctx context.Context, request map[string]any) (any, error) {
 	request, handlers, err := p.handlers(request)
 	if err != nil {
 		return nil, err
 	}
-	return a_runAgent(ctx, c, request, handlers, false)
+	return a_runAgent(ctx, request, handlers, false)
 }
 
 // approvalDetails are the typed details of a raised ApprovalRequired error as the probes compare them across SDKs.
 func approvalDetails(err error) any {
-	var approval *ish.ApprovalRequiredError
+	var approval *iserrors.ApprovalRequiredError
 	if !errors.As(err, &approval) {
 		return nil
 	}
-	details := approval.TypedDetails()
+	details := approval.Details
 	if details == nil {
 		return nil
 	}
 	var action any
 	if details.Action != nil {
-		action = map[string]any{"name": details.Action.Name, "id": details.Action.Id, "arguments": plain(details.Action.Arguments)}
+		action = map[string]any{"name": details.Action.Name, "id": details.Action.ID, "arguments": plain(details.Action.Arguments)}
 	}
-	return map[string]any{"reason": details.Reason, "snapshot_id_present": details.SnapshotId != nil && *details.SnapshotId != "", "action": action}
+	return map[string]any{"reason": details.Reason, "snapshot_id_present": details.SnapshotID != nil && *details.SnapshotID != "", "action": action}
 }
 
 // hostToolApproval: a host tool raises the SDK's ApprovalRequired error with details {reason: "needs sign-off"}; the typed
 // details of that error and of the error of a run paused by Rust's own approval gate decode alike.
-func hostToolApproval(c ish.IshClient) any {
+func hostToolApproval() any {
 	ship := func(context.Context, any) (string, error) {
-		return "", ish.NewApprovalRequiredError("Approval required: needs sign-off",
-			&ish.ApprovalRequiredDetails{Reason: ref("needs sign-off")})
+		return "", iserrors.NewApprovalRequiredError("Approval required: needs sign-off",
+			iserrors.ApprovalRequiredDetails{Reason: "needs sign-off"})
 	}
 	probe := newUProbe(toolCallScript("ship"), ship)
-	data, err := probe.runRaw(context.Background(), c, toolRequest("ship"))
+	data, err := probe.runRaw(context.Background(), toolRequest("ship"))
 	coded, ok := a_asCoded(err)
 	caused := ok && coded.Cause() != nil
 	envelope := a_envelope(data, err)
 	pausedRequest := toolRequest("ship")
 	pausedRequest["tools"].([]any)[0].(map[string]any)["requires_approval"] = true
-	_, paused := newUProbe(toolCallScript("ship"), ship).runRaw(context.Background(), c, pausedRequest)
+	_, paused := newUProbe(toolCallScript("ship"), ship).runRaw(context.Background(), pausedRequest)
 	return map[string]any{
 		"error_type":        errorTypeOfCode(envelope["code"]),
 		"code":              envelope["code"],
@@ -172,17 +176,13 @@ func toolErrorResults(raised error, original error) map[string]any {
 
 // streamPull: a streamed run with one tool call starts at the first pull; an early stop closes the stream and the run
 // ends without an error raised.
-func streamPull(c ish.IshClient) any {
+func streamPull() any {
 	open := func(probe *uProbe) (*ish.AgentStream, error) {
 		request, handlers, err := probe.handlers(toolRequest("lookup"))
 		if err != nil {
 			return nil, err
 		}
-		typed, err := a_agentRequest(request)
-		if err != nil {
-			return nil, err
-		}
-		return c.AgentStream(typed, handlers, nil)
+		return a_openStream(context.Background(), request, handlers)
 	}
 	probe := newUProbe(toolCallScript("lookup"), func(context.Context, any) (string, error) { return "found", nil })
 	stream, err := open(probe)
@@ -235,8 +235,10 @@ func streamPull(c ish.IshClient) any {
 	time.Sleep(100 * time.Millisecond)
 	modelCallsBeforeResult := lazyProbe.modelCalls.Load()
 	var resultBeforePull any = "unexpected"
-	if early, err := lazy.Result(); err == nil && early == nil {
-		resultBeforePull = nil
+	// Result() before the end is the error stream_not_finished (it never returns a value and does not start the run):
+	// result_before_pull is that error's code.
+	if _, err := lazy.Result(); err != nil {
+		resultBeforePull = errorCode(err)
 	}
 	time.Sleep(200 * time.Millisecond)
 	modelCallsAfterResultBeforePull := lazyProbe.modelCalls.Load()
@@ -255,7 +257,7 @@ func streamPull(c ish.IshClient) any {
 }
 
 // cancelCode: a host tool blocks until its own cancellation fires; the caller cancels mid-run.
-func cancelCode(c ish.IshClient) any {
+func cancelCode() any {
 	var sawCancel, started atomic.Bool
 	probe := newUProbe(toolCallScript("wait_for_cancel"), func(ctx context.Context, _ any) (string, error) {
 		started.Store(true)
@@ -263,7 +265,7 @@ func cancelCode(c ish.IshClient) any {
 			select {
 			case <-ctx.Done():
 				sawCancel.Store(true)
-				return "", ish.NewError("operation cancelled", codeOf("stream_cancelled"), nil, nil)
+				return "", iserrors.NewError("operation cancelled", codeOf("stream_cancelled"), nil, nil)
 			case <-time.After(10 * time.Millisecond):
 			}
 		}
@@ -282,7 +284,7 @@ func cancelCode(c ish.IshClient) any {
 		}
 		cancel()
 	}()
-	envelope := a_envelope(probe.runRaw(ctx, c, toolRequest("wait_for_cancel")))
+	envelope := a_envelope(probe.runRaw(ctx, toolRequest("wait_for_cancel")))
 	<-cancelled
 	// The tool's goroutine may still be finishing after the run returned.
 	for range 200 {
@@ -293,7 +295,7 @@ func cancelCode(c ish.IshClient) any {
 	}
 	// A context already cancelled when the call starts.
 	precancelled := a_envelope(newUProbe(toolCallScript("x"), func(context.Context, any) (string, error) { return "x", nil }).
-		runRaw(ctx, c, map[string]any{"user_prompt": "go"}))
+		runRaw(ctx, map[string]any{"user_prompt": "go"}))
 	return map[string]any{
 		"code":              envelope["code"],
 		"error_type":        errorTypeOfCode(envelope["code"]),
@@ -305,7 +307,7 @@ func cancelCode(c ish.IshClient) any {
 // hostFailureCodes: one host callback fails and the run ends with the catalogue code Rust decides from the failure: a
 // coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or stream handler,
 // and the failure texts Rust itself classifies (HandlerTimeout:, a missing status lookup).
-func hostFailureCodes(c ish.IshClient) any {
+func hostFailureCodes() any {
 	// result key, failing callback, code the host reports, failure message
 	scenarios := [][4]string{
 		{"ambiguity", "tool", "ambiguity", "host refused"},
@@ -319,7 +321,7 @@ func hostFailureCodes(c ish.IshClient) any {
 	results := map[string]any{}
 	for _, scenario := range scenarios {
 		name, via, code, message := scenario[0], scenario[1], scenario[2], scenario[3]
-		failure := func() error { return ish.NewError(message, codeOf(code), nil, nil) }
+		failure := func() error { return iserrors.NewError(message, codeOf(code), nil, nil) }
 		probe := newUProbe(toolCallScript("lookup"), func(context.Context, any) (string, error) { return "", failure() })
 		request, handlers, err := probe.handlers(toolRequest("lookup"))
 		if err != nil {
@@ -329,39 +331,33 @@ func hostFailureCodes(c ish.IshClient) any {
 		case "model":
 			handlers.Model = mapModel(func(context.Context, map[string]any) (map[string]any, error) { return nil, failure() })
 		case "lifecycle":
-			hook := ish.LifecycleHandler{}.Blocking(func(_ ish.LifecycleRequest, _ *ish.Cancellation) (any, error) { return nil, failure() })
-			handlers.Lifecycle = &hook
+			handlers.Lifecycle = func(types.LifecycleRequest) (any, error) { return nil, failure() }
 		case "stream":
-			consumer := ish.StreamHandler{}.Blocking(func(_ map[string]any, _ *ish.Cancellation) error { return failure() })
-			handlers.Stream = &consumer
+			handlers.OnEvent = func(types.StreamEvent) error { return failure() }
 		}
-		envelope := a_envelope(a_runAgent(context.Background(), c, request, handlers, false))
+		envelope := a_envelope(a_runAgent(context.Background(), request, handlers, false))
 		results[name] = map[string]any{"code": envelope["code"], "error_type": errorTypeOfCode(envelope["code"])}
 	}
 	return results
 }
 
-// workflowPendingRaise: a durable step needing approval, by default and with raise_on_pending_approval.
-func workflowPendingRaise(c ish.IshClient) any {
-	handle := asString(a_get(a_call(c, "persistence.create", map[string]any{"mode": "Memory"}), "data", "handle"))
-	workflow := ish.DurableWorkflow{}.Borrow(c, handle, ish.DurableWorkflowOptions{})
-	gate := ish.ToolHandler{}.Blocking(func(_ string, input any, _ *ish.Cancellation) (any, error) { return input, nil })
+// workflowPendingRaise: a durable step needing approval, by default and with raise_on_pending_approval. Rust runs both
+// over one in-memory store through the Workflow class, the gate step served by a host step: so does Go.
+func workflowPendingRaise() any {
+	created := a_call("persistence.create", map[string]any{"mode": "memory"})
+	store := asString(a_get(created, "data", "handle"))
 	runSequence := func(workflowID string, raise bool) map[string]any {
-		request, err := viaJSON[ish.WorkflowGraphRunRequest](map[string]any{
+		request := map[string]any{
 			"workflow_id": workflowID, "initial_state": map[string]any{"n": 0},
-			"graph": map[string]any{"entry": "gate", "nodes": []any{map[string]any{"id": "gate", "kind": "step",
-				"handler": "gate", "requires_approval": true}},
+			"graph": map[string]any{"entry": "gate", "nodes": []any{map[string]any{"id": "gate", "kind": "step", "handler": "gate", "requires_approval": true}},
 				"edges": map[string]any{"gate": []any{"END"}}},
 			"raise_on_pending_approval": raise,
-		})
-		if err != nil {
-			return a_envelope(nil, ish.NewError(err.Error(), codeOf("invalid_argument"), nil, nil))
 		}
-		return a_envelope(workflow.RunGraph(request, map[string]ish.ToolHandler{}, &gate, nil))
+		return a_envelope(wfRunGraph(store, request, wfHandlers{steps: func(_ string, input map[string]any, _ *ish.Cancellation) (any, error) { return input, nil }}, nil, false))
 	}
 	defaulted := runSequence("u_errors_pending_default", false)
 	raised := runSequence("u_errors_pending_raise", true)
-	a_call(c, "handle.close", map[string]any{"handle": handle})
+	a_call("handle.close", map[string]any{"handle": store})
 	return map[string]any{
 		"default_status": a_get(defaulted, "data", "status"),
 		"raise": map[string]any{
@@ -373,9 +369,13 @@ func workflowPendingRaise(c ish.IshClient) any {
 }
 
 // eventBusWait: a poll waiting on an empty subscription, cancelled mid-wait through the public Cancellation.
-func eventBusWait(c ish.IshClient) any {
-	bus := asString(a_get(a_call(c, "events.create", nil), "data", "handle"))
-	subscription := asString(a_get(a_call(c, "events.subscribe", map[string]any{"handle": bus}), "data", "subscription"))
+func eventBusWait() any {
+	events := &ish.EventBus{}
+	bus, err := events.EventBusHandle()
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	subscription := asString(a_get(a_call("events.subscribe", map[string]any{"handle": bus, "pattern": "n"}), "data", "subscription"))
 	cancellation := ish.NewCancellation()
 	cancelled := make(chan struct{})
 	go func() {
@@ -383,9 +383,10 @@ func eventBusWait(c ish.IshClient) any {
 		time.Sleep(100 * time.Millisecond)
 		cancellation.Cancel()
 	}()
-	_, err := c.EventsPoll(ish.EventsPollRequest{Subscription: &subscription, WaitMs: ref(int64(10000))}, cancellation)
+	_, err = events.PollWith(subscription, types.EventsPollRequest{WaitMs: 10000, Cancellation: cancellation})
 	<-cancelled
-	_, _ = c.HandleClose(ish.HandleCloseRequest{Handle: &bus})
+	_ = events.Close()
+	a_call("handle.close", map[string]any{"handle": bus}) // Rust's runner closes the handle itself after the class over it is dropped
 	return map[string]any{"code": errorCode(err)}
 }
 
@@ -408,14 +409,14 @@ func cancellationWait(testCase map[string]any) any {
 		if after, ok := asFloat64(item["cancel_after"]); ok {
 			timer = time.AfterFunc(time.Duration(after*float64(time.Second)), cancellation.Cancel)
 		}
-		started := time.Now()
+		limit, _ := core.WaitLimit(timeout) // the wait Rust decided, never the elapsed wall-clock time
 		cancelled, err := cancellation.Wait(timeout)
 		label := asString(item["label"])
 		if err != nil {
 			refusal := a_envelope(nil, err)
 			results[label] = map[string]any{"cancelled": nil, "waited": nil, "code": refusal["code"], "message": refusal["error"]}
 		} else {
-			results[label] = map[string]any{"cancelled": cancelled, "waited": time.Since(started) >= 40*time.Millisecond, "code": nil, "message": nil}
+			results[label] = map[string]any{"cancelled": cancelled, "waited": limit > 0, "code": nil, "message": nil}
 		}
 		if timer != nil {
 			timer.Stop()
@@ -426,7 +427,7 @@ func cancellationWait(testCase map[string]any) any {
 
 // jsonNumbers: the case's numbers (integers of any size, a fraction) through untyped members, to Rust and back: as an event
 // payload, and merged by Rust (agent.request.layer) into the request the typed response hands back. A payload with a NaN.
-func jsonNumbers(c ish.IshClient, testCase map[string]any) any {
+func jsonNumbers(testCase map[string]any) any {
 	numbers := asMap(testCase["numbers"])
 	integers := asMap(numbers["integers"])
 	members := map[string]any{"fraction": numbers["fraction"]}
@@ -434,10 +435,11 @@ func jsonNumbers(c ish.IshClient, testCase map[string]any) any {
 		whole, _ := new(big.Int).SetString(asString(text), 10)
 		members[name] = whole
 	}
-	bus := asString(a_get(a_call(c, "events.create", nil), "data", "handle"))
-	subscription := a_get(a_call(c, "events.subscribe", map[string]any{"handle": bus}), "data", "subscription")
-	_, _ = c.EventsPublish(ish.EventsPublishRequest{Handle: ref(bus), Topic: ref("n"), Payload: members})
-	polled := a_call(c, "events.poll", map[string]any{"subscription": subscription})
+	// Rust drives the event bus of this case through the raw operations: so does Go.
+	bus := a_get(a_call("events.create", map[string]any{}), "data", "handle")
+	subscription := a_get(a_call("events.subscribe", map[string]any{"handle": bus, "pattern": "n"}), "data", "subscription")
+	a_call("events.publish", map[string]any{"handle": bus, "topic": "n", "payload": members})
+	polled := a_call("events.poll", map[string]any{"subscription": subscription})
 	message := ""
 	if messages := asSlice(a_get(polled, "data", "messages")); len(messages) > 0 {
 		message = asString(messages[0])
@@ -446,7 +448,7 @@ func jsonNumbers(c ish.IshClient, testCase map[string]any) any {
 	for _, text := range integers {
 		exact = exact && strings.Contains(message, asString(text))
 	}
-	layered, layerErr := c.AgentRequestLayer(ish.AgentRequestLayerRequest{Layers: []any{
+	layered, layerErr := core.Call[types.AgentRequestLayerResponse]("agent.request.layer", types.AgentRequestLayerRequest{Layers: []any{
 		map[string]any{"numbers": members}, map[string]any{"other": true}}})
 	roundTrip := map[string]any{}
 	if layerErr == nil {
@@ -456,6 +458,8 @@ func jsonNumbers(c ish.IshClient, testCase map[string]any) any {
 				roundTrip[name] = strconv.FormatInt(whole, 10)
 			case *big.Int:
 				roundTrip[name] = whole.String()
+			case json.Number:
+				roundTrip[name] = whole.String()
 			default:
 				roundTrip[name] = value
 			}
@@ -464,15 +468,13 @@ func jsonNumbers(c ish.IshClient, testCase map[string]any) any {
 	typedRoundTrip := map[string]any{}
 	for name, text := range asMap(numbers["typed_integers"]) {
 		whole, _ := strconv.ParseInt(asString(text), 10, 64)
-		resp, err := c.RunnerOptionsValidate(ish.RunnerOptionsValidateRequest{WorkerId: ref(whole)})
-		if err == nil && resp.WorkerId != nil {
-			typedRoundTrip[name] = strconv.FormatInt(*resp.WorkerId, 10)
+		resp, err := core.Call[types.RunnerOptionsValidateResponse]("runner.options.validate", types.RunnerOptionsValidateRequest{WorkerID: ref(int(whole))})
+		if err == nil && resp.WorkerID != nil {
+			typedRoundTrip[name] = strconv.FormatInt(int64(*resp.WorkerID), 10)
 		}
 	}
-	_, nanErr := c.EventsPublish(ish.EventsPublishRequest{Handle: ref(bus), Topic: ref("n"),
-		Payload: map[string]any{"n": math.NaN()}})
-	nan := a_envelope(nil, nanErr)
-	a_call(c, "handle.close", map[string]any{"handle": bus})
+	nan := a_call("events.publish", map[string]any{"handle": bus, "topic": "n", "payload": map[string]any{"n": "\x00ish:NaN\x00"}})
+	a_call("handle.close", map[string]any{"handle": bus})
 	return map[string]any{
 		"big_integer_exact": exact,
 		"round_trip":        roundTrip,
@@ -483,14 +485,18 @@ func jsonNumbers(c ish.IshClient, testCase map[string]any) any {
 
 // wireContract: an A2A message the history could not decode is refused by Rust (every SDK then decodes the history the same),
 // and an error prints as Rust's message, the same text in every SDK.
-func wireContract(c ish.IshClient) any {
-	shim := &IshClient{c: c}
+func wireContract() any {
+	shim := &IshClient{}
 	// A required member of a typed Go request is never absent (its zero value is sent), so the calls that probe an absent
 	// member go to Rust as the raw JSON they are.
 	attempt := func(op string, payload map[string]any, raw ...bool) (any, map[string]any) {
 		var data any
 		var err error
-		data, err = shim.Invoke(op, payload)
+		if len(raw) > 0 && raw[0] {
+			data, err = core.Call[any](op, payload)
+		} else {
+			data, err = shim.Invoke(op, payload)
+		}
 		if err == nil {
 			return data, nil
 		}
@@ -526,6 +532,8 @@ func wireContract(c ish.IshClient) any {
 	appended, _ := attempt("a2a.message.append", map[string]any{"handle": handle, "message": message})
 	_, noID := attempt("a2a.message.append", map[string]any{"handle": handle, "message": without("message_id")}, true)
 	_, noTime := attempt("a2a.message.append", map[string]any{"handle": handle, "message": without("timestamp")}, true)
+	_, noSender := attempt("a2a.message.append", map[string]any{"handle": handle, "message": without("sender")}, true)
+	_, noRecipient := attempt("a2a.message.append", map[string]any{"handle": handle, "message": without("recipient")}, true)
 	history, _ := attempt("a2a.history", map[string]any{"handle": handle})
 	_, unknown := attempt("a2a.history", map[string]any{"handle": "no-such-handle"})
 	_, _ = attempt("handle.close", map[string]any{"handle": handle})
@@ -539,18 +547,19 @@ func wireContract(c ish.IshClient) any {
 	model := mapModel(func(_ context.Context, _ map[string]any) (map[string]any, error) {
 		return map[string]any{"content": "done", "prompt_tokens": int64(5), "completion_tokens": int64(2), "reasoning_tokens": int64(3)}, nil
 	})
-	run, runErr := c.AgentRun(ish.AgentRunRequest{UserPrompt: ref("go")}, ish.AgentHandlers{Model: model}, nil)
+	run, runErr := ish.Agent{ModelHandler: model}.Run("go")
 	if runErr != nil {
 		return map[string]any{"error": runErr.Error()}
 	}
-	paused := ish.NewApprovalRequiredError("Approval required: sign-off", &ish.ApprovalRequiredDetails{Reason: ref("sign-off"), Action: &ish.ToolInvocation{Name: ref("ship"), Arguments: map[string]any{"x": int64(1)}, Id: ref("c1")}})
-	action := paused.TypedDetails().Action
-	approves, approvesErr := c.ApprovalActionsValidate(ish.ApprovalActionsValidateRequest{ApprovedActions: []ish.ToolInvocation{*action}})
+	paused := iserrors.NewApprovalRequiredError("Approval required: sign-off", iserrors.ApprovalRequiredDetails{Reason: "sign-off", Action: &types.ToolInvocation{Name: "ship", Arguments: map[string]any{"x": int64(1)}, ID: new("c1")}})
+	action := paused.Details.Action
+	approves, approvesErr := core.Call[types.ApprovalActionsValidateResponse]("approval.actions.validate", types.ApprovalActionsValidateRequest{ApprovedActions: []types.ToolInvocation{*action}})
 	return map[string]any{
-		"typed_run":            map[string]any{"reasoning_tokens": run.ReasoningTokens, "cost_estimate_complete": run.CostEstimateComplete, "verification_status": string(val(run.Verification.Status))},
-		"approval_action":      map[string]any{"name": action.Name, "id": *action.Id, "arguments": plain(action.Arguments), "approves": approvesErr == nil && val(approves.Valid)},
+		"typed_run":            map[string]any{"reasoning_tokens": run.ReasoningTokens, "cost_estimate_complete": run.CostEstimateComplete, "verification_status": string(run.Verification.Status)},
+		"approval_action":      map[string]any{"name": action.Name, "id": action.ID, "arguments": plain(action.Arguments), "approves": approvesErr == nil && approves.Valid},
 		"appended":             a_get(appended, "appended"),
-		"refused":              map[string]any{"without_message_id": orNotRefused(noID), "without_timestamp": orNotRefused(noTime)},
+		"filled":               map[string]any{"without_message_id": noID == nil, "without_timestamp": noTime == nil},
+		"refused":              map[string]any{"without_sender": orNotRefused(noSender), "without_recipient": orNotRefused(noRecipient)},
 		"history_count":        len(entries),
 		"history_ids_are_text": idsAreText,
 		"unknown_handle":       orNotRefused(unknown),
@@ -559,17 +568,17 @@ func wireContract(c ish.IshClient) any {
 
 // uErrorResults runs the probe of a u-errors case kind (nil for every other kind).
 func uErrorResults(client *IshClient, kind string, testCase map[string]any) map[string]any {
-	probes := map[string]func(ish.IshClient) any{
+	probes := map[string]func() any{
 		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode, "host_failure_codes": hostFailureCodes,
-		"workflow_pending_raise": workflowPendingRaise, "event_bus_wait": eventBusWait, "json_numbers": func(c ish.IshClient) any { return jsonNumbers(c, testCase) },
-		"cancellation_wait": func(ish.IshClient) any { return cancellationWait(testCase) }, "wire_contract": wireContract,
+		"workflow_pending_raise": workflowPendingRaise, "event_bus_wait": eventBusWait, "json_numbers": func() any { return jsonNumbers(testCase) },
+		"cancellation_wait": func() any { return cancellationWait(testCase) }, "wire_contract": wireContract,
 	}
 	out := map[string]any{}
 	for name := range probes {
 		out[name+"_results"] = nil
 	}
 	if probe, ok := probes[kind]; ok {
-		out[kind+"_results"] = probe(client.c)
+		out[kind+"_results"] = probe()
 	}
 	return out
 }

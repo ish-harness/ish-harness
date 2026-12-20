@@ -39,6 +39,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
@@ -71,6 +75,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: python3 sdks/generator/generate.py
       - uses: actions/setup-node@v4
@@ -98,7 +106,7 @@ jobs:
           mkdir -p /tmp/ish-npm-smoke
           npm install --prefix /tmp/ish-npm-smoke "$GITHUB_WORKSPACE"/dist/ish-harness-*.tgz
           cd /tmp/ish-npm-smoke
-          node --input-type=module -e 'import { IshClient } from "ish-harness"; const ish = IshClient.open({}); try { const digest = ish.cryptoSha256({ text: "hello" }).sha256; if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest from installed npm tarball: ${digest}`); console.log(`npm tarball smoke passed (ABI ${ish.abiVersion().major}.${ish.abiVersion().minor})`); } finally { ish.close(); }'
+          node --input-type=module -e 'import { BlobTable } from "ish-harness"; const table = new BlobTable(); try { const digest = table.store("hello").metadata.sha256; if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest from installed npm tarball: ${digest}`); console.log(`npm tarball smoke passed (sha256 ${digest.slice(0, 8)})`); } finally { table.close(); }'
       - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-npm-tarball
@@ -116,6 +124,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: python3 sdks/generator/generate.py
       - uses: actions/setup-node@v4
@@ -155,6 +167,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
@@ -207,6 +223,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: python3 sdks/generator/generate.py
       - uses: astral-sh/setup-uv@v10.4.1
@@ -230,6 +250,10 @@ jobs:
         python-version: ${{ fromJSON(github.ref == 'refs/heads/main' && '["3.11", "3.12", "3.13", "3.14", "3.15"]' || '["3.11", "3.13"]') }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: python3 sdks/generator/generate.py
       - uses: astral-sh/setup-uv@v10.4.1
@@ -281,6 +305,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
@@ -393,6 +421,10 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
@@ -463,6 +495,10 @@ jobs:
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: actions/download-artifact@v7
@@ -509,6 +545,10 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: actions/download-artifact@v7
@@ -533,7 +573,7 @@ jobs:
           find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
       - name: Export Java package and POM for clean-consumer smoke test
         run: |
-          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.1.8'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.1.8.jar', 'ish-harness-0.1.8.pom')]"
+          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.2.0'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.2.0.jar', 'ish-harness-0.2.0.pom')]"
       - uses: actions/upload-artifact@v6
         with:
           name: ish-java-package-${{ matrix.platform }}
@@ -615,6 +655,10 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: actions/download-artifact@v7
@@ -648,6 +692,6 @@ jobs:
           name: ish-managed-sdk-packages-${{ matrix.platform }}
           path: |
             dist/nuget/*.nupkg
-            dist/java-package/ish-harness-0.1.8.jar
+            dist/java-package/ish-harness-0.2.0.jar
           if-no-files-found: error
           retention-days: 7

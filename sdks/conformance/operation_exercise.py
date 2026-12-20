@@ -15,7 +15,9 @@ the core and cannot be faked by an SDK. This module turns those traces into
 
 from __future__ import annotations
 
+import ctypes
 import json
+import os
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -90,14 +92,16 @@ VOLATILE = re.compile(
 
 
 def _canonical(value):
-    """The JSON value with integral floats as integers (`2` and `2.0` are one number: languages print them differently) and
-    without null members (an absent optional member and an explicit null are the same `None` to Rust)."""
+    """The JSON value with integral floats as integers (`2` and `2.0` are one number: languages print them differently).
+    Nothing else is dropped: a null, an empty list or an empty object is a value (`SubagentDefinition.tools: []` is "no
+    tools", absent is "inherit"; the content of an any-JSON member is data). Where the schema makes an absent member and
+    its zero value one request, `typed_equivalent` has already removed it."""
     if isinstance(value, float) and value.is_integer():
         return int(value)
     if isinstance(value, list):
         return [_canonical(item) for item in value]
     if isinstance(value, dict):
-        return {key: "<v>" if key in MEASURED else _canonical(item) for key, item in value.items() if item is not None and item != [] and item != {}}
+        return {key: "<v>" if key in MEASURED else _canonical(item) for key, item in value.items()}
     return value
 
 
@@ -105,19 +109,140 @@ def _canonical(value):
 MEASURED = frozenset({"duration_ms", "timestamp", "latency_ms", "now_ns"})
 
 
-def shape(payload: str) -> str:
+_DESCRIPTION_CACHE: dict = {}
+
+
+def _description() -> dict:
+    if not _DESCRIPTION_CACHE:
+        _DESCRIPTION_CACHE.update(json.loads(DESCRIPTION.read_text(encoding="utf-8")))
+    return _DESCRIPTION_CACHE
+
+
+def _fields_of(shape_: dict, types: dict) -> dict:
+    """The members (by wire key) a typed value may carry; those of every variant for a union."""
+    if shape_["kind"] == "union":
+        return {key: field for variant in shape_["variants"] for key, field in _fields_of(types[variant], types).items()}
+    return {field["key"]: field for field in shape_.get("fields", [])}
+
+
+INVALID = "<invalid request>"  # a request Rust refuses: the refusal and the request stay in the comparison
+
+
+def _is_zero(value) -> bool:
+    return value is None or value is False or value == "" or value == [] or value == {} or (
+        isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0)
+
+
+def typed_equivalent(value, ref: dict, types: dict):
+    """The value as the wire's meaning, so SDKs that spell one request differently compare equal:
+    * a `plain` member (the schema's zero value stands for "absent": rule 21) holding its zero value is absent, so an SDK that
+      sends `full: false` and one that omits it (Rust's typed value cannot tell them apart) send Rust the same request;
+    * the members of `extra` stand beside the object's own members (Rust writes each key of `extra` beside the known members
+      before the request is checked), so `{x:1, extra:{y:2}}` is `{x:1, y:2}`; a key that collides with a declared or a
+      supplied member is refused by Rust and is an invalid request here, never folded away.
+    Anything else (a non-zero value, an optional member, a member another SDK lacks) still differs."""
+    kind = ref["k"]
+    if kind == "list" and isinstance(value, list):
+        return [typed_equivalent(item, ref["of"], types) for item in value]
+    if kind == "map" and isinstance(value, dict):
+        return {key: typed_equivalent(item, ref["of"], types) for key, item in value.items()}
+    typed = types.get(ref.get("name", "")) if kind == "type" else None
+    if typed is None or not isinstance(value, dict):
+        return value
+    fields = _fields_of(typed, types)
+    members = dict(value)
+    extra = members.pop("extra", None) if "extra" not in fields else None
+    if isinstance(extra, dict):
+        # Rust refuses a key of `extra` that is a member the type declares (supplied or not) or that is supplied.
+        for key in extra:
+            if key in fields or key in members:
+                return {INVALID: f"extra member '{key}' collides with the member '{key}'", "request": value}
+        members.update(extra)
+    elif extra is not None:
+        return {INVALID: "extra must be an object", "request": value}
+    out = {}
+    for key, item in members.items():
+        field = fields.get(key)
+        if field is None:
+            out[key] = item
+        elif field.get("plain") and _is_zero(item):
+            continue
+        else:
+            host = field.get("host") or {}
+            ref_ = {"k": "list", "of": {"k": "type", "name": host["descriptor"]}} if host.get("descriptor") else field["type"]
+            out[key] = typed_equivalent(item, ref_, types)
+    return out
+
+
+NATIVE_OPERATIONS = ("agent.request.layer", "agent.request.compose")
+_NATIVE: list = []
+_NATIVE_CALLS: dict = {}
+
+
+def native_library() -> Path | None:
+    """The Rust library this comparison asks (ISH_NATIVE_LIBRARY, else the release build of this tree), or None."""
+    candidates = [Path(os.environ["ISH_NATIVE_LIBRARY"]) if os.environ.get("ISH_NATIVE_LIBRARY") else None,
+                  ROOT / "target" / "release" / "libish_core.dylib", ROOT / "target" / "release" / "libish_core.so",
+                  ROOT / "target" / "release" / "ish_core.dll"]
+    return next((path for path in candidates if path is not None and path.is_file()), None)
+
+
+def rust_call(operation: str, payload) -> dict:
+    """Rust's own answer (the envelope) for `operation`: the one place that decides what a layered or composed request is."""
+    key = (operation, json.dumps(payload, sort_keys=True))
+    if key not in _NATIVE_CALLS:
+        if not _NATIVE:
+            path = native_library()
+            if path is None:
+                raise RuntimeError(f"{operation} is compared by Rust's own answer; build ish-core or set ISH_NATIVE_LIBRARY")
+            lib = ctypes.CDLL(str(path))
+            lib.ish_ffi_call.restype = ctypes.c_void_p
+            lib.ish_ffi_call.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+            lib.ish_ffi_free.argtypes = [ctypes.c_void_p]
+            _NATIVE.append(lib)
+        lib = _NATIVE[0]
+        raw = lib.ish_ffi_call(operation.encode(), json.dumps(payload).encode())
+        try:
+            _NATIVE_CALLS[key] = json.loads(ctypes.string_at(raw).decode())
+        finally:
+            lib.ish_ffi_free(raw)
+    return _NATIVE_CALLS[key]
+
+
+def rust_normalized(operation: str, value):
+    """`agent.request.layer` and `agent.request.compose` are compared by what Rust answers, not by a copy of its rules: the layers'
+    merge (a present member, null included, replaces the lower one; a layer that is neither an object nor null is refused) and
+    the request composed from the host's primitives (names, order, descriptors, executors) are Rust's. Which layer a host SDK puts
+    a member on, or whether a tool is listed in `request.tools` or as a primitive, is its own business: Rust answers the one
+    request. A refusal is the answer too, and stays in the comparison."""
+    answer = rust_call(operation, value)
+    if not answer.get("ok"):
+        return {INVALID: answer.get("error"), "code": answer.get("code")}
+    data = dict(answer["data"])
+    data["request"] = typed_equivalent(data["request"], {"k": "type", "name": "AgentRunRequest"}, _description()["types"])
+    return data
+
+
+def _typed_payload(value, op: str | None):
+    if op in NATIVE_OPERATIONS:
+        return rust_normalized(op, value)
+    request = _description()["operations"].get(op, {}).get("request") if op else None
+    return typed_equivalent(value, {"k": "type", "name": request}, _description()["types"]) if request else value
+
+
+def shape(payload: str, op: str | None = None) -> str:
     """Request JSON with machine-specific values masked (ids, paths, timestamps, the port of each SDK's own mock server) and
     numbers and key order canonical, so SDKs can be compared."""
     try:
-        payload = json.dumps(_canonical(json.loads(payload)), sort_keys=True, separators=(",", ":"))
+        payload = json.dumps(_canonical(_typed_payload(json.loads(payload), op)), sort_keys=True, separators=(",", ":"))
     except ValueError:
         pass
     return VOLATILE.sub("<v>", payload)
 
 
-def top_keys(payload: str) -> tuple[str, ...]:
+def top_keys(payload: str, op: str | None = None) -> tuple[str, ...]:
     try:
-        value = json.loads(payload)
+        value = _typed_payload(json.loads(payload), op)
     except ValueError:
         return ("<non-json>",)
     return tuple(sorted(_canonical(value))) if isinstance(value, dict) else ("<non-object>",)
@@ -136,7 +261,7 @@ def differential(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[s
         if sdk not in HOST_SDKS:
             continue
         for op, payload in rows:
-            by_case[case].setdefault(op, {}).setdefault(sdk, set()).add(top_keys(payload))
+            by_case[case].setdefault(op, {}).setdefault(sdk, set()).add(top_keys(payload, op))
     diffs: dict[str, dict[str, dict[str, list[str]]]] = {}
     for case, ops in by_case.items():
         for op, per_sdk in ops.items():
@@ -161,7 +286,7 @@ def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) ->
         if sdk not in HOST_SDKS:
             continue
         for op, payload in rows:
-            by[case][op][sdk][shape(payload)] += 1
+            by[case][op][sdk][shape(payload, op)] += 1
     out: dict[str, list[str]] = {"keys": [], "values": [], "counts": []}
     for case, ops in sorted(by.items()):
         for op, per_sdk in sorted(ops.items()):
@@ -170,7 +295,7 @@ def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) ->
             label = f"{case}/{op}"
             sets = {sdk: set(c) for sdk, c in per_sdk.items()}
             if any(sets[sdk] != set().union(*sets.values()) for sdk in sets):
-                keysets = {sdk: {top_keys(p) for p in c} for sdk, c in per_sdk.items()}
+                keysets = {sdk: {top_keys(p, op) for p in c} for sdk, c in per_sdk.items()}
                 if any(k != set().union(*keysets.values()) for k in keysets.values()):
                     out["keys"].append(f"{label}: " + "; ".join(f"{sdk}={sorted({k for ks in v for k in ks})}" for sdk, v in sorted(keysets.items())))
                 else:
@@ -210,6 +335,8 @@ def null_members(value, ref, types: dict, path: str = "") -> list[str]:
     fields = member_types(shape, types)
     out: list[str] = []
     for key, item in value.items():
+        if item is None and key in fields and fields[key]["k"] == "json":
+            continue  # null is a JSON value: the content of an any-JSON member (a payload under validation, a recorded datum) is data
         if item is None and key in fields:
             out.append(f"{path}/{key}")
         elif key in fields:

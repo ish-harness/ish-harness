@@ -24,16 +24,16 @@ server = ["dep:ish-server"]
 
 [dependencies]
 dunce = "1.0.5"
-ish-caps = { version = "0.1.8", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.1.8", path = "../ish-context" }
-ish-data-plane = { version = "0.1.8", path = "../ish-data-plane" }
-ish-engine = { version = "0.1.8", path = "../ish-engine" }
-ish-eval = { version = "0.1.8", path = "../ish-eval" }
-ish-models = { version = "0.1.8", path = "../ish-models" }
-ish-server = { version = "0.1.8", path = "../ish-server", optional = true, default-features = false }
-ish-storage = { version = "0.1.8", path = "../ish-storage" }
-ish-testkit = { version = "0.1.8", path = "../ish-testkit" }
-ish-workflows = { version = "0.1.8", path = "../ish-workflows" }
+ish-caps = { version = "0.2.0", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.0", path = "../ish-context" }
+ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.0", path = "../ish-engine" }
+ish-eval = { version = "0.2.0", path = "../ish-eval" }
+ish-models = { version = "0.2.0", path = "../ish-models" }
+ish-server = { version = "0.2.0", path = "../ish-server", optional = true, default-features = false }
+ish-storage = { version = "0.2.0", path = "../ish-storage" }
+ish-testkit = { version = "0.2.0", path = "../ish-testkit" }
+ish-workflows = { version = "0.2.0", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -1,0 +1,224 @@
+"""Agent runs and plain functions: the host side of `Agent`, `Tool`, `Subagent` and the pull stream.
+
+An `Agent` is a value: its members are the definition of a run. A run sends the members, the per-run overrides and the prompt to
+Rust, which layers them (`agent.request.layer`) and composes the request from the host facts (`agent.request.compose`: one primitive
+per tool, workflow and subagent, the callbacks given). The SDK serves the names Rust answers with; it never builds, merges, defaults
+or validates a request member itself. A function is a plain callable; it is wrapped into the internal handler of its kind here.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+
+class ModelChunks:
+    """Streams the chunks of a host model answer; the function's return value is the final value."""
+
+    def send(self, text: str) -> None:
+        """Sends one partial text of the answer."""
+        native_library().ish_ffi_callback_chunk(self._id, text.encode())
+
+
+def _model_chunks(request_id: int) -> ModelChunks:
+    """The ModelChunks of Rust's model request `request_id` (the SDK builds it; a caller never does)."""
+    chunks = object.__new__(ModelChunks)
+    chunks._id = request_id
+    return chunks
+
+
+_ADAPTERS: dict[str, Callable[[Any, Cancellation, int], tuple]] = {
+    "tool": lambda args, cancel, rid: (args, cancel),
+    "tool_stage": lambda args, cancel, rid: (args, cancel),
+    "event": lambda args, cancel, rid: (decode(wire_types.StreamEvent, args),),
+    "lifecycle": lambda args, cancel, rid: (decode(wire_types.LifecycleRequest, args),),
+    "model": lambda args, cancel, rid: (decode(wire_types.HostModelRequest, args), _model_chunks(rid)),
+    "policy": lambda args, cancel, rid: (args,),
+    "storage": lambda args, cancel, rid: (decode(wire_types.StorageRequest, args),),
+    "storage_close": lambda args, cancel, rid: (),
+}
+
+
+def function_route(signature: str, function: Callable[..., Any], asynchronous: bool) -> Route:
+    """The internal route of a plain function: it is called with the arguments its signature names (no callback name)."""
+    adapt = _ADAPTERS[signature]
+
+    def route(name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
+        refuse_async(asynchronous, rid, cancel)
+        return function(*adapt(args, cancel, rid))
+
+    return route
+
+
+def is_async_function(value: Any) -> bool:
+    """Whether a Tool, Subagent or function was declared asynchronous (`AsyncTool`, `AsyncSubagent`, an `async def`)."""
+    return bool(getattr(value, "is_async", inspect.iscoroutinefunction(value)))
+
+
+def value_wire(value: Any) -> dict[str, Any]:
+    """The members of a value class that Rust sees (its descriptor): set members under their wire keys, objects as handle ids."""
+    return {key: wire_value(getattr(value, name)) for name, key in type(value)._WIRE if getattr(value, name) is not None}
+
+
+def primitive_of(kind: str, item: Any) -> dict[str, Any]:
+    """The facts of one host primitive (a tool, workflow or subagent): its name, that the host serves it, its descriptor."""
+    return present({"kind": kind, "name": item.name, "has_executor": True, "descriptor": value_wire(item)})
+
+
+def item_route(item: Any) -> Route:
+    return function_route("tool", item.function, is_async_function(item))
+
+
+def present(mapping: Mapping[str, Any]) -> dict[str, Any]:
+    """The members of a mapping that are set (an unset member is absent from the request; 0, False and empty are values)."""
+    return {key: value for key, value in mapping.items() if value is not None}
+
+
+def agent_wire(agent: Any) -> dict[str, Any]:
+    return {key: wire_value(getattr(agent, name)) for name, key in type(agent)._WIRE if getattr(agent, name) is not None}
+
+
+def layered_request(agent: Any, prompt: str, overrides: Mapping[str, object]) -> dict[str, Any]:
+    """Rust's layering of the agent's members, the per-run overrides and the prompt (`agent.request.layer`)."""
+    wire_names = dict(type(agent)._OPTIONS)  # a run option that is no Agent member (history, approved_actions, ...) is sent too
+    reject_unknown(overrides, type(agent)._OVERRIDES)  # every member of the agent, host members too (compose_agent reads them)
+    over = wire_members({name: value for name, value in overrides.items() if name in wire_names}, wire_names)
+    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent), over, {"user_prompt": prompt}]}))["request"]
+
+
+def host_layers(values: list[dict[str, Any]], fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The host members each layer carries (the agent's own, then the run's own), with the facts of each: Rust chooses the layer that serves a member."""
+    return [{"members": [member_facts(field, layer[field["name"]]) for field in fields if layer[field["name"]] is not None]} for layer in values]
+
+
+def member_facts(field: dict[str, Any], value: Any) -> dict[str, Any]:
+    """The facts of one host member a layer carries: its primitives, the model argument it provides, the names of its persistence hooks."""
+    return {"member": field["name"], **primitive_facts(field, value), **model_facts(field), **hook_facts(field, value)}
+
+
+def primitive_facts(field: dict[str, Any], value: Any) -> dict[str, Any]:
+    return {"primitives": [primitive_of(field["fact"], item) for item in value]} if field.get("fact") else {}
+
+
+def model_facts(field: dict[str, Any]) -> dict[str, Any]:
+    return {"model_arguments": [{"field": MODEL_PROVIDERS[field["name"]], "host_provider": True}]} if field["name"] in MODEL_PROVIDERS else {}
+
+
+def hook_facts(field: dict[str, Any], value: Any) -> dict[str, Any]:
+    return {field["fact_field"]: hook_names(value)} if field.get("fact_field") else {}
+
+
+def hook_names(hooks: Mapping[str, Any] | None) -> list[str] | None:
+    return None if hooks is None else list(hooks)
+
+
+def hook_routes(hooks: Mapping[str, Any] | None) -> dict[str, Route] | None:
+    return None if hooks is None else {name: function_route("tool", hook, is_async_function(hook)) for name, hook in hooks.items()}
+
+
+def fields_of(fields: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:
+    return [field for field in fields if field["kind"] == kind]
+
+
+def served_primitives(composed: dict[str, Any], values: list[dict[str, Any]], members: set[str], hosted: bool) -> dict[str, Route]:
+    """The routes of the primitives Rust named, each from the layer, member and position Rust gave (the host subagents, or all the others)."""
+    return {chosen["name"]: item_route(values[chosen["layer"]][chosen["member"]][chosen["index"]]) for chosen in composed["host_primitives"] if (chosen["member"] in members) == hosted}
+
+
+def primitive_routes(fields: list[dict[str, Any]], composed: dict[str, Any], values: list[dict[str, Any]], members: dict[str, Any]) -> dict[str, Route]:
+    """The routes of the primitives Rust named, a host subagent served by name through its callback, and of the persistence hooks of the chosen member."""
+    subagents = fields_of(fields, "subagents")
+    names = {field["name"] for field in subagents}
+    hosted = served_primitives(composed, values, names, True)
+    routes = served_primitives(composed, values, names, False)
+    for field in subagents:
+        routes[field["callback"]] = selected_routes(hosted, field["select"], field["select"].removesuffix("_name"))
+    for field in fields_of(fields, "functions_by_name"):
+        routes[field["callback"]] = selected_routes(hook_routes(members[field["name"]]), field["select"], "host_persistence")
+    return routes
+
+
+def callback_fields(fields: list[dict[str, Any]], members: dict[str, Any]) -> list[dict[str, Any]]:
+    return [field for field in fields if field.get("mask") and members[field["name"]] is not None]
+
+
+def is_async_member(field: dict[str, Any], function: Any) -> bool:
+    return field["name"].startswith("async_") or is_async_function(function)
+
+
+def callback_routes(fields: list[dict[str, Any]], members: dict[str, Any]) -> dict[str, Route]:
+    return {field["callback"]: function_route(field["signature"], members[field["name"]], is_async_member(field, members[field["name"]])) for field in callback_fields(fields, members)}
+
+
+def chosen_values(composed: dict[str, Any], values: list[dict[str, Any]]) -> dict[str, Any]:
+    """The value of the layer Rust chose for each host member it kept."""
+    return {choice["member"]: values[choice["layer"]][choice["member"]] for choice in composed["host_members"]}
+
+
+def member_values(fields: list[dict[str, Any]], read: Any) -> dict[str, Any]:
+    return {field["name"]: read(field["name"]) for field in fields}
+
+
+def compose_agent(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Route], int]:
+    """Rust's composed request and the table of host functions it names: the members and overrides layered by Rust, then composed from the facts of both layers' host members."""
+    values = [member_values(fields, lambda name: getattr(agent, name)), member_values(fields, overrides.get)]
+    composed = native_call(_ops.AGENT_REQUEST_COMPOSE, encode({"request": layered_request(agent, prompt, overrides), "host": {"layers": host_layers(values, fields)}}))
+    chosen = chosen_values(composed, values)
+    members = {field["name"]: chosen.get(field["name"]) for field in fields}  # a member no layer carries is unset
+    routes = primitive_routes(fields, composed, values, members)
+    routes.update(callback_routes(fields, members))  # disjoint: reserved-names
+    return composed["request"], routes, sum(field["mask"] for field in callback_fields(fields, members))
+
+
+MODEL_PROVIDERS = {"model_handler": "model_provider", "async_model_handler": "model_provider", "draft_model_handler": "draft_model_provider"}
+
+
+def selected_routes(table: dict[str, Route] | None, field: str, subject: str) -> Route:
+    """A route for one reserved callback name whose requests pick the function by the member `field` of their arguments."""
+
+    def serve(_name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
+        key = args.get(field)
+        route = None if table is None else table.get(key)
+        if route is None:
+            error = require(subject, "not_registered", key)
+            raise error
+        return route(key, args, cancel, rid)
+
+    return serve
+
+
+def run_agent(agent: Any, prompt: str, overrides: Mapping[str, object], cancellation: Cancellation | None, fields: list[dict[str, Any]], loop: Any) -> Any:
+    composed, routes, mask = compose_agent(agent, prompt, overrides, fields)
+    return decode(wire_types.AgentRunResponse, run_call("ish_ffi_agent_run_completion_v2", composed, None, routes, cancellation, loop, mask))
+
+
+def stream_agent(agent: Any, prompt: str, overrides: Mapping[str, object], cancellation: Cancellation | None, fields: list[dict[str, Any]], loop: Any, stream_class: Any) -> Any:
+    opened = decode(wire_types.AgentStreamOpenResponse, native_call(_ops.AGENT_STREAM_OPEN, encode({})))
+    try:
+        composed, routes, mask = compose_agent(agent, prompt, overrides, fields)
+        session = Session(routes, None, loop)
+        composed["stream_handle"] = opened.stream
+        session.spawn("ish_ffi_agent_run_completion_v2", encode(composed), cancellation, 0, mask)
+    except BaseException:
+        close_handle(opened.stream)  # the opened stream is released on any error before it is returned
+        raise
+    return stream_class._start(opened.stream, session)
+
+
+def validate_agent(agent: Any, fields: list[dict[str, Any]]) -> None:
+    """Rust's early check of the agent's own members (`agent.options.validate`)."""
+    merged = native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent)]}))["request"]
+    native_call(_ops.AGENT_OPTIONS_VALIDATE, encode({"options": merged}))
+
+
+def run_on(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]], stop: Cancellation, loop: Any) -> Any:
+    return run_agent(agent, prompt, overrides, stop, fields, loop)
+
+
+async def run_agent_async(agent: Any, prompt: str, overrides: Mapping[str, object], cancellation: Cancellation | None, fields: list[dict[str, Any]]) -> Any:
+    """The async version of `run_agent`: on a worker thread, its functions served on the running loop; cancelling the task cancels Rust."""
+    return await offload(cancellation, run_on, agent, prompt, overrides, fields)
+
+
+async def stream_agent_async(agent: Any, prompt: str, overrides: Mapping[str, object], cancellation: Cancellation | None, fields: list[dict[str, Any]], stream_class: Any) -> Any:
+    """The async version of `stream_agent`."""
+    return await in_thread(stream_agent, agent, prompt, overrides, cancellation, fields, asyncio.get_running_loop(), stream_class)

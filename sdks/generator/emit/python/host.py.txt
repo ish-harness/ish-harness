@@ -1,0 +1,158 @@
+"""Calls that hand host functions to Rust: operations that name handlers, completion entry points with a callback, graph runs, entry classes
+(Fleet, HttpServer) and the persistence connector.
+
+Every function is a plain callable; it is wrapped into the internal route of its signature here. Rust names the callback it wants; the SDK serves it.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping
+
+
+def declared_routes(host: dict[str, Any], shape: dict[str, Any]) -> list[tuple[str, Route]]:
+    """The route of each function the call was given by callback name, under the name the description gives it."""
+    return [(name, function_route(signature, host[key], is_async_function(host[key]))) for key, (name, signature) in shape["functions"].items() if name is not None and host.get(key) is not None]
+
+
+def registered_tool_routes(owner: Any, given: list[Any], op: str, kind: str) -> list[tuple[str, Route]]:
+    """The tools of an MCP server call, registered on the server first (Rust keeps the catalog); a tool is served under the handler name Rust
+    answers, and the server keeps the function of the registration Rust says was added (the later registrations of that name are served by it)."""
+    answers = [(native_call(op, encode({"handle": owner._handle(), "kind": kind, "descriptor": value_wire(item), "has_handler": True})), item) for item in given]
+    keep_added(owner, answers)
+    return [(answer["handler"], owner._functions[answer["handler"]]) for answer, _ in answers]
+
+
+def keep_added(owner: Any, answers: list[tuple[dict[str, Any], Any]]) -> None:
+    for answer, item in answers:
+        if answer["added"]:
+            owner._functions[answer["handler"]] = item_route(item)
+
+
+def tool_routes(owner: Any, host: dict[str, Any], shape: dict[str, Any]) -> list[tuple[str, Route]]:
+    given = None if shape["tools"] is None else host[shape["tools"]]
+    return [] if given is None else tool_entries(owner, given, shape)
+
+
+def tool_entries(owner: Any, given: list[Any], shape: dict[str, Any]) -> list[tuple[str, Route]]:
+    return [(item.name, item_route(item)) for item in given] if shape["registers"] is None else registered_tool_routes(owner, given, *shape["registers"])
+
+
+def stored_owner(owner: Any, params: dict[str, Any], shape: dict[str, Any]) -> Any:
+    return owner if shape["owner_functions"] else None if shape["graph"] is None else params[shape["graph"]]
+
+
+def stored_routes(owner: Any, params: dict[str, Any], shape: dict[str, Any]) -> list[tuple[str, Route]]:
+    stored = stored_owner(owner, params, shape)
+    return [] if stored is None else [(name, function_route("tool", function, is_async_function(function))) for name, function in stored._functions.items()]
+
+
+def fallback_route(host: dict[str, Any], shape: dict[str, Any]) -> Route | None:
+    """The route of the function that serves every callback name the call does not name."""
+    return next((function_route(signature, host[key], is_async_function(host[key])) for key, (name, signature) in shape["functions"].items() if name is None and host.get(key) is not None), None)
+
+
+def host_routes(owner: Any, params: dict[str, Any], host: dict[str, Any], shape: dict[str, Any]) -> tuple[list[tuple[str, Route]], Route | None]:
+    """The routes of the functions one call was given (each under the name it was given or Rust answered), as given, and the fallback route."""
+    return declared_routes(host, shape) + tool_routes(owner, host, shape) + stored_routes(owner, params, shape), fallback_route(host, shape)
+
+
+def primary_name(request: dict[str, Any], shape: dict[str, Any], fallback: Route | None) -> str | None:
+    return request.get(shape["by"]) if shape["by"] and fallback is not None else None
+
+
+def registered_names(request: dict[str, Any], shape: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None) -> list[str]:
+    primary = primary_name(request, shape, fallback)
+    return [name for name, _ in routes] + ([] if primary is None else [primary])
+
+
+def register_names(request: dict[str, Any], shape: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None) -> None:
+    """Names the served functions in the request member Rust reads them from (the description's `register_field`); a fallback given
+    leaves them out where `register_omitted_when_given` says so."""
+    omitted = shape["register_omitted"] and fallback is not None
+    if shape["register"] is not None and not omitted:
+        request[shape["register"]] = registered_names(request, shape, routes, fallback)
+
+
+def send_stored(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], request: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None, cancel: Cancellation | None, loop: Any) -> Any:
+    data = native_call(operation, encode(request))
+    owner._functions[data[shape["stored_under"]]] = host["function"]  # the handler name is the member of Rust's answer the description names
+    return data
+
+
+def send_handlers(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], request: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None, cancel: Cancellation | None, loop: Any) -> Any:
+    register_names(request, shape, routes, fallback)
+    return run_call(_ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": request}, None, dict(routes), cancel, loop)
+
+
+def completion_of(operation: str, shape: dict[str, Any]) -> str:
+    return operation + "_completion" if shape["completion"] is None else shape["completion"]
+
+
+def send_entry(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], request: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None, cancel: Cancellation | None, loop: Any) -> Any:
+    register_names(request, shape, routes, fallback)
+    return run_call(completion_of(operation, shape), request, fallback, dict(routes), cancel, loop)
+
+
+HOST_SENDS = {"store": send_stored, "handlers": send_handlers, "callback": send_entry, "graph": send_entry}
+
+
+def host_send(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
+    """The data of Rust's answer to one call that serves host functions."""
+    request = built_request(owner, params, options, shape)
+    routes, fallback = host_routes(owner, params, host, shape)
+    return HOST_SENDS[shape["via"]](owner, operation, params, options, host, shape, request, routes, fallback, cancel, loop)
+
+
+def call_host(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], response: Any, **shape: Any) -> Any:
+    """Sends a call that serves host functions and decodes Rust's answer as `response`."""
+    return decode(response, host_send(owner, operation, params, options, host, shape, host.get("cancellation"), None))
+
+
+async def call_host_async(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], response: Any, **shape: Any) -> Any:
+    """The async version of `call_host`: on a worker thread; cancelling the task cancels Rust."""
+    return decode(response, await offload(host.get("cancellation"), host_send, owner, operation, params, options, host, shape))
+
+
+def entry_nested(members: dict[str, Any], nested: dict[str, list[str]], parent: str) -> dict[str, Any]:
+    return {key: wire_value(members[name]) for name, (owner_parent, key) in nested.items() if owner_parent == parent and members.get(name) is not None}
+
+
+def nested_requests(members: dict[str, Any], nested: dict[str, list[str]]) -> dict[str, Any]:
+    return present({parent: entry_nested(members, nested, parent) for parent in {parent for parent, _key in nested.values()}})
+
+
+def entry_request(members: dict[str, Any], items: str, nested: dict[str, list[str]]) -> dict[str, Any]:
+    """The members of the open request: the options at the top, a member with a wire parent inside that object."""
+    request = wire_members({name: value for name, value in members.items() if name != items and name not in nested}, {})  # disjoint: nested-parents
+    request.update(nested_requests(members, nested))  # disjoint: nested-parents
+    return request
+
+
+def served_names(served: list[Any]) -> list[str]:
+    return [item.name for item in served]
+
+
+def served_routes(served: list[Any]) -> dict[str, Route]:
+    return {item.name: item_route(item) for item in served}
+
+
+def open_entry(owner: Object, entry: str, members: dict[str, Any], response: Any, items: str, wire: str, closed: str, nested: dict[str, list[str]]) -> None:
+    """The creator of Fleet and HttpServer: the members' functions are served until Rust's closed notice; the request names them under `wire`; a member with a wire parent is sent inside that object."""
+    served = members[items]
+    request = entry_request(members, items, nested)
+    request[wire] = served_names(served)
+    data, session = open_call(entry, request, None, served_routes(served), (closed,))
+    created = adopt(response, data, session)
+    owner._own(created_handle(data), created)
+
+
+def open_store(alternative: dict[str, Any], members: dict[str, Any], plain: dict[str, Any], renames: dict[str, str]) -> tuple[Any, Any]:
+    """The storage creator of Persistence: the records are the host's, the storage function serves every storage operation until Rust's
+    closed notice releases it."""
+    storage, finish = members["storage"], members.get("storage_close")
+    session = Session({"__ish_storage": function_route("storage", storage, is_async_function(storage))}, None, None, (alternative["closed"],), True)
+    if finish is not None:
+        route = function_route("storage_close", finish, is_async_function(finish))
+        session.on_closed = lambda: settle_sync(route("", None, Cancellation(), 0))
+    data = open_retained(alternative["entry"], encode(wire_members(plain, renames)), session)
+    return data, adopt(alternative["response"], data, session)

@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0004_0000
+    0x0005_0000
 }
 
 /// Decides whether this library can serve a host built for ABI `major`.`minor`: the major must be equal and the
@@ -250,57 +250,6 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
         .into_raw()
 }
 
-static CLIENT_NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-fn clients() -> &'static dashmap::DashMap<u64, bool> {
-    static CLIENTS: std::sync::OnceLock<dashmap::DashMap<u64, bool>> = std::sync::OnceLock::new();
-    CLIENTS.get_or_init(dashmap::DashMap::new)
-}
-
-/// Opens a Rust-tracked client handle (`ish_ffi_client_open`).
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_open() -> u64 {
-    let id = CLIENT_NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    clients().insert(id, true);
-    id
-}
-
-/// Closes a Rust-tracked client handle (idempotent).
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_close(id: u64) -> *mut c_char {
-    if let Some(mut open) = clients().get_mut(&id) {
-        *open = false;
-    }
-    CString::new(r#"{"ok":true,"data":{}}"#)
-        .expect("no NUL")
-        .into_raw()
-}
-
-/// Returns 1 if the Rust-tracked client handle is closed (or unknown), 0 if open.
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_is_closed(id: u64) -> i32 {
-    i32::from(!clients().get(&id).is_some_and(|open| *open))
-}
-
-/// Checks whether a Rust-tracked client handle is open; answers `{"ok":true,"data":{}}` or Rust's
-/// `client_closed` error envelope.
-#[no_mangle]
-pub extern "C" fn ish_ffi_client_require_open(id: u64) -> *mut c_char {
-    let answer = if clients().get(&id).is_some_and(|open| *open) {
-        json!({"ok": true, "data": {}})
-    } else {
-        error_envelope(
-            super::host_argument_checks::require_state(
-                &json!({"subject": "client", "state": "closed"}),
-            )
-            .unwrap_err(),
-        )
-    };
-    CString::new(answer.to_string())
-        .expect("an envelope has no NUL")
-        .into_raw()
-}
-
 /// The envelope `{"ok":true,"data":{..}}` text as a C string.
 fn answer_text(answer: Value) -> *mut c_char {
     CString::new(answer.to_string())
@@ -349,6 +298,56 @@ pub unsafe extern "C" fn ish_ffi_error_details(
             .and_then(|details| super::envelope::typed_details(&code, &details))
     };
     answer_text(json!({"ok": true, "data": {"details": typed}}))
+}
+
+/// The failure envelope of a host-side error the catalogue defines (`host_codes` in `schemas/error-codes.json`):
+/// `{"ok":false,"error":<the code's message template with every {name} replaced by the details member of that name>,
+/// "code":<code>,"details":<details>}`. `details_json` is a JSON object (NULL or `null` mean none). An unknown code, a
+/// code the catalogue does not list under `host_codes`, details that are not an object, or a template member the details
+/// lack is the failure `invalid_argument`. The host opens the answer through its normal envelope path, so no SDK keeps
+/// a message table of its own. The failures that happen before the library loads (`library_not_found`,
+/// `library_load_failed`, `library_symbol_missing`) cannot call this and stay with each loader. Release the answer with
+/// ish_ffi_free.
+///
+/// # Safety
+/// `code` and `details_json` must each be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_host_error(
+    code: *const c_char,
+    details_json: *const c_char,
+) -> *mut c_char {
+    let answer = (|| -> Result<Value, String> {
+        if code.is_null() {
+            return Err(super::invalid_argument(
+                "ish_ffi_host_error requires a code",
+            ));
+        }
+        let code = CStr::from_ptr(code).to_string_lossy();
+        let details = if details_json.is_null() {
+            json!({})
+        } else {
+            let raw = CStr::from_ptr(details_json).to_string_lossy();
+            match serde_json::from_str::<Value>(&raw) {
+                Ok(Value::Null) => json!({}),
+                Ok(value @ Value::Object(_)) => value,
+                Ok(_) => {
+                    return Err(super::invalid_argument(
+                        "ish_ffi_host_error details must be a JSON object",
+                    ))
+                }
+                Err(error) => {
+                    return Err(super::invalid_argument(format!(
+                        "ish_ffi_host_error details are not valid JSON: {error}"
+                    )))
+                }
+            }
+        };
+        super::host_failure::checked_host_code_envelope(&code, details)
+    })();
+    match answer {
+        Ok(envelope) => answer_text(envelope),
+        Err(error) => ffi_error(error),
+    }
 }
 
 /// Pass operation and payload as UTF-8, NUL-terminated strings. The return
@@ -601,12 +600,17 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
-        let graph_json = request
-            .get("graph")
-            .cloned()
-            .ok_or("graph is required")?
-            .to_string();
+        let request: serde_json::Value =
+            super::extra_members::parse_entry_request("ish_ffi_workflow_graph_run", request_text)?;
+        // The graph is the handle of a graph being built (`workflow.graph.create`); Rust builds it.
+        // A `graph` beside it, or instead of it, is refused: a graph is run one way.
+        let graph_json = super::workflow_graph::graph_from_handle(
+            super::global_registry(),
+            &request,
+            "ish_ffi_workflow_graph_run",
+            "graph_handle",
+        )?
+        .to_string();
         let workflow_id = request
             .get("workflow_id")
             .and_then(serde_json::Value::as_str)
@@ -629,7 +633,8 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
         // "no callback registered" failure and raises it before any step runs. Omit the field when
         // the host answers every name (for example with a fallback handler).
         if let Some(registered) = request.get("registered_handlers") {
-            crate::workflows::Workflow::validate_spec_json(&graph_json)?;
+            crate::workflows::Workflow::validate_spec_json(&graph_json)
+                .map_err(super::invalid_argument)?;
             let graph: serde_json::Value =
                 serde_json::from_str(&graph_json).map_err(|error| error.to_string())?;
             super::workflow::refuse_unregistered_step_handlers(&graph, registered)?;
@@ -725,7 +730,10 @@ pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
+        let request: serde_json::Value = super::extra_members::parse_entry_request(
+            "ish_ffi_workflow_sequence_run",
+            request_text,
+        )?;
         let handle = request
             .get("handle")
             .and_then(serde_json::Value::as_str)
@@ -928,7 +936,10 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
+        let request: serde_json::Value = super::extra_members::parse_entry_request(
+            "ish_ffi_workflow_callback_step_run",
+            request_text,
+        )?;
         let get_str = |name: &str| {
             request
                 .get(name)
@@ -1017,6 +1028,12 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         .into_raw()
 }
 
+/// The idempotency key of a side effect: stable for one intent and step, so a retry of the same step carries the
+/// same key (`ish_ffi_transactional_side_effect_run` derives it when the request gives none).
+pub(crate) fn derived_idempotency_key(intent_id: &str, step_id: &str) -> String {
+    format!("{intent_id}:{step_id}")
+}
+
 /// Rust owns intent timestamps, idempotency, replay, status reconciliation,
 /// and final transitions. The callback receives tool_name and JSON input.
 /// Status lookup uses tool_name "__ish_status_lookup" with
@@ -1051,7 +1068,10 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         let request_text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| format!("request_json is invalid UTF-8: {error}"))?;
-        let request: serde_json::Value = super::parse_request_json(request_text)?;
+        let request: serde_json::Value = super::extra_members::parse_entry_request(
+            "ish_ffi_transactional_side_effect_run",
+            request_text,
+        )?;
         let get_str = |name: &str| {
             request
                 .get(name)
@@ -1062,9 +1082,9 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         let on_callback = on_callback.ok_or("side-effect callback is required")?;
         let release = release_result.ok_or("side-effect result-free callback is required")?;
         let tier = match get_str("capability_tier")? {
-            "StableIdempotency" | "stable_idempotency" => crate::CapabilityTier::StableIdempotency,
-            "StatusLookup" | "status_lookup" => crate::CapabilityTier::StatusLookup,
-            "Neither" | "neither" => crate::CapabilityTier::Neither,
+            "stable_idempotency" => crate::CapabilityTier::StableIdempotency,
+            "status_lookup" => crate::CapabilityTier::StatusLookup,
+            "neither" => crate::CapabilityTier::Neither,
             other => return Err(format!("unknown side-effect capability tier '{other}'")),
         };
         let arguments = request
@@ -1099,10 +1119,22 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         let status_lookup_registered = registered
             .as_ref()
             .is_none_or(|names| names.contains("__ish_status_lookup"));
+        // Rust derives the idempotency key from the intent and the step; a caller may still give one.
+        let intent_id = get_str("intent_id")?;
+        let step_id = get_str("step_id")?;
+        let idempotency_key = match request.get("idempotency_key") {
+            None | Some(serde_json::Value::Null) => derived_idempotency_key(intent_id, step_id),
+            Some(serde_json::Value::String(key)) if !key.is_empty() => key.clone(),
+            Some(_) => {
+                return Err(super::invalid_argument(
+                    "idempotency_key must be a non-empty string",
+                ))
+            }
+        };
         let intent = crate::SideEffectIntent::pending(
-            get_str("intent_id")?,
-            get_str("step_id")?,
-            get_str("idempotency_key")?,
+            intent_id,
+            step_id,
+            &idempotency_key,
             get_str("tool_name")?,
             arguments_json,
             tier,
@@ -1428,8 +1460,15 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry(
+                    "ish_ffi_persistence_open_connector",
+                    &mut options,
+                )?;
+                options
+            }
         };
         if options
             .get("workflow_adapter")
@@ -1739,7 +1778,11 @@ unsafe fn record_stream_outcome(payload_ptr: *const c_char, response: &Result<Va
 
 fn response_envelope(response: Result<Value, String>) -> *mut c_char {
     let envelope = match response {
-        Ok(data) => json!({"ok": true, "data": data}),
+        Ok(mut data) => {
+            // Both callers answer an agent run.
+            super::unset_members::omit("agent.run", &mut data);
+            json!({"ok": true, "data": data})
+        }
         Err(error) => error_envelope(error),
     };
     CString::new(envelope.to_string())
@@ -1770,9 +1813,10 @@ unsafe fn agent_run_response(
                 .to_str()
                 .map_err(|error| format!("Invalid UTF-8 payload: {error}"))?
         };
-        let args = super::parse_request_json(payload).inspect_err(|_| {
-            super::stream::abandon_unattached_in(payload);
-        })?;
+        let args =
+            super::extra_members::parse_entry_request("agent.run", payload).inspect_err(|_| {
+                super::stream::abandon_unattached_in(payload);
+            })?;
         let context = user_data as usize;
         // `stream_handle`: the run streams into a Rust pull stream (see `stream`), under a token
         // that closing the stream cancels.
@@ -3072,8 +3116,12 @@ unsafe fn open_fleet_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry("ish_ffi_async_jobs_open_fleet", &mut options)?;
+                options
+            }
         };
         if !options.is_object() {
             return Err("options_json must be a JSON object".into());
@@ -3186,8 +3234,12 @@ unsafe fn open_host_callback_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry("ish_ffi_host_callback_open", &mut options)?;
+                options
+            }
         };
         let field = |name: &str| {
             options
@@ -3351,8 +3403,12 @@ unsafe fn open_http_server_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            {
+                let mut options = serde_json::from_str::<serde_json::Value>(text)
+                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
+                super::extra_members::fold_entry("ish_ffi_http_server_open", &mut options)?;
+                options
+            }
         };
         let callbacks = callbacks()?;
         super::http_listener::open(&options, callbacks.clone()).inspect_err(|_| {
@@ -3418,12 +3474,14 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
                 super::host_ops::HOST_OPERATIONS.join(", ")
             ));
         }
-        let payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let mut payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
         if !payload.is_object() {
             return Err("payload must be an object".into());
         }
         let on_handler = on_handler.ok_or("host handler callback is required")?;
         let release = release_result.ok_or("host handler result-free callback is required")?;
+        super::extra_members::fold(operation, &mut payload)?;
+        super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
         if super::abi_fault_injected(operation) {
             return Err(format!(
@@ -3440,6 +3498,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
             super::host_ops::dispatch(operation, &payload, super::global_registry(), &host)
                 .ok_or_else(|| format!("operation '{operation}' does not take host handlers"))??;
         super::mutate_abi_value(operation, &mut data);
+        super::unset_members::omit(operation, &mut data);
         Ok(data)
     }));
     let envelope = match result {
@@ -3467,7 +3526,7 @@ fn completion_host(
         token: token.map(|token| token.token.clone()),
         timeout: (timeout_ms > 0).then(|| std::time::Duration::from_millis(timeout_ms)),
         closed: tokio_util::sync::CancellationToken::new(),
-        inflight: parking_lot::Mutex::default(),
+        inflight: super::completion::Inflight::default(),
     }
 }
 
@@ -3555,7 +3614,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             }));
             return Ok(serde_json::Value::Null);
         }
-        let payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
+        let mut payload = request.get("payload").cloned().unwrap_or_else(|| json!({}));
         if !payload.is_object() {
             return Err("payload must be an object".into());
         }
@@ -3566,6 +3625,8 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
                 .as_u64()
                 .ok_or("callback_timeout_ms must be a non-negative integer")?,
         };
+        super::extra_members::fold(operation, &mut payload)?;
+        super::required_members::require(operation, &payload)?;
         super::trace_abi_operation(operation, &payload.to_string());
         if super::abi_fault_injected(operation) {
             return Err(format!(
@@ -3587,6 +3648,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
         }
         let mut data = outcome?;
         super::mutate_abi_value(operation, &mut data);
+        super::unset_members::omit(operation, &mut data);
         Ok(data)
     }));
     if let (Ok(Ok(_)), Some(envelope)) = (&result, plain_envelope) {
@@ -3681,9 +3743,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_completion(
     token: *const IshCancellationToken,
     callback_timeout_ms: u32,
 ) -> *mut c_char {
-    if on_event.is_none() {
-        return ffi_error("on_event callback is required for streaming".into());
-    }
+    // `on_event` is optional: a stream (`stream_handle` in the payload) is pulled through `agent.stream.advance` / `event`.
     ffi_agent_completion(
         payload_json,
         on_event,
@@ -3713,10 +3773,23 @@ unsafe fn ffi_agent_completion_v2(
         | completion_mode::HANDLER_MODEL
         | completion_mode::HANDLER_TOOL_STAGES
         | completion_mode::HANDLER_DRAFT_MODEL
-        | completion_mode::HANDLER_EVENT;
+        | completion_mode::HANDLER_EVENT
+        | completion_mode::HANDLER_ASYNC_MODEL;
     if handlers & !known != 0 {
         return ffi_error(format!("unknown completion handler bits in {handlers:#x}"));
     }
+    if handlers & completion_mode::HANDLER_MODEL != 0
+        && handlers & completion_mode::HANDLER_ASYNC_MODEL != 0
+    {
+        return ffi_error(super::invalid_argument(
+            "model_handler and async_model_handler were both given: an agent takes one model handler",
+        ));
+    }
+    let handlers = if handlers & completion_mode::HANDLER_ASYNC_MODEL != 0 {
+        handlers & !completion_mode::HANDLER_ASYNC_MODEL | completion_mode::HANDLER_MODEL
+    } else {
+        handlers
+    };
     if !payload_ptr.is_null() {
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
         super::trace_abi_operation("agent.run", &CStr::from_ptr(payload_ptr).to_string_lossy());
@@ -3862,9 +3935,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_completion_v2(
     callback_timeout_ms: u32,
     handlers: u32,
 ) -> *mut c_char {
-    if on_event.is_none() {
-        return ffi_error("on_event callback is required for streaming".into());
-    }
+    // `on_event` is optional: a stream (`stream_handle` in the payload) is pulled through `agent.stream.advance` / `event`.
     ffi_agent_completion_v2(
         payload_json,
         on_event,
@@ -4591,6 +4662,135 @@ mod c_policy_callback_tests {
         serde_json::from_str(&text).unwrap()
     }
 
+    #[test]
+    fn the_side_effect_idempotency_key_is_derived_from_the_intent_and_step() {
+        assert_eq!(derived_idempotency_key("intent", "step"), "intent:step");
+        let state = SideEffectCallbackState {
+            executions: AtomicUsize::new(0),
+            status_result: parking_lot::Mutex::new(None),
+            status_error: std::sync::atomic::AtomicBool::new(false),
+        };
+        let handle = ffi_call_json("persistence.create", &json!({"mode": "memory"}));
+        let handle = handle["data"]["handle"].as_str().unwrap().to_owned();
+        let run = |extra: Value| {
+            let mut request = json!({"handle": handle, "intent_id": "derived", "step_id": "s",
+                "tool_name": "charge", "capability_tier": "stable_idempotency", "arguments": {}});
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let request = CString::new(request.to_string()).unwrap();
+            let response = unsafe {
+                ish_ffi_transactional_side_effect_run(
+                    request.as_ptr(),
+                    Some(side_effect_callback),
+                    Some(side_effect_callback_release),
+                    &state as *const SideEffectCallbackState as *mut c_void,
+                )
+            };
+            let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
+            unsafe { ish_ffi_free(response) };
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        assert_eq!(run(json!({}))["ok"], true);
+        // The second call replays: the derived key is the same one.
+        assert_eq!(
+            run(json!({"idempotency_key": null}))["data"],
+            json!({"executed": true})
+        );
+        assert_eq!(state.executions.load(Ordering::SeqCst), 1);
+        let wrong = run(json!({"idempotency_key": 7}));
+        assert_eq!(wrong["code"], "invalid_argument", "{wrong}");
+    }
+
+    #[test]
+    fn an_intent_can_run_many_steps_and_a_retried_step_is_a_replay() {
+        for tier in ["stable_idempotency", "neither"] {
+            let state = SideEffectCallbackState {
+                executions: AtomicUsize::new(0),
+                status_result: parking_lot::Mutex::new(None),
+                status_error: std::sync::atomic::AtomicBool::new(false),
+            };
+            let handle = ffi_call_json("persistence.create", &json!({"mode": "memory"}));
+            let handle = handle["data"]["handle"].as_str().unwrap().to_owned();
+            let run = |step: &str| {
+                let request = json!({"handle": handle, "intent_id": "one-intent", "step_id": step,
+                    "tool_name": "charge", "capability_tier": tier, "arguments": {}});
+                let request = CString::new(request.to_string()).unwrap();
+                let response = unsafe {
+                    ish_ffi_transactional_side_effect_run(
+                        request.as_ptr(),
+                        Some(side_effect_callback),
+                        Some(side_effect_callback_release),
+                        &state as *const SideEffectCallbackState as *mut c_void,
+                    )
+                };
+                let text = unsafe { CStr::from_ptr(response).to_string_lossy().into_owned() };
+                unsafe { ish_ffi_free(response) };
+                serde_json::from_str::<Value>(&text).unwrap()
+            };
+            assert_eq!(run("first")["ok"], true, "{tier}");
+            let second = run("second");
+            assert_eq!(second["ok"], true, "{tier}: {second}");
+            assert_eq!(state.executions.load(Ordering::SeqCst), 2, "{tier}");
+            // Retrying either step replays its stored result instead of failing or running again.
+            for step in ["first", "second"] {
+                let again = run(step);
+                assert_eq!(again["ok"], true, "{tier} {step}: {again}");
+            }
+            assert_eq!(state.executions.load(Ordering::SeqCst), 2, "{tier}");
+            let by_key = ffi_call_json(
+                "persistence.intent.get_by_key",
+                &json!({"handle": handle, "idempotency_key": "one-intent:second"}),
+            );
+            assert_eq!(by_key["data"]["intent"]["step_id"], "second", "{by_key}");
+        }
+    }
+
+    #[test]
+    fn a_connector_store_keeps_each_step_of_an_intent_in_its_own_record() {
+        let logger = SqliteWalLogger::from_connector(
+            Arc::new(crate::persistence::InMemoryStorageConnector::new()),
+            crate::persistence::WalMode::Memory,
+            16,
+            crate::persistence::OverflowPolicy::Reject,
+        );
+        for tier in [
+            crate::CapabilityTier::StableIdempotency,
+            crate::CapabilityTier::Neither,
+        ] {
+            let intent = |step: &str| {
+                crate::SideEffectIntent::pending(
+                    format!("conn-{tier:?}"),
+                    step,
+                    format!("conn-{tier:?}:{step}"),
+                    "charge",
+                    "{}",
+                    tier,
+                )
+            };
+            let id_of = |preparation| match preparation {
+                crate::SideEffectPreparation::Execute { intent_id } => intent_id,
+                other => panic!("expected Execute, got {other:?}"),
+            };
+            let first = id_of(
+                logger
+                    .prepare_transactional_side_effect(&intent("a"))
+                    .unwrap(),
+            );
+            let second = id_of(
+                logger
+                    .prepare_transactional_side_effect(&intent("b"))
+                    .unwrap(),
+            );
+            assert_ne!(first, second);
+            assert!(logger
+                .get_intent_by_idempotency_key(&format!("conn-{tier:?}:b"))
+                .unwrap()
+                .is_some());
+        }
+    }
+
     fn seed_committed_intent(handle: &str, id: &str, key: &str) {
         let logger = global_registry().persistence.get(handle).unwrap();
         let intent = crate::SideEffectIntent::pending(
@@ -4609,7 +4809,7 @@ mod c_policy_callback_tests {
 
     #[test]
     fn c_transactional_side_effect_runner_owns_replay_lookup_and_reconciliation() {
-        let opened = ffi_call_json("persistence.create", &json!({"mode":"Memory"}));
+        let opened = ffi_call_json("persistence.create", &json!({"mode":"memory"}));
         let handle = opened["data"]["handle"].as_str().unwrap();
         let state = SideEffectCallbackState {
             executions: AtomicUsize::new(0),
@@ -4621,7 +4821,7 @@ mod c_policy_callback_tests {
             handle,
             "ffi-stable",
             "ffi-stable-key",
-            "StableIdempotency",
+            "stable_idempotency",
             &state,
         );
         assert_eq!(first["ok"], true, "{first}");
@@ -4629,7 +4829,7 @@ mod c_policy_callback_tests {
             handle,
             "ffi-stable",
             "ffi-stable-key",
-            "StableIdempotency",
+            "stable_idempotency",
             &state,
         );
         assert_eq!(replay["data"], json!({"executed":true}));
@@ -4637,12 +4837,18 @@ mod c_policy_callback_tests {
 
         seed_committed_intent(handle, "ffi-found", "ffi-found-key");
         *state.status_result.lock() = Some(r#"{"settled":true}"#.into());
-        let found = run_side_effect(handle, "ffi-found", "ffi-found-key", "StatusLookup", &state);
+        let found = run_side_effect(
+            handle,
+            "ffi-found",
+            "ffi-found-key",
+            "status_lookup",
+            &state,
+        );
         assert_eq!(found["data"], json!({"settled":true}));
 
         seed_committed_intent(handle, "ffi-miss", "ffi-miss-key");
         *state.status_result.lock() = None;
-        let miss = run_side_effect(handle, "ffi-miss", "ffi-miss-key", "StatusLookup", &state);
+        let miss = run_side_effect(handle, "ffi-miss", "ffi-miss-key", "status_lookup", &state);
         assert_eq!(miss["ok"], true, "{miss}");
         assert_eq!(state.executions.load(Ordering::SeqCst), 2);
 
@@ -4652,7 +4858,7 @@ mod c_policy_callback_tests {
             handle,
             "ffi-manual",
             "ffi-manual-key",
-            "StatusLookup",
+            "status_lookup",
             &state,
         );
         assert_eq!(manual["ok"], false, "{manual}");
@@ -4716,7 +4922,7 @@ mod c_policy_callback_tests {
             json!({
                 "handle":handle,
                 "workflow_id":"graph-test",
-                "graph":{"entry":"first","max_steps":5,"nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}},
+                "graph_handle":crate::ffi::workflow_graph::test_graph_handle(&json!({"entry":"first","max_steps":5,"nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}})),
                 "initial_state":{}
             })
             .to_string(),
@@ -4757,7 +4963,7 @@ mod c_policy_callback_tests {
             json!({
                 "handle":handle,
                 "workflow_id":"graph-cancel",
-                "graph":{"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}},
+                "graph_handle":crate::ffi::workflow_graph::test_graph_handle(&json!({"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}})),
                 "initial_state":{}
             })
             .to_string(),
@@ -4803,9 +5009,11 @@ mod c_policy_callback_tests {
                 crate::persistence::OverflowPolicy::Reject,
             ),
         );
-        let graph = json!({"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}});
+        let graph = crate::ffi::workflow_graph::test_graph_handle(
+            &json!({"entry":"first","nodes":[{"id":"first","handler":"echo"}],"edges":{"first":["END"]}}),
+        );
         let run = |registered: Option<Value>| {
-            let mut request = json!({"handle":handle,"workflow_id":"registered-handlers","graph":graph,"initial_state":{}});
+            let mut request = json!({"handle":handle,"workflow_id":"registered-handlers","graph_handle":graph,"initial_state":{}});
             if let Some(registered) = registered {
                 request["registered_handlers"] = registered;
             }
@@ -4837,7 +5045,7 @@ mod c_policy_callback_tests {
         assert_eq!(malformed["ok"], false);
         // An invalid graph is reported as a graph error, not as a missing handler.
         let request = CString::new(
-            json!({"handle":handle,"workflow_id":"registered-handlers","graph":{"entry":"nope","nodes":[]},"initial_state":{},"registered_handlers":[]}).to_string(),
+            json!({"handle":handle,"workflow_id":"registered-handlers","graph_handle":crate::ffi::workflow_graph::test_graph_handle(&json!({"entry":"nope","nodes":[]})),"initial_state":{},"registered_handlers":[]}).to_string(),
         )
         .unwrap();
         let response = unsafe {
@@ -4969,9 +5177,21 @@ mod c_policy_callback_tests {
             "reducers":{"sum":"sum"},
             "max_steps":24
         });
-        let request = json!({"handle":"h","workflow_id":"w","graph":graph,"initial_state":{},"registered_handlers":["noop","item"]});
+        let request = json!({"handle":"h","workflow_id":"w","graph_handle":"workflow_graph_1","initial_state":{},"registered_handlers":["noop","item"]});
         let errors = validate_catalog_json(&request, graph_request);
         assert!(errors.is_empty(), "{errors:?}");
+        // A graph is run by handle: a `graph` member and a missing handle are both refused.
+        assert!(!validate_catalog_json(
+            &json!({"handle":"h","workflow_id":"w","graph":graph,"initial_state":{}}),
+            graph_request
+        )
+        .is_empty());
+        // The graph the handle builds is the schema workflow.graph.build returns.
+        let catalog: Value =
+            serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+        let graph_schema = &catalog["operations"]["workflow.graph.build"]["response_schema"];
+        let definition = json!({"$ref": "#/$defs/WorkflowGraph", "$defs": graph_schema["$defs"]});
+        assert!(validate_catalog_json(&graph, &definition).is_empty());
         // Closed conditions: unknown operators, mixed variants and stray members are rejected.
         for bad in [
             json!({"op":"like","path":"x","value":1}),
@@ -4979,19 +5199,13 @@ mod c_policy_callback_tests {
             json!({"all":[],"any":[]}),
             json!({"op":"eq"}),
         ] {
-            let mut graph = request.clone();
-            graph["graph"]["conditional_edges"]["map"]["branches"][0]["when"] = bad.clone();
+            let mut changed = graph.clone();
+            changed["conditional_edges"]["map"]["branches"][0]["when"] = bad.clone();
             assert!(
-                !validate_catalog_json(&graph, graph_request).is_empty(),
+                !validate_catalog_json(&changed, &definition).is_empty(),
                 "accepted {bad}"
             );
         }
-        // The graph accepted by workflow.graph.validate is the same schema.
-        let catalog: Value =
-            serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
-        let validate_defs =
-            &catalog["operations"]["workflow.graph.validate"]["request_schema"]["$defs"];
-        assert_eq!(validate_defs, &graph_request["$defs"]);
     }
 
     #[test]
@@ -5349,7 +5563,7 @@ mod c_policy_callback_tests {
             close_thread: parking_lot::Mutex::new(None),
             close_in_tokio: AtomicBool::new(false),
         };
-        let options = CString::new(r#"{"mode":"Memory","capacity":16}"#).unwrap();
+        let options = CString::new(r#"{"mode":"memory","capacity":16}"#).unwrap();
         let opened = unsafe {
             ish_ffi_persistence_open_connector(
                 options.as_ptr(),
@@ -5581,8 +5795,8 @@ mod c_policy_callback_tests {
                 model["extra_body"] = Value::Null;
             }
             let args = json!({
-                "model": model,
-                "system_prompt": "stable system",
+                "model_config": model,
+                "instructions": "stable system",
                 "user_prompt": "hello"
             });
             let result = run_agent(
@@ -5836,8 +6050,8 @@ mod c_policy_callback_tests {
         let session_id = format!("ffi-session-{}", Uuid::new_v4());
         let run = |prompt: &str, trace: &str| {
             let payload = json!({
-                "agent_name": "ffi-session-test",
-                "model": {
+                "name": "ffi-session-test",
+                "model_config": {
                     "provider": "openai_chat",
                     "name": "fixture-model",
                     "base_url": format!("http://{address}/v1"),
@@ -5999,10 +6213,10 @@ mod c_policy_callback_tests {
             stream_events: ParkingMutex::new(Vec::new()),
         };
         let payload = json!({
-            "agent_name": "c_binding_agent",
-            "system_prompt": "Use the tool.",
+            "name": "c_binding_agent",
+            "instructions": "Use the tool.",
             "user_prompt": "Hash restricted data.",
-            "model": {
+            "model_config": {
                 "provider": "openai_chat",
                 "name": "fixture",
                 "base_url": format!("http://{address}/v1"),
@@ -6165,8 +6379,8 @@ mod c_host_handler_tests {
     }
 
     #[test]
-    fn abi_minor_version_is_116() {
-        assert_eq!(ish_ffi_abi_version(), 0x0004_0000);
+    fn abi_version_is_5_0() {
+        assert_eq!(ish_ffi_abi_version(), 0x0005_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
@@ -6181,21 +6395,23 @@ mod c_host_handler_tests {
             value
         };
         assert_eq!(
-            answer(4, 0),
-            json!({"ok": true, "data": {"major": 4, "minor": 0}})
+            answer(5, 0),
+            json!({"ok": true, "data": {"major": 5, "minor": 0}})
         );
         let wrong_major = answer(99, 0);
         assert_eq!(wrong_major["ok"], false);
         assert_eq!(wrong_major["code"], "library_abi_mismatch");
         assert_eq!(
             wrong_major["error"],
-            "unsupported ISH ABI version 0x00040000; this SDK needs major 99, minor >= 0"
+            "unsupported ISH ABI version 0x00050000; this SDK needs major 99, minor >= 0"
         );
         assert_eq!(
             wrong_major["details"],
-            json!({"found": "0x00040000", "major": 99, "minor": 0})
+            json!({"found": "0x00050000", "major": 99, "minor": 0})
         );
-        assert_eq!(answer(4, 1)["code"], "library_abi_mismatch");
+        assert_eq!(answer(5, 1)["code"], "library_abi_mismatch");
+        // The ABI that removed the client is not the one before it.
+        assert_eq!(answer(4, 0)["code"], "library_abi_mismatch");
     }
 
     #[test]
@@ -6362,7 +6578,7 @@ mod c_host_handler_tests {
 
     #[test]
     fn non_finite_snapshot_payload_and_side_effect_results_are_invalid_arguments() {
-        let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+        let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -6373,7 +6589,7 @@ mod c_host_handler_tests {
         assert_eq!(saved["ok"], false, "{saved}");
         assert_eq!(saved["code"], "invalid_argument", "{saved}");
         let state = HostState::new();
-        let mut request = side_effect_request(&handle, "nan", "Neither", None);
+        let mut request = side_effect_request(&handle, "nan", "neither", None);
         request["tool_name"] = json!("nan");
         let outcome = run_side_effect(&request, &state);
         assert_eq!(outcome["ok"], false, "{outcome}");
@@ -6382,7 +6598,7 @@ mod c_host_handler_tests {
 
     #[test]
     fn json_text_fields_are_stored_and_returned_verbatim() {
-        let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+        let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -6415,7 +6631,7 @@ mod c_host_handler_tests {
         );
         let wrong = invoke(
             "persistence.span.log",
-            json!({"handle": handle, "span_id": "p", "trace_id": "t", "output_text": {"a": 1}}),
+            json!({"handle": handle, "span_id": "p", "trace_id": "t", "name": "n", "output_text": {"a": 1}}),
         );
         assert_eq!(wrong["code"], "invalid_type");
         let both = invoke(
@@ -6428,12 +6644,12 @@ mod c_host_handler_tests {
     #[test]
     fn side_effect_registered_handlers_are_enforced_by_rust() {
         let state = HostState::new();
-        let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+        let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
             .as_str()
             .unwrap()
             .to_owned();
         let missing = run_side_effect(
-            &side_effect_request(&handle, "a", "StableIdempotency", Some(json!(["other"]))),
+            &side_effect_request(&handle, "a", "stable_idempotency", Some(json!(["other"]))),
             &state,
         );
         assert_eq!(missing["ok"], false);
@@ -6441,13 +6657,13 @@ mod c_host_handler_tests {
         assert!(state.names().is_empty());
 
         let bad = run_side_effect(
-            &side_effect_request(&handle, "b", "StableIdempotency", Some(json!("charge"))),
+            &side_effect_request(&handle, "b", "stable_idempotency", Some(json!("charge"))),
             &state,
         );
         assert!(bad["error"].as_str().unwrap().contains("array of strings"));
 
         let listed = run_side_effect(
-            &side_effect_request(&handle, "c", "StableIdempotency", Some(json!(["charge"]))),
+            &side_effect_request(&handle, "c", "stable_idempotency", Some(json!(["charge"]))),
             &state,
         );
         assert_eq!(listed["data"], json!({"executed": true}), "{listed}");
@@ -6469,7 +6685,7 @@ mod c_host_handler_tests {
             .unwrap();
         let before = state.names().len();
         let no_lookup = run_side_effect(
-            &side_effect_request(&handle, "d", "StatusLookup", Some(json!(["charge"]))),
+            &side_effect_request(&handle, "d", "status_lookup", Some(json!(["charge"]))),
             &state,
         );
         assert_eq!(no_lookup["ok"], false, "{no_lookup}");
@@ -6766,6 +6982,463 @@ mod c_fleet_and_server_tests {
         invoke("handle.close", json!({"handle": handle}));
         assert_eq!(host.closed.load(Ordering::SeqCst), 1);
     }
+
+    unsafe extern "C" fn no_storage(
+        _request: *const c_char,
+        _response: *mut *const c_char,
+        _user_data: *mut c_void,
+    ) -> i32 {
+        1
+    }
+
+    unsafe extern "C" fn no_storage_free(_response: *const c_char, _user_data: *mut c_void) {}
+
+    unsafe extern "C" fn no_close(_user_data: *mut c_void) {}
+
+    /// The exported functions of the C header that take a request (`payload_json`, `request_json`, `options_json`) are
+    /// found in `ish.h`, not listed by hand: each must reach, through the functions its body calls, a function that
+    /// folds `extra` (a call into `extra_members`). A new `ish_ffi_*` variant that parses its own request without the
+    /// fold fails here.
+    #[test]
+    fn every_exported_request_function_reaches_the_fold() {
+        let header = include_str!("../../../../sdks/c/include/ish.h");
+        let mut plain = String::new();
+        let mut rest = header;
+        while let Some(start) = rest.find("/*") {
+            plain.push_str(&rest[..start]);
+            rest = &rest[start..];
+            let end = rest.find("*/").map_or(rest.len(), |end| end + 2);
+            rest = &rest[end..];
+        }
+        plain.push_str(rest);
+        let mut required = Vec::new();
+        for declaration in plain.split(';') {
+            let Some(open) = declaration.find("ish_ffi_") else {
+                continue;
+            };
+            let name: String = declaration[open..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let arguments = declaration[open + name.len()..].to_string();
+            if arguments.trim_start().starts_with('(')
+                && ["payload_json", "request_json", "options_json"]
+                    .iter()
+                    .any(|member| arguments.contains(member))
+            {
+                required.push(name);
+            }
+        }
+        assert!(required.len() > 40, "{required:?}");
+        // Bodies of every top-level function and constant of the entry sources.
+        let sources = [
+            include_str!("c_api.rs"),
+            include_str!("pump.rs"),
+            include_str!("../../src/ffi.rs"),
+        ];
+        let mut bodies: std::collections::BTreeMap<String, &str> = Default::default();
+        for source in sources {
+            for marker in ["fn ", "const ", "static "] {
+                let mut from = 0;
+                while let Some(found) = source[from..].find(marker) {
+                    let begin = from + found;
+                    from = begin + marker.len();
+                    // Top-level items only: nothing but modifiers (`pub`, `unsafe`, `extern "C"`) before the keyword
+                    // on a line that starts in column 0 (methods and nested items are indented).
+                    let line = source[..begin].rsplit('\n').next().unwrap_or("");
+                    if line.starts_with(char::is_whitespace)
+                        || line.contains(['(', '=', '{', ';'])
+                        || line.ends_with(char::is_alphanumeric)
+                    {
+                        continue;
+                    }
+                    let name: String = source[from..]
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    let end = source[begin..]
+                        .find("\n}\n")
+                        .or_else(|| source[begin..].find(";\n"))
+                        .map_or(source.len(), |end| begin + end);
+                    bodies.entry(name).or_insert(&source[begin..end]);
+                }
+            }
+        }
+        let folds = |body: &str| body.contains("extra_members::");
+        for entry in required {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut queue = vec![entry.clone()];
+            let mut found = false;
+            while let Some(name) = queue.pop() {
+                if !seen.insert(name.clone()) {
+                    continue;
+                }
+                let Some(body) = bodies.get(&name) else {
+                    continue;
+                };
+                if folds(body) {
+                    found = true;
+                    break;
+                }
+                // The spawn entry dispatches by name through the table of its entries.
+                if body.contains("SPAWN_ENTRIES") {
+                    queue.extend(super::SPAWN_ENTRIES.iter().map(|name| name.to_string()));
+                }
+                // The functions it calls: an identifier directly followed by `(`.
+                for (at, _) in body.match_indices('(') {
+                    let word: String = body[..at]
+                        .chars()
+                        .rev()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    if bodies.contains_key(&word) && !seen.contains(&word) {
+                        queue.push(word);
+                    }
+                }
+            }
+            assert!(
+                found,
+                "{entry} takes a request and never reaches the extra fold"
+            );
+        }
+    }
+
+    /// Every request entry of host-callbacks.json (and `ish_invoke_json`) folds `extra` through `fold_entry`. The
+    /// table names each entry's way in; the check against the spec makes an entry without a row fail the test, and a
+    /// row whose entry never reaches the fold fail too.
+    #[test]
+    fn every_request_entry_point_folds_extra_members() {
+        let spec: Value =
+            serde_json::from_str(include_str!("../../schemas/host-callbacks.json")).unwrap();
+        let entries: std::collections::BTreeSet<String> = spec["entry_points"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        let operation = super::super::host_ops::HOST_OPERATIONS[0];
+        let wrapper =
+            CString::new(json!({"operation": operation, "payload": {}}).to_string()).unwrap();
+        let empty = CString::new("{}").unwrap();
+        let none = std::ptr::null_mut::<c_void>();
+        type Way<'a> = Box<dyn Fn() -> *mut c_char + 'a>;
+        let table: Vec<(&str, &str, Way)> = vec![
+            (
+                "ish_ffi_workflow_graph_run",
+                "ish_ffi_workflow_graph_run",
+                Box::new(|| unsafe {
+                    ish_ffi_workflow_graph_run(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_workflow_callback_step_run",
+                "ish_ffi_workflow_callback_step_run",
+                Box::new(|| unsafe {
+                    ish_ffi_workflow_callback_step_run(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                        std::ptr::null(),
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_transactional_side_effect_run",
+                "ish_ffi_transactional_side_effect_run",
+                Box::new(|| unsafe {
+                    ish_ffi_transactional_side_effect_run(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_persistence_open_connector",
+                "ish_ffi_persistence_open_connector",
+                Box::new(|| unsafe {
+                    ish_ffi_persistence_open_connector(
+                        empty.as_ptr(),
+                        Some(no_storage),
+                        Some(no_storage_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_async_jobs_open_fleet",
+                "ish_ffi_async_jobs_open_fleet",
+                Box::new(|| unsafe {
+                    ish_ffi_async_jobs_open_fleet(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_http_server_open",
+                "ish_ffi_http_server_open",
+                Box::new(|| unsafe {
+                    ish_ffi_http_server_open(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_host_callback_open",
+                "ish_ffi_host_callback_open",
+                Box::new(|| unsafe {
+                    ish_ffi_host_callback_open(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            // The wrapper entry folds the payload as the operation it names.
+            (
+                "ish_ffi_call_with_handlers",
+                operation,
+                Box::new(|| unsafe {
+                    ish_ffi_call_with_handlers(
+                        wrapper.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        none,
+                        std::ptr::null(),
+                    )
+                }),
+            ),
+        ];
+        let covered: std::collections::BTreeSet<String> =
+            table.iter().map(|(entry, ..)| entry.to_string()).collect();
+        assert_eq!(
+            covered, entries,
+            "every entry point of host-callbacks.json needs a row"
+        );
+        for (entry, folded_as, way) in &table {
+            super::super::extra_members::FOLDED.with(|log| log.borrow_mut().clear());
+            let raw = way();
+            let text = unsafe { CStr::from_ptr(raw).to_str().unwrap().to_owned() };
+            unsafe { ish_ffi_free(raw) };
+            // An opener that opened something: close it again.
+            let answer: Value = serde_json::from_str(&text).unwrap();
+            if let Some(handle) = answer["data"]["handle"].as_str() {
+                let closed =
+                    ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
+                assert!(closed.contains("\"ok\":true"), "{entry}: {closed}");
+            }
+            let log = super::super::extra_members::FOLDED.with(|log| log.borrow().clone());
+            assert!(
+                log.iter().any(|name| name == folded_as),
+                "{entry} did not fold extra: {log:?}"
+            );
+        }
+        // The agent entries fold as `agent.run`; ish_invoke_json folds as the operation it runs.
+        super::super::extra_members::FOLDED.with(|log| log.borrow_mut().clear());
+        let raw = unsafe {
+            ish_ffi_agent_run_with_tools(empty.as_ptr(), Some(no_tool), Some(no_tool_free), none)
+        };
+        unsafe { ish_ffi_free(raw) };
+        let _ = ish_invoke_json("scratchpad.create", "{}");
+        let log = super::super::extra_members::FOLDED.with(|log| log.borrow().clone());
+        assert!(log.iter().any(|name| name == "agent.run"), "{log:?}");
+        assert!(
+            log.iter().any(|name| name == "scratchpad.create"),
+            "{log:?}"
+        );
+    }
+
+    fn host_error(code: &str, details: Option<&str>) -> Value {
+        let code = CString::new(code).unwrap();
+        let details = details.map(|text| CString::new(text).unwrap());
+        let raw = unsafe {
+            ish_ffi_host_error(
+                code.as_ptr(),
+                details
+                    .as_ref()
+                    .map_or(std::ptr::null(), |text| text.as_ptr()),
+            )
+        };
+        let text = unsafe { CStr::from_ptr(raw).to_str().unwrap().to_owned() };
+        unsafe { ish_ffi_free(raw) };
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// Every `host_codes` entry of the catalogue renders: its template filled from the details, the code and the
+    /// details as given; no `{name}` is left over.
+    #[test]
+    fn host_error_renders_every_catalogue_code() {
+        let catalogue: Value =
+            serde_json::from_str(include_str!("../../schemas/error-codes.json")).unwrap();
+        let codes = catalogue["host_codes"].as_object().unwrap();
+        assert!(codes.len() >= 12);
+        for (code, entry) in codes {
+            let mut details = serde_json::Map::new();
+            for name in entry["required"].as_array().into_iter().flatten() {
+                let name = name.as_str().unwrap();
+                let kind = entry["details"][name]["type"].as_str().unwrap_or("string");
+                details.insert(
+                    name.to_string(),
+                    if kind == "integer" {
+                        json!(7)
+                    } else {
+                        json!(format!("v-{name}"))
+                    },
+                );
+            }
+            let out = host_error(code, Some(&Value::Object(details.clone()).to_string()));
+            assert_eq!(out["ok"], false, "{code}: {out}");
+            assert_eq!(out["code"], json!(code), "{code}: {out}");
+            assert_eq!(
+                out["details"],
+                Value::Object(details.clone()),
+                "{code}: {out}"
+            );
+            let message = out["error"].as_str().unwrap();
+            assert!(
+                !message.contains('{') && !message.is_empty(),
+                "{code}: {out}"
+            );
+            let mut expected = entry["message"].as_str().unwrap().to_string();
+            for (name, value) in &details {
+                let text = value
+                    .as_str()
+                    .map_or_else(|| value.to_string(), str::to_owned);
+                expected = expected.replace(&format!("{{{name}}}"), &text);
+            }
+            assert_eq!(message, expected, "{code}");
+            // No details at all is the empty object, and refused only when the code requires members.
+            let bare = host_error(code, None);
+            if entry["required"]
+                .as_array()
+                .is_none_or(|required| required.is_empty())
+            {
+                assert_eq!(bare["code"], json!(code), "{code}: {bare}");
+                assert_eq!(bare["details"], json!({}), "{code}: {bare}");
+            } else {
+                assert_eq!(bare["code"], "invalid_argument", "{code}: {bare}");
+            }
+        }
+    }
+
+    #[test]
+    fn host_error_refuses_what_it_cannot_render() {
+        let unknown = host_error("no_such_code", Some("{}"));
+        assert_eq!(unknown["code"], "invalid_argument", "{unknown}");
+        assert!(
+            unknown["error"].as_str().unwrap().contains("no_such_code"),
+            "{unknown}"
+        );
+        // A Rust-side code is not a host code.
+        assert_eq!(
+            host_error("invalid_argument", None)["code"],
+            "invalid_argument"
+        );
+        assert!(host_error("invalid_argument", None)["error"]
+            .as_str()
+            .unwrap()
+            .contains("does not know"));
+        for bad in ["[1]", "3", "\"x\"", "{not json"] {
+            let out = host_error("native_null", Some(bad));
+            assert_eq!(out["code"], "invalid_argument", "{bad}: {out}");
+        }
+        assert_eq!(
+            host_error("native_null", Some("null"))["code"],
+            "native_null"
+        );
+        // A missing required member is refused, naming it.
+        let missing = host_error("spawn_failed", Some("{}"));
+        assert_eq!(missing["code"], "invalid_argument");
+        assert!(
+            missing["error"].as_str().unwrap().contains("status"),
+            "{missing}"
+        );
+        let none = unsafe { ish_ffi_host_error(std::ptr::null(), std::ptr::null()) };
+        let text = unsafe { CStr::from_ptr(none).to_str().unwrap().to_owned() };
+        unsafe { ish_ffi_free(none) };
+        assert!(text.contains("invalid_argument"), "{text}");
+    }
+
+    unsafe extern "C" fn no_tool(
+        _tool: *const c_char,
+        _arguments: *const c_char,
+        _result: *mut *const c_char,
+        _user_data: *mut c_void,
+    ) -> i32 {
+        1
+    }
+
+    unsafe extern "C" fn no_tool_free(_result: *const c_char, _user_data: *mut c_void) {}
+
+    unsafe extern "C" fn no_events(_event: *const c_char, _user_data: *mut c_void) {}
+
+    /// `extra` is folded at the one point every request entry passes through, so each agent entry refuses a key of
+    /// `extra` that is already a member of the request, by name, before it does anything else.
+    #[test]
+    fn every_agent_entry_folds_extra_members() {
+        let colliding = CString::new(r#"{"name":"a","extra":{"name":"b"}}"#).unwrap();
+        let answer = |raw: *mut c_char| -> Value {
+            let text = unsafe { CStr::from_ptr(raw).to_str().unwrap().to_owned() };
+            unsafe { ish_ffi_free(raw) };
+            serde_json::from_str(&text).unwrap()
+        };
+        let runs = [
+            ("ish_ffi_agent_run_with_tools", unsafe {
+                ish_ffi_agent_run_with_tools(
+                    colliding.as_ptr(),
+                    Some(no_tool),
+                    Some(no_tool_free),
+                    std::ptr::null_mut(),
+                )
+            }),
+            ("ish_ffi_agent_stream", unsafe {
+                ish_ffi_agent_stream(colliding.as_ptr(), Some(no_events), std::ptr::null_mut())
+            }),
+        ];
+        for (entry, raw) in runs {
+            let out = answer(raw);
+            assert_eq!(out["code"], "invalid_argument", "{entry}: {out}");
+            assert!(
+                out["error"].as_str().unwrap().contains("'name'"),
+                "{entry}: {out}"
+            );
+        }
+        // A non-colliding extra key is merged and the run goes on to its own checks (no model here).
+        let fine = CString::new(r#"{"name":"a","extra":{"vendor":1}}"#).unwrap();
+        let out = answer(unsafe {
+            ish_ffi_agent_run_with_tools(
+                fine.as_ptr(),
+                Some(no_tool),
+                Some(no_tool_free),
+                std::ptr::null_mut(),
+            )
+        });
+        assert!(!out.to_string().contains("collides"), "{out}");
+    }
 }
 
 /// The failed host callback an agent run's error envelope names is the one whose failure ended the
@@ -6847,10 +7520,10 @@ mod c_callback_cause_tests {
 
     fn payload(extra: Value) -> CString {
         let mut payload = json!({
-            "agent_name": "agent",
-            "system_prompt": "s",
+            "name": "agent",
+            "instructions": "s",
             "user_prompt": "p",
-            "model": {"provider": "openai_chat", "name": "m"},
+            "model_config": {"provider": "openai_chat", "name": "m"},
             "max_turns": 3,
             "tools": [{"name": "lookup", "description": "d",
                        "parameters": {"type": "object", "properties": {"value": {"type": "string"}}}}],

@@ -264,7 +264,7 @@ mod tests {
         );
         // A class with no members answers an empty object; a class's requirement is what all its codes require.
         assert_eq!(
-            typed_details("client_closed", &json!({"x": 1})),
+            typed_details("runner_closed", &json!({"x": 1})),
             Some(json!({}))
         );
         assert_eq!(
@@ -276,8 +276,8 @@ mod tests {
         );
         // Unknown codes and non-object details are absent, never an error.
         assert_eq!(typed_details("no_such_code", &json!({})), None);
-        assert_eq!(typed_details("client_closed", &json!([1])), None);
-        assert_eq!(typed_details("client_closed", &Value::Null), None);
+        assert_eq!(typed_details("runner_closed", &json!([1])), None);
+        assert_eq!(typed_details("runner_closed", &Value::Null), None);
     }
 
     #[test]

@@ -48,11 +48,19 @@ def test_unsupported_schema_keyword_and_dangling_ref_fail():
     assert any("Missing" in e for e in mutated(dangling))
 
 
-def test_graph_definitions_must_match_workflow_graph_validate():
-    def drift(s):
-        s["entry_points"]["ish_ffi_workflow_graph_run"]["request_schema"]["$defs"]["GraphNode"]["properties"]["extra"] = {"type": "string"}
+def test_a_graph_runs_and_validates_by_handle_never_by_a_graph_member():
+    def inline_graph(s):
+        s["entry_points"]["ish_ffi_workflow_graph_run"]["request_schema"]["properties"]["graph"] = {"type": "object"}
 
-    assert any("must equal the $defs of workflow.graph.validate" in e for e in mutated(drift))
+    def no_handle(s):
+        del s["entry_points"]["ish_ffi_workflow_graph_run"]["request_schema"]["properties"]["graph_handle"]
+
+    assert any("runs a graph by handle" in e for e in mutated(inline_graph))
+    assert any("runs a graph by handle" in e for e in mutated(no_handle))
+
+    catalog = copy.deepcopy(CATALOG)
+    catalog["operations"]["workflow.graph.validate"]["request_schema"]["properties"]["graph"] = {"type": "object"}
+    assert any("validates a graph by handle" in e for e in errors(catalog=catalog))
 
 
 def test_storage_dispatch_must_cover_every_request_op():

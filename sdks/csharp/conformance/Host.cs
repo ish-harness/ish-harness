@@ -4,11 +4,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
 /// <summary>JSON helpers standing in for serde_json (`json!`, indexing, `as_str` ...).</summary>
-public static class Js
+internal static class Js
 {
     public static JsonNode? Parse(string text) => JsonNode.Parse(text, null, new JsonDocumentOptions { MaxDepth = 1000 });
 
@@ -121,7 +123,7 @@ public static class Js
 }
 
 /// <summary>An SDK error as the probes read it: Rust's message, code and details, and the host error that caused it.</summary>
-public sealed class InvokeError : Exception
+internal sealed class InvokeError : Exception
 {
     public InvokeError(string message, string? code = null, JsonNode? details = null, string? cause = null) : base(message)
     {
@@ -145,7 +147,7 @@ public sealed class InvokeError : Exception
     }
 }
 
-public static class Host
+internal static class Host
 {
     public static readonly JsonSerializerOptions Options = new()
     {
@@ -155,66 +157,43 @@ public static class Host
         MaxDepth = 1000,
     };
 
-    private static IshClient? _client;
-
-    /// <summary>The one client of the runner.</summary>
-    public static IshClient SharedClient() => _client ??= IshClient.Open(new ClientOptions());
-
     /// <summary>The SDK's typed request of a JSON value; a value the typed request cannot hold is the SDK's own decode_failed.</summary>
     public static T Typed<T>(JsonNode? value) => Codec.Decode<T>(Js.El(value));
 
     /// <summary>The JSON of a typed value (serde_json::to_value).</summary>
     public static JsonNode? ToJson(object? value) => Js.FromEl(Codec.ToElement(value));
 
-    private static readonly List<object> Attached = new();
-
-    /// <summary>A facade wrapped around a handle the case owns: kept alive for the run, so its finalizer never releases that handle.</summary>
-    private static T Held<T>(T facade) where T : notnull
-    {
-        lock (Attached) Attached.Add(facade);
-        return facade;
-    }
-
-    /// <summary>The handle an entry-only operation's payload names.</summary>
-    private static string HandleOf(JsonNode? payload) => Js.Str(Js.At(payload, "handle")) ?? "";
-
-    /// <summary>The payload of an entry-only operation without its `handle`: the facade that serves it pins the handle itself.</summary>
-    private static JsonNode? WithoutHandle(JsonNode? payload)
-    {
-        var copy = Js.Clone(payload);
-        (copy as JsonObject)?.Remove("handle");
-        return copy;
-    }
-
     /// <summary>The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON. An
     /// entry-only operation goes through the typed facade method that wraps it. Throws IshException.</summary>
     public static JsonNode? Call(string operation, JsonNode? payload, Cancellation? cancel = null)
     {
         if (operation is "mcp.transport.close" or "events.durable_mailbox.close") operation = "handle.close";
-        var client = SharedClient();
-        var none = new Dictionary<string, ToolHandler>();
-        switch (operation)
+        // The operations only a host-handler call can serve (the SDK's classes pass their handlers; with none, Rust answers its own error).
+        if (operation is "a2a.message.send" or "mcp.server.handle" or "mcp.server.serve_stdio" or "acp.serve_rpc" or "data_policy.engine.check" or "data_policy.engine.sanitize" or "data_policy.engine.unmask")
         {
-            case "a2a.message.send":
-                {
-                    var request = Typed<A2aMessageSendRequest>(WithoutHandle(payload));
-                    return ToJson(Held(A2ARouter.Attach(client, HandleOf(payload))).Send(request, none, cancel));
-                }
-            case "mcp.server.handle":
-                {
-                    var request = Typed<McpServerHandleRequest>(WithoutHandle(payload));
-                    return ToJson(Held(McpServer.Attach(client, HandleOf(payload))).Handle(request, none, cancel));
-                }
-            case "acp.serve_rpc":
-                {
-                    var request = Typed<AcpServeRpcRequest>(WithoutHandle(payload));
-                    return ToJson(Held(ACPServer.Attach(client, HandleOf(payload))).ServeRpc(request, none, cancel));
-                }
-            case "agent.run":
-                return RunAgent(payload, new AgentHandlers(), cancel);
+            // The case names the handlers the host serves (`registered_handlers`); the request to Rust lists them as the Rust runner's does.
+            var served = Js.At(payload, "registered_handlers") as JsonArray;
+            var table = operation == "acp.serve_rpc" && served is not null
+                ? served.ToDictionary(name => name!.GetValue<string>(), _ => ToolHandlerOf((_name, _args) => null))
+                : null;
+            return Bridge.Handlers(operation, Js.Clone(payload), table, null, cancel);
         }
-        var answer = Dispatch.Call(client, operation, Js.El(payload), cancel);
-        return answer is { } element ? Js.FromEl(element) : throw new NotSupportedException($"the SDK has no typed method for {operation}");
+        if (operation == "agent.run") return RunAgent(payload, new AgentHandlers(), cancel);
+        // Below the public surface the cases speak the wire: the request goes to Rust as written, and Rust's answer or refusal comes back.
+        return Bridge.Call(operation, Js.Clone(payload), cancel);
+    }
+
+    /// <summary>One operation as the wire has it: the payload goes to Rust as written, below the typed request (a step with `raw: true`).</summary>
+    public static JsonNode? InvokeRaw(string operation, JsonNode? payload)
+    {
+        try
+        {
+            return Bridge.Call(operation, Js.Clone(payload), null);
+        }
+        catch (IshException error)
+        {
+            throw InvokeError.From(error);
+        }
     }
 
     /// <summary>`call`, with the error as the probes read it (throws InvokeError).</summary>
@@ -247,19 +226,21 @@ public static class Host
 
     public static JsonNode CallEnvelope(string operation, JsonNode? payload) => Envelope(() => Call(operation, payload));
 
-    public static AgentRunRequest AgentRequest(JsonNode? request) => Typed<AgentRunRequest>(request);
+    /// <summary>An agent run request is the wire request: Rust validates it when it composes the run.</summary>
+    /// <summary>The wire form of bytes is standard base64; a case that lists the byte values is converted.</summary>
+    public static JsonNode? Base64Of(JsonNode? value) =>
+        value is JsonArray list ? JsonValue.Create(Convert.ToBase64String(list.Select(item => (byte)(int)item!).ToArray())) : value?.DeepClone();
 
-    /// <summary>One agent run with the handlers given; the typed response as JSON.</summary>
-    public static JsonNode? RunAgent(JsonNode? request, AgentHandlers handlers, Cancellation? cancel)
-    {
-        return ToJson(SharedClient().AgentRun(AgentRequest(request), handlers, cancel));
-    }
+    public static JsonNode? AgentRequest(JsonNode? request) => request;
+
+    /// <summary>One agent run with the handlers given; the response as JSON.</summary>
+    public static JsonNode? RunAgent(JsonNode? request, AgentHandlers handlers, Cancellation? cancel) => Bridge.Run(request, handlers, cancel);
 
     /// <summary>One streamed agent run: `onEvent` sees every event as it is pulled; the run's response (null after an early stop).</summary>
     public static JsonNode? StreamAgent(JsonNode? request, AgentHandlers handlers, Cancellation? cancel, Action<JsonNode?> onEvent)
     {
         var typed = AgentRequest(request);
-        using var stream = SharedClient().AgentStream(typed, handlers, cancel);
+        using var stream = Bridge.Stream(typed, handlers, cancel);
         IshException? failure = null;
         while (true)
         {
@@ -303,20 +284,38 @@ public static class Host
     // ---- handlers from plain delegates ----
 
     /// <summary>A blocking host handler (tool, workflow step, subagent, MCP handler ...): name and arguments in, a JSON value out. Throws IshException to fail.</summary>
+    /// <summary>The delegate each handler of an agent run was built from (the public Agent takes functions).</summary>
+    public static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Delegate> Fns = new();
+
+    private static T Registered<T>(T handler, Delegate function) where T : class
+    {
+        Fns.Add(handler, function);
+        return handler;
+    }
+
     public static ToolHandler ToolHandlerOf(Func<string, JsonNode?, JsonNode?> handler) =>
         ToolHandler.Blocking((name, args, _) => Js.El(handler(name, Js.FromEl(args))));
 
     /// <summary>A host model: the request as JSON in, the response as JSON out.</summary>
     public static ModelHandler ModelHandlerOf(Func<JsonNode?, JsonNode?> handler) =>
-        ModelHandler.Blocking((request, _, _) => Typed<ModelResponse>(handler(ToJson(request))));
+        ModelHandlerFor((request, _) => Typed<ModelResponse>(handler(ToJson(request))));
+
+    /// <summary>A host model over typed requests and chunks.</summary>
+    public static ModelHandler ModelHandlerFor(Func<HostModelRequest, ModelChunks, ModelResponse> handler) =>
+        Registered(ModelHandler.Blocking((request, chunks, _) => handler(request, chunks)), handler);
 
     /// <summary>A host lifecycle hook: the request as JSON in, the replacement context (null: none) out.</summary>
     public static LifecycleHandler LifecycleHandlerOf(Func<JsonNode?, JsonNode?> handler) =>
-        LifecycleHandler.Blocking((request, _) => Js.El(handler(ToJson(request))));
+        Registered(LifecycleHandler.Blocking((request, _) => Js.El(handler(ToJson(request)))), (Func<LifecycleRequest, object>)(request => handler(ToJson(request))!));
 
     /// <summary>A host policy decision: the request as JSON in, the decision out.</summary>
     public static PolicyDecisionHandler PolicyHandlerOf(Func<JsonNode?, JsonNode?> handler) =>
-        PolicyDecisionHandler.Blocking((request, _) => Js.El(handler(Js.FromEl(request))));
+        Registered(PolicyDecisionHandler.Blocking((request, _) => Js.El(handler(Js.FromEl(request)))),
+            (Func<object?, object>)(request => handler(request is JsonElement element ? Js.FromEl(element) : null)!));
+
+    /// <summary>A host event sink that fails with `failure`.</summary>
+    public static StreamHandler FailingStreamHandler(Func<IshException> failure) =>
+        Registered(StreamHandler.Blocking((_, _) => throw failure()), (Action<StreamEvent>)(_ => throw failure()));
 
     /// <summary>Moves the host tools (descriptors without an `operation`) and the host subagents out of the request into the handlers;
     /// the SDK composes `registered_tools` and the callback order from them. Returns the handlers to use.</summary>
@@ -331,18 +330,18 @@ public static class Host
             foreach (var descriptor in descriptors.ToList())
             {
                 if (Js.At(descriptor, "operation") is not null) kept.Add(descriptor!.DeepClone());
-                else tools.Add(new HostTool { Descriptor = Typed<ToolDescriptor>(descriptor), Handler = tool });
+                else tools.Add(new HostTool { Descriptor = descriptor!.DeepClone(), Handler = tool });
             }
             obj["tools"] = kept;
         }
         var workflows = handlers.Workflows.ToList();
         if (obj.Remove("workflows", out var hostWorkflows) && hostWorkflows is JsonArray wlist)
         {
-            foreach (var descriptor in wlist) workflows.Add(new HostWorkflow { Descriptor = Typed<ToolDescriptor>(descriptor), Handler = tool });
+            foreach (var descriptor in wlist) workflows.Add(new HostTool { Descriptor = descriptor!.DeepClone(), Handler = tool });
         }
         if (obj.Remove("host_subagents", out var hostSubagents) && hostSubagents is JsonArray list)
         {
-            foreach (var descriptor in list) subagents.Add(new HostSubagent { Descriptor = Typed<HostSubagentDescriptor>(descriptor), Handler = subagent });
+            foreach (var descriptor in list) subagents.Add(new HostTool { Descriptor = descriptor!.DeepClone(), Handler = subagent });
         }
         obj.Remove("registered_tools");
         return handlers with { Tools = tools, Workflows = workflows, HostSubagents = subagents };
@@ -350,7 +349,7 @@ public static class Host
 }
 
 /// <summary>A host-owned record map served as a persistence storage connector (the connector bridge of every SDK).</summary>
-public sealed class MemoryConnector
+internal sealed class MemoryConnector
 {
     private readonly object _gate = new();
     private readonly Dictionary<(string, string), JsonNode?> _rows = new();

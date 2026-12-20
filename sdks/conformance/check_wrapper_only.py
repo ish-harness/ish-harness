@@ -61,13 +61,13 @@ PLUMBING_CATEGORIES = (
 )
 # The only hand-written files that may carry plumbing entries: the kernels and the native library layer.
 PLUMBING_FILES = {
-    "python": ("sdks/python/src/ish/_kernel.py", "sdks/python/src/ish/_native.py"),
+    "python": ("sdks/python/src/ish/_kernel.py",),
     "typescript": ("sdks/typescript/src/runtime.ts", "sdks/typescript/src/native.ts"),
-    "go": ("sdks/go/internal/kernel/", "sdks/go/internal/native/"),
+    "go": ("sdks/go/internal/core/", "sdks/go/internal/wire/", "sdks/go/internal/inner/", "sdks/go/internal/native/"),
     "csharp": ("sdks/csharp/ish/Runtime.g.cs", "sdks/csharp/ish/Errors.g.cs", "sdks/csharp/ish/Agent.g.cs", "sdks/csharp/native/"),
-    "java": ("sdks/java/src/main/java/io/github/ishharness/Kernel.java", "sdks/java/src/main/java/io/github/ishharness/Cancellation.java",
+    "java": ("sdks/java/src/main/java/io/github/ishharness/internal/Kernel.java", "sdks/java/src/main/java/io/github/ishharness/Cancellation.java",
              "sdks/java/src/main/java/io/github/ishharness/ffi/"),
-    "rust": ("crates/ish-harness/src/kernel.rs",),
+    "rust": ("crates/ish-harness/src/runtime.rs",),
     "go-c": ("sdks/go/internal/native/",),
 }
 SOURCES = {
@@ -152,7 +152,7 @@ RELAY_FUNCTIONS = {
 # A variable that merely holds some code, any other `require(`, or a maker called outside the definition is a constructed error.
 HOST_ACCESSOR = {
     "python": r"_host_error", "typescript": r"hostError", "go": r"hostError", "rust": r"host_error", "go-c": r"(?!x)x",  # C words no error at all
-    "csharp": r"HostErrors\s*\.\s*(?:Raise\s*<[^>]*>|Make|Fail|StateUnexpected)", "java": r"(?:IshException|HostErrors)\s*\.\s*hostError",
+    "csharp": r"HostErrors\s*\.\s*(?:Raise\s*<[^>]*>|Make|Fail|StateUnexpected)", "java": r"HostErrors\s*\.\s*raise",
 }
 ACCESSOR_DEFINITION = {"csharp": re.compile(r"^(?:.*\.)?HostErrors\.(?:Make|Raise|Fail|StateUnexpected)$")}
 ACCESSOR_MAKER = {"csharp": r"(?<![\w.])Make"}
@@ -258,13 +258,20 @@ def verified_asked(sdk: str) -> frozenset[str]:
     """The ASKED functions the SDK defines whose body makes the call that asks Rust."""
     if sdk == "rust":
         runtime = ROOT / "crates/ish-harness/src/runtime.rs"
-        return proven_asked(sdk, [runtime] if runtime.is_file() else ())
+        if not runtime.is_file():
+            raise FileNotFoundError(runtime)
+        return proven_asked(sdk, [runtime])
     if sdk == "java":
-        client = ROOT / "sdks/java/src/main/java/io/github/ishharness/IshClient.java"
-        return proven_asked(sdk, [client] if client.is_file() else ())
+        # 0.2.0: the class that asks Rust for the state error is `Ish` (the static runtime of the generated classes; there is no client).
+        runtime = ROOT / "sdks/java/src/main/java/io/github/ishharness/Ish.java"
+        if not runtime.is_file():
+            raise FileNotFoundError(runtime)
+        return proven_asked(sdk, [runtime])
     if sdk == "python":
         kernel = ROOT / "sdks/python/src/ish/_kernel.py"
-        return proven_asked(sdk, [kernel] if kernel.is_file() else ())
+        if not kernel.is_file():
+            raise FileNotFoundError(kernel)
+        return proven_asked(sdk, [kernel])
     return proven_asked(sdk, source_files(sdk))
 
 
@@ -349,6 +356,8 @@ def source_files(sdk: str, root: Path = ROOT) -> list[Path]:
             if sdk == "go-c" and p.name == "ish.h":
                 continue
             out.append(p)
+    if not out:
+        raise ValueError(f"{sdk}: no SDK source files under {root / base}")
     return sorted(set(out))
 
 
@@ -514,8 +523,8 @@ def _is_valid_asked_call(sdk: str, call_node, file_text: str, rel: str, asked: f
         if (rel, base) in _unproven_asked_owners(sdk):
             return False
         if obj is None or text_of(obj) == "this":
-            return owner == "IshClient"
-        return text_of(obj) in {"client", "this.client", "IshClient"}
+            return owner == "Ish"
+        return text_of(obj) == "Ish"
     if sdk == "python":
         if (rel, base) in _unproven_asked_owners(sdk):
             return False
@@ -575,7 +584,27 @@ def _thrown_var_name(sdk: str, node) -> str | None:
     return text_of(target) if target is not None and target.type == "identifier" else None
 
 
+def _is_rejection_handler_param(var_name: str, holder_node) -> bool:
+    """Whether `var_name` is the parameter of a promise rejection handler (`promise.then(ok, (error) => ...)`, `promise.catch((error) => ...)`):
+    the asynchronous form of a catch clause, so rethrowing it relays the error it was given and builds none."""
+    if holder_node is None or holder_node.type not in {"arrow_function", "function_expression"}:
+        return False
+    arguments = holder_node.parent
+    call = arguments.parent if arguments is not None and arguments.type == "arguments" else None
+    function = call.child_by_field_name("function") if call is not None and call.type == "call_expression" else None
+    method = function.child_by_field_name("property") if function is not None and function.type == "member_expression" else None
+    if method is None:
+        return False
+    index = [c for c in arguments.named_children].index(holder_node)
+    if not ((text_of(method) == "then" and index == 1) or (text_of(method) == "catch" and index == 0)):
+        return False
+    parameters = holder_node.child_by_field_name("parameters") or holder_node.child_by_field_name("parameter")
+    return parameters is not None and var_name in parameter_names(text_of(parameters))
+
+
 def _is_caught_var(var_name: str, node, holder_node) -> bool:
+    if _is_rejection_handler_param(var_name, holder_node):
+        return True
     p = node.parent
     while p is not None and p is not holder_node:
         if p.type in {"except_clause", "catch_clause"}:
@@ -593,7 +622,7 @@ def _is_caught_var(var_name: str, node, holder_node) -> bool:
 def _var_proven_in_holder(sdk: str, var_name: str, node, holder_node, root_node, scope: tuple[str, frozenset[str]], file_text: str, rel: str, asked: frozenset[str]) -> bool:
     if holder_node is not None and _is_caught_var(var_name, node, holder_node):
         return True
-    if sdk == "csharp" and scope[0].endswith("Errors.Raise") and var_name in scope[1]:
+    if sdk == "csharp" and re.search(r"(?:^|\.)(?:Errors|ErrorTable)\.Raise$", scope[0]) and var_name in scope[1]:
         return True
     if sdk == "python":
         for c in walk(root_node):
@@ -816,7 +845,8 @@ def scan(root: Path = ROOT) -> dict:
                 if IMMUTABLE_INIT.search(m.group(0) + rest):
                     continue
                 written = any(re.search(w.replace("{n}", re.escape(name)), text[: m.start()] + text[m.end():]) for w in WRITES)
-                if name and (written or ALWAYS_STATE.search(m.group(0))):
+                declaration = text[m.start():text.find("\n", m.end()) if "\n" in text[m.end():] else len(text)]  # the whole line: `atomic.Int64`, not the `atomic.` the pattern stopped at
+                if name and name != "_" and (written or ALWAYS_STATE.search(declaration)):  # a blank identifier holds nothing
                     findings["mutable-state"].append({"sdk": sdk, "file": rel, "line": text.count("\n", 0, m.start()) + 1,
                                                       "detail": f"{name}: {m.group(0).strip()[:70]}"})
     return {"callables": allcallables, "findings": findings}

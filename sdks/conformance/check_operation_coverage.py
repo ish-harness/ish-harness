@@ -36,7 +36,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import generated_sdks  # noqa: E402
 MANIFEST = ROOT / "sdks/c/abi/operations.json"
+SCHEMAS = ROOT / "crates/ish-core/schemas/operation-schemas.json"
 EXPOSURE = HERE / "operation_exposure.json"
 
 SDK_SOURCES: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
@@ -60,11 +63,14 @@ def read_sources(sdk: str) -> str:
         for path in sorted((ROOT / rel).rglob("*")):
             if path.is_file() and path.suffix in suffixes and not EXCLUDED_PARTS & set(path.relative_to(ROOT).parts):
                 chunks.append(path.read_text(encoding="utf-8", errors="ignore"))
+    if not chunks:
+        raise ValueError(f"{sdk}: no SDK source files in {SDK_SOURCES[sdk]}")
     return "\n".join(chunks)
 
 
 def referenced(text: str, operation: str, sdk: str = "") -> bool:
-    return any(f"{q}{operation}{q}" in text for q in QUOTES)
+    # An entry-only operation (agent.run) is named by the completion entry point runtime.json declares for it.
+    return any(f"{q}{operation}{q}" in text for q in QUOTES) or generated_sdks.spells_entry(text, operation)
 
 
 def load_exposure() -> dict:
@@ -84,6 +90,11 @@ def main(argv: list[str]) -> int:
     failures: list[str] = []
 
     internal = exposure["rust_internal"]
+    catalog = json.loads(SCHEMAS.read_text(encoding="utf-8"))["operations"]
+    for op in internal:
+        # Rust owns the internal flag (operation-schemas.json `internal: true`); an operation no SDK names must carry it.
+        if op in catalog and catalog[op].get("internal") is not True:
+            failures.append(f"rust_internal '{op}' is public in the Rust catalog (no \"internal\": true); a public operation needs an SDK method")
     for op, reason in internal.items():
         if op not in known:
             failures.append(f"rust_internal lists '{op}', which is not in the ABI manifest; remove it")

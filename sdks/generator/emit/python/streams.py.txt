@@ -1,0 +1,92 @@
+"""The pull stream of one agent run (`Agent.stream`): iterate it, then `result()`; `close()` stops it early."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from . import _ops, types
+from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call
+from .types import AgentRunResponse, StreamEvent
+
+
+class AgentStream:
+    """One Rust pull stream of an agent run: iterate it (`for event in stream`, `async for`), then `result()`; `close()` stops it early."""
+
+    _stream: HandleCell
+    _session: Session
+    _ended: bool
+
+    @classmethod
+    def _start(cls, stream: str, session: Session) -> AgentStream:
+        started = cls.__new__(cls)
+        started._stream, started._session, started._ended = HandleCell(stream, True, "", "stream"), session, False
+        return started
+
+    def next(self) -> StreamEvent | None:
+        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end."""
+        response = decode(types.AgentStreamAdvanceResponse, native_call(_ops.AGENT_STREAM_ADVANCE, encode({"stream": self._stream.id()}), self._session))
+        self._ended = response.event is None
+        return response.event
+
+    async def next_async(self) -> StreamEvent | None:
+        """The async version of `next`."""
+        return await in_thread(self.next)
+
+    def demand(self, n: int, /) -> types.AgentStreamDemandResponse:
+        """Adds `n` to the outstanding demand (`agent.stream.demand`)."""
+        return decode(types.AgentStreamDemandResponse, native_call(_ops.AGENT_STREAM_DEMAND, encode({"stream": self._stream.id(), "n": n})))
+
+    async def demand_async(self, n: int, /) -> types.AgentStreamDemandResponse:
+        """The async version of `demand`."""
+        return await in_thread(self.demand, n)
+
+    def result(self) -> AgentRunResponse:
+        """Waits for the run and returns its response; Rust fails with `stream_not_finished` while the stream has not ended (`agent.stream.result`)."""
+        answer = native_call(_ops.AGENT_STREAM_RESULT, encode({"stream": self._stream.id()}), self._session)
+        return decode(AgentRunResponse, answer)
+
+    async def result_async(self) -> AgentRunResponse:
+        """The async version of `result`."""
+        return await in_thread(self.result)
+
+    def close(self) -> None:
+        """Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent."""
+        try:
+            if not self._stream.closed:
+                native_call(_ops.AGENT_STREAM_CLOSE, encode({"stream": self._stream.id()}))
+        finally:
+            self._stream.close()
+
+    async def close_async(self) -> None:
+        """The async version of `close`."""
+        await in_thread(self.close)
+
+    def __enter__(self) -> AgentStream:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AgentStream:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
+
+    def __iter__(self) -> AgentStream:
+        return self
+
+    def __next__(self) -> StreamEvent:
+        event = None if self._ended else self.next()
+        if event is None:
+            raise StopIteration
+        return event
+
+    def __aiter__(self) -> AgentStream:
+        return self
+
+    async def __anext__(self) -> StreamEvent:
+        event = None if self._ended else await self.next_async()
+        if event is None:
+            raise StopAsyncIteration
+        return event

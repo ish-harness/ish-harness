@@ -190,20 +190,20 @@ pub struct WasmExecutionRequest {
     pub fuel_limit: Option<u64>,
 }
 
-/// JSON-safe transport shape for the language-neutral ABI. Binary values use
+/// JSON-safe transport shape for the language-neutral ABI. Binary values (the `bytes` kind: `module`, `stdin`) use
 /// base64 so an 8 MiB module does not expand into millions of JSON numbers.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WasmExecutionAbiRequest {
     #[serde(default = "default_wasi_profile")]
     pub profile: SandboxProfile,
-    pub module_b64: String,
+    pub module: String,
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     #[serde(default)]
-    pub stdin_b64: String,
+    pub stdin: String,
     pub fuel_limit: Option<u64>,
 }
 
@@ -217,11 +217,11 @@ fn default_wasi_profile() -> SandboxProfile {
 impl WasmExecutionAbiRequest {
     pub fn into_execution_request(self) -> Result<WasmExecutionRequest, String> {
         let module = BASE64
-            .decode(self.module_b64)
-            .map_err(|error| format!("module_b64 must contain standard base64: {error}"))?;
+            .decode(self.module)
+            .map_err(|error| format!("module must contain standard base64: {error}"))?;
         let stdin = BASE64
-            .decode(self.stdin_b64)
-            .map_err(|error| format!("stdin_b64 must contain standard base64: {error}"))?;
+            .decode(self.stdin)
+            .map_err(|error| format!("stdin must contain standard base64: {error}"))?;
         Ok(WasmExecutionRequest {
             profile: self.profile,
             module,
@@ -593,7 +593,7 @@ mod tests {
     #[test]
     fn abi_request_defaults_to_runtime_isolation_when_profile_is_omitted() {
         let request: super::WasmExecutionAbiRequest = serde_json::from_value(json!({
-            "module_b64": "AGFzbQEAAAA=",
+            "module": "AGFzbQEAAAA=",
             "fuel_limit": null
         }))
         .expect("omitted profile uses Rust's safe WASI default");

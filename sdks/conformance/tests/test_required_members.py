@@ -56,7 +56,9 @@ def test_tool_descriptor_name_description_and_parameters_are_required_everywhere
     descriptor = TYPES["ToolDescriptor"]
     required = {f["key"] for f in descriptor["fields"] if f["required"]}
     assert {"name", "description", "parameters"} <= required
-    assert not descriptor.get("all_optional")
+    # Rust no longer sends a ToolDescriptor (an answer names the tool in OperationToolDescriptor): the caller builds it, so the
+    # type is `all_optional` (a flag of the direction), while the members above stay required
+    assert descriptor["direction"] == "request"
 
 
 def test_storage_callback_requests_carry_their_required_members():
@@ -76,12 +78,17 @@ def test_approval_action_is_the_tool_invocation_a_run_takes_back():
         assert items["title"] == "ToolInvocation"
 
 
-def test_a2a_send_takes_the_message_create_returns():
-    created = OPERATIONS["a2a.message.create"]["response_schema"]["properties"]["message"]["title"]
+def test_a2a_send_takes_the_input_create_returns_in_full():
+    """`a2a.message.create` returns the whole A2aMessage; send, route and append take the caller's A2aMessageInput (sender, recipient and
+    payload; Rust makes the action, id and timestamp), so every member of the input is a member of the message."""
+    created = OPERATIONS["a2a.message.create"]["response_schema"]["properties"]["message"]
+    assert created["title"] == "A2aMessage"
+    assert {"sender", "recipient", "action", "message_id", "timestamp", "payload"} <= set(created["required"])
     for operation in ("a2a.message.send", "a2a.message.route", "a2a.message.append"):
-        assert OPERATIONS[operation]["request_schema"]["properties"]["message"]["title"] == created == "A2aMessage"
-    required = set(OPERATIONS["a2a.message.send"]["request_schema"]["properties"]["message"]["required"])
-    assert {"sender", "recipient", "action", "message_id", "timestamp"} <= required
+        message = OPERATIONS[operation]["request_schema"]["properties"]["message"]
+        assert message["title"] == "A2aMessageInput", operation
+        assert set(message["required"]) == {"sender", "recipient", "payload"}, operation
+        assert set(message["properties"]) <= set(created["properties"]), operation
 
 
 def test_stream_events_and_storage_records_are_named_types():
@@ -110,5 +117,7 @@ def test_arbitrary_json_members_are_one_plain_json_value_in_every_sdk():
     typed = [f"{name}.{field['key']}" for name, t in TYPES.items() if t["kind"] == "struct" for field in t["fields"] if list(_json_maps(field["type"]))]
     assert typed == [], typed
     descriptor = {f["key"]: f["type"] for f in TYPES["ToolDescriptor"]["fields"]}
-    for member in ("parameters", "base_payload", "output_schema", "inputSchema"):
+    for member in ("base_payload", "output_schema", "inputSchema", "schema"):
         assert descriptor[member] == {"k": "json"}, member
+    # `parameters` is the short form text ("city: string"); the full JSON Schema is the json member `schema`
+    assert descriptor["parameters"] == {"k": "string"}

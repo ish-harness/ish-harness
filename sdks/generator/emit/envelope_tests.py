@@ -63,7 +63,9 @@ def test_a_raw_native_answer_is_raised_as_rust_normalises_it(name, raw, code, me
     _kernel.load_native()
     with pytest.raises(IshError) as caught:
         _kernel.open_envelope(raw)
-    assert (caught.value.code, caught.value.message, caught.value.details) == (code, message, {{}})
+    details = caught.value.details
+    members = details if isinstance(details, dict) else {{key: value for key, value in vars(details).items() if value is not None}}
+    assert (caught.value.code, caught.value.message, members) == (code, message, {{}})
 
 
 def test_a_success_without_data_answers_null():
@@ -106,16 +108,19 @@ def go(description: dict) -> str:
                      for n, raw, c, m in _rows(description, lambda r: r))
     return f'''// {BANNER}
 
-package ish
+package ish_test
 
 import (
 	"errors"
 	"testing"
+
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 )
 
 // A raw native answer is raised exactly as Rust normalises it (ish_ffi_envelope_normalize), the same in every SDK.
 func TestARawNativeAnswerIsRaisedAsRustNormalisesIt(t *testing.T) {{
-	if err := loadNative(""); err != nil {{
+	if err := core.LoadNative(); err != nil {{
 		t.Fatal(err)
 	}}
 	cases := []struct {{
@@ -126,22 +131,22 @@ func TestARawNativeAnswerIsRaisedAsRustNormalisesIt(t *testing.T) {{
 {rows}
 	}}
 	for _, c := range cases {{
-		_, err := openEnvelope(c.raw, c.answered)
-		var raised *Error
+		_, err := core.OpenEnvelope(c.raw, c.answered)
+		var raised *isherrors.Error
 		if !errors.As(err, &raised) {{
 			t.Fatalf("%s: not an ISH error: %v", c.name, err)
 		}}
-		if raised.Code() == nil || *raised.Code() != c.code || raised.Message() != c.message || len(raised.Details()) != 0 {{
-			t.Errorf("%s: raised %v %q %v, want %s %q", c.name, raised.Code(), raised.Message(), raised.Details(), c.code, c.message)
+		if raised.Code() == nil || *raised.Code() != c.code || raised.Message() != c.message || len(raised.Details) != 0 {{
+			t.Errorf("%s: raised %v %q %v, want %s %q", c.name, raised.Code(), raised.Message(), raised.Details, c.code, c.message)
 		}}
 	}}
 }}
 
 func TestASuccessWithoutDataAnswersNull(t *testing.T) {{
-	if err := loadNative(""); err != nil {{
+	if err := core.LoadNative(); err != nil {{
 		t.Fatal(err)
 	}}
-	data, err := openEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)}, true)
+	data, err := core.OpenEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)}, true)
 	if err != nil || string(data) != "null" {{
 		t.Fatalf("answered %q, %v; want null", data, err)
 	}}
@@ -169,7 +174,7 @@ public static class GeneratedEnvelopeTests
     [Test]
     public static void ARawNativeAnswerIsRaisedAsRustNormalisesIt()
     {{
-        Library.Load(null);
+        Library.Load();
         foreach (var (name, raw, code, message) in Cases)
         {{
             var raised = Check.Throws<IshException>(() => Runtime.OpenEnvelope(raw), name);
@@ -181,47 +186,10 @@ public static class GeneratedEnvelopeTests
     [Test]
     public static void ASuccessWithoutDataAnswersNull()
     {{
-        Library.Load(null);
+        Library.Load();
         var data = Runtime.OpenEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)});
         if (data.ValueKind != System.Text.Json.JsonValueKind.Null) throw new Exception($"answered {{data}}, want null");
     }}
-}}
-'''
-
-
-def java(description: dict) -> str:
-    rows = "\n".join(f"      new String[] {{{json.dumps(n)}, {json.dumps(raw) if raw is not None else 'null'}, {json.dumps(c)}, {json.dumps(m)}}}," for n, raw, c, m in _rows(description, lambda r: r))
-    return f'''// {BANNER}
-package io.github.ishharness;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.util.List;
-import java.util.Optional;
-import org.junit.jupiter.api.Test;
-
-/** A raw native answer is raised exactly as Rust normalises it (ish_ffi_envelope_normalize), the same in every SDK. */
-class GeneratedEnvelopeTest {{
-  private static final List<String[]> CASES = List.of(
-{rows.rstrip(",")}
-  );
-
-  @Test
-  void aRawNativeAnswerIsRaisedAsRustNormalisesIt() {{
-    for (String[] row : CASES) {{
-      IshException raised = assertThrows(IshException.class, () -> Json.readEnvelope(row[1]), row[0]);
-      assertEquals(Optional.of(row[2]), raised.code, row[0]);
-      assertEquals(row[3], raised.getMessage(), row[0]);
-      assertTrue(raised.details.isEmpty(), row[0]);
-    }}
-  }}
-
-  @Test
-  void aSuccessWithoutDataAnswersNull() {{
-    assertTrue(Json.readEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)}).isNull());
-  }}
 }}
 '''
 
@@ -240,7 +208,7 @@ fn a_raw_native_answer_is_raised_as_rust_normalises_it() {{
     ];
     for (name, raw, code, message) in cases {{
         let raised = decode_envelope(raw.map(str::to_string)).expect_err(name);
-        assert_eq!((raised.code(), raised.message(), raised.details().len()), (Some(*code), *message, 0), "{{name}}");
+        assert_eq!((raised.code(), raised.message(), raised.raw_details().len()), (Some(*code), *message, 0), "{{name}}");
     }}
 }}
 

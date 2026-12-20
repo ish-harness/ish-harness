@@ -5,19 +5,31 @@ Generate the rustdoc JSON first with:
 RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' \
   cargo doc --workspace --no-deps
 
-This inventory is evidence for the Rust side of the SDK audit. It intentionally
-does not claim that every item has been mapped to a portable contract.
+Every public declaration is classified in rust-public-api-map.json by rust_api_links.py: portable (linked to the
+described API entry it implements, which conformance must exercise) or rust-specific (an approved reason tied to crates,
+item kinds and modules, from rust-public-api-rules.json).  The map is derived, never hand-edited.
+
+Regenerate everything (surface, map, capabilities.json) with one command, after `cargo doc` has written the JSON:
+    python3 sdks/conformance/rust_public_api_inventory.py
+Verify the committed files without rustdoc:
+    python3 sdks/conformance/rust_public_api_inventory.py --check
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rust_api_links as links
+
 import os
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 DOCS = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "doc"
 OUTPUT = Path(__file__).resolve().parent / "rust-public-api-surface.json"
@@ -50,8 +62,9 @@ def reachable_public_items(document):
     index = {str(item_id): item for item_id, item in document.get("index", {}).items()}
     root_id = str(document.get("root"))
     reached = set()
+    parent_of = {}
 
-    def visit(item_id, *, reexported=False):
+    def visit(item_id, *, reexported=False, parent=None):
         item_id = str(item_id)
         item = index.get(item_id)
         if item is None or item_id in reached:
@@ -62,6 +75,8 @@ def reachable_public_items(document):
         if not is_public and not reexported:
             return
         reached.add(item_id)
+        parent_of[item_id] = parent
+        name = item.get("name")
 
         if kind == "module":
             for child_id in inner["module"].get("items", []):
@@ -85,9 +100,9 @@ def reachable_public_items(document):
                 field_ids.extend(tuple_fields)
             for field_id in field_ids:
                 if field_id is not None:
-                    visit(field_id)
+                    visit(field_id, parent=name)
             for variant_id in details.get("variants", []):
-                visit(variant_id, reexported=True)
+                visit(variant_id, reexported=True, parent=name)
             for impl_id in details.get("impls", []):
                 impl = index.get(str(impl_id), {})
                 impl_details = impl.get("inner", {}).get("impl", {})
@@ -96,29 +111,29 @@ def reachable_public_items(document):
                 # of the crate's own public surface.
                 if impl_details.get("trait") is None:
                     for member_id in impl_details.get("items", []):
-                        visit(member_id)
+                        visit(member_id, parent=name)
         elif kind == "impl":
             for member_id in inner["impl"].get("items", []):
-                visit(member_id)
+                visit(member_id, parent=parent)
         elif kind == "trait":
             for member_id in inner["trait"].get("items", []):
-                visit(member_id, reexported=True)
+                visit(member_id, reexported=True, parent=name)
         elif kind == "variant":
             for field_id in inner["variant"].get("fields", []):
-                visit(field_id)
+                visit(field_id, parent=f"{parent}::{name}")
 
     visit(root_id)
-    return [index[item_id] for item_id in reached]
+    return [(index[item_id], parent_of[item_id]) for item_id in reached]
 
 
-def main() -> None:
+def extract_rows() -> tuple[list[dict], list[str]]:
     rows = []
     packages = []
     for path in sorted(DOCS.glob("ish_*.json")):
         document = json.loads(path.read_text())
         package = path.stem
         packages.append(package)
-        for item in reachable_public_items(document):
+        for item, parent in reachable_public_items(document):
             inner = normalize(item.get("inner", {}))
             kind = next(iter(inner), "unknown")
             span = item.get("span") or {}
@@ -132,160 +147,160 @@ def main() -> None:
                 "id": hashlib.sha256(identity.encode()).hexdigest(),
                 "crate": package,
                 "name": item.get("name"),
+                "parent": parent,
                 "kind": kind,
                 "source": filename,
                 "line": line,
                 "signature": signature,
                 "documentation_present": bool(item.get("docs")),
             })
-
     rows.sort(key=lambda row: (row["crate"], row["source"], row["kind"], row["name"] or "", row["id"]))
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise RuntimeError("Rust public API inventory generated duplicate stable IDs")
+    return rows, packages
 
-    mapping = json.loads(MAPPING.read_text()).get("items", {}) if MAPPING.is_file() else {}
-    current_ids = set(ids)
-    stale_ids = set(mapping) - current_ids
-    if stale_ids and OUTPUT.is_file():
-        previous_rows = json.loads(OUTPUT.read_text()).get("items", [])
-        previous_by_id = {row["id"]: row for row in previous_rows}
-        current_by_stable_path = {}
-        for row in rows:
-            identity = (
-                row["crate"], row["source"], row["kind"], row["name"],
-                json.dumps(row["signature"], sort_keys=True, separators=(",", ":")),
-            )
-            current_by_stable_path.setdefault(identity, []).append(row["id"])
-        migrated = []
-        for old_id in stale_ids:
-            old = previous_by_id.get(old_id)
-            if old is None:
-                continue
-            identity = (
-                old["crate"], old["source"], old["kind"], old["name"],
-                json.dumps(old["signature"], sort_keys=True, separators=(",", ":")),
-            )
-            candidates = current_by_stable_path.get(identity, [])
-            if len(candidates) == 1 and candidates[0] not in mapping:
-                mapping[candidates[0]] = mapping.pop(old_id)
-                migrated.append((old_id, candidates[0]))
-                continue
-            # rustdoc's normalized signatures still contain references to
-            # other rustdoc item IDs (for example a struct's field/impl IDs).
-            # Those IDs shift when an unrelated declaration is added, and
-            # source line numbers shift when code is inserted above a public
-            # item. Migrate only when crate + source + kind + name identifies
-            # exactly one current declaration; ambiguous overload-like groups
-            # remain stale and require manual reconciliation.
-            path_identity = (old["crate"], old["source"], old["kind"], old["name"])
-            path_candidates = [
-                row for row in rows
-                if (row["crate"], row["source"], row["kind"], row["name"]) == path_identity
-            ]
-            if len(path_candidates) == 1 and path_candidates[0]["id"] not in mapping:
-                mapping[path_candidates[0]["id"]] = mapping.pop(old_id)
-                migrated.append((old_id, path_candidates[0]["id"]))
-                continue
-            # Enum variants can share a name in the same source file (for
-            # example, `Execute` in two public enums). Rustdoc's numeric item
-            # references shift across target triples, while the declaration's
-            # source line remains target-independent. Use it only to resolve
-            # that otherwise ambiguous source/name match.
-            line_identity = (*path_identity, old.get("line"))
-            line_candidates = [
-                row for row in rows
-                if (
-                    row["crate"], row["source"], row["kind"], row["name"], row["line"]
-                ) == line_identity
-            ]
-            if len(line_candidates) == 1 and line_candidates[0]["id"] not in mapping:
-                mapping[line_candidates[0]["id"]] = mapping.pop(old_id)
-                migrated.append((old_id, line_candidates[0]["id"]))
-        # When multiple public declarations share the same crate/source/kind/
-        # name (for example two `run` methods), source insertions shift every
-        # line and make the individual match ambiguous. Preserve the existing
-        # mappings by pairing the complete old and current groups in source
-        # order. Only do this when both groups have the same cardinality and
-        # none of the current declarations is already mapped.
-        remaining_stale = set(mapping) - current_ids
-        old_groups = {}
-        for old_id in remaining_stale:
-            old = previous_by_id.get(old_id)
-            if old is not None:
-                key = (old["crate"], old["source"], old["kind"], old["name"])
-                old_groups.setdefault(key, []).append((old["line"], old_id))
-        for key, old_group in old_groups.items():
-            candidates = [
-                row for row in rows
-                if (row["crate"], row["source"], row["kind"], row["name"]) == key
-                and row["id"] not in mapping
-            ]
-            if len(old_group) == len(candidates) and len(candidates) > 1:
-                for (_, old_id), row in zip(sorted(old_group), sorted(candidates, key=lambda item: item["line"])):
-                    mapping[row["id"]] = mapping.pop(old_id)
-                    migrated.append((old_id, row["id"]))
-        stale_ids = set(mapping) - current_ids
-        # A removed public declaration no longer needs a classification entry.
-        # Keep the checked-in mapping synchronized with the current rustdoc
-        # surface so deliberate API removals do not fail inventory generation.
-        if stale_ids:
-            for stale_id in stale_ids:
-                mapping.pop(stale_id, None)
-            MAPPING.write_text(json.dumps({"schema_version": 1, "items": mapping}, indent=2) + "\n")
-            stale_ids.clear()
-        if migrated:
-            MAPPING.write_text(json.dumps({"schema_version": 1, "items": mapping}, indent=2) + "\n")
-    if stale_ids:
-        raise RuntimeError(f"Rust API map contains stale declaration IDs: {sorted(stale_ids)[:20]}")
-    contracts = {
-        item["id"]
-        for item in json.loads(CAPABILITIES.read_text()).get("portable_contracts", [])
-    }
-    unmapped = []
+
+def reached_by_all_sdks() -> set[str]:
+    """Operations every SDK's conformance run reached (the committed operation-conformance.json matrix)."""
+    matrix = json.loads((HERE / "operation-conformance.json").read_text())["operations"]
+    return {op for op, sdks in matrix.items() if set(sdks) >= set(links.HOSTS)}
+
+
+def evaluate(rows, mapping, api, rules, reached_all, codes):
+    """(problems, portable_unexercised, counts by crate, ids of invalid entries) of a map over the surface rows."""
+    problems: list[str] = links.check_rules(api, rules)
+    unexercised: list[str] = []
+    bad: set[str] = set()
+    ids = {row["id"] for row in rows}
+    for stale in sorted(set(mapping) - ids):
+        problems.append(f"map entry {stale[:12]} is not a current public declaration")
     for row in rows:
-        record = mapping.get(row["id"])
-        if not record:
-            unmapped.append(row["id"])
-        elif record.get("classification") == "portable":
-            linked = record.get("contract_ids", [])
-            if (not record.get("rust_capability") or not linked
-                    or set(linked) - contracts or not record.get("error_behavior")
-                    or not record.get("side_effects")):
-                unmapped.append(row["id"])
-        elif record.get("classification") == "rust-specific":
-            if not record.get("reason"):
-                unmapped.append(row["id"])
-        else:
-            unmapped.append(row["id"])
+        entry_problems, requirement = links.check_entry(row, mapping.get(row["id"]), api, rules)
+        problems.extend(entry_problems)
+        if entry_problems:
+            bad.add(row["id"])
+        if requirement is not None and not entry_problems and not links.requirement_met(requirement, reached_all, codes):
+            unexercised.append(row["id"])
+    counts: dict = {}
+    for row in rows:
+        entry = mapping.get(row["id"]) or {}
+        key = entry.get("classification", "unclassified")
+        counts.setdefault(row["crate"], Counter())[key] += 1
+    return problems, unexercised, {crate: dict(c) for crate, c in sorted(counts.items())}, bad
 
+
+def build_map(rows, api, rules) -> dict:
+    mapping = {}
+    for row in rows:
+        entry = links.derive(row, api, rules)
+        if entry is not None:
+            mapping[row["id"]] = entry
+    return mapping
+
+
+def summary(rows, mapping, by_crate) -> dict:
+    total = Counter(entry["classification"] for entry in mapping.values())
+    reasons = Counter(entry["reason"] for entry in mapping.values() if entry["classification"] == "rust-specific")
+    kinds = Counter(entry["link"]["kind"] for entry in mapping.values() if entry["classification"] == "portable")
+    return {
+        "portable_item_count": total["portable"],
+        "rust_specific_item_count": total["rust-specific"],
+        "classification_by_crate": by_crate,
+        "portable_link_kind_counts": dict(sorted(kinds.items())),
+        "rust_specific_reason_counts": dict(sorted(reasons.items())),
+    }
+
+
+def write_outputs(rows, packages, mapping, bad, unexercised, by_crate, rule_problems=()) -> None:
+    ids = [row["id"] for row in rows]
+    complete = not bad and not rule_problems and not unexercised and len(mapping) == len(rows)
     output = {
-        "schema_version": 1,
+        "schema_version": 2,
         "authority": "rustdoc JSON generated from every ish-* workspace library",
-        "complete_mapping": not unmapped,
-        "mapping_note": "Every Rust declaration must map to portable contracts or an explicitly Rust-specific API.",
+        "complete_mapping": complete,
+        "mapping_note": "Every Rust declaration is portable (linked to a described API entry that conformance exercises) or rust-specific with an approved reason (rust-public-api-rules.json).",
         "packages": packages,
         "public_item_count": len(rows),
         "surface_fingerprint": hashlib.sha256("\n".join(ids).encode()).hexdigest(),
-        "mapped_item_count": len(rows) - len(unmapped),
-        "unmapped_item_count": len(unmapped),
+        "mapped_item_count": len(rows) - len(bad) - (len(rows) - len(mapping)),
+        "unmapped_item_count": len(bad) + (len(rows) - len(mapping)),
         "kind_counts": dict(sorted(Counter(row["kind"] for row in rows).items())),
         "items": rows,
     }
     OUTPUT.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n")
+    MAPPING.write_text(json.dumps({"schema_version": 2, "items": dict(sorted(mapping.items()))}, indent=2) + "\n")
     capabilities = json.loads(CAPABILITIES.read_text())
     inventory = capabilities["rust_public_api_inventory"]
     inventory.update({
-        "status": "complete" if not unmapped else "enumerated-unmapped",
+        "status": "complete" if complete else "incomplete",
         "package_count": len(packages),
         "public_item_count": len(rows),
-        "mapped_item_count": len(rows) - len(unmapped),
-        "unmapped_item_count": len(unmapped),
+        "mapped_item_count": output["mapped_item_count"],
+        "unmapped_item_count": output["unmapped_item_count"],
+        "unexercised_portable_count": len(unexercised),
         "surface_fingerprint": output["surface_fingerprint"],
+        "rules_file": "rust-public-api-rules.json",
+        **summary(rows, mapping, by_crate),
     })
     CAPABILITIES.write_text(json.dumps(capabilities, indent=2) + "\n")
+
+
+def context():
+    api = links.load_api()
+    rules = links.load_rules()
+    codes = links.case_codes(json.loads((HERE / "cases.json").read_text()))
+    return api, rules, codes, reached_by_all_sdks()
+
+
+def generate() -> int:
+    api, rules, codes, reached_all = context()
+    rows, packages = extract_rows()
+    mapping = build_map(rows, api, rules)
+    problems, unexercised, by_crate, bad = evaluate(rows, mapping, api, rules, reached_all, codes)
+    write_outputs(rows, packages, mapping, bad, unexercised, by_crate, links.check_rules(api, rules))
     print(f"Wrote {OUTPUT}: {len(rows)} public Rust declarations in {len(packages)} crates")
+    print(f"classified {len(mapping)}; invalid entries {len(bad)}; portable but unexercised {len(unexercised)}")
+    for crate, counts in by_crate.items():
+        print(f"  {crate}: {counts}")
+    for problem in problems[:20]:
+        print("problem:", problem, file=sys.stderr)
+    return 1 if bad or unexercised or links.check_rules(api, rules) else 0
+
+
+def check() -> int:
+    """Verify the committed surface, map and capabilities without rustdoc."""
+    api, rules, codes, reached_all = context()
+    surface = json.loads(OUTPUT.read_text())
+    rows = surface["items"]
+    mapping = json.loads(MAPPING.read_text()).get("items", {})
+    problems, unexercised, by_crate, bad = evaluate(rows, mapping, api, rules, reached_all, codes)
+    inventory = json.loads(CAPABILITIES.read_text())["rust_public_api_inventory"]
+    ids = [row["id"] for row in rows]
+    if hashlib.sha256("\n".join(ids).encode()).hexdigest() != surface.get("surface_fingerprint") or inventory.get("surface_fingerprint") != surface.get("surface_fingerprint"):
+        problems.append("surface fingerprint is stale; run rust_public_api_inventory.py")
+    if inventory.get("public_item_count") != len(rows):
+        problems.append("capabilities.json public_item_count is stale")
+    expected = summary(rows, mapping, by_crate)
+    for key, value in expected.items():
+        if inventory.get(key) != value:
+            problems.append(f"capabilities.json {key} is stale; run rust_public_api_inventory.py")
+    for row_id in unexercised:
+        row = next(r for r in rows if r["id"] == row_id)
+        problems.append(f"{row['crate']}::{row.get('name')} ({row['source']}:{row['line']}) is portable but its linked operations are not exercised by all six SDKs")
+    if problems:
+        for problem in problems[:50]:
+            print("rust public API map:", problem, file=sys.stderr)
+        print(f"rust public API map: {len(problems)} problem(s)", file=sys.stderr)
+        return 1
+    print(f"rust public API map is current: {len(rows)} declarations, {expected['portable_item_count']} portable, "
+          f"{expected['rust_specific_item_count']} rust-specific")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    return check() if "--check" in argv else generate()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(sys.argv[1:]))

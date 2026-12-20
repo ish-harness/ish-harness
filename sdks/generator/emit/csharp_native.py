@@ -16,8 +16,7 @@ from targets import native_library as nl  # noqa: E402
 from csharp_util import BANNER, camel, pascal  # noqa: E402
 
 CORE = [
-    "ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details",
-    "ish_ffi_client_open", "ish_ffi_client_close", "ish_ffi_client_is_closed", "ish_ffi_client_require_open",
+    "ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error",
     "ish_ffi_free", "ish_ffi_call", "ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_reject_async",
     "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release",
     "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
@@ -110,7 +109,7 @@ def wrapper(name: str, ret: str, ps: list, callbacks: dict) -> str:
 
 def native_cs(description: dict, header_text: str) -> str:
     callbacks, functions = parse_header(header_text)
-    entries = [c["entry"] for c in description["entry_classes"]] + [description["connector"]["entry"]]
+    entries = [c["creator"]["completion_entry"] for c in description["classes"].values() if c["creator"]["kind"] == "entry"] + [description["runtime"]["connector"]["entry"]]
     used = CORE + entries
     for name in used:
         if name not in functions:
@@ -130,6 +129,7 @@ def native_cs(description: dict, header_text: str) -> str:
 {nl.comment("//")}
 using System.Runtime.InteropServices;
 using System.Text;
+using Ish.Harness.Errors;
 
 namespace Ish.Harness.Native;
 
@@ -141,7 +141,6 @@ internal static unsafe class Library
 
     private static readonly object Gate = new();
     private static nint _library;
-    private static string? _path;
 {"".join(fields)}
     private static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>
     {{
@@ -183,11 +182,10 @@ internal static unsafe class Library
         return path is not null && new FileInfo(path).Exists ? path : null;
     }}
 
-    /// <summary>The library to load: the explicit path, else <c>configured</c> (the value of ISH_NATIVE_LIBRARY), each an existing file; else
-    /// the bundled copy; else the platform file name for the system loader.</summary>
-    internal static string Locate(string? explicitPath, string? configured)
+    /// <summary>The library to load: the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else the platform file name for the system loader.</summary>
+    internal static string Locate(string? configured)
     {{
-        var given = Present(explicitPath) ?? Present(configured);
+        var given = Present(configured);
         return given is not null ? MustBeFile(given) : BundledCopy() ?? FileName;
     }}
 
@@ -203,13 +201,12 @@ internal static unsafe class Library
         }}
     }}
 
-    /// <summary>Loads the process's library (the first load decides) and checks its ABI version.</summary>
-    public static void Load(string? explicitPath)
+    /// <summary>Loads the process's library once, on first use, and checks its ABI version.</summary>
+    internal static void Load()
     {{
         lock (Gate)
         {{
-            if (_library != 0) Reuse(Present(explicitPath));
-            else Adopt(Locate(explicitPath, Environment.GetEnvironmentVariable(Env)));
+            if (_library == 0) Adopt(Locate(Environment.GetEnvironmentVariable(Env)));
         }}
     }}
 
@@ -217,7 +214,6 @@ internal static unsafe class Library
     {{
         var handle = Open(path);
         _library = handle;
-        _path = path;
         try
         {{
             Bind(handle);
@@ -226,7 +222,6 @@ internal static unsafe class Library
         catch
         {{
             _library = 0;
-            _path = null;
             NativeLibrary.Free(handle);
             throw;
         }}
@@ -235,20 +230,6 @@ internal static unsafe class Library
     private static void CheckAbi()
     {{
         Ish.Harness.Runtime.OpenEnvelope(Take(_abi_check({abi['major']}u, {abi['minor']}u)));
-    }}
-
-    /// <summary>A later explicit path must name the file already loaded; the system loader answers that by handing back the same module.</summary>
-    private static void Reuse(string? asked)
-    {{
-        if (asked is not null && !Same(asked))
-            HostErrors.Fail("library_already_loaded", null, ("loaded", _path!), ("asked", asked));
-    }}
-
-    private static bool Same(string path)
-    {{
-        var found = NativeLibrary.TryLoad(path, out var module);
-        if (found) NativeLibrary.Free(module);
-        return found && module == _library;
     }}
 
     private static void* Export(nint handle, string name) =>
@@ -260,7 +241,8 @@ internal static unsafe class Library
 
     private static void Ensure()
     {{
-        if (Volatile.Read(ref _library) == 0) HostErrors.Fail("library_load_failed", null, ("path", FileName));
+        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader (no client opens it).
+        if (Volatile.Read(ref _library) == 0) Load();
     }}
 
     // Copies a string as UTF-8 and appends the NUL terminator C expects.

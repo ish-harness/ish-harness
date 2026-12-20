@@ -212,7 +212,7 @@ mod operation_tests {
         assert_eq!(set["data"]["sqlite_synchronous"], "FULL", "{set}");
         assert_eq!(set["data"]["sqlite_busy_timeout_ms"], 250);
         close(&set["data"]["handle"]);
-        let memory = invoke("persistence.create", json!({"mode": "Memory"}));
+        let memory = invoke("persistence.create", json!({"mode": "memory"}));
         assert_eq!(
             memory["data"]["sqlite_synchronous"],
             Value::Null,
@@ -257,7 +257,7 @@ mod operation_tests {
             .join("mailbox.sqlite3")
             .to_string_lossy()
             .into_owned();
-        let mailbox = invoke("events.durable_mailbox.open", json!({"path": mailbox_path}));
+        let mailbox = invoke("events.mailbox.create", json!({"path": mailbox_path}));
         assert_eq!(mailbox["data"]["sqlite_synchronous"], "FULL", "{mailbox}");
         close(&mailbox["data"]["handle"]);
         let mailbox_path2 = dir
@@ -266,13 +266,13 @@ mod operation_tests {
             .to_string_lossy()
             .into_owned();
         let mailbox = invoke(
-            "events.durable_mailbox.open",
+            "events.mailbox.create",
             json!({"path": mailbox_path2, "sqlite_synchronous": "off"}),
         );
         assert_eq!(mailbox["data"]["sqlite_synchronous"], "OFF", "{mailbox}");
         close(&mailbox["data"]["handle"]);
         refused(
-            "events.durable_mailbox.open",
+            "events.mailbox.create",
             json!({"path": mailbox_path, "sqlite_synchronous": "slow"}),
         );
     }
@@ -287,11 +287,11 @@ mod operation_tests {
         let handle = small["data"]["handle"].clone();
         let first = invoke(
             "data.object.store",
-            json!({"handle": handle, "bytes": [1, 2, 3]}),
+            json!({"handle": handle, "data": "AQID"}),
         );
         let second = invoke(
             "data.object.store",
-            json!({"handle": handle, "bytes": [4, 5, 6]}),
+            json!({"handle": handle, "data": "BAUG"}),
         );
         assert_eq!(first["ok"], true, "{first}");
         assert_eq!(second["ok"], true, "{second}");
@@ -445,7 +445,7 @@ mod operation_tests {
 
     #[test]
     fn reconcile_resume_requires_its_arguments_and_a_known_resolution() {
-        let created = invoke("persistence.create", json!({"mode": "Memory"}));
+        let created = invoke("persistence.create", json!({"mode": "memory"}));
         let handle = created["data"]["handle"].clone();
         let base = json!({"handle": handle, "snapshot_id": "s1", "resolution": "retry", "process_stopped": true});
         let ok = invoke("persistence.snapshot.reconcile_resume", base.clone());

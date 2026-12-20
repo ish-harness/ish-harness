@@ -88,7 +88,7 @@ fn test_wasi_execution_is_available_through_generic_abi() {
             "required_isolation": "runtime",
             "limits": {"wall_time_ms": 1000, "memory_bytes": 131072, "output_bytes": 64}
         },
-        "module_b64": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
+        "module": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
         "fuel_limit": 100000
     });
     let response: Value = serde_json::from_str(&ish_invoke_json(
@@ -99,11 +99,11 @@ fn test_wasi_execution_is_available_through_generic_abi() {
     assert_eq!(response["ok"], true, "WASI ABI response: {response}");
     assert_eq!(response["data"]["exit_code"], 0);
     assert_eq!(response["data"]["timed_out"], false);
-    assert_eq!(response["data"]["stdout_b64"], "");
+    assert_eq!(response["data"]["stdout"], "");
 
     let invalid: Value = serde_json::from_str(&ish_invoke_json(
         "sandbox.wasm.execute",
-        &json!({"profile": {}, "module_b64": "%%%"}).to_string(),
+        &json!({"profile": {}, "module": "%%%"}).to_string(),
     ))
     .unwrap();
     assert_eq!(invalid["ok"], false);

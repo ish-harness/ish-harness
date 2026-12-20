@@ -863,11 +863,29 @@ fn validate_answer_names(
     Ok(())
 }
 
-/// The `model.decide` operation: build a [`DecisionsClient`] from the request
-/// object, run the decision call on a private current-thread runtime and
-/// return the serialized [`DecisionResponse`]. Shared by ish-core's ABI dispatch
-/// and the standalone `ish-server` binary.
+/// The `model.decide` operation for a caller with no async context: it waits for
+/// [`decide_from_args_async`] on a worker thread with its own runtime, so it is safe to call from
+/// inside a running runtime too (a nested `block_on` on the caller's thread would panic).
 pub fn decide_from_args(args: &Value) -> Result<Value, String> {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| format!("Failed to create async runtime: {e}"))?
+                    .block_on(decide_from_args_async(args))
+            })
+            .join()
+            .map_err(|_| "model.decide worker panicked".to_string())?
+    })
+}
+
+/// The `model.decide` operation: build a [`DecisionsClient`] from the request
+/// object, run the decision call and return the serialized [`DecisionResponse`].
+/// It creates no runtime, so ish-core runs it on its shared one; [`decide_from_args`] is the
+/// blocking form for the standalone `ish-server` binary.
+pub async fn decide_from_args_async(args: &Value) -> Result<Value, String> {
     let provider = args
         .get("provider")
         .and_then(Value::as_str)
@@ -876,19 +894,35 @@ pub fn decide_from_args(args: &Value) -> Result<Value, String> {
         .get("model")
         .and_then(Value::as_str)
         .unwrap_or("gpt-4o-mini");
-    let base_url = args
-        .get("base_url")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let api_key = args
-        .get("api_key")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    // An unset base_url or api_key is the provider's environment value, resolved as `model.generate` does.
+    let (base_url, api_key) = match provider {
+        "openai" | "gemini" | "anthropic" | "claude" => {
+            let canonical = if provider == "claude" {
+                "anthropic"
+            } else {
+                provider
+            };
+            let (base_url, api_key) = crate::config::resolve_endpoint(
+                canonical,
+                args.get("base_url").and_then(Value::as_str),
+                args.get("api_key").and_then(Value::as_str),
+            );
+            (Some(base_url), api_key)
+        }
+        _ => (
+            args.get("base_url")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            args.get("api_key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+        ),
+    };
     let input = args
-        .get("input")
+        .get("text")
         .and_then(Value::as_str)
-        .ok_or("model.decide requires an 'input' string")?;
+        .ok_or("model.decide requires a 'text' string")?;
     let raw_questions = args
         .get("questions")
         .and_then(Value::as_array)
@@ -975,11 +1009,7 @@ pub fn decide_from_args(args: &Value) -> Result<Value, String> {
             return Err("ModelConfigurationError: extra_headers must be a JSON object".into());
         }
     }
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| format!("Failed to create async runtime: {e}"))?;
-    let resp = rt.block_on(client.decide(input, &questions))?;
+    let resp = client.decide(input, &questions).await?;
     serde_json::to_value(resp).map_err(|e| e.to_string())
 }
 

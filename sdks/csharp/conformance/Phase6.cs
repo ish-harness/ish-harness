@@ -1,10 +1,12 @@
 // Port of run_case lines 7162-7803 of sdks/conformance/rust/src/main.rs (slice S9): the evaluation artifact, persistence
 // claim, persistence limits, HTTP server policy, skill bundle and host model result blocks.
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public static partial class Runner
+internal static partial class Runner
 {
     public static void Phase6(Ctx c)
     {
@@ -124,8 +126,8 @@ public static partial class Runner
             Js.Parse("""
                 {
                     "cases": [
-                        {"id":"first","input":"one","expected_output_contains":"1"},
-                        {"id":"second","input":"two","expected_output_contains":"2"}
+                        {"id":"first","input":"one"},
+                        {"id":"second","input":"two"}
                     ],
                     "captures": [
                         {"id":"second","observed":{"content":"2","history":[],"duration_ms":2}},
@@ -181,8 +183,8 @@ public static partial class Runner
                 "idempotency_key": "conformance-key-51",
                 "tool_name": "charge_card",
                 "arguments": {"amount": 51},
-                "capability_tier": "Neither",
-                "status": "PendingIntent",
+                "capability_tier": "neither",
+                "status": "pending_intent",
                 "created_at": 1,
                 "updated_at": 1
             }
@@ -193,9 +195,9 @@ public static partial class Runner
         var compRes = Js.Parse("""{"receipt":"RCPT-51"}""")!;
         Host.Invoke(
             "persistence.intent.update",
-            Js.Obj(("handle", ph), ("intent_id", "conformance-irreversible-claim"), ("status", "Completed"), ("result", Js.Clone(compRes))));
+            Js.Obj(("handle", ph), ("intent_id", "conformance-irreversible-claim"), ("status", "completed"), ("result", Js.Clone(compRes))));
         var replayIntent = intent.DeepClone();
-        replayIntent["status"] = JsonValue.Create("Completed");
+        replayIntent["status"] = JsonValue.Create("completed");
         replayIntent["updated_at"] = JsonValue.Create(2);
         replayIntent["result"] = Js.Clone(compRes);
         var completedReplay = Host.Invoke(
@@ -301,10 +303,10 @@ public static partial class Runner
 
     private static void Phase6PersistenceLimits(Ctx c)
     {
-        var defH = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "Memory"))), "handle")) ?? "";
+        var defH = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "memory"))), "handle")) ?? "";
         var zH = Js.Str(Js.At(Host.Invoke(
             "persistence.create",
-            Js.Obj(("mode", "Memory"), ("capacity", 0))), "handle")) ?? "";
+            Js.Obj(("mode", "memory"), ("capacity", 0))), "handle")) ?? "";
         Host.Invoke(
             "persistence.trace.start",
             Js.Obj(("handle", defH), ("trace_id", "limit-trace"), ("agent_name", "agent"), ("input_prompt", "")));
@@ -331,7 +333,7 @@ public static partial class Runner
         {
             invErrs[$"capacity_{label}"] = CapErr(
                 "persistence.create",
-                Js.Obj(("mode", "Memory"), ("capacity", val)));
+                Js.Obj(("mode", "memory"), ("capacity", val)));
             invErrs[$"trace_limit_{label}"] = CapErr(
                 "persistence.trace.list",
                 Js.Obj(("handle", defH), ("limit", val)));
@@ -355,7 +357,7 @@ public static partial class Runner
             Js.Obj(("handle", defH), ("limit", 0))), "workflows"))?.Count ?? 0;
         Host.Invoke("handle.close", Js.Obj(("handle", defH)));
         Host.Invoke("handle.close", Js.Obj(("handle", zH)));
-        var telemetryHandle = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "Memory"))), "handle")) ?? "";
+        var telemetryHandle = Js.Str(Js.At(Host.Invoke("persistence.create", Js.Obj(("mode", "memory"))), "handle")) ?? "";
         JsonNode? TelemetryOp(JsonNode? extra)
         {
             var request = Js.Obj(("handle", telemetryHandle));
@@ -412,9 +414,12 @@ public static partial class Runner
         }
         JsonNode NormVal(string auth, JsonNode? tok, ulong cl, ulong maxb, string te, bool hasCl)
         {
-            var v = Host.Invoke(
-                "server.validate_request",
-                Js.Obj(("authorization", auth), ("auth_token", tok), ("content_length", cl), ("max_body_bytes", maxb), ("transfer_encoding", te), ("has_content_length", hasCl)));
+            var request = Js.Obj(("authorization", auth), ("content_length", cl), ("max_body_bytes", maxb), ("transfer_encoding", te), ("has_content_length", hasCl));
+            if (tok is not null)
+            {
+                request["auth_token"] = tok;
+            }
+            var v = Host.Invoke("server.validate_request", request);
             return Js.Obj(
                 ("allowed", Js.Clone(Js.At(v, "allowed"))),
                 ("status", Js.Clone(Js.At(v, "status"))),

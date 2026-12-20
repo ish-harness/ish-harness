@@ -7,12 +7,13 @@ The authority is sdks/generator/describe/api.json (built from the Rust ABI manif
 error-codes.json and host-callbacks.json by describe/build.py) and describe/runtime.json (the authored runtime shape). Nothing
 here names a particular symbol and there is no per-SDK exception. From the description this gate derives, once, the feature list:
 
-  * a TYPE for every described type (request, response, struct, enum), facade, entry class, the client, the client options, the
-    agent handlers, the agent stream, every handler kind, and every error class (one per error `type` of error-codes.json, plus
-    the base error and a Details type for each class that documents details members);
-  * the FIELDS of a described struct (its options), a facade's properties, a handler table's entries and an error's members;
-  * the CALLS of the client (every described operation, plus the runtime's own client members), of a facade (every method,
-    with its handler forms) and of an entry class, each in a blocking and an async FORM.
+  * a TYPE for every public described type (request, response, struct, enum), every public class (api.json `classes`: handle,
+    static and value classes), the agent stream, the model chunk sink, and every error class (one per error `type` of
+    error-codes.json, plus the base error and a Details type for each class that documents details members);
+  * the FIELDS of a described struct (its options), a class's read-only properties and an error's members;
+  * the CALLS of a class (every public method of the description, plus `close`), each in a blocking and an async FORM.
+    There is no client and no handler table in 0.2.0, so neither has a feature; an operation is reached through its class method
+    (check_operation_coverage.py and check_sdk_ops_generated.py check that every operation is reached).
 
 Input: the public API locks (sdks/generator/api/<sdk>.txt, written by sdks/generator/api_lock.py) read through
 sdk_signature_model.py, the one canonical model of a lock (names compare case- and separator-insensitively; the async form is the
@@ -39,6 +40,8 @@ ROOT = sm.ROOT
 DESCRIPTION = ROOT / "sdks/generator/describe/api.json"
 RUNTIME = ROOT / "sdks/generator/describe/runtime.json"
 ENUM_VALUE = {"value", "asstr"}
+# an open enum is built from its string where the language needs a factory (Java `of`, like the record constructor it replaces)
+ENUM_CALLS = ENUM_VALUE | {"of"}
 ERROR_CODES = ROOT / "crates/ish-core/schemas/error-codes.json"
 # A language's own async / cancellation primitive or value wrapper: not part of the described API (see sdk_signature_model.py).
 NATIVE_TYPES = {"async", "blocking", "boxfuture", "cancellation", "cancellationtoken", "float", "json"}
@@ -81,44 +84,52 @@ def expected(description: dict, runtime: dict, codes: dict) -> dict[str, dict]:
         entry["calls"] |= {key(c) for c in calls}
         entry["exact"] = entry["exact"] and exact
         entry.setdefault("allow", set())
+        entry.setdefault("allow_calls", set())
         entry.setdefault("once", set())  # calls that have no async twin (a constructor from a string, a sink's send)
 
     for name, t in description["types"].items():
-        fields = [f["name"] for f in t.get("fields", [])] if t.get("kind") == "struct" else []
-        add(name, fields=fields + (["extra"] if t.get("open") else []))  # an open struct keeps the members it does not know in `extra`
+        if not t.get("public", True):  # a request-API descriptor (ToolDescriptor, HostSubagentDescriptor ...) is kernel-only
+            continue
+        # a member the class that holds the handle fills (`render: filled`, `shown: false`) is not caller-facing: no SDK has it
+        fields = [f["name"] for f in t.get("fields", []) if f.get("render") != "filled"] if t.get("kind") == "struct" else []
+        add(name, fields=fields + (["extra"] if t.get("extra") == "send" else []))
+        # contract section 23: `extra` is a member only of an open type the caller builds (`extra: "send"`); a type that only keeps unknown members
+        # (`"keep"`) must NOT declare it, and a closed type has none, so `extra` is expected exactly where api.json says "send"
         if t.get("string_shorthand"):  # a type that may be given as one string has the constructor from that string (ModelConfig.from_name)
             types[type_key(name)]["calls"].add(key("from_" + t["string_shorthand"]))
             types[type_key(name)]["once"].add(key("from_" + t["string_shorthand"]))
         if t.get("kind") == "enum":  # an enum is an open string-backed value type: its string is `value` / `as_str` (a plain string where the language has no wrapper)
             types[type_key(name)]["fields"] |= set()
             types[type_key(name)]["allow"] = ENUM_VALUE
-    client = runtime["client"]["type"]  # defined once, in runtime.json
-    add(client, calls=[m["name"] for m in description["client_methods"]], exact=False)
-    # the runtime's own client members (open, close, is_closed, abi_version): each exists as a call or a property, once
-    add(client, calls=runtime["client"]["methods"], exact=False)
-    types[type_key(client)]["once"] |= {key(m) for m in runtime["client"]["methods"]}
-    for name, facade in description["facades"].items():
-        calls = [m["name"] for m in (*facade["methods"], *facade["callback_methods"], *facade["dynamic_handler_methods"])]
-        add(name, fields=[p["name"] for p in facade["properties"]], calls=calls, exact=False)
-    for cls in description["entry_classes"]:
-        add(cls["name"], calls=[m["name"] for m in cls["methods"]], exact=False)
-    add(runtime["client"]["options_type"], exact=False)
-    add(runtime["agent_handlers"]["type"], fields=[f["name"] for f in runtime["agent_handlers"]["fields"]], exact=False)
+            types[type_key(name)]["allow_calls"] = ENUM_CALLS
+    # 0.2.0 has no client and no handler table: the public surface is the classes. Every public class has every public method of
+    # the description (a blocking and an async form each), and every read-only property.
+    for name, cls in description["classes"].items():
+        if cls.get("internal") or cls["kind"] == "stream":
+            continue
+        calls = [m["name"] for m in cls["methods"] if not m.get("internal")]
+        if cls.get("close"):
+            calls.append("close")
+        add(name, calls=calls, exact=False)
+        if cls.get("is_async") and cls.get("extends"):
+            # AsyncTool / AsyncSubagent: Go and Rust have no second type, the base type's `IsAsync` member makes the same struct the async one
+            # (docs/design simple-agent-api, tool value classes); every other SDK has the type itself.
+            types[type_key(name)]["same_struct_as"] = (type_key(cls["extends"]), "isasync")
+        # a read-only property is one declaration, as a field or as a call (TypeScript has no async getter, so `name()` / `nameAsync()`)
+        properties = [p["name"] for p in cls["properties"]]
+        types[type_key(name)]["calls"] |= {key(p) for p in properties}
+        types[type_key(name)]["once"] |= {key(p) for p in properties}
+    # A method's host members (its cancellation, its required and optional functions) travel as members of the language's options type
+    # where the language has one (Go, Java, Rust, TypeScript): such a field of the method's request type is that host member, which
+    # the description lists on the method (`params` / `options.host`), not on the type.
+    for cls in description["classes"].values():
+        for m in (*cls["methods"], *cls.get("internal_methods", ())):
+            if m.get("request") and (host := [p.get("name", p["kind"]) for p in (*m["params"], *m["options"]["host"]) if p["kind"] in ("function", "cancellation")]
+                                     + (["cancellation"] if m.get("cancellable") else [])) and type_key(m["request"]) in types:
+                types[type_key(m["request"])]["allow"] = set(types[type_key(m["request"])].get("allow", ())) | {key(h) for h in host}
     add(runtime["streams"]["type"], calls=[m["name"] for m in runtime["streams"]["methods"]], exact=False)
-    for kind in runtime["handlers"]["kinds"]:
-        add(pascal(kind) + "Handler", exact=False)
-    # a facade's constructor values (and a stateless facade's request defaults) are the fields of its `<Facade>Options`
-    for name, facade in description["facades"].items():
-        values = [f["name"] if isinstance(f, dict) else f for f in facade["constructor_fields"]]
-        values += [d["name"] for d in facade["request_defaults"]] if facade["creator"] is None else []
-        if values:
-            add(name + "Options", fields=values, exact=False)
-    # the entries of the agent handlers: one type per entry list (a tool, a workflow, a host subagent)
-    for entry in runtime["agent_handlers"]["fields"]:
-        if entry.get("list"):
-            add(entry["list"], exact=False)
-    # a handler that takes a chunk sink (the model handler) gets the one sink type
-    if any(p["type"]["k"] == "chunk_sink" for h in runtime["handlers"]["kinds"].values() for p in h["params"]):
+    # a function that takes a chunk sink (the model function) gets the one sink type
+    if any(p["type"]["k"] == "chunk_sink" for h in runtime["functions"]["kinds"].values() for p in h["params"]):
         add("ModelChunks", calls=["send"], exact=False)
         types["modelchunks"]["once"].add("send")
     add("error:" + description["errors"]["base"].removesuffix("Error"), exact=False)
@@ -147,6 +158,10 @@ def gaps_for(sdk: str, want: dict, have: dict, protocol: set) -> list[str]:
     gaps: list[str] = []
     for k, spec in sorted(want.items()):
         got = have.get(k)
+        if got is None and sdk in ("go", "rust") and "same_struct_as" in spec:
+            base, member = spec["same_struct_as"]
+            if member in have.get(base, {}).get("fields", ()):
+                continue
         if got is None:
             gaps.append(f"{spec['name']} / {sdk} / type missing")
             continue
@@ -164,7 +179,7 @@ def gaps_for(sdk: str, want: dict, have: dict, protocol: set) -> list[str]:
         if spec["exact"]:
             for f in sorted(got["fields"] - spec["fields"] - spec["allow"]):
                 gaps.append(f"{spec['name']}.{f} / {sdk} / field not in the description")
-            for c in sorted(set(got["calls"]) - spec["calls"] - protocol):
+            for c in sorted(set(got["calls"]) - spec["calls"] - protocol - spec["allow_calls"]):
                 gaps.append(f"{spec['name']}.{c} / {sdk} / call not in the description")
     for k in sorted(set(have) - set(want)):
         gaps.append(f"{have[k]['name']} / {sdk} / type not in the description")
@@ -181,6 +196,12 @@ def main(argv: list[str]) -> int:
     codes = json.loads(ERROR_CODES.read_text(encoding="utf-8"))["codes"]
     want = expected(description, runtime, codes)
     models = sm.load_models(args.locks)
+    if set(models) != set(SDKS):
+        raise ValueError("API locks must include every SDK")
+    for sdk, model in models.items():
+        if not model.types or not any(t.members for t in model.types.values()):
+            raise ValueError(f"{sdk}: API lock contains no types or members")
+
     failures: list[str] = []
     for sdk in SDKS:
         model = models[sdk]
@@ -190,6 +211,11 @@ def main(argv: list[str]) -> int:
                 model.module.members.update(holder.members)
         for native in NATIVE_TYPES:
             model.types.pop(native, None)
+        if sdk == "python":
+            ok, problems = sm.verified_private_options((args.locks / "python.txt").read_text(encoding="utf-8"), description)
+            for k in [k for k, t in model.types.items() if t.name in ok]:
+                model.types.pop(k)  # the ruled form of a method's options, verified against api.json (not exempted by its name)
+            failures += [f"{p.split(':')[0]} / python / private options type is not verified: {p.split(': ', 1)[1]}" for p in problems]
         have = present(model)
         failures += [g for g in gaps_for(sdk, want, have, sm.SCOPE_PROTOCOL | {"iter", "aiter"}) if not args.only or f"/ {args.only} /" in g]
     for line in failures:

@@ -23,7 +23,9 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from ish import *
+from ish import A2aRouter, AcpServer, Agent, McpServer
+from ish import types as T
+from ish.errors import IshError
 from python_host import *
 from python_agent_host import *
 from python_surfaces import *
@@ -32,8 +34,7 @@ from python_probes import *
 
 def run_case():
     # ---- run_case, part 1 (main.rs: from the start of run_case to the context_document section) ----
-    from ish import IshError as _IshError
-    from ish import McpServer, McpServerCreateRequest, McpServerHandleRequest, PersistenceOpenConnectorRequest
+    from ish.errors import IshError as _IshError
 
     def _at(value, *path):
         """serde_json's `value[a][b]...`: a missing key, an index out of range or a non-container is null."""
@@ -72,6 +73,8 @@ def run_case():
     else:
         case_json = env_str("ISH_CONFORMANCE_CASE_JSON")
     test_case = json.loads(case_json)
+    # no_client: its scenario is the first calls of the process (nothing opened, passed or closed before it).
+    simple_before_base_run(test_case)
     kind = _str(test_case.get("kind"))
     mock_url = env_str("ISH_CONFORMANCE_MOCK_URL")
     owned_handles = []
@@ -79,21 +82,21 @@ def run_case():
 
     if kind == "duplicate_tool_names":
         req = {
-            "agent_name": "agent",
-            "model": {
+            "name": "agent",
+            "model_config": {
                 "provider": _str(test_case.get("provider"), "openai_chat"),
                 "name": _str(test_case.get("root_model"), "gpt-4.1"),
                 "base_url": mock_url,
                 "api_key": "conformance-test-key",
             },
             "tools": [
-                {"name": "duplicate_lookup", "description": "", "parameters": {"type": "object", "properties": {}}},
-                {"name": "duplicate_lookup", "description": "", "parameters": {"type": "object", "properties": {}}},
+                {"name": "duplicate_lookup", "description": "", "schema": {"type": "object", "properties": {}}},
+                {"name": "duplicate_lookup", "description": "", "schema": {"type": "object", "properties": {}}},
             ],
             "user_prompt": "Probe duplicate tool names.",
         }
         if test_case.get("temperature") is not None:
-            req["model"]["temperature"] = test_case["temperature"]
+            req["model_config"]["temperature"] = test_case["temperature"]
         st = AgentCallbackState(kind, {})
         try:
             call_agent(req, False, False, False, False, st)
@@ -139,23 +142,16 @@ def run_case():
             "agent.run",
             {"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []},
         )
-        mcp_server = McpServer.create(
-            client(),
-            typed(McpServerCreateRequest, {"server_name": "", "server_version": ""}),
-        )
-        mcp_info = to_json(mcp_server.handle(
-            typed(McpServerHandleRequest, {"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                                                       "params": {"protocolVersion": "2024-11-05"}}}),
-            {},
-            None,
-        ))
+        mcp_server = McpServer(server_name="", server_version="")
+        mcp_info = mcp_server.handle(
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}, [])
         mcp_server.close()
         results = {
             "bind_resolved": bind,
             "bind_defaults": bind_defaults,
             "bind_negative_handler_timeout_rejected": negative_timeout is not None,
             "missing_tool_code": missing_tool,
-            "mcp_default_identity": _at(mcp_info, "response", "result", "serverInfo", "name"),
+            "mcp_default_identity": _at(mcp_info, "result", "serverInfo", "name"),
         }
         abi = invoke("abi.schema", {})
         return {
@@ -209,7 +205,7 @@ def run_case():
         ), "config")
     elif test_case.get("model_by_name") is True:
         # A model given by name (the schema's string shorthand): Rust resolves the endpoint and key from the environment.
-        model_value = to_json(ModelConfig.from_name(_str(test_case.get("root_model"), "gpt-4.1")))
+        model_value = _str(test_case.get("root_model"), "gpt-4.1")
     elif isinstance(test_case.get("providers"), list):
         mapped = [normalize_provider_entry(p, mock_url) for p in test_case["providers"]]
         model_value = {"providers": mapped}
@@ -245,15 +241,15 @@ def run_case():
     connector_stores = []
     if kind == "agent_trace_context":
         if agent_trace_connector is not None:
-            store = client().open_persistence_connector(
-                typed(PersistenceOpenConnectorRequest, {"mode": "Memory", "capacity": 128, "overflow_policy": "Reject"}),
+            store = open_persistence_connector(
+                {"mode": "memory", "capacity": 128, "overflow_policy": "reject"},
                 agent_trace_connector.handler(),
                 None,
             )
             h = store.handle_id()
             connector_stores.append(store)
         else:
-            h = _handle_of(invoke("persistence.create", {"mode": "Memory"}))
+            h = _handle_of(invoke("persistence.create", {"mode": "memory"}))
         owned_handles.append(h)
         agent_trace_handle = h
     else:
@@ -264,7 +260,7 @@ def run_case():
         cp_dir = Path(unique_temp_dir("ish-conformance-checkpoint-store-"))
         db_path = cp_dir / "runner-checkpoint.sqlite"
         temp_guards.append(TempDirGuard(cp_dir))
-        h = _handle_of(invoke("persistence.create", {"path": str(db_path), "mode": "DiskSync"}))
+        h = _handle_of(invoke("persistence.create", {"path": str(db_path), "mode": "disk_sync"}))
         owned_handles.append(h)
         checkpoint_handle = h
     else:
@@ -282,7 +278,7 @@ def run_case():
         directory = Path(tempfile.gettempdir()) / f"ish-conformance-memory-db-{uuid.uuid4()}"
         directory.mkdir(parents=True, exist_ok=True)
         temp_guards.append(TempDirGuard(directory))
-        handle = _handle_of(invoke("persistence.create", {"path": str(directory / "memory.sqlite3"), "mode": "DiskSync"}))
+        handle = _handle_of(invoke("persistence.create", {"path": str(directory / "memory.sqlite3"), "mode": "disk_sync"}))
         owned_handles.append(handle)
         durable_memory_persistence_handle = handle
     else:
@@ -321,9 +317,9 @@ def run_case():
             ref_dir.mkdir(parents=True, exist_ok=True)
             (skill_dir / "SKILL.md").write_text(
                 "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n",
-                encoding="utf-8",
+                encoding="utf-8", newline="\n",
             )
-            (ref_dir / "trace.md").write_text("trace-id: span-7\n", encoding="utf-8")
+            (ref_dir / "trace.md").write_text("trace-id: span-7\n", encoding="utf-8", newline="\n")
             invoke("skills.add_search_path", {"handle": h, "path": str(root)})
             temp_guards.append(TempDirGuard(root))
         skill_catalog_handle = h
@@ -350,7 +346,7 @@ def run_case():
         owned_handles.append(h)
         store_payload = {"handle": h}
         if test_case.get("object_table_payload_bytes") is not None:
-            store_payload["bytes"] = test_case["object_table_payload_bytes"]
+            store_payload["data"] = base64.b64encode(bytes(test_case["object_table_payload_bytes"])).decode("ascii")
         else:
             store_payload["text"] = test_case.get("object_table_payload")
         reference = _str(_at(invoke("data.object.store", store_payload), "reference"))
@@ -367,7 +363,7 @@ def run_case():
         owned_handles.append(h)
         store_payload = {"handle": h}
         if test_case.get("blob_payload_bytes") is not None:
-            store_payload["bytes"] = test_case["blob_payload_bytes"]
+            store_payload["data"] = base64.b64encode(bytes(test_case["blob_payload_bytes"])).decode("ascii")
         else:
             store_payload["text"] = test_case.get("blob_payload")
         reference = _str(_at(invoke("data.blob.store", store_payload), "reference"))
@@ -388,7 +384,7 @@ def run_case():
         configured_tools.append({
             "name": "review_document",
             "description": "Review a case document.",
-            "parameters": {"type": "object", "properties": {"case_id": {"type": "string"}}, "required": ["case_id"]},
+            "schema": {"type": "object", "properties": {"case_id": {"type": "string"}}, "required": ["case_id"]},
             "requires_skill": "incident-review",
             "skill_catalog_handle": sc_h,
         })
@@ -396,19 +392,19 @@ def run_case():
         configured_tools.append({
             "name": "lookup",
             "description": "Look up a host model callback fixture.",
-            "parameters": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]},
+            "schema": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]},
         })
     if kind == "speculative_prefetch":
         configured_tools.append({
             "name": "read_metrics",
             "description": "Read system metrics",
-            "parameters": {"type": "object", "properties": {}},
+            "schema": {"type": "object", "properties": {}},
             "read_only": True,
         })
         configured_tools.append({
             "name": "write_metrics",
             "description": "Write system metrics",
-            "parameters": {"type": "object", "properties": {}},
+            "schema": {"type": "object", "properties": {}},
             "read_only": False,
         })
     if kind == "tool_metadata_batch":
@@ -416,7 +412,7 @@ def run_case():
             def_ = {
                 "name": name,
                 "description": "Observe tool metadata scheduling.",
-                "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
+                "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
             }
             for k, v in tool_flags.items():
                 def_[k] = v
@@ -425,18 +421,18 @@ def run_case():
         configured_tools.append({
             "name": "echo",
             "description": "Echo the supplied value",
-            "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
+            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         })
         configured_tools.append({
             "name": "flaky_query",
             "description": "Look up a record.",
-            "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+            "schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
         })
     if kind in ("auto_virtualize_large_tool_output", "context_offload_tool_output"):
         configured_tools.append({
             "name": "large_output",
             "description": "Return a long record body.",
-            "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
+            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         })
     if kind in ("tool_array_strategies", "tool_array_zip_unequal", "tool_array_empty"):
         strategies = ["zip", "cartesian_product"] if kind == "tool_array_strategies" else ["zip"]
@@ -444,7 +440,7 @@ def run_case():
             configured_tools.append({
                 "name": "zip_pairs" if strategy == "zip" else "cartesian_pairs",
                 "description": "Pair corresponding entries." if strategy == "zip" else "Pair every left and right entry.",
-                "parameters": {
+                "schema": {
                     "type": "object",
                     "properties": {
                         "left": {"type": "array", "items": {"type": "string"}},
@@ -459,7 +455,7 @@ def run_case():
         configured_tools.append({
             "name": "invalid_pairs",
             "description": "Pair arrays with an invalid strategy.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {
                     "left": {"type": "array", "items": {"type": "string"}},
@@ -474,7 +470,7 @@ def run_case():
         configured_tools.append({
             "name": "failing_lookup",
             "description": "Look up a record; this one always fails.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {"value": {"type": "string"}},
                 "required": ["value"],
@@ -484,7 +480,7 @@ def run_case():
         configured_tools.append({
             "name": "batch_lookup",
             "description": "Look up each supplied record.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {"items": {"type": "array", "items": {"type": "string"}}},
                 "required": ["items"],
@@ -495,7 +491,7 @@ def run_case():
         configured_tools.append({
             "name": "flaky_query",
             "description": "Look up a record.",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": {"query": {"type": "string"}},
                 "required": ["query"],
@@ -526,7 +522,7 @@ def run_case():
         configured_tools.append({
             "name": "echo",
             "description": "Execute an approved action." if kind == "approved_action_tool" else "Echo the supplied value",
-            "parameters": {
+            "schema": {
                 "type": "object",
                 "properties": props,
                 "required": [] if kind == "tool_number_kinds" else ["value"],
@@ -554,7 +550,7 @@ def run_case():
         configured_tools.append({
             "name": "task",
             "description": "Delegate a task to a specialized autonomous subagent ('reviewer'). Provide subagent_name and prompt.",
-            "parameters": params,
+            "schema": params,
             "return_direct": True,
         })
 
@@ -605,10 +601,10 @@ def run_case():
 
     # Build base agent request object
     agent_req = {}
-    agent_req["agent_name"] = agent_name
-    agent_req["model"] = model_value
+    agent_req["name"] = agent_name
+    agent_req["model" if isinstance(model_value, str) else "model_config"] = model_value
     if system_prompt is not None:
-        agent_req["system_prompt"] = system_prompt
+        agent_req["instructions"] = system_prompt
     agent_req["user_prompt"] = _str(test_case.get("user_prompt"), "Return the expected response.")
     if configured_tools:
         agent_req["tools"] = configured_tools
@@ -658,7 +654,7 @@ def run_case():
         agent_req["tools"] = [{
             "name": "lookup",
             "description": "Look up a record.",
-            "parameters": {"type": "object", "properties": {}},
+            "schema": {"type": "object", "properties": {}},
         }]
         agent_req["registered_tools"] = []
 
@@ -666,7 +662,7 @@ def run_case():
     has_lifecycle = kind in ("model_lifecycle", "tool_lifecycle", "before_model_failure", "provider_failure")
 
     state = AgentCallbackState(kind, tool_flags)
-    state.nested_model = agent_req.get("model")
+    state.nested_model = agent_req.get("model_config") or agent_req.get("model")
     if kind == "host_subagent_unknown_name":
         state.host_subagent_results = {"host_invocations": 0}
     if kind == "host_subagent_nested_depth":
@@ -706,9 +702,9 @@ def run_case():
                 }
                 m[field] = val
                 probe_req = {
-                    "agent_name": "model-option-probes",
-                    "model": m,
-                    "system_prompt": "Follow the user instruction exactly.",
+                    "name": "model-option-probes",
+                    "model_config": m,
+                    "instructions": "Follow the user instruction exactly.",
                     "user_prompt": "Return the expected response.",
                 }
                 try:
@@ -733,9 +729,9 @@ def run_case():
             res = invoke(
                 "agent.run",
                 {
-                    "agent_name": "provider-default-probe",
-                    "model": mc,
-                    "system_prompt": "Follow the user instruction exactly.",
+                    "name": "provider-default-probe",
+                    "model_config": mc,
+                    "instructions": "Follow the user instruction exactly.",
                     "user_prompt": "Return the expected response.",
                     "max_turns": 1,
                 },
@@ -878,7 +874,7 @@ def run_case():
             "model": test_case.get("model"),
             "base_url": mock_url,
             "api_key": "conformance-test-key",
-            "input": test_case.get("input"),
+            "text": test_case.get("input"),
             "questions": test_case.get("questions"),
         }
         if test_case.get("timeout") is not None:
@@ -920,7 +916,7 @@ def run_case():
                 cp = _str(_at(invoke("context.prompt", {"handle": shared_context_handle}), "prompt"))
                 cb = cp if cp else None
                 sp2 = assemble_agent_prompt(base_instructions, prompt_subagents, cb)
-                req2_map["system_prompt"] = sp2
+                req2_map["instructions"] = sp2
             second = call_agent(req2_map, False, has_policy, has_lifecycle, is_host_model, state)
             implicit_context_results = {
                 "first_content": _at(first, "content"),
@@ -937,7 +933,11 @@ def run_case():
         if kind == "agent_trace_context":
             run_req["trace_context"] = test_case.get("trace_context")
         try:
-            res = call_agent(run_req, False, has_policy, has_lifecycle, is_host_model, state)
+            if isinstance(test_case.get("agent_definition"), dict):
+                # The simple API: Agent(**agent_definition).run(user_prompt) through the public surface, against the mock.
+                res = simple_base_run(test_case, model_value)
+            else:
+                res = call_agent(run_req, False, has_policy, has_lifecycle, is_host_model, state)
             run_failure = None
         except (InvokeError, _IshError) as err:
             res = None
@@ -1075,7 +1075,7 @@ def run_case():
             directory = Path(tempfile.gettempdir()) / f"ish-conformance-context-db-{uuid.uuid4()}"
             directory.mkdir(parents=True, exist_ok=True)
             temp_guards.append(TempDirGuard(directory))
-            persistence = _handle_of(invoke("persistence.create", {"path": str(directory / "context.sqlite3"), "mode": "DiskSync"}))
+            persistence = _handle_of(invoke("persistence.create", {"path": str(directory / "context.sqlite3"), "mode": "disk_sync"}))
             first = _handle_of(invoke("context.create", {"persistence_handle": persistence, "namespace": "conformance-context-user-a"}))
             second = _handle_of(invoke("context.create", {"persistence_handle": persistence, "namespace": "conformance-context-user-a"}))
             invoke("context.set", {"handle": first, "key": "profile", "value": {"scope": "user", "theme": "dark"}})
@@ -1156,7 +1156,14 @@ def run_case():
 
     # Vec<u8> of a JSON byte array (filter_map as_u64 as u8), then String::from_utf8(..).unwrap_or_default()
     def c2_utf8(value):
-        raw = bytearray(n & 0xFF for n in c2_arr(value) if c2_u64(n) is not None)
+        # bytes travel as standard base64 on the 0.2.0 wire
+        if isinstance(value, str):
+            try:
+                raw = base64.b64decode(value, validate=True)
+            except ValueError:
+                return ""
+        else:
+            raw = bytearray(n & 0xFF for n in c2_arr(value) if c2_u64(n) is not None)
         try:
             return bytes(raw).decode("utf-8")
         except UnicodeDecodeError:
@@ -1393,10 +1400,10 @@ def run_case():
         wasi = invoke(
             "sandbox.wasm.execute",
             {
-                "module_b64": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
+                "module": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL",
                 "args": [],
                 "env": {},
-                "stdin_b64": "",
+                "stdin": "",
             },
         )
 
@@ -1406,8 +1413,8 @@ def run_case():
             except ValueError:
                 return 0
 
-        stdout_len = c2_b64_len(c2_get(wasi, "stdout_b64"))
-        stderr_len = c2_b64_len(c2_get(wasi, "stderr_b64"))
+        stdout_len = c2_b64_len(c2_get(wasi, "stdout"))
+        stderr_len = c2_b64_len(c2_get(wasi, "stderr"))
 
         domain_allowed = c2_get(invoke(
             "security.check_domain",
@@ -1604,21 +1611,18 @@ def run_case():
             },
         )
 
-        router = A2ARouter.create(client(), typed(A2aCreateRequest, {}))
-        router.register_endpoint(typed(A2aEndpointRegisterRequest, {"name": "worker", "has_handler": True}))
-        a2a_endpoints = {
-            "worker": tool_handler(lambda _name, message: f"received: {c2_str(c2_get(message, 'payload', 'task'))}"),
-        }
+        router = A2aRouter()
+        router.register_endpoint("worker", has_handler=True)
+
+        def a2a_endpoints():
+            return [python_host.tool("worker", tool_handler(lambda _name, message: f"received: {c2_str(c2_get(message, 'payload', 'task'))}"))]
 
         def a2a_request(target, recipient, task):
-            created = to_json(target.create_message(typed(
-                A2aMessageCreateRequest,
-                {"sender": "client", "recipient": recipient, "action": "delegate", "payload": {"task": task}},
-            )))
-            return to_json(target.send(typed(A2aMessageSendRequest, {"message": c2_get(created, "message")}), a2a_endpoints, None))
+            message = {"sender": "client", "recipient": recipient, "action": "delegate", "payload": {"task": task}}
+            return to_json(target.send(message, a2a_endpoints()))
 
         def a2a_history(target):
-            return c2_arr(c2_get(to_json(target.history(typed(A2aHistoryRequest, {}))), "messages"))
+            return [to_json(message) for message in target.history()]
 
         a2a_send_response = a2a_request(router, "worker", "review")
         unknown_route = a2a_request(router, "missing", "review")
@@ -1627,20 +1631,19 @@ def run_case():
         a2a_answer = c2_get(a2a_send_response, "result")
         router.close()
 
-        limited = A2ARouter.create(client(), typed(A2aCreateRequest, {"max_messages": 1}))
-        limited.register_endpoint(typed(A2aEndpointRegisterRequest, {"name": "worker", "has_handler": True}))
+        limited = A2aRouter(max_messages=1)
+        limited.register_endpoint("worker", has_handler=True)
         a2a_request(limited, "worker", "first")
         a2a_request(limited, "worker", "second")
         lim_hist = a2a_history(limited)
         a2a_single_cap = len(lim_hist) == 1 and c2_get(lim_hist[0], "payload", "task") == "second"
         limited.close()
 
-        acp = ACPServer.create(client(), typed(AcpCreateRequest, {}))
+        acp = AcpServer()
 
         def acp_serve(line):
-            turn = {"agent_prompt": tool_handler(lambda _name, args: f"handled: {c2_str(c2_get(args, 'prompt'))}")}
-            served = acp.serve_rpc(typed(AcpServeRpcRequest, {"request": c2_dumps(line)}), turn, None)
-            return c2_get(to_json(served), "response")
+            turn = [python_host.tool("agent_prompt", tool_handler(lambda _name, args: f"handled: {c2_str(c2_get(args, 'prompt'))}"))]
+            return to_json(acp.serve_rpc(c2_dumps(line), turn))
 
         acp_serve({"jsonrpc": "2.0", "id": 3, "method": "initialize"})
         acp_created = acp_serve({"jsonrpc": "2.0", "id": 4, "method": "session/create"})
@@ -1651,7 +1654,7 @@ def run_case():
             "keys": sorted(c2_get(acp_prompted, "result")) if isinstance(c2_get(acp_prompted, "result"), dict) else [],
             "session_id_echoed": c2_get(acp_prompted, "result", "sessionId") == sid,
         }
-        acp_status = c2_get(to_json(acp.session_status(typed(AcpSessionStatusRequest, {"session_id": sid}))), "status")
+        acp_status = acp.session_status(sid)
         acp.close()
 
         for et, d in [("thought", "Analyzing"), ("token", "ok")]:
@@ -1755,6 +1758,8 @@ def run_case():
             },
         }
         protocol_results.update(protocol_host_probes())
+    if test_case.get("mcp_server_host_tools") is True:
+        protocol_results = mcp_server_host_tools()
 
     protocol_event_probes = None
     if test_case.get("id") == "protocol_event_wire_state_boundaries" or test_case.get("protocol_event_wire_state_probes") is True:
@@ -1777,7 +1782,7 @@ def run_case():
         invoke("events.publish", {"handle": ev_h, "topic": "task.after", "payload": {"n": 4}})
         mb_h = c2_str(c2_get(invoke(
             "events.mailbox.create",
-            {"max_queue_messages": 2, "overflow_policy": "DropOldest", "tenant_id": "conformance-probe"},
+            {"max_queue_messages": 2, "overflow_policy": "drop_oldest", "tenant_id": "conformance-probe"},
         ), "handle"))
         for v in ["first", "second", "third"]:
             invoke("events.mailbox.send", {"handle": mb_h, "topic": "probe", "payload": {"value": v}})
@@ -1893,8 +1898,8 @@ def run_case():
         ref_dir = sk_dir / "references"
         c2_os.makedirs(ref_dir, exist_ok=True)
         ref_md = "---\nname: field-guide\ndescription: Read trace detail\n---\n# Field Guide\nUse trace ids.\n"
-        (sk_dir / "SKILL.md").write_text(ref_md, encoding="utf-8")
-        (ref_dir / "trace.md").write_text("trace-id: span-7\n", encoding="utf-8")
+        (sk_dir / "SKILL.md").write_text(ref_md, encoding="utf-8", newline="\n")
+        (ref_dir / "trace.md").write_text("trace-id: span-7\n", encoding="utf-8", newline="\n")
         load1 = invoke("skills.add_search_path", {"handle": sk_h, "path": str(sk_dir_root)})
         load2 = invoke("skills.add_search_path", {"handle": sk_h, "path": str(sk_dir_root)})
         parsed = invoke("skills.parse_markdown", {"content": ref_md})
@@ -2001,7 +2006,7 @@ def run_case():
         ), "handle"))
         def_dp_h = c2_str(c2_get(invoke("data_policy.create", {}), "handle"))
         dec = invoke(
-            "permissions.explain_file_tool",
+            "permissions.check_file_tool",
             {"handle": perm_h, "tool_name": "read", "path": "/safe/config"},
         )
         # Note: check permissions.check vs check_file_tool!
@@ -2099,10 +2104,10 @@ def run_case():
         obj_missing_null = c2_get(invoke(
             "data.object.get",
             {"handle": obj_h, "reference": "missing-object-reference"},
-        ), "bytes") is None
+        ), "data") is None
         obj_contains = c2_get(invoke("data.object.contains", {"handle": obj_h, "reference": obj_ref}), "contains")
         obj_before_del = c2_get(invoke("data.object.len", {"handle": obj_h}), "count")
-        bin_ref = c2_str(c2_get(invoke("data.object.store", {"handle": obj_h, "bytes": [255, 0]}), "reference"))
+        bin_ref = c2_str(c2_get(invoke("data.object.store", {"handle": obj_h, "data": base64.b64encode(bytes([255, 0])).decode("ascii")}), "reference"))
         bin_not_text = c2_get(invoke("data.object.get_str", {"handle": obj_h, "reference": bin_ref}), "text") is None
         obj_bin_del = c2_get(invoke("data.object.delete", {"handle": obj_h, "reference": bin_ref}), "deleted")
         obj_after_del = c2_get(invoke("data.object.len", {"handle": obj_h}), "count")
@@ -2125,7 +2130,7 @@ def run_case():
         blob_path = c2_str(c2_get(invoke("data.blob.path", {"handle": bl_h, "reference": blob_ref}), "path"))
         path_matches = c2_str_opt(c2_get(blob_meta, "path")) == blob_path and C2Path(blob_path).exists()
         blob_contains = c2_get(invoke("data.blob.contains", {"handle": bl_h, "reference": blob_ref}), "contains")
-        blob_text = c2_utf8(c2_get(invoke("data.blob.get", {"handle": bl_h, "reference": blob_ref}), "bytes"))
+        blob_text = c2_utf8(c2_get(invoke("data.blob.get", {"handle": bl_h, "reference": blob_ref}), "data"))
         def_mime = c2_get(invoke(
             "data.blob.metadata",
             {"handle": bl_h, "reference": def_blob_ref},
@@ -2143,7 +2148,7 @@ def run_case():
             {"handle": z_h, "text": "uncached blob", "mime_type": "text/plain"},
         ), "reference"))
         ovr_stats = invoke("data.blob.cache_stats", {"handle": z_h})
-        ovr_text = c2_utf8(c2_get(invoke("data.blob.get", {"handle": z_h, "reference": z_ref}), "bytes"))
+        ovr_text = c2_utf8(c2_get(invoke("data.blob.get", {"handle": z_h, "reference": z_ref}), "data"))
 
         max_h = c2_str(c2_get(invoke(
             "data.blob.create",
@@ -2328,24 +2333,24 @@ def run_case():
             "results", 0, "metadata",
         )
 
-        p_read = invoke(
+        p_read = (invoke(
             "permissions.check_file_tool",
             {"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"},
-        ).get("allowed")
+        ).get("decision") or {}).get("allowed")
         p_exp = invoke(
-            "permissions.explain_file_tool",
+            "permissions.check_file_tool",
             {"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"},
         ).get("decision")
-        p_write = invoke(
+        p_write = (invoke(
             "permissions.check_file_tool",
             {"handle": perm_h, "tool_name": "write_file", "path": "secret/config"},
-        ).get("allowed")
-        p_unk = invoke(
+        ).get("decision") or {}).get("allowed")
+        p_unk = (invoke(
             "permissions.check_file_tool",
             {"handle": perm_h, "tool_name": "custom_tool", "path": "secret/api-key"},
-        ).get("allowed")
+        ).get("decision") or {}).get("allowed")
         p_unk_exp = invoke(
-            "permissions.explain_file_tool",
+            "permissions.check_file_tool",
             {"handle": perm_h, "tool_name": "custom_tool", "path": "secret/api-key"},
         ).get("decision")
 
@@ -2524,8 +2529,8 @@ def run_case():
             invoke("handle.close", {"handle": stream_handle})
         if test_case.get("id") in ("workflow_spec_validation", "workflow_fanout_conditional_loop_and_replay"):
             graph_connector = MemoryConnector()
-            graph_store = client().open_persistence_connector(
-                typed(PersistenceOpenConnectorRequest, {"mode": "Memory", "capacity": 128, "overflow_policy": "Reject"}),
+            graph_store = open_persistence_connector(
+                {"mode": "memory", "capacity": 128, "overflow_policy": "reject"},
                 graph_connector.handler(),
                 None,
             )
@@ -2600,7 +2605,7 @@ def run_case():
                         "replay_added_calls": total - after_resume,
                     }
 
-                sqlite_handle = invoke("persistence.create", {"mode": "Memory"}).get("handle")
+                sqlite_handle = invoke("persistence.create", {"mode": "memory"}).get("handle")
                 if not isinstance(sqlite_handle, str):
                     raise InvokeError("SQLite persistence handle missing")
                 approval_evidence = {
@@ -2645,7 +2650,7 @@ def run_case():
     if test_case.get("agents_md_memory") is True:
         _c3_dir = unique_temp_dir("ish-conformance-agents-md-")
         p = Path(_c3_dir) / "AGENTS.md"
-        p.write_text("# Project Notes\nExisting guidance.\n")
+        p.write_text("# Project Notes\nExisting guidance.\n", encoding="utf-8", newline="\n")
         ah = _c3_str(invoke("agents_md.create", {"path": str(p)}).get("handle"))
         initial = invoke("agents_md.load", {"handle": ah}).get("content")
         invoke("agents_md.append", {"handle": ah, "content": "Use the shared API."})
@@ -2844,7 +2849,7 @@ def run_case():
         ovr_stats = invoke("events.mailbox.stats", {"handle": ovr_mb_h})
         tel_tags = invoke(
             "events.mailbox.telemetry_tags",
-            {"message_class": "WorkflowStateTransitions", "status": "success"},
+            {"message_class": "workflow_state_transitions", "status": "success"},
         ).get("tags")
         invoke("handle.close", {"handle": ovr_mb_h})
         invoke("handle.close", {"handle": mb_h})
@@ -3072,12 +3077,12 @@ def run_case():
                     row["output"] = _c3_at(payload, "output_payload")
                     rows[key] = row
                     return _c3_at(payload, "absent")
-                raise IshError(f"unknown workflow adapter callback {method}", "host_callback_failed")
+                raise IshError(f"unknown workflow adapter callback {method}", "host_callback_failed", {})
 
         adapter = StorageHandler.blocking(_c3_adapter)
-        adapter_store = client().open_persistence_connector(
-            typed(PersistenceOpenConnectorRequest, {"mode": "Memory", "workflow_adapter": True,
-                                                    "connector_methods": ["get_step_result", "claim_workflow_step", "save_step_result"]}),
+        adapter_store = open_persistence_connector(
+            {"mode": "memory", "workflow_adapter": True,
+             "connector_methods": ["get_step_result", "claim_workflow_step", "save_step_result"]},
             adapter,
             None,
         )
@@ -3091,13 +3096,13 @@ def run_case():
             "workflow.callback_step.finish",
             {"handle": _c3_handle,
              "workflow_id": "adapter-workflow", "step_name": "work", "step_key": "fixed",
-             "input": {"value": 1}, "status": "completed", "output": {"answer": 42}},
+             "input": {"value": 1}, "status": "completed", "output": {"answer": 42}, "duration_ms": 0.0},
         )
         replay = invoke("workflow.callback_step.prepare", _c3_request)
         invoke("handle.close", {"handle": _c3_handle})
         workflow_results = {"first": finished.get("output"), "replay": replay.get("output"), "callback_count": 1}
     if kind == "workflow_callback_step_lifecycle":
-        _c3_handle = _c3_str(invoke("persistence.create", {"mode": "Memory"}).get("handle"))
+        _c3_handle = _c3_str(invoke("persistence.create", {"mode": "memory"}).get("handle"))
         _c3_input = {"value": 1}
         _c3_request = {
             "handle": _c3_handle,
@@ -3112,9 +3117,9 @@ def run_case():
         _c3_state = WorkflowCallbackStepProbeState()
 
         def _c3_call(_c3_request):
-            workflow = DurableWorkflow.borrow(client(), handle_text(_c3_request), DurableWorkflowOptions())
+            workflow = workflow_over(handle_text(_c3_request))
             try:
-                typed_request = typed(WorkflowCallbackStepRunRequest, _c3_request)
+                typed_request = typed(T.WorkflowCallbackStepRunRequest, _c3_request)
             except IshError as error:
                 raise InvokeError.from_error(error) from error
             try:
@@ -3219,7 +3224,7 @@ def run_case():
         }
         invoke("handle.close", {"handle": ph})
     elif kind == "workflow_implicit_positions":
-        store = invoke("persistence.create", {"mode": "Memory"}).get("handle")
+        store = invoke("persistence.create", {"mode": "memory"}).get("handle")
         workflow_id = "implicit-position-workflow"
         step_name = "repeat_same"
         _c3_input = {"args": [{"value": "same"}], "kwargs": {}}
@@ -3247,6 +3252,7 @@ def run_case():
                     calls += 1
                     _c3_request["status"] = "completed"
                     _c3_request["output"] = _c3_input["args"][0]
+                    _c3_request["duration_ms"] = 0.0
                     invoke("workflow.callback_step.finish", _c3_request)
             invoke("handle.close", {"handle": _c3_handle})
         snapshots = invoke(
@@ -3358,22 +3364,18 @@ def run_case():
         }
     elif kind == "subagent_config_validation":
         def _c3_probe_err(definition):
-            sub = {"name": "reviewer"}
+            sub: T.SubagentDefinition = {"name": "reviewer"}
             if isinstance(definition, dict):
-                for k, v in definition.items():
-                    sub[k] = v
+                sub.update(definition)  # type: ignore[typeddict-item]
+            probe = Agent(
+                name="validation-probe",
+                model_config={"provider": "openai_chat", "name": "gpt-4.1", "base_url": mock_url, "api_key": "conformance-test-key"},
+                instructions="Validate subagent configuration.",
+                subagent_definitions=[sub],
+            )
             try:
-                invoke(
-                    "agent.run",
-                    {
-                        "agent_name": "validation-probe",
-                        "model": {"provider": "openai_chat", "name": "gpt-4.1", "base_url": mock_url, "api_key": "conformance-test-key"},
-                        "system_prompt": "Validate subagent configuration.",
-                        "user_prompt": "Probe.",
-                        "subagents": [sub],
-                    },
-                )
-            except InvokeError as e:
+                probe.run("Probe.")
+            except IshError as e:
                 return e.message
             return ""
 
@@ -3499,8 +3501,8 @@ def run_case():
             "eval.suite",
             {
                 "cases": [
-                    {"id": "first", "input": "one", "expected_output_contains": "1"},
-                    {"id": "second", "input": "two", "expected_output_contains": "2"},
+                    {"id": "first", "input": "one"},
+                    {"id": "second", "input": "two"},
                 ],
                 "captures": [
                     {"id": "second", "observed": {"content": "2", "history": [], "duration_ms": 2}},
@@ -3552,8 +3554,8 @@ def run_case():
             "idempotency_key": "conformance-key-51",
             "tool_name": "charge_card",
             "arguments": {"amount": 51},
-            "capability_tier": "Neither",
-            "status": "PendingIntent",
+            "capability_tier": "neither",
+            "status": "pending_intent",
             "created_at": 1,
             "updated_at": 1,
         }
@@ -3564,10 +3566,10 @@ def run_case():
         comp_res = {"receipt": "RCPT-51"}
         invoke(
             "persistence.intent.update",
-            {"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "Completed", "result": comp_res},
+            {"handle": ph, "intent_id": "conformance-irreversible-claim", "status": "completed", "result": comp_res},
         )
         replay_intent = dict(intent)
-        replay_intent["status"] = "Completed"
+        replay_intent["status"] = "completed"
         replay_intent["updated_at"] = 2
         replay_intent["result"] = comp_res
         completed_replay = invoke(
@@ -3695,10 +3697,10 @@ def run_case():
 
     persistence_limit_results = None
     if _bool(_get(test_case, "persistence_limits")):
-        def_h = _str(_ptr(invoke("persistence.create", {"mode": "Memory"}), "handle"))
+        def_h = _str(_ptr(invoke("persistence.create", {"mode": "memory"}), "handle"))
         z_h = _str(_ptr(invoke(
             "persistence.create",
-            {"mode": "Memory", "capacity": 0},
+            {"mode": "memory", "capacity": 0},
         ), "handle"))
         invoke(
             "persistence.trace.start",
@@ -3724,7 +3726,7 @@ def run_case():
         for label, val in [("negative", -1)]:
             inv_errs[f"capacity_{label}"] = cap_err(
                 "persistence.create",
-                {"mode": "Memory", "capacity": val},
+                {"mode": "memory", "capacity": val},
             )
             inv_errs[f"trace_limit_{label}"] = cap_err(
                 "persistence.trace.list",
@@ -3754,7 +3756,7 @@ def run_case():
         ), "workflows"))
         invoke("handle.close", {"handle": def_h})
         invoke("handle.close", {"handle": z_h})
-        telemetry_handle = _str(_ptr(invoke("persistence.create", {"mode": "Memory"}), "handle"))
+        telemetry_handle = _str(_ptr(invoke("persistence.create", {"mode": "memory"}), "handle"))
 
         def telemetry_op(extra):
             request = {"handle": telemetry_handle}
@@ -3812,10 +3814,10 @@ def run_case():
             }
 
         def norm_val(auth, tok, cl, maxb, te, has_cl):
-            v = invoke(
-                "server.validate_request",
-                {"authorization": auth, "auth_token": tok, "content_length": cl, "max_body_bytes": maxb, "transfer_encoding": te, "has_content_length": has_cl},
-            )
+            request = {"authorization": auth, "content_length": cl, "max_body_bytes": maxb, "transfer_encoding": te, "has_content_length": has_cl}
+            if tok is not None:
+                request["auth_token"] = tok  # an unset option is absent, never null
+            v = invoke("server.validate_request", request)
             return {
                 "allowed": _ptr(v, "allowed"),
                 "status": _ptr(v, "status"),
@@ -4003,6 +4005,7 @@ def run_case():
         )
     else:
         tool_error_results = None
+    simple_results = simple_kind_results(test_case)
     u_error_probe = U_ERROR_PROBES.get(kind)
     u_error_results = u_error_probe() if u_error_probe is not None else None
     if kind == "json_numbers":
@@ -4112,6 +4115,8 @@ def run_case():
         "model_config_errors": model_config_errors,
         "verification": verification,
         "abi": abi,
+        # the simple API (0.2.0): one `<kind>_results` object per case kind.
+        **({simple_results[0]: simple_results[1]} if simple_results is not None else {}),
     }
 
 

@@ -1,7 +1,7 @@
 package main
 
 // restored_cases.go runs the restored-surface conformance cases (u-surface B1): every behaviour is one Rust operation
-// (or a field of one); the data-policy engine operations go through DataPlanePolicy with a host policy engine.
+// (or a field of one); the data-policy engine operations run on the policy handle with a host policy engine.
 
 import (
 	"encoding/json"
@@ -11,7 +11,8 @@ import (
 	"reflect"
 	"strings"
 
-	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 // typed decodes a JSON request literal into a generated request type.
@@ -135,7 +136,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 		return map[string]any{"tool": described["tool"], "name_only_tool": nameOnly["tool"],
 			"empty_name_code": codeOf(tool(map[string]any{"name": ""}))}, nil
 	case "mailbox_stats_fields":
-		mailbox, err := create("events.mailbox.create", map[string]any{"max_queue_messages": 2, "overflow_policy": "DropOldest"})
+		mailbox, err := create("events.mailbox.create", map[string]any{"max_queue_messages": 2, "overflow_policy": "drop_oldest"})
 		if err != nil {
 			return nil, err
 		}
@@ -292,65 +293,91 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 
 // restoredDataPolicyEngine is the data_policy_engine case: check, sanitize and unmask with and without a host engine.
 func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]any) (string, error)) (map[string]any, error) {
-	policy, err := create("data_policy.create", map[string]any{"rules": []any{map[string]any{"agent_pattern": "worker", "source_tool_pattern": "fetch",
-		"target_tool_pattern": "summarize", "mode": "deny"}}, "default_mode": "allow", "mask_secrets": true})
+	// Rust makes the policy and the masker, then drives check, sanitize and unmask through the DataPolicy class
+	// (with and without a host engine): so does Go.
+	target := "summarize"
+	policy := &ish.DataPolicy{
+		Rules:       []types.RegisterAccessRule{{AgentPattern: "worker", SourceToolPattern: "fetch", TargetToolPattern: &target, Mode: "deny"}},
+		DefaultMode: new("allow"), MaskSecrets: true,
+	}
+	policyHandle, err := policy.DataPolicyHandle()
 	if err != nil {
 		return nil, err
 	}
-	masker, err := create("security.masker.create", map[string]any{})
+	defer policy.Close()
+	maskerObject := &ish.SecretMasker{}
+	defer maskerObject.Close()
+	masker, err := maskerObject.SecretMaskerHandle()
 	if err != nil {
 		return nil, err
 	}
 	probe := func(answer func(map[string]any) any) *c_engineProbe { return &c_engineProbe{answer: answer} }
-	facade := gen.DataPlanePolicy{}.Attach(client.c, policy)
-	withEngine := func(op string, payload map[string]any, engine *c_engineProbe) (map[string]any, error) {
-		return c_invokeWithEngine(facade, op, payload, engine)
+	engineOf := func(engine *c_engineProbe) func(map[string]any, *ish.Cancellation) (any, error) {
+		if engine == nil {
+			return nil
+		}
+		return func(args map[string]any, cancellation *ish.Cancellation) (any, error) {
+			return engine.handler()("engine", args, cancellation)
+		}
 	}
-	check := map[string]any{"handle": policy, "agent_name": "worker", "source_tool": "fetch", "target_tool": "summarize", "payload": "hello"}
-	without, err := withEngine("data_policy.engine.check", check, nil)
+	check := func(engine *c_engineProbe) (map[string]any, error) {
+		return c_map(policy.CheckWith("fetch", "summarize", types.DataPolicyEngineCheckRequest{AgentName: new("worker"), Payload: "hello", Engine: engineOf(engine)}))
+	}
+	sanitize := func(payload string, agent, source *string, engine *c_engineProbe) (map[string]any, error) {
+		sanitized, err := policy.SanitizeWith(payload, types.DataPolicyEngineSanitizeRequest{AgentName: agent, SourceTool: source, Engine: engineOf(engine)})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"sanitized": sanitized}, nil
+	}
+	unmask := func(value any, engine *c_engineProbe) (map[string]any, error) {
+		unmasked, err := policy.UnmaskWith(maskerObject, types.DataPolicyEngineUnmaskRequest{Value: value, Engine: engineOf(engine)})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"value": unmasked}, nil
+	}
+	without, err := check(nil)
 	if err != nil {
 		return nil, err
 	}
 	allow := probe(func(map[string]any) any { return map[string]any{"allowed": true} })
-	withAllow, err := withEngine("data_policy.engine.check", check, allow)
+	withAllow, err := check(allow)
 	if err != nil {
 		return nil, err
 	}
-	plainSanitized, err := withEngine("data_policy.engine.sanitize", map[string]any{"handle": policy, "payload": "api_key=sk-abcdef1234567890abcdef"}, nil)
+	plainSanitized, err := sanitize("api_key=sk-abcdef1234567890abcdef", nil, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	rewrite := probe(func(args map[string]any) any {
 		return map[string]any{"allowed": true, "sanitized_payload": "engine:" + asString(args["payload"])}
 	})
-	engined, err := withEngine("data_policy.engine.sanitize", map[string]any{"handle": policy, "payload": "hello", "agent_name": "worker",
-		"source_tool": "db"}, rewrite)
+	engined, err := sanitize("hello", new("worker"), new("db"), rewrite)
 	if err != nil {
 		return nil, err
 	}
 	deny := probe(func(map[string]any) any { return map[string]any{"allowed": false, "reason": "blocked by engine"} })
-	_, denial := withEngine("data_policy.engine.sanitize", map[string]any{"handle": policy, "payload": "hello"}, deny)
+	_, denial := sanitize("hello", nil, nil, deny)
 	registered, err := invoke(client, "security.masker.register", map[string]any{"handle": masker, "secret": "hunter2-secret"})
 	if err != nil {
 		return nil, err
 	}
 	reference := registered["reference"]
-	unmasked, err := withEngine("data_policy.engine.unmask", map[string]any{"handle": policy, "masker_handle": masker,
-		"value": map[string]any{"a": reference, "b": []any{reference}}}, nil)
+	unmasked, err := unmask(map[string]any{"a": reference, "b": []any{reference}}, nil)
 	if err != nil {
 		return nil, err
 	}
 	replace := probe(func(map[string]any) any { return map[string]any{"allowed": true, "sanitized_payload": "[engine]"} })
-	unmaskedEngine, err := withEngine("data_policy.engine.unmask", map[string]any{"handle": policy, "masker_handle": masker,
-		"value": map[string]any{"a": reference}}, replace)
+	unmaskedEngine, err := unmask(map[string]any{"a": reference}, replace)
 	if err != nil {
 		return nil, err
 	}
-	for _, handle := range []string{masker, policy} {
-		if err := c_close(client, handle); err != nil {
-			return nil, err
-		}
+	// Rust closes the masker by id here and again when its class drops: two handle.close requests, as here.
+	if err := c_close(client, masker); err != nil {
+		return nil, err
 	}
+	_ = policyHandle
 	unmaskPayloads := []any{}
 	replace.mu.Lock()
 	for _, args := range replace.seen {

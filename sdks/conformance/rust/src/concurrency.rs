@@ -3,11 +3,10 @@
 //! `host_task_cancel`, `token_release`). Every step goes through the typed public SDK; each answers the value its
 //! `fields` pick from.
 
-use crate::host::{self, client, tool_handler, typed, InvokeError};
-use ish_harness::{
-    AgentHandlers, Cancellation, ClientOptions, DurableWorkflow, DurableWorkflowOptions, Error,
-    IshClient, ToolHandler,
-};
+use crate::host::{self, tool_handler, typed, AgentHandlers, InvokeError, ToolHandler};
+use crate::wf::{self, Handlers, Step};
+use ish_harness::errors::Error;
+use ish_harness::Cancellation;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -35,6 +34,9 @@ pub fn step(step: &Value) -> Option<Result<Value, InvokeError>> {
     if step.get("host_task_cancel").is_some() {
         return Some(host_task_cancel());
     }
+    if step.get("lazy_close").is_some() {
+        return Some(lazy_close());
+    }
     step.get("token_release")
         .map(|spec| token_release(spec["scenario"].as_str().unwrap_or_default()))
 }
@@ -46,14 +48,10 @@ fn runtime() -> tokio::runtime::Runtime {
         .expect("tokio runtime")
 }
 
-/// A durable workflow over a fresh in-memory store, and the store's handle.
-fn workflow() -> Result<(DurableWorkflow, String), InvokeError> {
-    let created = host::call("persistence.create", json!({"mode": "Memory"})).map_err(failed)?;
-    let handle = created["handle"].as_str().unwrap_or_default().to_string();
-    Ok((
-        DurableWorkflow::borrow(client(), handle.clone(), DurableWorkflowOptions::default()),
-        handle,
-    ))
+/// The handle of a fresh in-memory store.
+fn workflow() -> Result<String, InvokeError> {
+    let created = host::call("persistence.create", json!({"mode": "memory"})).map_err(failed)?;
+    Ok(created["handle"].as_str().unwrap_or_default().to_string())
 }
 
 /// A graph of one `map_fan_out` node (or one plain step when `items` is 0) served by the handler `handler`.
@@ -91,14 +89,16 @@ struct Overlap {
 
 /// A handler that holds for 100 ms and counts how many are inside it together.
 fn overlap_handler(overlap: Arc<Overlap>, answer: Value) -> ToolHandler {
-    tool_handler(move |_name, _args| {
-        let now = overlap.running.fetch_add(1, Ordering::SeqCst) + 1;
-        overlap.peak.fetch_max(now, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(100));
-        overlap.running.fetch_sub(1, Ordering::SeqCst);
-        overlap.served.fetch_add(1, Ordering::SeqCst);
-        Ok(answer.clone())
-    })
+    tool_handler(move |_name, _args| Ok(overlap_work(&overlap, &answer)))
+}
+
+fn overlap_work(overlap: &Overlap, answer: &Value) -> Value {
+    let now = overlap.running.fetch_add(1, Ordering::SeqCst) + 1;
+    overlap.peak.fetch_max(now, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(100));
+    overlap.running.fetch_sub(1, Ordering::SeqCst);
+    overlap.served.fetch_add(1, Ordering::SeqCst);
+    answer.clone()
 }
 
 /// `handler_overlap`: how many handlers of one call ran together (see the case description).
@@ -108,17 +108,20 @@ fn handler_overlap(spec: &Value) -> Result<Value, InvokeError> {
     let mut reported_bound = Value::Null;
     match spec["call"].as_str().unwrap_or_default() {
         mode @ ("blocking" | "async") => {
-            let (workflow, handle) = workflow()?;
-            let request =
-                typed(graph_request(&format!("overlap_{mode}"), "probe", items)).map_err(failed)?;
-            let handlers = BTreeMap::from([(
-                "probe".to_string(),
-                overlap_handler(overlap.clone(), json!({"ok": 1})),
-            )]);
+            let handle = workflow()?;
+            let request = graph_request(&format!("overlap_{mode}"), "probe", items);
+            let held = overlap.clone();
+            let step: Step =
+                wf::step(move |_name, _args| Ok(overlap_work(&held, &json!({"ok": 1}))));
             let outcome = if mode == "blocking" {
-                workflow.run_graph(request, handlers, None, None)
+                wf::run_graph(&handle, &request, Handlers::Steps(step), None)
             } else {
-                runtime().block_on(workflow.run_graph_async(request, handlers, None, None))
+                runtime().block_on(wf::run_graph_async(
+                    &handle,
+                    &request,
+                    Handlers::Steps(step),
+                    None,
+                ))
             };
             let _ = host::call("handle.close", json!({"handle": handle}));
             outcome.map_err(failed)?;
@@ -128,19 +131,19 @@ fn handler_overlap(spec: &Value) -> Result<Value, InvokeError> {
                 "worker".to_string(),
                 overlap_handler(overlap.clone(), json!("done")),
             )]);
-            let options = json!({"max_concurrency": spec["max_concurrency"]});
-            let fleet = client()
-                .open_async_fleet(typed(options).map_err(failed)?, handlers)
-                .map_err(failed)?;
-            reported_bound = json!(fleet.opened().max_concurrency);
+            let worker = host::subagent("worker", handlers["worker"].clone());
+            let mut fleet = ish_harness::Fleet::new([worker]);
+            if let Some(bound) = spec["max_concurrency"].as_i64() {
+                fleet = fleet.max_concurrency(bound);
+            }
+            reported_bound = json!(fleet.max_concurrency);
             for index in 0..items {
-                let launch =
-                    typed(json!({"subagent_name": "worker", "prompt": format!("p{index}")}))
-                        .map_err(failed)?;
-                fleet.launch(launch).map_err(failed)?;
+                fleet
+                    .launch("worker", format!("p{index}"))
+                    .map_err(failed)?;
             }
             fleet
-                .drain(typed(json!({"timeout_seconds": 30})).map_err(failed)?)
+                .drain_with(typed(json!({"timeout_seconds": 30})).map_err(failed)?)
                 .map_err(failed)?;
             let _ = fleet.close();
         }
@@ -172,22 +175,28 @@ fn poll_until_cancelled(cancel: Option<&Cancellation>) -> bool {
 /// `handler_cancel_poll`: a synchronous handler cancels the call's Cancellation and polls its own until it flips.
 fn handler_cancel_poll(spec: &Value) -> Result<Value, InvokeError> {
     let asynchronous = spec["call"].as_str() == Some("async");
-    let (workflow, handle) = workflow()?;
-    let request = typed(two_step_request("cancel_poll", "poll", "after")).map_err(failed)?;
+    let handle = workflow()?;
+    let request = two_step_request("cancel_poll", "poll", "after");
     let outer = Cancellation::new();
     let observed = Arc::new(AtomicBool::new(false));
     let (call_cancel, seen) = (outer.clone(), observed.clone());
-    let handler = ToolHandler::blocking(move |_name, _args, cancel| {
+    let step: Step = Arc::new(move |name, _args, cancel| {
+        if name == "after" {
+            return Ok(json!({"ok": 1}));
+        }
         call_cancel.cancel();
-        seen.store(poll_until_cancelled(cancel), Ordering::SeqCst);
+        seen.store(poll_until_cancelled(Some(cancel)), Ordering::SeqCst);
         Ok(json!({"ok": 1}))
     });
-    let after = tool_handler(|_name, _args| Ok(json!({"ok": 1})));
-    let handlers = BTreeMap::from([("poll".to_string(), handler), ("after".to_string(), after)]);
     let outcome = if asynchronous {
-        runtime().block_on(workflow.run_graph_async(request, handlers, None, Some(&outer)))
+        runtime().block_on(wf::run_graph_async(
+            &handle,
+            &request,
+            Handlers::Steps(step),
+            Some(&outer),
+        ))
     } else {
-        workflow.run_graph(request, handlers, None, Some(&outer))
+        wf::run_graph(&handle, &request, Handlers::Steps(step), Some(&outer))
     };
     let _ = host::call("handle.close", json!({"handle": handle}));
     Ok(json!({"code": code_of(&outcome), "observed": observed.load(Ordering::SeqCst)}))
@@ -202,20 +211,15 @@ fn async_handler_refusal(spec: &Value) -> Result<Value, InvokeError> {
             "async_handler_refusal: unknown handler {kind}"
         )));
     }
-    let (workflow, handle) = workflow()?;
-    let request = typed(graph_request("async_refusal", "later", 0)).map_err(failed)?;
+    let handle = workflow()?;
+    let request = graph_request("async_refusal", "later", 0);
     let invoked = Arc::new(AtomicBool::new(false));
     let seen = invoked.clone();
     let handler = ToolHandler::asynchronous(move |_name, _args, _cancel| {
         seen.store(true, Ordering::SeqCst);
         async { Ok(json!({"ok": 1})) }
     });
-    let outcome = workflow.run_graph(
-        request,
-        BTreeMap::from([("later".to_string(), handler)]),
-        None,
-        None,
-    );
+    let outcome = wf::run_graph(&handle, &request, Handlers::Fallback(handler), None);
     let _ = host::call("handle.close", json!({"handle": handle}));
     Ok(json!({"code": code_of(&outcome), "invoked": invoked.load(Ordering::SeqCst)}))
 }
@@ -223,20 +227,19 @@ fn async_handler_refusal(spec: &Value) -> Result<Value, InvokeError> {
 /// `host_task_cancel`: dropping the in-flight future of an asynchronous call cancels the Rust operation; the running
 /// handler sees Rust's cancel.
 fn host_task_cancel() -> Result<Value, InvokeError> {
-    let (workflow, handle) = workflow()?;
-    let request = typed(graph_request("host_task", "wait", 0)).map_err(failed)?;
+    let handle = workflow()?;
+    let request = graph_request("host_task", "wait", 0);
     let started = Arc::new(AtomicBool::new(false));
     let saw = Arc::new(AtomicBool::new(false));
     let (began, seen) = (started.clone(), saw.clone());
-    let handler = ToolHandler::blocking(move |_name, _args, cancel| {
+    let step: Step = Arc::new(move |_name, _args, cancel| {
         began.store(true, Ordering::SeqCst);
-        seen.store(poll_until_cancelled(cancel), Ordering::SeqCst);
+        seen.store(poll_until_cancelled(Some(cancel)), Ordering::SeqCst);
         Ok(json!({"ok": 1}))
     });
-    let handlers = BTreeMap::from([("wait".to_string(), handler)]);
     let runtime = runtime();
     runtime.block_on(async {
-        let call = workflow.run_graph_async(request, handlers, None, None);
+        let call = wf::run_graph_async(&handle, &request, Handlers::Steps(step), None);
         let running = async {
             while !started.load(Ordering::SeqCst) {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -273,19 +276,33 @@ fn released(baseline: u64) -> bool {
 }
 
 /// A stream of one model answer (or of a failing model) on `client`.
-fn open_stream(client: &IshClient, failing: bool) -> Result<ish_harness::AgentStream, Error> {
-    let mut handlers = AgentHandlers::default();
-    handlers.model = Some(host::model_handler(move |_request| {
-        if failing {
-            Err(Error::new("model failed", None, None, None))
-        } else {
-            Ok(json!({"content": "done"}))
-        }
-    }));
-    client.agent_stream(
-        host::agent_request(json!({"user_prompt": "go"}))?,
-        handlers,
-        None,
+fn open_stream(failing: bool) -> Result<ish_harness::AgentStream, Error> {
+    let handlers = AgentHandlers {
+        model: Some(host::model_handler(move |_request| {
+            if failing {
+                Err(Error::new(
+                    "model failed",
+                    None,
+                    serde_json::Map::new(),
+                    None,
+                ))
+            } else {
+                Ok(json!({"content": "done"}))
+            }
+        })),
+        ..Default::default()
+    };
+    host::open_stream(json!({"user_prompt": "go"}), handlers, None)
+}
+
+/// `lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next.
+fn lazy_close() -> Result<Value, InvokeError> {
+    let metrics = ish_harness::Metrics::new();
+    let first = metrics.close();
+    let used = metrics.snapshot();
+    let second = metrics.close();
+    Ok(
+        json!({"first_close_ok": first.is_ok(), "use_code": code_of(&used), "second_close_ok": second.is_ok()}),
     )
 }
 
@@ -294,35 +311,33 @@ fn token_release(scenario: &str) -> Result<Value, InvokeError> {
     let baseline = live_tokens();
     match scenario {
         "last_event" | "error" => {
-            let stream = open_stream(client(), scenario == "error").map_err(failed)?;
+            let stream = open_stream(scenario == "error").map_err(failed)?;
             while let Ok(Some(_)) = stream.next() {}
             let released = released(baseline); // read at the end of the stream, before any close
             let _ = stream.close();
-            return Ok(json!({"released": released}));
+            Ok(json!({"released": released}))
         }
         "result" => {
-            let stream = open_stream(client(), false).map_err(failed)?;
+            let stream = open_stream(false).map_err(failed)?;
             let _ = stream.result();
             let released = released(baseline);
             let _ = stream.close();
-            return Ok(json!({"released": released}));
+            Ok(json!({"released": released}))
         }
         "close_error" => {
-            let own = IshClient::open(ClientOptions::default()).map_err(failed)?;
-            let stream = open_stream(&own, false).map_err(failed)?;
-            own.close().map_err(failed)?;
+            // There is no client to close first: closing the stream's native handle makes the stream's own close fail.
+            let stream = open_stream(false).map_err(failed)?;
+            let id = ish_harness::conformance::stream_handle(&stream).map_err(failed)?;
+            let _ = host::call("handle.close", json!({"handle": id}));
             let first = stream.close();
             let second = stream.close();
-            return Ok(
+            Ok(
                 json!({"released": released(baseline), "close_code": code_of(&first),
                              "second_close_ok": second.is_ok()}),
-            );
+            )
         }
-        other => {
-            return Err(InvokeError::new(format!(
-                "token_release: unknown scenario {other}"
-            )))
-        }
+        other => Err(InvokeError::new(format!(
+            "token_release: unknown scenario {other}"
+        ))),
     }
-    Ok(json!({"released": released(baseline)}))
 }

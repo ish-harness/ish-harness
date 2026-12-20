@@ -906,6 +906,33 @@ def java_source(b: Block) -> str:
             + pre + "\n".join("    " + line for line in stmts.splitlines()) + "\n  }\n}\n\n" + decls + "\n")
 
 
+JAVA_TOKENS = re.compile(
+    r'"""(?:\\[\s\S]|(?!""")[\s\S])*"""'
+    r'|"(?:\\[\s\S]|[^"\\])*"'
+    r"|'(?:\\[\s\S]|[^'\\])*'"
+    r"|//[^\r\n]*|/\*[\s\S]*?\*/"
+    r"|[\w$]+|[\s\S]"
+)
+
+
+def rename_java_program(source: str, name: str) -> str:
+    """Rename the program class and its identifier references, preserving literals and comments."""
+    tokens = JAVA_TOKENS.findall(source)
+    significant = [i for i, token in enumerate(tokens)
+                   if not token.isspace() and not token.startswith(("//", "/*"))]
+    declarations = []
+    for pos, index in enumerate(significant[:-1]):
+        if tokens[index] == "class":
+            following = significant[pos + 1]
+            if re.fullmatch(r"[\w$]+", tokens[following]):
+                modifiers = [tokens[i] for i in significant[max(0, pos - 2):pos]]
+                declarations.append((("public" in modifiers), tokens[following]))
+    if not declarations:
+        return source
+    original = next((cls for public, cls in declarations if public), declarations[0][1])
+    return "".join(name if token == original else token for token in tokens)
+
+
 def docs_java(ctx: Ctx, repo: str, blocks: list[Block], work: Path, env: dict[str, str]) -> None:
     cp = (ctx.env_dir / "java/cp.txt").read_text().strip()
     src, out_dir = work / "src", work / "out"
@@ -915,9 +942,7 @@ def docs_java(ctx: Ctx, repo: str, blocks: list[Block], work: Path, env: dict[st
     for b in blocks:
         source = java_source(b)
         if source.startswith("PROGRAM"):
-            program = re.sub(r"\bpublic\s+(final\s+)?class\s+\w+", f"public class Prog{b.id}", source[7:], count=1)
-            if f"Prog{b.id}" not in program:
-                program = re.sub(r"\bclass\s+(?!Prog)\w+(?=\s*\{)", f"class Prog{b.id}", program, count=1)
+            program = rename_java_program(source[7:], f"Prog{b.id}")
             paths[b.id] = src / f"Prog{b.id}.java"
             paths[b.id].write_text(program)
             programs.add(b.id)

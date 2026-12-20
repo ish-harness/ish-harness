@@ -14,55 +14,107 @@ dotnet add package Ish.Harness
 
 ## Quick start
 
-Open a client and call any Rust operation through its typed method. This needs no model provider:
+There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; Rust creates the handle on first use. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```csharp
+using System.Text.Json.Nodes;
 using Ish.Harness;
+using Ish.Harness.Types;
 
-using var client = IshClient.Open(new ClientOptions());
-var digest = client.CryptoSha256(new CryptoSha256Request { Text = "hello" });
-Console.WriteLine(digest.Sha256);
+static object GetWeather(JsonObject args, Cancellation c) => $"Sunny in {args["city"]}";
+
+var weather = new Tool("get_weather", "Current weather for a city.", "city: string", GetWeather);
+var agent = new Agent
+{
+    Name = "assistant",
+    Model = "openai:gpt-4o",
+    Instructions = "You are a helpful assistant.",
+    Tools = [weather],
+};
+
+AgentRunResponse result = agent.Run("What's the weather in Oslo?");
+Console.WriteLine(result.Content);
+Console.WriteLine(agent.Run("And tomorrow?", history: result.History).Content);
 ```
 
-Run an agent with a host tool. This needs a configured model provider (here OpenAI):
+The model is a `provider:model` string. An agent does not remember the conversation between runs: pass `history`, or a session id with persistence. A tool that must not hold a run thread is an `AsyncTool` over an `async` method, and `RunAsync` awaits the run:
 
 ```csharp
-using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ish.Harness;
 
-using var client = IshClient.Open(new ClientOptions());
+static Task<object> LookupPrice(JsonObject args, Cancellation c) => Task.FromResult<object>(new { item = (string?)args["item"], price = 240.0 });
 
-var lookup = new HostTool
-{
-    Descriptor = new ToolDescriptor { Name = "lookup", Description = "Look a key up.", Parameters = JsonSerializer.SerializeToElement(new { type = "object" }) },
-    Handler = ToolHandler.Blocking((name, arguments, cancellationToken) => JsonSerializer.SerializeToElement(new { value = "42" })),
-};
+var price = new AsyncTool("lookup_price", "Look up an item's list price.", "item: string", LookupPrice, readOnly: true);
+var agent = new Agent { Model = "openai:gpt-4o", Tools = [price] };
 
-var request = new AgentRunRequest
-{
-    Model = new ModelConfig { Provider = "openai_chat", Name = "gpt-4o-mini" },
-    UserPrompt = "Look up the key.",
-};
-var response = client.AgentRun(request, new AgentHandlers { Tools = [lookup] });
-Console.WriteLine(response.Content);
+Console.WriteLine((await agent.RunAsync("What is 15% off the lamp?")).Content);
 ```
 
 ## How it works
 
 Rust decides everything. The SDK is generated from one language-neutral description of the Rust core (`sdks/generator/describe/api.json`); no line of it is hand-written, including the native-library loader and the raw binding.
 
-Every operation has a typed request, a typed response and two methods on `IshClient`: `<Operation>` (blocking) and `<Operation>Async`. Operations that can be cancelled take an optional last `Cancellation` (the SDK's own type: `Cancel()`, `IsCancelled()`, `Wait(timeout)`, `OnCancel(fn)`). Every call takes its one request object (an empty request is `new XRequest()`), never an optional parameter.
+- Every class is a value built from its members, with object initializers (`new Sandbox { RootDir = "./work" }`) or generated optional named parameters. Required members are positional (`new Tool(name, description, parameters, function)`). Stateless classes are called statically (`Security.Sanitize`, `CodeEvaluator.Eval`, `Evaluation.EvaluateCase`, `Decisions.Decide`, `Web.FetchPage`, `Trace.Parse`).
+- Every method has a blocking form and an `Async` twin. Optional members of a call are named arguments (`agent.Run("And tomorrow?", history: result.History)`), and cancellation is one of them (`cancellation: cancellation`).
+- Request and response types live in `Ish.Harness.Types` and errors in `Ish.Harness.Errors`. Enums are open string-backed value types.
+- An object owns its handle: `Dispose()` / `Close()` is idempotent, and using a closed object fails with Rust's catalogue error.
+- Streams (`AgentStream`) iterate synchronously (`foreach`) and asynchronously (`await foreach`), and offer `Result` and `Close`.
+- Failures are `IshException` subclasses named after the catalogue code (`ApprovalRequiredError`, ...) with `Code`, `Details` and `Message` exactly as Rust sent them; a host exception that caused a failure is its `InnerException`.
 
-- Enums are open string-backed value types (`new ProviderKind("openai_chat")`, or a plain string): Rust validates the value.
-- Classes that own a Rust handle (`ContextStore`, `PersistenceStore`, `DurableWorkflow`, ...) are created with `Create(client, request)` / `CreateAsync`, attached to a handle you already hold with `Attach`, or borrow another class's handle with `Borrow`. `Close()` releases an owned handle and is idempotent; later calls fail with Rust's `handle_closed` error.
-- Streams (`AgentStream`) iterate synchronously (`foreach`) and asynchronously (`await foreach`), and offer `Next`, `Request`, `Result` and `Close`.
-- Failures are `IshException` with `Code`, `Details` and `Message` exactly as Rust sent them, as the typed subclass of the code (`ClientClosedException`, `HostCallbackFailedException`, ...); a host exception that caused a failure is its `InnerException`.
+## Streaming, errors and cancellation
 
-## Host handlers
+A stream starts with the first pull. Cancelling the token cancels the run in Rust and fires the token each tool function receives. A blocking call serves a function whose task is still pending with Rust's `async_handler_in_sync_call` error; use the `Async` form of the call for tools that really await.
 
-Every callback kind has one handler type with a synchronous and an asynchronous constructor: `ToolHandler`, `StreamHandler`, `LifecycleHandler`, `ModelHandler`, `PolicyDecisionHandler`, `StorageHandler`. A blocking call serves a handler whose task is still pending with Rust's `async_handler_in_sync_call` error; use the `Async` form of the call for handlers that really await.
+```csharp
+using System.Text.Json.Nodes;
+using Ish.Harness;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
-Cancelling the call's token cancels the run in Rust and fires the token each host callback receives.
+var cancellation = new Cancellation();
+var agent = new Agent { Model = "openai:gpt-4o" };
+AgentStream stream = agent.Stream("Plan a trip to Oslo.", cancellation: cancellation);
+foreach (StreamEvent e in stream) Console.WriteLine(e.EventType);
+Console.WriteLine(stream.Result().Content);
+
+var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) => "deleted", requiresApproval: true);
+try
+{
+    new Agent { Model = "openai:gpt-4o", Tools = [deleteFiles] }.Run("Delete the files in /tmp/demo.");
+}
+catch (ApprovalRequiredError error)
+{
+    Console.WriteLine($"needs approval: {error.Details?.Reason}");
+}
+finally
+{
+    cancellation.Cancel();
+}
+```
+
+## State, policy and servers
+
+```csharp
+using System.Text.Json.Nodes;
+using Ish.Harness;
+
+var (context, memory) = (new Context(), new Memory());
+var sandbox = new Sandbox { RootDir = "./work" };
+var persistence = new Persistence { Path = "ish.db" };
+var agent = new Agent { Model = "openai:gpt-4o", Context = context, Memory = memory, Sandbox = sandbox, Persistence = persistence };
+
+context.Set("plan", new { steps = 3 });
+Console.WriteLine(context.Get("plan"));
+memory.Store("policy", "All changes need a review.");
+sandbox.WriteFile("notes.txt", "hello");
+Console.WriteLine(sandbox.ReadFile("notes.txt"));
+Console.WriteLine(Security.Sanitize("mail me at a@b.c", maskPii: true));
+
+var weather = new Tool("get_weather", "Current weather for a city.", "city: string", (args, c) => "Sunny");
+Console.WriteLine(new HttpServer([weather]).Start());
+Console.WriteLine(new ControlPlaneServer { Port = 8787 }.Status());
+```
 
 ## Native library and ABI
 
@@ -70,14 +122,13 @@ Cancelling the call's token cancels the run in Rust and fires the token each hos
 
 The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-1. The explicit path given to the client (`NativeLibrary` in its options), trimmed; blank is none. It must name an existing regular file.
-2. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file.
-3. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there).
-4. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
+1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
+2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there).
+3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
 
-A path in step 1 or 2 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
 
-A process loads one library: the first load decides, and a later explicit path naming a different file fails with `library_already_loaded` (details `loaded` and `asked`).
+The library is loaded once, on first use, and stays loaded for the process.
 
 | OS | Architecture | Bundled copy |
 | --- | --- | --- |
@@ -88,11 +139,11 @@ A process loads one library: the first load decides, and a later explicit path n
 | windows | x86_64 | `native/windows-x86_64/ish_core.dll` |
 | windows | aarch64 | `native/windows-aarch64/ish_core.dll` |
 
-The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 3.
+The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.
 
 The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
 
-`IshClient.Open` fails when the library's ABI major is not 4.
+The first call fails when the library's ABI major is not 4.
 
 ## Building from source
 
@@ -103,7 +154,7 @@ python3 sdks/generator/generate.py
 cargo build -p ish-core --release --locked
 ```
 
-Then set `ISH_NATIVE_LIBRARY` to the built library, or pass its path in `ClientOptions`.
+Then set `ISH_NATIVE_LIBRARY` to the built library.
 
 ## Development
 

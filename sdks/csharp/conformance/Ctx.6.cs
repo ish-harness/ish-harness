@@ -1,9 +1,11 @@
 // Ctx fields of run_case lines 7162-7803 (slice S9): the top-level locals of that range.
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public sealed partial class Ctx
+internal sealed partial class Ctx
 {
     public JsonNode? EvaluationResults;
     public JsonNode? PersistenceResults;

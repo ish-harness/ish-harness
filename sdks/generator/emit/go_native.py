@@ -17,10 +17,7 @@ PLAIN = {
     "ish_ffi_union_variant": "UnionVariant",
     "ish_ffi_envelope_normalize": "EnvelopeNormalize",
     "ish_ffi_error_details": "ErrorDetails",
-    "ish_ffi_client_open": "ClientOpen",
-    "ish_ffi_client_close": "ClientClose",
-    "ish_ffi_client_is_closed": "ClientIsClosed",
-    "ish_ffi_client_require_open": "ClientRequireOpen",
+    "ish_ffi_host_error": "HostError",
     "ish_ffi_call": "Call",
     "ish_ffi_callback_complete": "CallbackComplete",
     "ish_ffi_callback_fail": "CallbackFail",
@@ -55,7 +52,7 @@ def header_functions(header_text: str, names) -> dict:
 
 def retained_entries(d: dict) -> dict[str, str]:
     """{ish.h completion entry: Go method} of every object the runtime keeps a host session for."""
-    entries = [c["entry"] for c in d["entry_classes"]] + [d["connector"]["entry"]]
+    entries = [c["creator"]["completion_entry"] for c in d["classes"].values() if (c.get("creator") or {}).get("kind") == "entry"] + [d["runtime"]["connector"]["entry"]]
     return {e: pascal_words(e.removeprefix("ish_ffi_").removesuffix("_completion")) for e in entries}
 
 
@@ -72,8 +69,6 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
          "IshLib *ish_go_open(const char *path, const char **symbol_out, char **reason_out);\n",
          "/* Releases a library that was opened but not adopted. */\n",
          "void ish_go_release(IshLib *lib);\n",
-         "/* Reports whether path resolves to the already-opened library handle. */\n",
-         "int ish_go_same_handle(IshLib *lib, const char *path);\n",
          "void ish_go_free(IshLib *lib, char *response);\n",
          "extern void goIshCompletion(uint64_t id, char *name, char *args, void *user);\n"]
     wrappers = []
@@ -83,10 +78,7 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         "ish_ffi_union_variant": ("char *ish_go_union_variant(IshLib *lib, const char *union_name, const char *value_json)", "return lib->ish_ffi_union_variant(union_name, value_json);"),
         "ish_ffi_envelope_normalize": ("char *ish_go_envelope_normalize(IshLib *lib, const char *raw)", "return lib->ish_ffi_envelope_normalize(raw);"),
         "ish_ffi_error_details": ("char *ish_go_error_details(IshLib *lib, const char *code, const char *details_json)", "return lib->ish_ffi_error_details(code, details_json);"),
-        "ish_ffi_client_open": ("uint64_t ish_go_client_open(IshLib *lib)", "return lib->ish_ffi_client_open();"),
-        "ish_ffi_client_close": ("char *ish_go_client_close(IshLib *lib, uint64_t id)", "return lib->ish_ffi_client_close(id);"),
-        "ish_ffi_client_is_closed": ("int32_t ish_go_client_is_closed(IshLib *lib, uint64_t id)", "return lib->ish_ffi_client_is_closed(id);"),
-        "ish_ffi_client_require_open": ("char *ish_go_client_require_open(IshLib *lib, uint64_t id)", "return lib->ish_ffi_client_require_open(id);"),
+        "ish_ffi_host_error": ("char *ish_go_host_error(IshLib *lib, const char *code, const char *details_json)", "return lib->ish_ffi_host_error(code, details_json);"),
         "ish_ffi_call": ("char *ish_go_call(IshLib *lib, const char *operation, const char *payload)", "return lib->ish_ffi_call(operation, payload);"),
         "ish_ffi_callback_complete": ("int32_t ish_go_callback_complete(IshLib *lib, uint64_t id, const char *result)", "return lib->ish_ffi_callback_complete(id, result);"),
         "ish_ffi_callback_fail": ("int32_t ish_go_callback_fail(IshLib *lib, uint64_t id, const char *text)", "return lib->ish_ffi_callback_fail(id, text);"),
@@ -103,9 +95,8 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
     for name in PLAIN:
         _ret, params = funcs[name]
         # the wrapper bodies above must agree with ish.h: the arity of every bound function is checked
-        expect = {"ish_ffi_abi_version": 0, "ish_ffi_abi_check": 2, "ish_ffi_union_variant": 2, "ish_ffi_envelope_normalize": 1, "ish_ffi_error_details": 2, "ish_ffi_client_open": 0,
-                  "ish_ffi_client_close": 1, "ish_ffi_client_is_closed": 1, "ish_ffi_client_require_open": 1,
-                  "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_reject_async": 1,
+        expect = {"ish_ffi_abi_version": 0, "ish_ffi_abi_check": 2, "ish_ffi_union_variant": 2, "ish_ffi_envelope_normalize": 1, "ish_ffi_error_details": 2, "ish_ffi_host_error": 2,
+                                   "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_reject_async": 1,
                   "ish_ffi_callback_chunk": 2, "ish_ffi_cancellation_token_create": 0, "ish_ffi_cancellation_token_cancel_id": 1,
                   "ish_ffi_cancellation_token_release": 1, "ish_ffi_cancellation_token_is_cancelled_id": 1, "ish_ffi_cancellation_token_live_count": 0, "ish_ffi_spawn_completion": 8}[name]
         if len(params) != expect:
@@ -246,10 +237,6 @@ void ish_go_release(IshLib *lib) {{
     free(lib);
 }}
 
-int ish_go_same_handle(IshLib *lib, const char *path) {{
-    return lib && path && open_handle(path, NULL) == lib->handle;
-}}
-
 void ish_go_free(IshLib *lib, char *response) {{
     lib->ish_ffi_free(response);
 }}
@@ -275,12 +262,11 @@ void ish_go_free(IshLib *lib, char *response) {{
             go_methods.append("// ErrorDetails wraps ish_ffi_error_details.\nfunc (l *Lib) ErrorDetails(code, detailsJSON string) (string, bool) {\n"
                               "\tcCode, cDetails := C.CString(code), C.CString(detailsJSON)\n\tdefer C.free(unsafe.Pointer(cCode))\n\tdefer C.free(unsafe.Pointer(cDetails))\n"
                               "\treturn l.take(C.ish_go_error_details(l.p, cCode, cDetails))\n}\n\n")
-        elif name == "ish_ffi_client_open":
-            go_methods.append("// ClientOpen wraps ish_ffi_client_open.\nfunc (l *Lib) ClientOpen() uint64 {\n\treturn uint64(C.ish_go_client_open(l.p))\n}\n\n")
-        elif name in ("ish_ffi_client_close", "ish_ffi_client_require_open"):
-            go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}(id uint64) (string, bool) {{\n\treturn l.take(C.ish_go_{short}(l.p, C.uint64_t(id)))\n}}\n\n")
-        elif name == "ish_ffi_client_is_closed":
-            go_methods.append("// ClientIsClosed wraps ish_ffi_client_is_closed.\nfunc (l *Lib) ClientIsClosed(id uint64) int32 {\n\treturn int32(C.ish_go_client_is_closed(l.p, C.uint64_t(id)))\n}\n\n")
+        elif name == "ish_ffi_host_error":
+            go_methods.append("// HostError wraps ish_ffi_host_error: the catalogue's failure envelope of a host-side code, its message template filled from the details.\n"
+                              "func (l *Lib) HostError(code, detailsJSON string) (string, bool) {\n"
+                              "\tcCode, cDetails := C.CString(code), C.CString(detailsJSON)\n\tdefer C.free(unsafe.Pointer(cCode))\n\tdefer C.free(unsafe.Pointer(cDetails))\n"
+                              "\treturn l.take(C.ish_go_host_error(l.p, cCode, cDetails))\n}\n\n")
         elif name == "ish_ffi_call":
             go_methods.append("// Call wraps ish_ffi_call: the answer envelope, false for a NULL answer.\nfunc (l *Lib) Call(operation, payload string) (string, bool) {\n"
                               "\tcOperation, cPayload := C.CString(operation), C.CString(payload)\n\tdefer C.free(unsafe.Pointer(cOperation))\n\tdefer C.free(unsafe.Pointer(cPayload))\n"
@@ -328,16 +314,6 @@ type Lib struct{ p *C.IshLib }
 func (l *Lib) take(ptr *C.char) (string, bool) {
 	defer C.ish_go_free(l.p, ptr)
 	return C.GoString(ptr), ptr != nil
-}
-
-// SameHandle reports whether path resolves to this already-opened library handle.
-func (l *Lib) SameHandle(path string) bool {
-	if l == nil {
-		return false
-	}
-	cPath := C.CString(path)
-	defer C.free(unsafe.Pointer(cPath))
-	return C.ish_go_same_handle(l.p, cPath) != 0
 }
 
 // CompletionDispatch receives every completion-mode request and notice (id, name, arguments).

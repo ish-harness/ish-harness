@@ -17,12 +17,13 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from ish import IshError, McpServer, McpServerCreateRequest, McpServerHandleRequest, McpServerRegisterRequest
-from ish import McpServerServeStdioRequest, AgentHandlers, AsyncJobsOpenFleetRequest
+from ish import Agent, McpServer, Tool, _kernel
+from ish import types as T
+from ish.errors import IshError
 
 import python_concurrency
 import python_host
-from python_host import InvokeError, client, invoke, tool_handler, typed
+from python_host import AgentHandlers, InvokeError, invoke, invoke_raw, tool_handler
 
 
 def invoke_failed(op: str, payload: Any) -> Any:
@@ -132,22 +133,48 @@ def _to_string(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
+def mcp_server_host_tools() -> dict:
+    """An McpServer given host tools through the SDK's public surface: Rust keeps the catalog, so the tools are listed and one is run."""
+
+    def add(arguments: Any, _cancellation: Any) -> Any:
+        return arguments["a"] + arguments["b"]
+
+    def echo(arguments: Any, _cancellation: Any) -> Any:
+        return arguments["text"]
+
+    tools = [Tool("add", "Add two integers.", "a: integer, b: integer", add), Tool("echo", "Echo the text.", "text: string", echo)]
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    server = McpServer(server_name="host-tools", server_version="1.0.0")
+    try:
+        listed = server.handle(listing, tools)
+        called = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "add", "arguments": {"a": 40, "b": 2}}}, tools)
+        again = server.handle(listing, tools)
+    finally:
+        server.close()
+    listed_tools = _get(_get(listed, "result"), "tools") or []
+    result = _get(called, "result")
+    return {"mcp_server_host_tools": {
+        "listed": [_get(t, "name") for t in listed_tools],
+        "descriptions": [_get(t, "description") for t in listed_tools],
+        "called": _get(_get(_get(result, "content"), 0), "text"),
+        "call_is_error": _get(result, "isError"),
+        "listed_after_second_call": [_get(t, "name") for t in (_get(_get(again, "result"), "tools") or [])],
+    }}
+
+
 def protocol_host_probes() -> dict:
     """The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
     ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap)."""
-    # TODO(port): the generated McpServer facade defines both `handle(self) -> str` (the bound handle) and
-    # `handle(self, request, handlers, cancellation)` (mcp.server.handle); the second shadows the first, so register /
-    # handle / serve_stdio fail with a TypeError on `self.handle_id()` until the generator renames one of them.
     out: dict = {}
     dup_tools = [
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
         {"name": "dup", "description": "second", "inputSchema": {"type": "object"}},
     ]
-    server = McpServer.create(client(), typed(McpServerCreateRequest, {}))
+    server = invoke("mcp.server.create", {})["handle"]
     names: set[str] = set()
     for descriptor in dup_tools:
-        registered = server.register(
-            typed(McpServerRegisterRequest, {"kind": "tool", "descriptor": descriptor, "has_handler": True})
+        registered = python_host.call_typed(
+            "mcp.server.register", {"handle": server, "kind": "tool", "descriptor": descriptor, "has_handler": True}
         )
         names.add(registered.handler)
 
@@ -155,26 +182,19 @@ def protocol_host_probes() -> dict:
     def dup_handler(name: str, _args: Any) -> Any:
         if name == "tool:dup":
             return "first"
-        raise IshError(f"unexpected handler {name}", "host_callback_failed")
+        raise IshError(f"unexpected handler {name}", "host_callback_failed", {})
 
     def tool() -> dict:
         return {name: tool_handler(dup_handler) for name in sorted(names)}
 
-    listed = server.handle(
-        typed(McpServerHandleRequest, {"request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}),
-        tool(),
-        None,
+    listed = python_host.entry_call(
+        "mcp.server.handle", {"handle": server, "request": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}, tool()
     )
-    called = server.handle(
-        typed(
-            McpServerHandleRequest,
-            {"request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}},
-        ),
+    called = python_host.entry_call(
+        "mcp.server.handle",
+        {"handle": server, "request": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "dup", "arguments": {}}}},
         tool(),
-        None,
     )
-    listed = python_host.to_json(listed)
-    called = python_host.to_json(called)
     listed_tools = _get(_get(listed["response"], "result"), "tools")
     out["mcp_duplicate_tools"] = {
         "listed": [_get(t, "description") for t in (listed_tools if isinstance(listed_tools, list) else [])],
@@ -197,7 +217,7 @@ def protocol_host_probes() -> dict:
 
     stdio_handlers["__ish_stdio_read"] = tool_handler(stdio_read)
     stdio_handlers["__ish_stdio_write"] = tool_handler(stdio_write)
-    served = server.serve_stdio(typed(McpServerServeStdioRequest, {}), stdio_handlers, None)
+    served = python_host.entry_call("mcp.server.serve_stdio", {"handle": server}, stdio_handlers)
     responses = []
     # Rust's str::lines: split on \n, drop one trailing \r, no final empty line
     lines = written[0].split("\n")
@@ -208,10 +228,10 @@ def protocol_host_probes() -> dict:
             responses.append(json.loads(line))
         except ValueError:
             responses.append(None)
-    stdio_result = {"handled": served.messages, "responses": responses}
+    stdio_result = {"handled": served.get("messages"), "responses": responses}
     out["mcp_stdio_async"] = stdio_result
     out["mcp_stdio"] = dict(stdio_result)
-    server.close()
+    invoke("handle.close", {"handle": server})
     return out
 
 
@@ -283,7 +303,7 @@ def on_lifecycle(state: AgentCallbackState, req: Any) -> Any:
     if state.kind == "before_model_failure" and event == "before_model":
         with state.lock:
             state.callback_failure = "conformance lifecycle failure"
-        raise IshError("conformance lifecycle failure", "host_callback_failed")
+        raise IshError("conformance lifecycle failure", "host_callback_failed", {})
     return None
 
 
@@ -342,9 +362,9 @@ def host_subagent_invocation(state: AgentCallbackState, args: Any) -> str:
             count = (previous if isinstance(previous, int) and not isinstance(previous, bool) else 0) + 1
             results["outer_invocations"] = count
         nested = {
-            "agent_name": "reviewer",
-            "model": nested_model,
-            "system_prompt": "Follow the user instruction exactly.",
+            "name": "reviewer",
+            "model_config": nested_model,
+            "instructions": "Follow the user instruction exactly.",
             "user_prompt": "nested",
             "delegation": _get(args, "delegation"),
         }
@@ -464,13 +484,13 @@ def call_agent(
         try:
             return tool_call(state, name, args)
         except _HostError as error:
-            raise IshError(str(error), "host_callback_failed") from None
+            raise IshError(str(error), "host_callback_failed", {}) from None
 
     def subagent_fn(_name: str, args: Any) -> Any:
         try:
             return host_subagent_invocation(state, args)
         except _HostError as error:
-            raise IshError(str(error), "host_callback_failed") from None
+            raise IshError(str(error), "host_callback_failed", {}) from None
 
     tool = tool_handler(tool_fn)
     subagent = tool_handler(subagent_fn)
@@ -502,15 +522,10 @@ def call_agent(
 
 def assemble_agent_prompt(base_instructions: str, subagents: list, context_block: str | None) -> str:
     sa = [{"name": n, "description": d} for (n, d) in subagents]
-    res = invoke(
-        "prompt.assemble",
-        {
-            "base_instructions": base_instructions,
-            "subagents": sa,
-            "context_projections": [],
-            "context_block": context_block,
-        },
-    )
+    request = {"base_instructions": base_instructions, "subagents": sa, "context_projections": []}
+    if context_block is not None:
+        request["context_block"] = context_block  # an unset option is absent, never null
+    res = invoke("prompt.assemble", request)
     return _str(_get(res, "prompt"))
 
 
@@ -556,6 +571,8 @@ _AGENT_FIELDS = (
 def copy_agent_fields(test_case: Any, req: dict) -> None:
     for key in _AGENT_FIELDS:
         val = _get(test_case, key)
+        if val is False and key in ("skip_rust_deref", "context_compaction"):
+            continue
         if val is not None:
             req[key] = val
     opts = _get(test_case, "agent_options")
@@ -575,84 +592,26 @@ def normalize_provider_entry(provider: Any, mock_url: str) -> dict:
     return obj
 
 
+def _definition_of(data: dict, mock_url: str) -> T.SubagentDefinition:
+    """One case definition as a typed `SubagentDefinition`; the mock model's address is filled in, nested children are typed the same way."""
+    members = json.loads(json.dumps(data).replace("$env:ISH_CONFORMANCE_MOCK_URL", mock_url))
+    children = members.pop("subagents", None)
+    definition: T.SubagentDefinition = {"name": members.pop("name"), **members}
+    if children is not None:
+        definition["subagents"] = [_definition_of(child, mock_url) for child in children]
+    return definition
+
+
+def subagent_definitions_of(test_case: Any, mock_url: str) -> list[T.SubagentDefinition]:
+    """The case's `subagent_definitions` (the one source of the children Rust runs itself) as typed values."""
+    definitions = _get(test_case, "subagent_definitions")
+    return [_definition_of(item, mock_url) for item in definitions] if isinstance(definitions, list) else []
+
+
 def build_subagents_json(test_case: Any, mock_url: str) -> list:
-    kind = _str(_get(test_case, "kind"))
-    if kind in ("portable_subagent", "portable_subagent_tool_allowlist", "portable_subagent_defaults"):
-        child_model = {
-            "provider": "openai_chat",
-            "name": "child-test-model",
-            "base_url": mock_url,
-            "api_key": "conformance-test-key",
-        }
-        extra = _get(test_case, "child_model_options")
-        if isinstance(extra, dict):
-            child_model.update(extra)
-        child_tools = test_case.get("child_tool_names", []) if isinstance(test_case, dict) else []
-        return [
-            {
-                "name": "reviewer",
-                "description": "Review source evidence",
-                "instructions": "Review the source evidence.",
-                "model": child_model,
-                "tools": child_tools,
-                "return_direct": True,
-            }
-        ]
-    if kind in ("portable_subagent_nested", "portable_subagent_depth"):
-        verifier = {
-            "name": "verifier",
-            "description": "Verify invoice records",
-            "instructions": "Verify invoice records.",
-            "model": {
-                "provider": "openai_chat",
-                "name": "grandchild-test-model",
-                "base_url": mock_url,
-                "api_key": "conformance-test-key",
-            },
-            "tools": [],
-            "return_direct": True,
-        }
-        if _get(test_case, "verifier_max_depth") is not None:
-            verifier["max_depth"] = test_case["verifier_max_depth"]
-        if _get(test_case, "verifier_pass_by_reference") is not None:
-            verifier["pass_by_reference"] = test_case["verifier_pass_by_reference"]
-        if kind == "portable_subagent_depth":
-            auditor_model = _get(test_case, "auditor_model")
-            verifier["subagents"] = [
-                {
-                    "name": "auditor",
-                    "description": "Audit invoice records",
-                    "instructions": "Audit invoice records.",
-                    "model": {
-                        "provider": "openai_chat",
-                        "name": auditor_model if isinstance(auditor_model, str) else "auditor-test-model",
-                        "base_url": mock_url,
-                        "api_key": "conformance-test-key",
-                    },
-                    "tools": [],
-                    "return_direct": True,
-                }
-            ]
-        reviewer = {
-            "name": "reviewer",
-            "description": "Review source evidence",
-            "instructions": "Review source evidence.",
-            "model": {
-                "provider": "openai_chat",
-                "name": "child-test-model",
-                "base_url": mock_url,
-                "api_key": "conformance-test-key",
-            },
-            "tools": [],
-            "return_direct": True,
-            "subagents": [verifier],
-        }
-        if _get(test_case, "reviewer_max_depth") is not None:
-            reviewer["max_depth"] = test_case["reviewer_max_depth"]
-        if _get(test_case, "reviewer_pass_by_reference") is not None:
-            reviewer["pass_by_reference"] = test_case["reviewer_pass_by_reference"]
-        return [reviewer]
-    return []
+    """The typed definitions as the request's `subagents`: the SDK's own wire form of `Agent.subagent_definitions`."""
+    definitions = subagent_definitions_of(test_case, mock_url)
+    return _kernel.agent_wire(Agent(subagent_definitions=definitions)).get("subagents", []) if definitions else []
 
 
 def _path_step(found: Any, part: str) -> Any:
@@ -706,7 +665,7 @@ def open_sequence_fleet(spec: Any) -> Any:
             def failing(_name: str, _args: Any) -> Any:
                 raise RuntimeError("subagent failed")
             handlers[name] = tool_handler(failing)
-    fleet = client().open_async_fleet(AsyncJobsOpenFleetRequest(), handlers)
+    fleet = python_host.open_async_fleet({}, handlers)
     return fleet, {"handle": fleet.handle_id()}
 
 
@@ -748,7 +707,7 @@ def run_operation_sequence(test_case: Any) -> Any:
         if expect is None or expect is False:
             expect = None
         try:
-            value = invoke(operation, payload)
+            value = invoke_raw(operation, payload) if step.get("raw") is True else invoke(operation, payload)
             failed = None
         except InvokeError as error:
             failed = error

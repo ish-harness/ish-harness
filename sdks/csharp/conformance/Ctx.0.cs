@@ -1,9 +1,11 @@
 // run_case state shared by every phase (slice ctx0: main.rs run_case lines 2231-2240).
 using System.Text.Json.Nodes;
+using Ish.Harness.Errors;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Conformance;
 
-public sealed partial class Ctx
+internal sealed partial class Ctx
 {
     public string CaseJson = "";
     public JsonNode? TestCase;

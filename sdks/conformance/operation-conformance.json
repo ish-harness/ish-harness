@@ -1075,14 +1075,6 @@
       "rust",
       "typescript"
     ],
-    "cycle_detector.record_event": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "data.blob.cache_stats": [
       "csharp",
       "go",
@@ -1156,14 +1148,6 @@
       "typescript"
     ],
     "data.blob.path": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "data.blob.purge": [
       "csharp",
       "go",
       "java",
@@ -1636,38 +1620,6 @@
       "typescript"
     ],
     "events.durable_mailbox.claim": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "events.durable_mailbox.open": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "events.durable_mailbox.pop": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "events.durable_mailbox.send": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "events.durable_mailbox.stats": [
       "csharp",
       "go",
       "java",
@@ -2468,14 +2420,6 @@
       "typescript"
     ],
     "permissions.describe": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "permissions.explain_file_tool": [
       "csharp",
       "go",
       "java",

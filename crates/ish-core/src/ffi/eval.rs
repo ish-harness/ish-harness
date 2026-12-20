@@ -106,6 +106,32 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
     }
 }
 
+/// `handle.close` of an `EvalRun`: releases the prepared run (its slot and, when a persistence claim
+/// is still held, the claim) unless it is already finished or finishing. Answers whether a run was
+/// released.
+pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Result<bool, String> {
+    let Some(state_arc) = reg.eval_runs.get(handle).map(|state| state.clone()) else {
+        return Ok(false);
+    };
+    let mut state = state_arc.lock();
+    if state.terminal || state.finalizing {
+        return Ok(false);
+    }
+    if let (Some(persistence_handle), Some(run_id)) =
+        (state.persistence_handle.as_deref(), state.run_id.as_deref())
+    {
+        if let Some(logger) = reg.persistence.get(persistence_handle) {
+            logger.release_eval_run_claim(run_id)?;
+        }
+    }
+    state.terminal = true;
+    if reg.eval_runs.remove(handle).is_some() {
+        release_eval_run_slot(reg);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 fn unix_time_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -384,7 +410,7 @@ pub(super) fn dispatch(
             Ok(json!({"concurrency": concurrency}))
         }
         "eval.case_id" => {
-            // An explicit, non-empty case id is kept; otherwise the id is derived from the input.
+            // An explicit, non-empty case id is kept; otherwise the id is derived from the text.
             if let Some(id) = args
                 .get("id")
                 .and_then(Value::as_str)
@@ -392,8 +418,8 @@ pub(super) fn dispatch(
             {
                 return Ok(json!({"id": id}));
             }
-            let input = args.get("input").and_then(Value::as_str).unwrap_or("");
-            Ok(json!({"id": crate::protocols::evaluation_case_id(input)}))
+            let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+            Ok(json!({"id": crate::protocols::evaluation_case_id(text)}))
         }
         "eval.validate_cases" => {
             let cases = args
@@ -403,10 +429,7 @@ pub(super) fn dispatch(
             Ok(json!({"cases": validate_eval_cases(cases)?}))
         }
         "eval.case" => {
-            if let (Some(raw), Some(case)) = (
-                args.get("agent_result").or_else(|| args.get("result")),
-                args.get("case"),
-            ) {
+            if let (Some(raw), Some(case)) = (args.get("agent_result"), args.get("case")) {
                 let duration = args
                     .get("duration_ms")
                     .and_then(Value::as_f64)
@@ -877,7 +900,6 @@ pub(super) fn dispatch(
                 .ok_or("eval.run.prepare requires a cases array")?;
             let cases = validate_eval_cases(cases)?;
             let concurrency = crate::eval::normalize_suite_concurrency(args.get("concurrency"))?;
-            let scheduler = args.get("scheduler").and_then(Value::as_bool) == Some(true);
             let handle = args.get("handle").and_then(Value::as_str);
             let run_id = args.get("run_id").and_then(Value::as_str);
             if handle.is_some() != run_id.is_some() {
@@ -912,14 +934,12 @@ pub(super) fn dispatch(
             // Reserve capacity before claiming persistence so a saturated run
             // registry cannot strand a persisted run claim.
             reap_expired_eval_runs(reg);
-            let reserved_handle = scheduler.then(|| evaluation_run_handle(reg)).transpose()?;
+            let run_handle = evaluation_run_handle(reg)?;
             if let (Some(logger), Some(run_id), Some(claimed_at)) =
                 (logger.as_ref(), run_id, claimed_at)
             {
                 if let Err(error) = logger.claim_eval_run(run_id, claimed_at) {
-                    if scheduler {
-                        release_eval_run_slot(reg);
-                    }
+                    release_eval_run_slot(reg);
                     return Err(error);
                 }
             }
@@ -932,37 +952,30 @@ pub(super) fn dispatch(
                 .get("capture_inputs")
                 .and_then(Value::as_bool)
                 .unwrap_or(true);
-            let (run_handle, assignments) = if scheduler {
-                let run_handle =
-                    reserved_handle.ok_or("Evaluation run handle reservation failed")?;
-                let mut state = EvalRunState {
-                    captures: vec![None; cases.len()],
-                    cases: cases.clone(),
-                    concurrency,
-                    next_index: 0,
-                    assignments: std::collections::HashMap::new(),
-                    capture_artifact,
-                    capture_inputs,
-                    persistence_handle: handle.map(str::to_owned),
-                    run_id: run_id.map(str::to_owned),
-                    terminal: false,
-                    finalizing: false,
-                    created_at: std::time::Instant::now(),
-                };
-                let mut assignments = Vec::with_capacity(concurrency.min(cases.len()));
-                for _ in 0..concurrency.min(cases.len()) {
-                    if let Some(assignment) = next_eval_assignment(&mut state) {
-                        assignments.push(assignment);
-                    }
-                }
-                reg.eval_runs.insert(
-                    run_handle.clone(),
-                    std::sync::Arc::new(parking_lot::Mutex::new(state)),
-                );
-                (Some(run_handle), assignments)
-            } else {
-                (None, Vec::new())
+            let mut state = EvalRunState {
+                captures: vec![None; cases.len()],
+                cases: cases.clone(),
+                concurrency,
+                next_index: 0,
+                assignments: std::collections::HashMap::new(),
+                capture_artifact,
+                capture_inputs,
+                persistence_handle: handle.map(str::to_owned),
+                run_id: run_id.map(str::to_owned),
+                terminal: false,
+                finalizing: false,
+                created_at: std::time::Instant::now(),
             };
+            let mut assignments = Vec::with_capacity(concurrency.min(cases.len()));
+            for _ in 0..concurrency.min(cases.len()) {
+                if let Some(assignment) = next_eval_assignment(&mut state) {
+                    assignments.push(assignment);
+                }
+            }
+            reg.eval_runs.insert(
+                run_handle.clone(),
+                std::sync::Arc::new(parking_lot::Mutex::new(state)),
+            );
             let mut response = json!({
                 "cases": cases,
                 "concurrency": concurrency,
@@ -973,10 +986,8 @@ pub(super) fn dispatch(
             if let Some(run_id) = run_id {
                 response["run_id"] = json!(run_id);
             }
-            if let Some(run_handle) = run_handle {
-                response["run_handle"] = json!(run_handle);
-                response["assignments"] = json!(assignments);
-            }
+            response["run_handle"] = json!(run_handle);
+            response["assignments"] = json!(assignments);
             Ok(response)
         }
         "eval.run.record_case" => {
@@ -990,32 +1001,40 @@ pub(super) fn dispatch(
                     .and_then(Value::as_f64)
                     .or_else(|| {
                         args.get("agent_result")
-                            .or_else(|| args.get("result"))
                             .and_then(|raw| raw.get("duration_ms"))
                             .and_then(Value::as_f64)
                     })
                     .unwrap_or(0.0),
             };
-            let raw = args
-                .get("agent_result")
-                .or_else(|| args.get("result"))
-                .ok_or("eval.run.record_case requires agent_result")?;
+            let raw = args.get("agent_result").ok_or_else(|| {
+                super::invalid_argument("eval.run.record_case requires agent_result")
+            })?;
             if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
                 let state = reg
                     .eval_runs
                     .get(run_handle)
                     .ok_or("Invalid or completed evaluation run handle")?;
-                let assignment_id = args
-                    .get("assignment_id")
-                    .and_then(Value::as_str)
-                    .ok_or("eval.run.record_case requires assignment_id")?;
                 let mut state = state.lock();
                 if state.terminal || state.finalizing {
                     return Err("Evaluation run is already terminal or finalizing".into());
                 }
+                // Without an `assignment_id` the result belongs to the run's next case (the one with the
+                // lowest index still waiting), which is how an `EvalRun` records cases in order.
+                let assignment_id = match args.get("assignment_id") {
+                    None | Some(Value::Null) => state
+                        .assignments
+                        .iter()
+                        .min_by_key(|(_, index)| **index)
+                        .map(|(id, _)| id.clone())
+                        .ok_or("Invalid or already recorded evaluation assignment")?,
+                    Some(Value::String(id)) => id.clone(),
+                    Some(_) => {
+                        return Err(super::invalid_argument("assignment_id must be a string"))
+                    }
+                };
                 let index = state
                     .assignments
-                    .remove(assignment_id)
+                    .remove(&assignment_id)
                     .ok_or("Invalid or already recorded evaluation assignment")?;
                 let case = state.cases[index].clone();
                 let case_output = dispatch(
@@ -1469,7 +1488,6 @@ mod tests {
         let prepared = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true,
                 "concurrency": 2,
                 "cases": [
                     {"id":"first", "input":"one", "expected_output_contains":"one"},
@@ -1541,7 +1559,7 @@ mod tests {
         let incomplete = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true, "cases": [{"input":"pending"}]
+                "cases": [{"input":"pending"}]
             }),
             &registry,
         )
@@ -1586,7 +1604,6 @@ mod tests {
         let result = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true,
                 "handle": "wal_eval_capacity",
                 "run_id": "capacity-rejected",
                 "cases": [{"input":"x"}],
@@ -1614,7 +1631,7 @@ mod tests {
         let prepared = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true, "handle":"wal_eval_reaper", "run_id":"abandoned",
+                "handle":"wal_eval_reaper", "run_id":"abandoned",
                 "cases":[{"input":"wait"}]
             }),
             &registry,
@@ -1628,7 +1645,7 @@ mod tests {
         let fresh = dispatch(
             "eval.run.prepare",
             &json!({
-                "scheduler": true, "cases":[{"input":"fresh"}]
+                "cases":[{"input":"fresh"}]
             }),
             &registry,
         )

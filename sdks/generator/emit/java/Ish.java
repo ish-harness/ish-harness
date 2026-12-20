@@ -1,0 +1,111 @@
+package io.github.ishharness;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.NullNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.errors.IshError;
+import io.github.ishharness.internal.Errors;
+import io.github.ishharness.internal.HostErrors;
+import io.github.ishharness.internal.Wire;
+import io.github.ishharness.internal.Kernel;
+import io.github.ishharness.internal.Native;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/** The process-wide plumbing every class shares: the native library (loaded on first use, no client or options object), the worker pool of the asynchronous forms and the calls that reach Rust. */
+final class Ish {
+  private static final ExecutorService WORKERS = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());
+
+  private Ish() {}
+
+  /** The native library, loaded and ABI-checked on first use. */
+  static Native library() {
+    return Kernel.load();
+  }
+
+  static <R> CompletableFuture<R> async(Supplier<R> work) {
+    return CompletableFuture.supplyAsync(work, WORKERS);
+  }
+
+  /** An asynchronous call under a cancellation (one made here when the caller gave none): cancelling the returned future cancels it, exactly as `Cancellation.cancel()` does. */
+  static <R> CompletableFuture<R> async(Cancellation cancel, Function<Cancellation, R> work) {
+    Cancellation token = cancel == null ? new Cancellation() : cancel;
+    BridgedFuture<R> bridged = new BridgedFuture<>(token);
+    CompletableFuture.supplyAsync(() -> work.apply(token), WORKERS).whenComplete(bridged::finish);
+    return bridged;
+  }
+
+  /** The future of an asynchronous call: cancelling it cancels the call's Cancellation. */
+  private static final class BridgedFuture<R> extends CompletableFuture<R> {
+    private final Cancellation cancellation;
+
+    BridgedFuture(Cancellation cancellation) {
+      this.cancellation = cancellation;
+    }
+
+    void finish(R value, Throwable error) {
+      Optional.ofNullable(error).ifPresentOrElse(this::completeExceptionally, () -> complete(value));
+    }
+
+    @Override
+    public boolean cancel(boolean mayInterruptIfRunning) {
+      cancellation.cancel();
+      return super.cancel(mayInterruptIfRunning);
+    }
+  }
+
+  /** Rust's own error for a state the host found (handle closed, handler not registered, ...), built by `host.state.require`. */
+  static IshError require(String subject, String state, String name) {
+    ObjectNode payload = Wire.object();
+    payload.put("subject", subject);
+    payload.put("state", state);
+    Optional.ofNullable(name).ifPresent(given -> payload.put("name", given));
+    try {
+      Wire.readEnvelope(library().call("host.state.require", Wire.text(payload)));
+    } catch (IshError error) {
+      return error;
+    }
+    Map<String, JsonNode> found = Map.of("subject", Wire.str(subject), "state", Wire.str(state));
+    return HostErrors.raise("state_unexpected", found, null);
+  }
+
+  /** Releases a handle (`handle.close`). */
+  static void closeHandle(String id) {
+    ObjectNode payload = Wire.object();
+    payload.put("handle", id);
+    Wire.readEnvelope(library().call("handle.close", Wire.text(payload)));
+  }
+
+  /** One operation: the request as JSON in, the data of Rust's answer out. */
+  static JsonNode call(String operation, JsonNode request) {
+    return Wire.readEnvelope(library().call(operation, Wire.text(request)));
+  }
+
+  /** A cancellable operation: through `ish_ffi_call` as a completion entry, so that the cancellation's native token reaches Rust. */
+  static JsonNode call(String operation, JsonNode request, Cancellation cancel) {
+    if (cancel == null) {
+      return call(operation, request);
+    }
+    ObjectNode payload = Wire.object();
+    payload.put("operation", operation);
+    payload.set("payload", Wire.body(request));
+    return Calls.run("ish_ffi_call", payload, new Session(Map.of(), null, false, List.of()), cancel, 0);
+  }
+
+  /** Rust's layering of requests (`agent.request.layer`): later layers override members present in them; a null layer is empty. */
+  static JsonNode layer(JsonNode... layers) {
+    ObjectNode payload = Wire.object();
+    ArrayNode list = payload.putArray("layers");
+    for (JsonNode layer : layers) {
+      list.add(layer == null ? NullNode.getInstance() : layer);
+    }
+    return call("agent.request.layer", payload).path("request");
+  }
+}

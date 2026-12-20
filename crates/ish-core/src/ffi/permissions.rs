@@ -363,7 +363,6 @@ pub(super) fn dispatch(
         "permissions.create"
             | "permissions.check"
             | "permissions.check_file_tool"
-            | "permissions.explain_file_tool"
             | "permissions.check_tool_call"
             | "permissions.describe"
             | "data_policy.create"
@@ -450,14 +449,8 @@ pub(super) fn dispatch(
             let decision = pm.explain(op_name, path);
             Ok(serde_json::to_value(decision).unwrap_or_else(|_| json!({"allowed": false})))
         }
+        // One check per subject, each returning the decision (`null` for a tool that is not a file tool).
         "permissions.check_file_tool" => {
-            let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let pm = reg.permissions.get(h).ok_or("Invalid permissions handle")?;
-            let tool_name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");
-            let path = args.get("path").and_then(Value::as_str).unwrap_or("");
-            Ok(json!({"allowed": pm.check_file_tool(tool_name, path)}))
-        }
-        "permissions.explain_file_tool" => {
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let pm = reg.permissions.get(h).ok_or("Invalid permissions handle")?;
             let tool_name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");

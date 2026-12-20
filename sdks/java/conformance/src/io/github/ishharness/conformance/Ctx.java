@@ -1,8 +1,12 @@
 package io.github.ishharness.conformance;
 
+
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.PersistenceStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +32,7 @@ public final class Ctx {
   public String sharedContextHandle;
   public boolean storageConnectorTest;
   public Host.MemoryConnector agentTraceConnector;
-  public List<PersistenceStore> connectorStores = new ArrayList<>();
+  public List<Persistence> connectorStores = new ArrayList<>();
   public String agentTraceHandle;
   public boolean needsCheckpoint;
   public String checkpointHandle;
@@ -46,7 +50,7 @@ public final class Ctx {
   public boolean omitSys;
   public List<String> baseParts = new ArrayList<>();
   public String baseInstructions;
-  public List<JsonNode> rustSubagents;
+  public List<SubagentDefinition> rustSubagents;
   /** Rust Vec<(String, String)>: each entry is {name, description}. */
   public List<Map.Entry<String, String>> promptSubagents;
   public String contextBlock;

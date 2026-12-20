@@ -1,5 +1,9 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import static io.github.ishharness.conformance.CaseProbes.at;
 import static io.github.ishharness.conformance.CaseProbes.inv;
 import static io.github.ishharness.conformance.CaseProbes.o;
@@ -9,7 +13,6 @@ import static io.github.ishharness.conformance.CaseProbes.u64;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.*;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -38,8 +41,8 @@ public final class Sockets {
     return HOST;
   }
 
-  private static IshException error(String message) {
-    return new IshException(message, "", java.util.Map.of());
+  private static IshError error(String message) {
+    return new IshError(message, java.util.Optional.empty(), java.util.Map.of(), null);
   }
 
   /** The host handlers of the socket case: `run` echoes (a client that leaves cancels the running handler's token,
@@ -100,15 +103,32 @@ public final class Sockets {
     return cancel != null && cancel.isCancelled();
   }
 
-  static AgentHttpServer openSocketServer(List<String> handlers, JsonNode options) {
+  private static List<String> namesOf(JsonNode array) {
+    List<String> names = new java.util.ArrayList<>();
+    array.forEach(item -> names.add(item.asText()));
+    return names;
+  }
+
+  static io.github.ishharness.HttpServer openSocketServer(List<String> handlers, JsonNode options) {
     Map<String, ToolHandler> table = socketHandlers();
     table.keySet().retainAll(handlers);
-    try {
-      HttpServerOpenRequest request = Host.typed(HttpServerOpenRequest.class, o("options", options));
-      return Host.client().openHttpServer(request, table);
-    } catch (IshException error) {
-      throw Host.InvokeError.from(error);
+    List<Tool> tools = new java.util.ArrayList<>();
+    table.forEach((name, handler) -> tools.add(AgentRun.tool(name, null, handler)));
+    io.github.ishharness.HttpServer server = new io.github.ishharness.HttpServer(tools);
+    if (options != null && !options.isNull()) {
+      try {
+        HttpServerOptions given = Host.typed(HttpServerOptions.class, options);
+        server.withHost(given.getHost()).withPort(given.getPort()).withAuthToken(given.getAuthToken())
+            .withMaxBodyBytes(given.getMaxBodyBytes()).withRequestTimeoutSeconds(given.getRequestTimeoutSeconds())
+            .withHandlerTimeoutMs(given.getHandlerTimeoutMs()).withKeepaliveSeconds(given.getKeepaliveSeconds())
+            .withPublicBaseUrl(given.getPublicBaseUrl()).withWebhookUrl(given.getWebhookUrl())
+            .withWebhookTimeoutSeconds(given.getWebhookTimeoutSeconds()).withWebhookMaxRedirects(given.getWebhookMaxRedirects())
+            .withStreamEvents(given.getStreamEvents()).withAllowPrivateWebhooks(given.getAllowPrivateWebhooks());
+      } catch (IshError error) {
+        throw Host.InvokeError.from(error);
+      }
     }
+    return server;
   }
 
   /** The case's raw requests are strings of code points below 256, one byte each. */
@@ -145,16 +165,8 @@ public final class Sockets {
 
   public static JsonNode httpServerSocketResults(JsonNode testCase) {
     JsonNode spec = at(testCase, "socket");
-    JsonNode defaults;
-    try (AgentHttpServer defaultsServer = openSocketServer(List.of("run"), Host.F.nullNode())) {
-      try {
-        defaults = Host.toJson(defaultsServer.opened());
-        defaultsServer.stop(Host.typed(HttpServerStopRequest.class, o()));
-      } catch (IshException error) {
-        throw Host.InvokeError.from(error);
-      }
-    }
-    try (AgentHttpServer server = openSocketServer(List.of("run", "stream", "stream_next", "stream_close"), at(spec, "options"))) {
+    JsonNode defaults = inv("server.validate_bind", o());
+    try (io.github.ishharness.HttpServer server = openSocketServer(at(spec, "handlers").isArray() ? namesOf(at(spec, "handlers")) : List.of("run", "stream", "stream_next", "stream_close"), at(spec, "options"))) {
       JsonNode handle = Host.F.textNode(server.handleId());
       JsonNode before = inv("http_server.address", o("handle", handle));
       JsonNode started = inv("http_server.start", o("handle", handle));

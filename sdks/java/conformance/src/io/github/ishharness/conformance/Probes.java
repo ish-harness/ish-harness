@@ -1,8 +1,11 @@
 package io.github.ishharness.conformance;
 
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
 import static io.github.ishharness.conformance.Host.F;
 import static io.github.ishharness.conformance.Host.MAPPER;
-import static io.github.ishharness.conformance.Host.client;
 import static io.github.ishharness.conformance.Host.invoke;
 import static io.github.ishharness.conformance.Host.toolHandler;
 
@@ -11,7 +14,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.ishharness.*;
 import io.github.ishharness.conformance.Host.InvokeError;
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -166,7 +168,7 @@ public final class Probes {
   static <T> T sdk(Supplier<T> call) {
     try {
       return call.get();
-    } catch (IshException error) {
+    } catch (IshError error) {
       throw InvokeError.from(error);
     }
   }
@@ -178,7 +180,7 @@ public final class Probes {
       return null;
     } catch (InvokeError error) {
       return error;
-    } catch (IshException error) {
+    } catch (IshError error) {
       return InvokeError.from(error);
     }
   }
@@ -190,8 +192,8 @@ public final class Probes {
   }
 
   /** A host error without a code (`Error::new(None, message)`). */
-  static IshException hostError(String message) {
-    return new IshException(message, "", java.util.Map.of());
+  static IshError hostError(String message) {
+    return new IshError(message, java.util.Optional.empty(), java.util.Map.of(), null);
   }
 
   // ---- workflow probes ------------------------------------------------------------------------------------------
@@ -244,11 +246,11 @@ public final class Probes {
 
   /** One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps. */
   public static JsonNode graphRun(JsonNode request, WorkflowGraphProbeState probe) {
-    DurableWorkflow workflow = DurableWorkflow.borrow(client(), handleText(request), new DurableWorkflowOptions());
-    WorkflowGraphRunRequest typed = sdk(() -> Host.typed(WorkflowGraphRunRequest.class, request));
+    String handle = handleText(request);
+    sdk(() -> Host.typed(WorkflowGraphRunRequest.class, request));
     try {
-      return Host.toJson(workflow.runGraph(typed, new TreeMap<>(), workflowGraphProbeStep(probe), null));
-    } catch (IshException error) {
+      return Host.runGraphSteps(handle, request, workflowGraphProbeStep(probe), null);
+    } catch (IshError error) {
       throw new InvokeError(error.getMessage());
     }
   }
@@ -285,20 +287,20 @@ public final class Probes {
   /** Run a host-callback entry point (graph or callback step) through DurableWorkflow with `facadeStepProbe`; the
    * response data or the error. */
   public static JsonNode facadeEntry(boolean graph, JsonNode request, FacadeStepProbe probe) {
-    DurableWorkflow workflow = DurableWorkflow.borrow(client(), handleText(request), new DurableWorkflowOptions());
+    String handle = handleText(request);
     ToolHandler handler = facadeStepProbe(probe);
     if (graph) {
-      WorkflowGraphRunRequest typed = sdk(() -> Host.typed(WorkflowGraphRunRequest.class, request));
+      sdk(() -> Host.typed(WorkflowGraphRunRequest.class, request));
       try {
-        return Host.toJson(workflow.runGraph(typed, new TreeMap<>(), handler, null));
-      } catch (IshException error) {
+        return Host.runGraphSteps(handle, request, handler, null);
+      } catch (IshError error) {
         throw new InvokeError(error.getMessage());
       }
     }
-    WorkflowCallbackStepRunRequest typed = sdk(() -> Host.typed(WorkflowCallbackStepRunRequest.class, request));
+    sdk(() -> Host.typed(WorkflowCallbackStepRunRequest.class, request));
     try {
-      return Host.toJson(workflow.runHostStep(typed, handler, null));
-    } catch (IshException error) {
+      return Host.runHostStep(handle, request, handler, null);
+    } catch (IshError error) {
       throw new InvokeError(error.getMessage());
     }
   }
@@ -474,20 +476,50 @@ public final class Probes {
 
   /** Run a host-handler operation of the policy (check, sanitize, unmask) through DataPlanePolicy; `engine` (when
    * given) serves "policy_engine". */
-  public static JsonNode invokeWithEngine(DataPlanePolicy policy, String op, JsonNode payload, EngineProbe engine) {
+  public static JsonNode invokeWithEngine(String policy, String op, JsonNode payload, EngineProbe engine) {
     ToolHandler handler = engine == null ? null : toolHandler((name, args) -> {
       JsonNode out = engine.answer.apply(args);
       engine.seen.add(args.deepCopy());
       return out;
     });
     return sdk(() -> {
+      ObjectNode members = payload.deepCopy();
+      JsonNode masker = members.remove("masker_handle");
+      members.remove("handle");
+      DataPolicy object = io.github.ishharness.Attach.dataPolicy(policy);
+      java.util.function.Function<String, String> text = key -> members.path(key).asText("");
+      java.util.function.BiFunction<ObjectNode, Cancellation, Object> function = handler == null ? null : (arguments, cancel) -> {
+        try {
+          return handler.invoke("engine", arguments, cancel, 0);
+        } catch (RuntimeException error) {
+          throw error;
+        } catch (Exception error) {
+          throw new RuntimeException(error);
+        }
+      };
       switch (op) {
-        case "data_policy.engine.check":
-          return Host.toJson(policy.checkWithEngine(Host.typed(DataPolicyEngineCheckRequest.class, payload), handler, null));
-        case "data_policy.engine.sanitize":
-          return Host.toJson(policy.sanitizeWithEngine(Host.typed(DataPolicyEngineSanitizeRequest.class, payload), handler, null));
-        case "data_policy.engine.unmask":
-          return Host.toJson(policy.unmaskWithEngine(Host.typed(DataPolicyEngineUnmaskRequest.class, payload), handler, null));
+        case "data_policy.engine.check": {
+          DataPolicyEngineCheckRequest request = Host.typed(DataPolicyEngineCheckRequest.class, members);
+          if (function != null) {
+            request.withEngine(function);
+          }
+          return Host.toJson(object.check(text.apply("source_tool"), text.apply("target_tool"), request));
+        }
+        case "data_policy.engine.sanitize": {
+          DataPolicyEngineSanitizeRequest request = Host.typed(DataPolicyEngineSanitizeRequest.class, members);
+          if (function != null) {
+            request.withEngine(function);
+          }
+          return obj("sanitized", object.sanitize(text.apply("payload"), request));
+        }
+        case "data_policy.engine.unmask": {
+          DataPolicyEngineUnmaskRequest request = Host.typed(DataPolicyEngineUnmaskRequest.class, members);
+          if (function != null) {
+            request.withEngine(function);
+          }
+          SecretMasker kept = io.github.ishharness.Attach.secretMasker(masker == null ? "" : masker.asText());
+          return obj("value", Host.toJson(object.unmask(kept, request)));
+        }
         default:
           throw hostError("not a policy engine operation: " + op);
       }
@@ -513,7 +545,7 @@ public final class Probes {
     for (JsonNode name : items(registered)) {
       hasLookup |= name.isTextual() && name.asText().equals("__ish_status_lookup");
     }
-    TransactionalSideEffect effect = TransactionalSideEffect.borrow(client(), handleText(copy));
+    String effect = handleText(copy);
     ToolHandler tool = toolHandler((name, input) -> {
       probe.calls.add(Map.entry(name, input.deepCopy()));
       return obj("charged", "fresh");
@@ -522,8 +554,8 @@ public final class Probes {
       probe.calls.add(Map.entry(name, input.deepCopy()));
       return probe.lookup.deepCopy();
     });
-    TransactionalSideEffectRunRequest typed = sdk(() -> Host.typed(TransactionalSideEffectRunRequest.class, copy));
-    return sdk(() -> effect.execute(typed, tool, statusLookup, null));
+    sdk(() -> Host.typed(TransactionalSideEffectRunRequest.class, copy));
+    return sdk(() -> Host.sideEffectExecute(effect, copy, tool, statusLookup, null));
   }
 
   // ---- facade surface -------------------------------------------------------------------------------------------
@@ -566,14 +598,11 @@ public final class Probes {
         String detector = handleOf(invoke("cycle_detector.create", obj("max_repeated_calls", 2, "window_size", 4)));
         List<JsonNode> recorded = new ArrayList<>();
         for (int index = 0; index < 3; index++) {
-          recorded.add(g(invoke("cycle_detector.record", obj("handle", detector, "tool_name", "search", "payload_hash", "h1")), "cycle"));
-        }
-        for (int index = 0; index < 3; index++) {
-          invoke("cycle_detector.record_event", obj("handle", detector, "tool_name", "search", "payload", obj("a", 1)));
+          recorded.add(g(invoke("cycle_detector.record", obj("handle", detector, "tool_name", "search", "payload", obj("a", 1))), "cycle"));
         }
         JsonNode history = g(invoke("cycle_detector.history", obj("handle", detector)), "cycles");
         JsonNode first = g(invoke("guardrail.check", obj("handle", guard, "payload", "please run rm -rf /")), "violation");
-        JsonNode both = g(invoke("guardrail.check_all", obj("handles", arr(guard), "stage", "tool_input", "payload", "a forbidden word")), "violation");
+        JsonNode both = g(invoke("guardrail.check_all", obj("handles", arr(guard), "stage", "tool_input", "command", "a forbidden word")), "violation");
         JsonNode clean = g(invoke("guardrail.check", obj("handle", guard, "payload", "hello")), "violation");
         close(guard);
         close(detector);
@@ -601,8 +630,9 @@ public final class Probes {
         JsonNode blobLen = invoke("data.blob.len", obj("handle", blobs));
         JsonNode blobContains = g(invoke("data.blob.contains", obj("handle", blobs, "reference", blobRef)), "contains");
         String path = s(g(invoke("data.blob.path", obj("handle", blobs, "reference", blobRef)), "path"));
+        boolean pathExisted = !path.isEmpty() && Files.exists(Path.of(path));
         invoke("data.blob.clear", obj("handle", blobs));
-        JsonNode afterClear = g(invoke("data.blob.len", obj("handle", blobs)), "is_empty");
+        JsonNode afterClear = g(invoke("data.blob.len", obj("handle", blobs)), "len");
         close(objects);
         close(blobs);
         return obj(
@@ -613,10 +643,9 @@ public final class Probes {
             "object_len_after_delete", objectLenAfter,
             "blob_mime_type", g(metadata, "mime_type"),
             "blob_len", g(blobLen, "len"),
-            "blob_is_empty", g(blobLen, "is_empty"),
             "blob_contains", blobContains,
-            "blob_path_exists", !path.isEmpty() && Files.exists(Path.of(path)),
-            "blob_is_empty_after_clear", afterClear);
+            "blob_path_exists", pathExisted,
+            "blob_len_after_clear", afterClear);
       }
       case "facade_surface_scratchpad": {
         String pad = handleOf(invoke("scratchpad.create", obj("node_id", "node-a")));
@@ -673,11 +702,11 @@ public final class Probes {
             "agent_tool_names", toolNames(tools));
       }
       case "facade_surface_durable_mailbox": {
-        String mailbox = handleOf(invoke("events.durable_mailbox.open",
+        String mailbox = handleOf(invoke("events.mailbox.create",
             obj("path", tmp.resolve("mailbox.sqlite").toString(), "max_queue_messages", 5)));
-        Function<String, JsonNode> stats = h -> invoke("events.durable_mailbox.stats", obj("handle", h));
+        Function<String, JsonNode> stats = h -> invoke("events.mailbox.stats", obj("handle", h));
         JsonNode empty = g(stats.apply(mailbox), "is_empty");
-        invoke("events.durable_mailbox.send", obj("handle", mailbox, "topic", "jobs", "payload", obj("n", 1)));
+        invoke("events.mailbox.send", obj("handle", mailbox, "topic", "jobs", "payload", obj("n", 1)));
         JsonNode after = stats.apply(mailbox);
         close(mailbox);
         return obj(
@@ -808,17 +837,18 @@ public final class Probes {
         };
         java.util.function.BiConsumer<String, String> pending = (intentId, key) -> invoke("persistence.intent.save", obj(
             "handle", store, "intent", obj("intent_id", intentId, "step_id", "s1", "idempotency_key", key,
-                "tool_name", "charge", "arguments", obj("amount", 5), "capability_tier", "StatusLookup",
-                "status", "PendingIntent", "created_at", 1, "updated_at", 1)));
-        JsonNode first = run.run("i1", "k1", "StableIdempotency", null);
-        JsonNode replay = run.run("i1", "k1", "StableIdempotency", null);
+                "tool_name", "charge", "arguments", obj("amount", 5), "capability_tier", "status_lookup",
+                "status", "pending_intent", "created_at", 1, "updated_at", 1)));
+        JsonNode first = run.run("i1", "k1", "stable_idempotency", null);
+        JsonNode replay = run.run("i1", "k1", "stable_idempotency", null);
         pending.accept("i2", "k2");
-        JsonNode found = run.run("i2-retry", "k2", "StatusLookup", obj("charged", "found"));
+        JsonNode found = run.run("i2-retry", "k2", "status_lookup", obj("charged", "found"));
         pending.accept("i3", "k3");
-        JsonNode missed = run.run("i3-retry", "k3", "StatusLookup", F.nullNode());
+        JsonNode missed = run.run("i3-retry", "k3", "status_lookup", F.nullNode());
         pending.accept("i4", "k4");
-        JsonNode unregistered = run.run("i4-retry", "k4", "StatusLookup", null);
+        JsonNode unregistered = run.run("i4-retry", "k4", "status_lookup", null);
         close(store);
+        close(store); // the SideEffect over the store (Rust drops it after the runner closed the store) releases the handle too
         return obj("first", first, "replay", replay, "lookup_found", found, "lookup_missed", missed,
             "lookup_unregistered", unregistered, "execute_inputs", executed, "lookup_inputs", lookedUp);
       }
@@ -829,8 +859,9 @@ public final class Probes {
                 obj("id", "fetch", "handler", "fetch", "kind", "step", "output_key", "page"),
                 obj("id", "summarize", "handler", "summarize", "kind", "step", "requires_approval", true)),
             "edges", obj("fetch", arr("summarize"), "summarize", arr("END")));
-        JsonNode validated = invoke("workflow.graph.validate",
-            obj("graph", graph.deepCopy(), "registered_handlers", arr("fetch", "summarize")));
+        String built = sdk(() -> Host.buildGraph(graph));
+        JsonNode validated = invoke("workflow.graph.validate", obj("handle", built, "registered_handlers", arr("fetch", "summarize")));
+        invoke("handle.close", obj("handle", built));
         return obj("graph", graph, "valid", g(validated, "valid"), "node_count", g(validated, "node_count"));
       }
       default:
@@ -852,7 +883,15 @@ public final class Probes {
         if (parsed == null || parsed.isMissingNode()) {
           throw new InvokeError("EOF while parsing a value at line 1 column 0");
         }
-        return parsed;
+        // mcp.transport.start takes the server command line as one string (split into words as a shell would).
+        StringBuilder line = new StringBuilder();
+        for (JsonNode word : parsed) {
+          if (line.length() > 0) {
+            line.append(' ');
+          }
+          line.append(shellQuote(word.asText()));
+        }
+        return F.textNode(line.toString());
       } catch (IOException error) {
         throw new InvokeError(error.getMessage());
       }
@@ -915,8 +954,12 @@ public final class Probes {
         // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
         // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
         Function<Boolean, JsonNode> memorySpans = genai -> {
-          String opened = handleOf(invoke("otel.exporter.create", obj("service_name", "conformance-otel",
-              "trace_export_data", "full", "export_to_memory", true, "genai", genai)));
+          ObjectNode exporterOptions = obj("service_name", "conformance-otel",
+              "trace_export_data", "full", "export_to_memory", true, "genai", genai);
+          if (!genai) {
+            exporterOptions.remove("genai");
+          }
+          String opened = handleOf(invoke("otel.exporter.create", exporterOptions));
           for (JsonNode request : requests) {
             invoke("otel.exporter.on_lifecycle", obj("handle", opened, "request", request));
           }
@@ -1015,13 +1058,21 @@ public final class Probes {
         invoke("handle.close", obj("handle", mcp));
         return obj(
             "owned_tool_names", pluck(ownedTools, "name"),
-            "owned_required", g(ownedTools, 0, "parameters", "required"),
+            "owned_required", g(ownedTools, 0, "schema", "required"),
             "borrowed_tool_names", pluck(borrowedTools, "name"),
-            "client_open_after_borrowed_close", pong);
+            "owner_usable_after_borrowed_close", pong);
       }
       default:
         return F.nullNode();
     }
+  }
+
+  /** One word quoted as Python's shlex.quote does. */
+  static String shellQuote(String word) {
+    if (!word.isEmpty() && word.matches("[\\w@%+=:,./-]+")) {
+      return word;
+    }
+    return "'" + word.replace("'", "'\"'\"'") + "'";
   }
 
   // ---- restored surface -----------------------------------------------------------------------------------------
@@ -1083,7 +1134,7 @@ public final class Probes {
         return result;
       }
       case "mailbox_stats_fields": {
-        String mailbox = handleOf(invoke("events.mailbox.create", obj("max_queue_messages", 2, "overflow_policy", "DropOldest")));
+        String mailbox = handleOf(invoke("events.mailbox.create", obj("max_queue_messages", 2, "overflow_policy", "drop_oldest")));
         Supplier<JsonNode> stats = () -> invoke("events.mailbox.stats", obj("handle", mailbox));
         JsonNode empty = stats.get();
         for (int index = 0; index < 3; index++) {
@@ -1136,7 +1187,7 @@ public final class Probes {
             "rules", arr(obj("agent_pattern", "worker", "source_tool_pattern", "fetch", "target_tool_pattern", "summarize", "mode", "deny")),
             "default_mode", "allow", "mask_secrets", true)));
         String masker = handleOf(invoke("security.masker.create", obj()));
-        DataPlanePolicy policyFacade = DataPlanePolicy.attach(client(), policy);
+        String policyFacade = policy;
         ObjectNode check = obj("handle", policy, "agent_name", "worker", "source_tool", "fetch", "target_tool", "summarize", "payload", "hello");
         JsonNode without = invokeWithEngine(policyFacade, "data_policy.engine.check", check.deepCopy(), null);
         EngineProbe allow = new EngineProbe(args -> obj("allowed", true));
@@ -1158,7 +1209,8 @@ public final class Probes {
         for (String handle : List.of(masker, policy)) {
           invoke("handle.close", obj("handle", handle));
         }
-        policyFacade.close(); // the facade's own release after the explicit close, as Rust's drop, Python's refcount and C#'s dispose do
+        // the policy class Rust's runner holds over the handle releases it when it is dropped, after the runner's own close
+        invoke("handle.close", obj("handle", policy));
         Function<EngineProbe, JsonNode> first = probe -> {
           synchronized (probe.seen) {
             return probe.seen.isEmpty() ? F.nullNode() : probe.seen.get(0);
@@ -1372,12 +1424,11 @@ public final class Probes {
       JsonNode dupTools = arr(
           obj("name", "dup", "description", "first", "inputSchema", obj("type", "object")),
           obj("name", "dup", "description", "second", "inputSchema", obj("type", "object")));
-      McpServer server = McpServer.create(client(), Host.typed(McpServerCreateRequest.class, obj()));
+      String server = s(g(invoke("mcp.server.create", obj()), "handle"));
       TreeSet<String> names = new TreeSet<>();
       for (JsonNode descriptor : items(dupTools)) {
-        McpServerRegisterResponse registered = server.register(Host.typed(McpServerRegisterRequest.class,
-            obj("kind", "tool", "descriptor", descriptor, "has_handler", true)));
-        names.add(registered.getHandler());
+        JsonNode registered = invoke("mcp.server.register", obj("handle", server, "kind", "tool", "descriptor", descriptor, "has_handler", true));
+        names.add(s(g(registered, "handler")));
       }
       // first registration wins: the host table holds the first handler for tool:dup
       Supplier<Map<String, ToolHandler>> tool = () -> {
@@ -1392,11 +1443,11 @@ public final class Probes {
         }
         return handlers;
       };
-      JsonNode listed = Host.toJson(server.handle(Host.typed(McpServerHandleRequest.class,
-          obj("request", obj("jsonrpc", "2.0", "id", 1, "method", "tools/list"))), tool.get(), null));
-      JsonNode called = Host.toJson(server.handle(Host.typed(McpServerHandleRequest.class,
-          obj("request", obj("jsonrpc", "2.0", "id", 2, "method", "tools/call", "params", obj("name", "dup", "arguments", obj())))),
-          tool.get(), null));
+      JsonNode listed = Host.entryCall("mcp.server.handle",
+          obj("handle", server, "request", obj("jsonrpc", "2.0", "id", 1, "method", "tools/list")), tool.get(), null);
+      JsonNode called = Host.entryCall("mcp.server.handle",
+          obj("handle", server, "request", obj("jsonrpc", "2.0", "id", 2, "method", "tools/call", "params", obj("name", "dup", "arguments", obj()))),
+          tool.get(), null);
       out.set("mcp_duplicate_tools", obj(
           "listed", pluck(g(listed, "response", "result", "tools"), "description"),
           "called", g(called, "response", "result", "content", 0, "text")));
@@ -1414,7 +1465,7 @@ public final class Probes {
         }
         return F.nullNode();
       }));
-      Long served = server.serveStdio(Host.typed(McpServerServeStdioRequest.class, obj()), stdioHandlers, null).getMessages();
+      JsonNode served = g(Host.entryCall("mcp.server.serve_stdio", obj("handle", server), stdioHandlers, null), "messages");
       ArrayNode responses = F.arrayNode();
       String text;
       synchronized (written) {
@@ -1432,7 +1483,7 @@ public final class Probes {
       ObjectNode stdioResult = obj("handled", served, "responses", responses);
       out.set("mcp_stdio_async", stdioResult.deepCopy());
       out.set("mcp_stdio", stdioResult);
-      server.close();
+      invoke("handle.close", obj("handle", server));
       return out;
     });
   }
@@ -1531,7 +1582,7 @@ public final class Probes {
 
   /** Rust-owned host-subagent dispatch: Rust has already normalised the arguments, routed by name, and guarded
    * delegation; the host only runs the child it declared. A failure (Rust's `Err(String)`) is thrown as an
-   * IshException without a code carrying the text. */
+   * IshError without a code carrying the text. */
   public static String hostSubagentInvocation(AgentCallbackState state, JsonNode args) {
     synchronized (state.hostSubagentLock) {
       if (state.hostSubagentResults == null) {
@@ -1585,7 +1636,7 @@ public final class Probes {
   }
 
   /** The host tools of the agent cases, answered by name. A failure (Rust's `Err(String)`) is thrown as an
-   * IshException without a code carrying the text. */
+   * IshError without a code carrying the text. */
   public static String toolCall(AgentCallbackState state, String name, JsonNode args) {
     switch (name) {
       case "__ish_host_subagent":
@@ -1688,9 +1739,9 @@ public final class Probes {
     // A tool descriptor with no callable at all cannot be built from the typed `HostTool`, which always pairs
     // one with its handler; this probe sends the request as it is and Rust refuses it.
     if (state.kind.equals("host_tool_unregistered")) {
-      return Host.runAgent(request, new AgentHandlers(), null);
+      return Host.runAgent(Host.definition(request), new AgentHandlers(), null);
     }
-    JsonNode copy = request.deepCopy();
+    JsonNode copy = Host.definition(request);
     ToolHandler tool = toolHandler((name, args) -> F.textNode(toolCall(state, name, args)));
     ToolHandler subagent = toolHandler((name, args) -> F.textNode(hostSubagentInvocation(state, args)));
     AgentHandlers given = Host.handlers(null,
@@ -1705,7 +1756,7 @@ public final class Probes {
         return Host.streamAgent(copy, handlers, null, event -> onStreamEvent(state, event));
       }
       return state.kind.equals("tool_metadata_batch") ? Host.runAgentAsync(copy, handlers, new Cancellation()) : Host.runAgent(copy, handlers, null);
-    } catch (IshException error) {
+    } catch (IshError error) {
       InvokeError failure = InvokeError.from(error);
       String message = state.takeCallbackFailure();
       if (message != null) {
@@ -1724,11 +1775,14 @@ public final class Probes {
     for (Map.Entry<String, String> entry : subagents) {
       sa.add(obj("name", entry.getKey(), "description", entry.getValue()));
     }
-    JsonNode res = invoke("prompt.assemble", obj(
+    ObjectNode request = obj(
         "base_instructions", baseInstructions,
         "subagents", sa,
-        "context_projections", arr(),
-        "context_block", contextBlock));
+        "context_projections", arr());
+    if (contextBlock != null) {
+      request.put("context_block", contextBlock);
+    }
+    JsonNode res = invoke("prompt.assemble", request);
     return s(g(res, "prompt"));
   }
 
@@ -1743,7 +1797,9 @@ public final class Probes {
         "completion_cost_per_million_tokens", "cost_rate_provenance", "cached_prompt_cost_per_million_tokens",
         "cache_write_cost_per_million_tokens", "sanitize_literal_arguments", "known_secrets", "sovereign"}) {
       JsonNode value = testCase.get(key);
-      if (value != null && !value.isNull()) {
+      // Rust's typed request omits these two members when they are false.
+      boolean falseFlag = (key.equals("context_compaction") || key.equals("skip_rust_deref")) && value != null && value.isBoolean() && !value.asBoolean();
+      if (value != null && !value.isNull() && !falseFlag) {
         req.set(key, value.deepCopy());
       }
     }
@@ -1768,77 +1824,59 @@ public final class Probes {
     return obj;
   }
 
-  public static List<JsonNode> buildSubagentsJson(JsonNode testCase, String mockUrl) {
-    String kind = s(g(testCase, "kind"));
-    if (kind.equals("portable_subagent") || kind.equals("portable_subagent_tool_allowlist") || kind.equals("portable_subagent_defaults")) {
-      ObjectNode childModel = obj("provider", "openai_chat", "name", "child-test-model", "base_url", mockUrl,
-          "api_key", "conformance-test-key");
-      JsonNode extra = testCase.get("child_model_options");
-      if (extra != null && extra.isObject()) {
-        extra.fields().forEachRemaining(entry -> childModel.set(entry.getKey(), entry.getValue().deepCopy()));
-      }
-      JsonNode tools = testCase.get("child_tool_names");
-      List<JsonNode> out = new ArrayList<>();
-      out.add(obj(
-          "name", "reviewer",
-          "description", "Review source evidence",
-          "instructions", "Review the source evidence.",
-          "model", childModel,
-          "tools", tools == null ? arr() : tools.deepCopy(),
-          "return_direct", true));
+  private static SubagentDefinition subagentDefinitionOf(JsonNode item) {
+    SubagentDefinition def = new SubagentDefinition();
+    if (item.hasNonNull("name")) {
+      def.withName(item.get("name").asText());
+    }
+    if (item.hasNonNull("description")) {
+      def.withDescription(item.get("description").asText());
+    }
+    if (item.hasNonNull("instructions")) {
+      def.withInstructions(item.get("instructions").asText());
+    }
+    if (item.hasNonNull("model")) {
+      def.withModel(Host.typed(ModelConfig.class, item.get("model")));
+    }
+    if (item.hasNonNull("tools")) {
+      List<String> tools = new ArrayList<>();
+      item.get("tools").forEach(t -> tools.add(t.asText()));
+      def.withTools(tools);
+    }
+    if (item.hasNonNull("max_turns")) {
+      def.withMaxTurns(item.get("max_turns").asLong());
+    }
+    if (item.hasNonNull("max_depth")) {
+      def.withMaxDepth(item.get("max_depth").asLong());
+    }
+    if (item.hasNonNull("pass_by_reference")) {
+      def.withPassByReference(item.get("pass_by_reference").asBoolean());
+    }
+    if (item.hasNonNull("return_direct")) {
+      def.withReturnDirect(item.get("return_direct").asBoolean());
+    }
+    if (item.hasNonNull("subagents")) {
+      List<Object> children = new ArrayList<>();
+      item.get("subagents").forEach(child -> children.add(subagentDefinitionOf(child)));
+      def.withSubagents(children);
+    }
+    return def;
+  }
+
+  /** The case's `subagent_definitions` (the one source of the children Rust runs itself), with the mock model's address filled in. */
+  public static List<SubagentDefinition> buildSubagents(JsonNode testCase, String mockUrl) {
+    JsonNode definitions = testCase.get("subagent_definitions");
+    List<SubagentDefinition> out = new ArrayList<>();
+    if (definitions == null || !definitions.isArray()) {
       return out;
     }
-    if (kind.equals("portable_subagent_nested") || kind.equals("portable_subagent_depth")) {
-      ObjectNode verifier = obj(
-          "name", "verifier",
-          "description", "Verify invoice records",
-          "instructions", "Verify invoice records.",
-          "model", obj("provider", "openai_chat", "name", "grandchild-test-model", "base_url", mockUrl,
-              "api_key", "conformance-test-key"),
-          "tools", arr(),
-          "return_direct", true);
-      JsonNode value = testCase.get("verifier_max_depth");
-      if (value != null && !value.isNull()) {
-        verifier.set("max_depth", value.deepCopy());
-      }
-      value = testCase.get("verifier_pass_by_reference");
-      if (value != null && !value.isNull()) {
-        verifier.set("pass_by_reference", value.deepCopy());
-      }
-      if (kind.equals("portable_subagent_depth")) {
-        JsonNode auditorModel = testCase.get("auditor_model");
-        verifier.set("subagents", arr(obj(
-            "name", "auditor",
-            "description", "Audit invoice records",
-            "instructions", "Audit invoice records.",
-            "model", obj("provider", "openai_chat",
-                "name", auditorModel != null && auditorModel.isTextual() ? auditorModel.asText() : "auditor-test-model",
-                "base_url", mockUrl, "api_key", "conformance-test-key"),
-            "tools", arr(),
-            "return_direct", true)));
-      }
-      ObjectNode reviewer = obj(
-          "name", "reviewer",
-          "description", "Review source evidence",
-          "instructions", "Review source evidence.",
-          "model", obj("provider", "openai_chat", "name", "child-test-model", "base_url", mockUrl,
-              "api_key", "conformance-test-key"),
-          "tools", arr(),
-          "return_direct", true,
-          "subagents", arr(verifier));
-      value = testCase.get("reviewer_max_depth");
-      if (value != null && !value.isNull()) {
-        reviewer.set("max_depth", value.deepCopy());
-      }
-      value = testCase.get("reviewer_pass_by_reference");
-      if (value != null && !value.isNull()) {
-        reviewer.set("pass_by_reference", value.deepCopy());
-      }
-      List<JsonNode> out = new ArrayList<>();
-      out.add(reviewer);
-      return out;
+    try {
+      JsonNode filled = new com.fasterxml.jackson.databind.ObjectMapper().readTree(definitions.toString().replace("$env:ISH_CONFORMANCE_MOCK_URL", mockUrl));
+      filled.forEach(item -> out.add(subagentDefinitionOf(item)));
+    } catch (java.io.IOException error) {
+      throw new IllegalStateException(error);
     }
-    return new ArrayList<>();
+    return out;
   }
 
   // ---- operation sequence ---------------------------------------------------------------------------------------
@@ -1910,7 +1948,7 @@ public final class Probes {
 
   /** An `open_async_fleet` step: opens an async delegation fleet whose host subagents answer `echo` ("done: <prompt>")
    * or fail (`fail`); the later steps address it by its handle. */
-  private static AsyncDelegationFleet openSequenceFleet(JsonNode spec) {
+  private static Over openSequenceFleet(JsonNode spec) {
     Map<String, ToolHandler> handlers = new TreeMap<>();
     JsonNode named = spec.get("handlers");
     if (named != null && named.isObject()) {
@@ -1922,7 +1960,7 @@ public final class Probes {
                 throw new IllegalStateException("subagent failed");
               })));
     }
-    return client().openAsyncFleet(Host.typed(AsyncJobsOpenFleetRequest.class, obj()), handlers);
+    return Host.openAsyncFleet(Host.toJson(Host.typed(AsyncJobsOpenFleetRequest.class, obj())), handlers);
   }
 
   /** Calls each operation_sequence step through the ABI and records its answer. `expect_error` true records the error
@@ -1936,12 +1974,12 @@ public final class Probes {
     }
     ObjectNode results = F.objectNode();
     ObjectNode recorded = F.objectNode();
-    List<AsyncDelegationFleet> opened = new ArrayList<>();
+    List<Over> opened = new ArrayList<>();
     try {
     for (JsonNode step : steps) {
       String key = s(g(step, "key"));
       if (step.get("open_async_fleet") != null) {
-        AsyncDelegationFleet fleet = openSequenceFleet(step.get("open_async_fleet"));
+        Over fleet = openSequenceFleet(step.get("open_async_fleet"));
         opened.add(fleet);
         ObjectNode answer = obj("handle", fleet.handleId());
         results.set(key, answer);
@@ -1984,7 +2022,7 @@ public final class Probes {
       InvokeError error = null;
       JsonNode answer = null;
       try {
-        answer = invoke(operation, payload);
+        answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : invoke(operation, payload);
       } catch (InvokeError failed) {
         error = failed;
       }
@@ -2025,7 +2063,7 @@ public final class Probes {
       results.set(key, value);
     }
     } finally {
-      for (AsyncDelegationFleet fleet : opened) {
+      for (Over fleet : opened) {
         fleet.close();
       }
     }

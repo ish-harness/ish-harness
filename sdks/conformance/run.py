@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import operation_exercise
+import rust_api_links
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,10 @@ RESULTS = HERE / "last-results.json"
 RUST_RUNNER_TARGET_DIR = HERE / "rust" / "target"
 PREBUILT_COMMANDS = {}
 
+
+
+# Definition cases whose mock model first answers with a call of the definition's first tool.
+DEFINITION_TOOL_CALL_KINDS = ("stream_result_early",)
 
 class FastThreadingHTTPServer(ThreadingHTTPServer):
     """Avoid reverse DNS lookups in socketserver.TCPServer.server_bind."""
@@ -257,6 +262,29 @@ class MockHandler(BaseHTTPRequestHandler):
                 self.wfile.write(response)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            return
+        definition_tools = (case.get("agent_definition") or {}).get("tools") or []
+        if definition_tools and case["kind"] in DEFINITION_TOOL_CALL_KINDS and call == 1:
+            # The first model answer of a definition case calls the first declared tool, so the run has a tool turn before `done`.
+            tool_call = {"id": "conformance-definition-tool", "type": "function",
+                         "function": {"name": definition_tools[0]["name"], "arguments": '{"city":"x"}'}}
+            if body.get("stream"):
+                frames = [
+                    "data: " + json.dumps({"choices": [{"delta": {"tool_calls": [{"index": 0, **tool_call}]}}]}, separators=(",", ":")) + "\n\n",
+                    'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}\n\n',
+                    "data: [DONE]\n\n",
+                ]
+                response = "".join(frames).encode()
+                content_type = "text/event-stream"
+            else:
+                response = json.dumps({"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [tool_call]}, "finish_reason": "tool_calls"}],
+                                       "usage": {"prompt_tokens": 3, "completion_tokens": 2}}, separators=(",", ":")).encode()
+                content_type = "application/json"
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
             return
         if case["kind"] == "provider_streaming" or body.get("stream"):
             provider = case.get("provider", "openai_chat")
@@ -947,6 +975,36 @@ def case_library(case):
     return path
 
 
+class CheckedExpectations(dict):
+    """Track values consumed by the existing, case-specific validation checks."""
+
+    def __init__(self, values):
+        super().__init__(values)
+        self.checked = set()
+
+    def __getitem__(self, key):
+        self.checked.add(key)
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        if key in self:
+            self.checked.add(key)
+        return super().get(key, default)
+
+    def require_checked(self, case_id):
+        missing = set(self) - self.checked
+        if missing:
+            raise AssertionError(f"{case_id}: unchecked expected keys: {sorted(missing)}")
+
+
+def check_result(expected, output, key):
+    """Compare a complete runner result, requiring the output member to exist."""
+    if key in expected:
+        wanted = expected[key]
+        if key not in output or output[key] != wanted:
+            raise AssertionError(f"{key} differed: {output.get(key)!r}; expected {wanted!r}")
+
+
 def run_one(sdk, case):
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
@@ -971,6 +1029,8 @@ def run_one(sdk, case):
         "ISH_CONFORMANCE_MCP_NOTIFY_MARKER": str(mcp_notification_marker),
         # The same MCP stdio peer as two strings, for operation_sequence payloads ("$env:NAME").
         "ISH_CONFORMANCE_PYTHON": sys.executable,
+        # The data of the case kind `filled_members` ("a filled member is never shown"): the runners read their only input here.
+        "ISH_CONFORMANCE_FILLED_MEMBERS": str(HERE / "filled_members.json"),
         "ISH_CONFORMANCE_MCP_SERVER_SCRIPT": str(HERE / "fixtures" / "mcp_stdio_server.py"),
         "ISH_ABI_TRACE_FILE": str(trace_file),
     })
@@ -992,7 +1052,13 @@ def run_one(sdk, case):
     if artifact_path is not None:
         artifact_path.write_text("conformance artifact\n")
     try:
+        before_listing = {entry.name for entry in ROOT.iterdir()}
         completed = _tool_run(command_for(sdk, case), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        stray = sorted({entry.name for entry in ROOT.iterdir()} - before_listing)
+        if stray:
+            raise AssertionError(
+                f"{sdk}/{case['id']} wrote into the working directory ({', '.join(stray)}): a case writes under its own temporary directory "
+                f"(declare temporary_directory in the case and use the case's storage path), never relative to the working directory")
         if trace_file.exists():
             TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_file.read_text(encoding="utf-8", errors="replace"))
             trace_file.unlink()
@@ -1053,6 +1119,21 @@ def run_one(sdk, case):
             "json_numbers_results": output.get("json_numbers_results"),
             "cancellation_wait_results": output.get("cancellation_wait_results"),
             "wire_contract_results": output.get("wire_contract_results"),
+            "no_client_results": output.get("no_client_results"),
+            "agent_run_forms_results": output.get("agent_run_forms_results"),
+            "agent_stream_definition_results": output.get("agent_stream_definition_results"),
+            "async_tool_blocking_run_results": output.get("async_tool_blocking_run_results"),
+            "agent_borrows_context_results": output.get("agent_borrows_context_results"),
+            "agent_skill_paths_results": output.get("agent_skill_paths_results"),
+            "facade_required_positional_results": output.get("facade_required_positional_results"),
+            "facade_bare_result_results": output.get("facade_bare_result_results"),
+            "mailbox_path_results": output.get("mailbox_path_results"),
+            "workflow_run_graph_results": output.get("workflow_run_graph_results"),
+            "stream_result_early_results": output.get("stream_result_early_results"),
+            "optional_function_option_results": output.get("optional_function_option_results"),
+            "first_use_error_results": output.get("first_use_error_results"),
+            "filled_members_results": output.get("filled_members_results"),
+            "side_effect_idempotency_results": output.get("side_effect_idempotency_results"),
             "agent_workflows_results": output.get("agent_workflows_results"),
             "agent_resume_claim_results": output.get("agent_resume_claim_results"),
             "agent_stream_policy_results": output.get("agent_stream_policy_results"),
@@ -1145,7 +1226,7 @@ def run_one(sdk, case):
             }
         if case["kind"] == "otel_exporter_telemetry":
             actual["workflow_results"] = otel_telemetry_view(actual["workflow_results"])
-        expected = case["expected"]
+        expected = CheckedExpectations(case["expected"])
         if actual["error"] != expected.get("error", False):
             raise AssertionError(
                 f"error expected {expected.get('error', False)}, got {actual['error']}: "
@@ -1423,8 +1504,22 @@ def run_one(sdk, case):
             raise AssertionError(f"HTTP server socket behavior differed: {json.dumps(actual.get('http_socket_results'), indent=1)}")
         if "tool_error_results" in expected and actual.get("tool_error_results") != expected["tool_error_results"]:
             raise AssertionError(f"host tool failure handling differed: {actual.get('tool_error_results')!r}")
+        if case["kind"] == "filled_members":
+            # Every case of filled_members.json ran (a runner may not skip one) and none showed a filled member.
+            filled = actual.get("filled_members_results") or {}
+            wanted = len(json.loads((HERE / "filled_members.json").read_text(encoding="utf-8"))["cases"])
+            if filled.get("cases_run") != wanted:
+                raise AssertionError(f"{sdk}: filled_members ran {filled.get('cases_run')} of {wanted} cases; a runner may not skip one")
+            if filled.get("failures"):
+                raise AssertionError("\n".join(f"{sdk}: {failure}" for failure in filled["failures"]))
+        # These public-surface probes must match their complete expected result.
+        for key in ("agent_run_options_results", "agent_run_host_overrides_results", "fleet_registered_order_results", "fleet_drains_to_completed_results", "wasi_module_bytes_results",
+                    "durable_state_results", "storage_connector_results"):
+            check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
+                    # the simple API (0.2.0): one result object per case kind.
+                    "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
@@ -1654,6 +1749,16 @@ def run_one(sdk, case):
             messages = actual["request_messages"][0]
             if not any(message.get("content") == expected["injected_message"] for message in messages):
                 raise AssertionError("before_model injected message is absent from the captured model request")
+        # the simple API: what the provider received from the agent definition (per model call)
+        if "request_user_prompts" in expected:
+            prompts = [next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), None)
+                       for messages in actual["request_messages"]]
+            if prompts != expected["request_user_prompts"]:
+                raise AssertionError(f"user prompts expected {expected['request_user_prompts']!r}, got {prompts!r}")
+        if "request_tool_names" in expected:
+            offered = [[item.get("function", {}).get("name") for item in tools] for tools in actual["request_tools"]]
+            if offered != expected["request_tool_names"]:
+                raise AssertionError(f"tool names offered expected {expected['request_tool_names']!r}, got {offered!r}")
         if "system_prompt" in expected:
             system_messages = [m.get("content") for m in actual["request_messages"][0] if m.get("role") == "system"]
             if system_messages != [expected["system_prompt"]]:
@@ -1773,6 +1878,7 @@ def run_one(sdk, case):
                 raise AssertionError(f"first implicit-context run result differed: {results!r}")
             if results.get("second_content") != expected["content"]:
                 raise AssertionError(f"second implicit-context run result differed: {results!r}")
+        expected.require_checked(case.get("id", case["kind"]))
         return actual
     finally:
         server.shutdown()
@@ -2202,36 +2308,24 @@ def main():
         "unmapped_or_incomplete_sample": [row for row in api_member_rows if not row["complete"]][:50],
         "complete": api_member_coverage_complete,
     }
-    rust_api_member_rows = []
-    for item in rust_surface.get("items", []):
-        mapping = rust_api_map.get(item.get("id"), {})
-        classification = mapping.get("classification")
-        if classification == "portable":
-            linked = mapping.get("contract_ids", [])
-            linked_complete = bool(linked) and all(
-                contract_id in coverage_by_id and coverage_by_id[contract_id]["complete"]
-                for contract_id in linked
-            )
-            rust_api_member_rows.append({
-                "id": item.get("id"), "crate": item.get("crate"), "source": item.get("source"),
-                "name": item.get("name"), "classification": classification,
-                "contract_ids": linked, "complete": linked_complete,
-            })
-        elif classification == "rust-specific":
-            complete = bool(mapping.get("reason"))
-            rust_api_member_rows.append({
-                "id": item.get("id"), "crate": item.get("crate"), "source": item.get("source"),
-                "name": item.get("name"), "classification": classification,
-                "contract_ids": [], "complete": complete,
-            })
-        else:
-            rust_api_member_rows.append({
-                "id": item.get("id"), "crate": item.get("crate"), "source": item.get("source"),
-                "name": item.get("name"), "classification": classification or "unmapped",
-                "contract_ids": [], "complete": False,
-            })
+    # A Rust declaration is complete only when its map entry is valid (rust_api_links.check_entry: a portable link that
+    # resolves in api.json and is the one the declaration implements, or an approved rust-specific reason for its crate,
+    # kind and module) and, for a portable one, every operation (or error code) the link stands for was reached by this
+    # run in every SDK. A rust-specific entry never counts as behavioral coverage; it is complete only as a reviewed
+    # native-only classification.
+    rust_links_api = rust_api_links.Api(json.loads((ROOT / "sdks/generator/describe/api.json").read_text()))
+    rust_links_rules = rust_api_links.load_rules()
+    rust_links_rule_problems = rust_api_links.check_rules(rust_links_api, rust_links_rules)
+    reached_by_every_sdk = set.intersection(*(set(ops) for ops in reached_by.values()))
+    asserted_error_codes = rust_api_links.case_codes(suite)
+    rust_api_member_rows = [
+        rust_api_links.coverage_row(item, rust_api_map.get(item.get("id")), rust_links_api, rust_links_rules,
+                                    reached_by_every_sdk, asserted_error_codes, matrix_complete)
+        for item in rust_surface.get("items", [])
+    ]
     rust_api_member_coverage_complete = (
         rust_surface.get("complete_mapping") is True
+        and not rust_links_rule_problems
         and len(rust_api_map) == len(rust_api_member_rows)
         and all(row["complete"] for row in rust_api_member_rows)
     )

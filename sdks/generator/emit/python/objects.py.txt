@@ -1,0 +1,167 @@
+"""Objects, calls and plain functions: what every generated class stands on.
+
+A class is a value until its first call (rule 19): the call that needs the Rust handle runs the creator once with the members of the
+value and keeps the handle. Every method builds one request from what the caller gave (positional parameters, named options) and sends
+it; Rust checks it. Functions are plain callables `(arguments, cancellation)`; the SDK wraps each into the internal handler of its kind.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import inspect
+import threading
+from typing import Any, Callable, Mapping, cast
+
+_LOCKS = threading.RLock()  # held only to give an object its own lock, never across a call into Rust
+
+
+class Object:
+    """The base of every class that owns a Rust handle: a value until first use, closed with `close` (or `with`)."""
+
+    _cell: HandleCell | None = None
+    _closed = False  # close() before the first use: the handle is never made and every use fails with Rust's closed-handle error
+    _created: Any = None
+    _members: dict[str, Any]
+
+    def _handle(self) -> str:
+        """The handle of this object, created by the first call that needs it."""
+        cell = self._cell
+        if cell is None:
+            # The creating call runs under this object's own lock only: Rust may call back into the host (another thread using
+            # another object) while it creates, so no lock shared between objects is held across it.
+            with self._own_lock():
+                cell = self._create()
+        return cell.id()
+
+    def _own_lock(self) -> Any:
+        with _LOCKS:
+            if "_open_lock" not in vars(self):
+                vars(self)["_open_lock"] = threading.RLock()
+            return vars(self)["_open_lock"]
+
+    def _create(self) -> HandleCell:
+        """Runs the creator once (under the lock); an object closed before its first use fails with Rust's closed-handle error."""
+        if self._cell is None:
+            if self._closed:
+                raise require("handle", "closed", type(self).__name__)
+            self._open()
+        return cast(HandleCell, self._cell)
+
+    _open: Callable[[], None]  # runs the creator with the members of this value (generated per class)
+
+    def _own(self, handle: str, created: Any = None) -> None:
+        self._cell, self._created = HandleCell(handle, True, type(self).__name__), created
+
+    def close(self) -> None:
+        """Releases the Rust handle, when there is one. Idempotent; a later call fails with Rust's `handle_closed` error."""
+        with self._own_lock():
+            self._closed = True
+            cell = self._cell
+        if cell is not None:
+            cell.close()
+
+    async def close_async(self) -> None:
+        """The async version of `close`."""
+        await in_thread(self.close)
+
+    def __enter__(self) -> Any:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> Any:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
+
+
+def wire_value(value: Any) -> Any:
+    """The JSON value of a member: an object is its handle id (created first when it has none), a list of them their ids."""
+    if isinstance(value, Object):
+        return value._handle()
+    if isinstance(value, list):
+        return [wire_value(item) for item in value]
+    return value
+
+
+def wire_members(members: Mapping[str, object], renames: dict[str, str]) -> dict[str, Any]:
+    """The members that are set (None is absent), under their wire keys, objects as handle ids."""
+    return {renames[name] if name in renames else name: wire_value(value) for name, value in members.items() if value is not None}
+
+
+def request_rows(rows: list[tuple[str, Any]]) -> dict[str, Any]:
+    """The request of one call from its (wire key, value) rows: a member that is set (None is absent), objects as handle ids."""
+    return {key: wire_value(value) for key, value in rows if value is not None}
+
+
+@functools.cache
+def declared_keywords(allowed: tuple[str, ...]) -> inspect.Signature:
+    return inspect.Signature([inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=None) for name in allowed])
+
+
+def reject_unknown(options: Mapping[str, object], allowed: tuple[str, ...]) -> None:
+    """A keyword the method does not declare is refused by Python itself (`TypeError`), as for any function."""
+    declared_keywords(allowed).bind(**options)
+
+
+def built_request(owner: Any, params: dict[str, Any], options: Mapping[str, object], shape: dict[str, Any]) -> dict[str, Any]:
+    """The request of one call: the literal the description wrote for the method."""
+    reject_unknown(options, shape["allowed"])
+    return shape["request"]()
+
+
+def send(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
+    """The data of Rust's answer to one operation: through the cancellable entry point when the operation is cancellable."""
+    request = built_request(owner, params, options, shape)
+    if shape["cancellable"]:
+        return run_operation(operation, request, cancel, loop)
+    return native_call(operation, encode(request))
+
+
+def call(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], response: Any, **shape: Any) -> Any:
+    """Sends one operation and decodes Rust's answer as `response`; a cancellable operation runs under the cancellation option."""
+    return decode(response, send(owner, operation, params, options, host, shape, host.get("cancellation"), None))
+
+
+async def call_async(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], response: Any, **shape: Any) -> Any:
+    """The async version of `call`: on a worker thread; cancelling the task cancels Rust."""
+    return decode(response, await offload(host.get("cancellation"), send, owner, operation, params, options, host, shape))
+
+
+def chosen_alternative(members: dict[str, Any], alternatives: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    return next((alt for name, alt in alternatives.items() if members.get(name) is not None), None)
+
+
+def open_created(operation: str, response: Any, members: dict[str, Any], plain: dict[str, Any], renames: dict[str, str], alternatives: dict[str, dict[str, Any]]) -> tuple[Any, Any]:
+    chosen = chosen_alternative(members, alternatives)
+    return open_store(chosen, members, plain, renames) if chosen else open_plain(operation, response, plain, renames)
+
+
+def open_operation(owner: Object, operation: str, members: dict[str, Any], response: Any, renames: dict[str, str],
+                   functions: tuple[str, ...], alternatives: dict[str, dict[str, Any]]) -> None:
+    """The creator of a class: sends its members, keeps the handle Rust answers (and the answer, for the properties). A member that picks an
+    alternative creator (Persistence `storage`) opens that one instead."""
+    plain = {name: value for name, value in members.items() if name not in functions}  # disjoint: held-members
+    data, created = open_created(operation, response, members, plain, renames, alternatives)
+    owner._own(created_handle(data), created)
+
+
+def open_plain(operation: str, response: Any, plain: dict[str, Any], renames: dict[str, str]) -> tuple[Any, Any]:
+    data = native_call(operation, encode(wire_members(plain, renames)))
+    return data, decode(response, data)
+
+
+def created_response(owner: Object) -> Any:
+    """The answer of the creator, after it has run (a property reads it)."""
+    owner._handle()
+    return owner._created
+
+
+def adopt_object(cls: type, handle: str) -> Any:
+    """An object over a handle Rust answered (a method that returns one): it owns the handle."""
+    adopted: Any = object.__new__(cls)
+    adopted._own(handle)
+    return adopted

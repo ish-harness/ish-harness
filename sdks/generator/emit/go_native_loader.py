@@ -63,12 +63,11 @@ func hostError(code string, cause error, details map[string]any) *Failure {
 	return &Failure{Code: code, Details: details, Cause: cause}
 }
 
-// process is the one library of this process: the first load decides. loading serializes loads; access protects lib and path.
+// process is the one library of this process: the first load decides. loading serializes loads; access protects lib.
 var process struct {
 	loading sync.Mutex
 	access  sync.RWMutex
 	lib     *Lib
-	path    string
 }
 
 func systemKey() string {
@@ -186,10 +185,10 @@ func extractFailure(err error, relative string) *Failure {
 	return hostError("library_load_failed", err, map[string]any{"path": "/" + relative})
 }
 
-// Locate is the library to load: the explicit path, else configured (the value of ISH_NATIVE_LIBRARY), each an existing regular file; else the
-// bundled copy; else the platform file name for the system loader.
-func Locate(explicit, configured string) (string, *Failure) {
-	given, ok, failure := firstGiven(explicit, configured)
+// Locate is the library to load: configured (the value of ISH_NATIVE_LIBRARY) when given, an existing regular file; else the bundled
+// copy; else the platform file name for the system loader.
+func Locate(configured string) (string, *Failure) {
+	given, ok, failure := readPath(configured)
 	if failure != nil {
 		return "", failure
 	}
@@ -197,15 +196,6 @@ func Locate(explicit, configured string) (string, *Failure) {
 		return mustBeFile(given)
 	}
 	return bundledOrSystem()
-}
-
-// firstGiven is the first lookup input that was given: the explicit path, else configured.
-func firstGiven(explicit, configured string) (string, bool, *Failure) {
-	given, ok, failure := readPath(explicit)
-	if failure != nil || ok {
-		return given, ok, failure
-	}
-	return readPath(configured)
 }
 
 // bundledOrSystem is the bundled copy, else the platform file name for the system loader.
@@ -217,49 +207,26 @@ func bundledOrSystem() (string, *Failure) {
 	return files[systemKey()], nil
 }
 
-func sameFile(a, b string) bool {
-	x, errA := os.Stat(a)
-	y, errB := os.Stat(b)
-	return a == b || (errA == nil && errB == nil && os.SameFile(x, y))
-}
-
-func reuse(explicit string) error {
-	asked, ok, failure := readPath(explicit)
-	if failure != nil {
-		return failure
-	}
-	if ok && other(asked) {
-		details := map[string]any{"loaded": process.path, "asked": asked}
-		return hostError("library_already_loaded", nil, details)
-	}
-	return nil
-}
-
-// other reports whether the path names a file other than the library already loaded.
-func other(asked string) bool {
-	return !Loaded().SameHandle(asked) && !sameFile(asked, process.path)
-}
-
-func adopt(lib *Lib, path string, check func(*Lib) error) error {
+func adopt(lib *Lib, check func(*Lib) error) error {
 	if err := check(lib); err != nil {
 		lib.release()
 		return err
 	}
 	process.access.Lock()
 	defer process.access.Unlock()
-	process.lib, process.path = lib, path
+	process.lib = lib
 	return nil
 }
 
 // Load loads the process's library on first use. It returns nil, a *Failure of the loader, or the error check answers: check is the
 // ABI check, which calls ish_ffi_abi_check on the opened library and opens Rust's answer like every native answer.
-func Load(explicit string, check func(*Lib) error) error {
+func Load(check func(*Lib) error) error {
 	process.loading.Lock()
 	defer process.loading.Unlock()
 	if Loaded() != nil {
-		return reuse(explicit)
+		return nil
 	}
-	path, failure := Locate(explicit, os.Getenv(Env))
+	path, failure := Locate(os.Getenv(Env))
 	if failure != nil {
 		return failure
 	}
@@ -267,7 +234,7 @@ func Load(explicit string, check func(*Lib) error) error {
 	if failure != nil {
 		return failure
 	}
-	return adopt(lib, path, check)
+	return adopt(lib, check)
 }
 
 // Loaded is the library Load loaded, or nil if not yet loaded.
@@ -309,8 +276,7 @@ func open(path string) (*Lib, *Failure) {
 
 def go_loader(abi: dict, host_codes: dict, banner: str) -> tuple[str, str]:
     """(loader.go, the cgo functions native.go adds). The codes the loader raises must be catalogue codes with the details it reports."""
-    expected = {"library_not_found": ["path"], "library_load_failed": ["path"], "library_symbol_missing": ["symbol"],
-                "library_already_loaded": ["loaded", "asked"]}
+    expected = {"library_not_found": ["path"], "library_load_failed": ["path"], "library_symbol_missing": ["symbol"], "nul_byte": []}
     for code, names in expected.items():
         if code not in host_codes or list(host_codes[code]["required"]) != names:
             raise SystemExit(f"error-codes.json host_codes {code} no longer has the details {names} the Go loader reports")

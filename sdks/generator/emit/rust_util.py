@@ -29,3 +29,16 @@ def snake_words(name: str) -> str:
 def doc(text: str, indent: str = "") -> str:
     text = " ".join((text or "").split())
     return f'{indent}#[doc = {json.dumps(text, ensure_ascii=False)}]\n' if text else ""
+
+
+# The public function signatures (runtime.functions): the closure bound, the generic return type and the internal handler wrapper.
+FUNCTIONS = {
+    "tool": {"args": "Map<String, Json>, Cancellation", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "tool_function", "handler": "ToolHandler"},
+    "tool_stage": {"args": "Map<String, Json>, Cancellation", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "tool_function", "handler": "ToolHandler"},
+    "event": {"args": "StreamEvent", "ret": "()", "generic": None, "wrap": "event_function", "handler": "StreamHandler"},
+    "lifecycle": {"args": "LifecycleRequest", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "lifecycle_function", "handler": "LifecycleHandler"},
+    "model": {"args": "HostModelRequest, ModelChunks", "ret": "ModelResponse", "generic": None, "wrap": "model_function", "handler": "ModelHandler"},
+    "policy": {"args": "Json", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "policy_function", "handler": "PolicyDecisionHandler"},
+    "storage": {"args": "StorageRequest", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "storage_function", "handler": "StorageHandler"},
+    "storage_close": {"args": "", "ret": "()", "generic": None, "wrap": "storage_close_function", "handler": "StorageCloseHandler"},
+}

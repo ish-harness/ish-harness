@@ -1,7 +1,10 @@
 //! The host facts of `agent.request.compose`.
 //!
-//! A host reports what it was given (its primitives and what each can run, the model arguments, the hooks of a
-//! persistence object, the ambient delegation, the context object, handle aliases) and Rust decides: the partition
+//! A host reports what it was given, layer by layer (the agent's own host members, then the run's own: each layer
+//! lists the members it carries with their facts: primitives and what each can run, model arguments, the hooks of a
+//! persistence object), the ambient delegation, the context object and handle aliases, and Rust decides, first of
+//! all, which layer serves each host member: the highest layer that carries the member, whatever it holds (the rule
+//! of `agent.request.layer`). Rust then decides the partition
 //! into `tools`, `workflows`, `subagents` and `host_subagents`, the name and defaults of a host subagent, the
 //! `registered_tools` list, the model and draft-model replacement, the hook list and its order, the delegation default
 //! and the precedence of redundant fields. The host keeps only the table from name to callable.
@@ -22,14 +25,14 @@ const HANDLE_FIELDS: &[&str] = &[
     "skill_catalog_handle",
 ];
 
-const HOST_KEYS: &[&str] = &[
+const HOST_KEYS: &[&str] = &["layers", "ambient_delegation", "context", "handles"];
+
+/// The facts a member of a layer may carry besides its name.
+const MEMBER_KEYS: &[&str] = &[
+    "member",
     "primitives",
     "model_arguments",
-    "model_provider_options",
     "persistence_hooks",
-    "ambient_delegation",
-    "context",
-    "handles",
 ];
 
 /// What applying the host facts leaves for the host to act on.
@@ -45,6 +48,10 @@ pub(super) struct Applied {
     pub primitives_given: bool,
     /// Names of every tool, workflow and host subagent primitive the host sent, in the order it sent them.
     pub sent: Vec<String>,
+    /// The layer that serves each host member, in Rust's order: `{member, layer}`.
+    pub host_members: Vec<Value>,
+    /// Where the host keeps the callable of each primitive it sent: `{name, member, layer, index}`.
+    pub host_primitives: Vec<Value>,
 }
 
 fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
@@ -100,12 +107,130 @@ pub(super) fn apply(request: &mut Map<String, Value>, host: &Value) -> Result<Ap
         )));
     }
     let mut applied = Applied::default();
-    apply_models(request, host)?;
-    apply_primitives(request, host, &mut applied)?;
-    apply_persistence(request, host)?;
+    let facts = resolve_layers(host, &mut applied)?;
+    apply_models(request, &facts)?;
+    apply_primitives(request, &facts, &mut applied)?;
+    apply_persistence(request, &facts)?;
     apply_ambient(request, host)?;
     apply_handles(request, host)?;
     Ok(applied)
+}
+
+/// Decides which layer serves each host member and gathers the facts of the members that win.
+///
+/// `host.layers` is the layers of host members, lowest first (the agent's own, then the run's own). A layer lists
+/// the members it carries, each with its facts (`primitives`, `model_arguments`, `persistence_hooks`): a member that
+/// a layer does not list leaves the lower layers' member, a member it lists replaces theirs as a whole, whatever it
+/// holds (an empty list included), exactly as `agent.request.layer` lays ordinary members. The host keeps the
+/// callables of every layer and serves the ones Rust names. The members are kept in the order of their first
+/// appearance, the lowest layer first. A host that reports layers reports everything it serves (an agent without a
+/// tool still reports an empty list of primitives).
+fn resolve_layers(
+    host: &Map<String, Value>,
+    applied: &mut Applied,
+) -> Result<Map<String, Value>, String> {
+    let mut facts = Map::new();
+    let layers = match host.get("layers") {
+        None | Some(Value::Null) => return Ok(facts),
+        Some(layers) => layers
+            .as_array()
+            .ok_or_else(|| invalid_argument("agent.request.compose layers must be an array"))?,
+    };
+    let (no_layer, no_members) = (Map::new(), Vec::new());
+    let mut entries: Vec<Vec<(&str, &Map<String, Value>)>> = Vec::new();
+    let mut winners: Vec<(&str, usize)> = Vec::new();
+    for layer in layers {
+        let layer = match layer {
+            Value::Null => &no_layer,
+            other => object(other, "layers entry")?,
+        };
+        if let Some(unknown) = layer.keys().find(|key| key.as_str() != "members") {
+            return Err(invalid_argument(format!(
+                "agent.request.compose layer has no member '{unknown}'; members are [members]"
+            )));
+        }
+        let members = match layer.get("members") {
+            None | Some(Value::Null) => &no_members,
+            Some(members) => members.as_array().ok_or_else(|| {
+                invalid_argument("agent.request.compose layer members must be an array")
+            })?,
+        };
+        let index = entries.len();
+        let mut listed: Vec<(&str, &Map<String, Value>)> = Vec::new();
+        for member in members {
+            let member = object(member, "layer members entry")?;
+            if let Some(unknown) = member
+                .keys()
+                .find(|key| !MEMBER_KEYS.contains(&key.as_str()))
+            {
+                return Err(invalid_argument(format!(
+                    "agent.request.compose host member has no fact '{unknown}'; facts are [{}]",
+                    MEMBER_KEYS.join(", ")
+                )));
+            }
+            let name = non_empty(member, "member").ok_or_else(|| {
+                invalid_argument(
+                    "agent.request.compose layer members entries need a non-empty member",
+                )
+            })?;
+            if listed.iter().any(|(listed, _)| *listed == name) {
+                return Err(invalid_argument(format!(
+                    "agent.request.compose layer {index} lists the host member '{name}' twice"
+                )));
+            }
+            listed.push((name, member));
+            match winners.iter_mut().find(|(known, _)| *known == name) {
+                Some(known) => known.1 = index,
+                None => winners.push((name, index)),
+            }
+        }
+        entries.push(listed);
+    }
+
+    applied.primitives_given = true;
+    let mut primitives: Vec<Value> = Vec::new();
+    let mut malformed: Map<String, Value> = Map::new();
+    let mut gathered: Map<String, Value> = Map::new();
+    for (name, layer) in winners {
+        let (_, member) = entries[layer]
+            .iter()
+            .find(|(listed, _)| *listed == name)
+            .expect("the winning layer lists the member");
+        applied
+            .host_members
+            .push(json!({"member": name, "layer": layer}));
+        for fact in ["primitives", "model_arguments", "persistence_hooks"] {
+            match member.get(fact) {
+                None | Some(Value::Null) => {}
+                Some(Value::Array(items)) if fact == "primitives" => {
+                    for (index, item) in items.iter().enumerate() {
+                        let mut item = item.clone();
+                        if let Some(item) = item.as_object_mut() {
+                            item.insert(
+                                "route".into(),
+                                json!({"member": name, "layer": layer, "index": index}),
+                            );
+                        }
+                        primitives.push(item);
+                    }
+                }
+                Some(Value::Array(items)) => {
+                    let slot = gathered.entry(fact).or_insert_with(|| json!([]));
+                    if let Value::Array(all) = slot {
+                        all.extend(items.iter().cloned());
+                    }
+                }
+                // Not a list: it is carried to the check that words the refusal.
+                Some(other) => {
+                    malformed.insert(fact.to_string(), other.clone());
+                }
+            }
+        }
+    }
+    facts.extend(gathered);
+    facts.insert("primitives".into(), Value::Array(primitives));
+    facts.extend(malformed);
+    Ok(facts)
 }
 
 fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> Result<(), String> {
@@ -128,7 +253,9 @@ fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> 
                 ))
             })
         };
-        let has_config = request.get("model").is_some_and(|value| !value.is_null());
+        let has_config = ["model", "model_config"]
+            .iter()
+            .any(|member| request.get(*member).is_some_and(|value| !value.is_null()));
         let config = match fact.get("config") {
             None | Some(Value::Null) => has_config,
             Some(Value::Bool(value)) => *value,
@@ -147,20 +274,18 @@ fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> 
         given.insert(field.to_string());
     }
     if given.contains("model_provider") {
-        // A host model provider serves the model: its options are the model configuration.
-        let options = match host.get("model_provider_options") {
+        // A host model provider serves the model: the request's model configuration is its options.
+        let options = match request.get("model_config") {
             None | Some(Value::Null) => json!({}),
             Some(options @ Value::Object(_)) => options.clone(),
             Some(_) => {
                 return Err(invalid_argument(format!(
-                    "{op} model_provider_options must be an object"
-                )))
+                "{op} model_config must be an object when a host model provider serves the model"
+            )))
             }
         };
-        request.insert("model".into(), options);
-    } else if request.get("model").is_some_and(Value::is_null) {
-        // An unset model is the empty configuration (the defaults).
-        request.insert("model".into(), json!({}));
+        request.remove("model");
+        request.insert("model_config".into(), options);
     }
     if given.contains("draft_model_provider") {
         request.insert("speculative_draft_model".into(), json!({"host": true}));
@@ -216,6 +341,7 @@ fn apply_primitives(
                     descriptor,
                 )?;
                 applied.sent.push(name.to_string());
+                route_of(primitive, name, applied);
                 if flag(primitive, "has_executor")? {
                     applied.executors.push(name.to_string());
                 }
@@ -247,6 +373,7 @@ fn apply_primitives(
                 }
                 descriptor.insert("name".into(), json!(name));
                 applied.sent.push(name.clone());
+                route_of(primitive, &name, applied);
                 for (field, default) in [
                     ("description", json!("")),
                     ("return_direct", json!(false)),
@@ -282,6 +409,15 @@ fn apply_primitives(
         }
     }
     Ok(())
+}
+
+/// Remembers where the host keeps the callable of the primitive `name`, as the host reported it.
+fn route_of(primitive: &Map<String, Value>, name: &str, applied: &mut Applied) {
+    if let Some(Value::Object(route)) = primitive.get("route") {
+        let mut route = route.clone();
+        route.insert("name".into(), json!(name));
+        applied.host_primitives.push(Value::Object(route));
+    }
 }
 
 fn apply_persistence(

@@ -223,7 +223,6 @@ enum HandleKind {
     EventBus,
     EventSubscription,
     Mailbox,
-    DurableMailbox,
     Permissions,
     DataPlanePolicy,
     Masker,
@@ -252,6 +251,7 @@ enum HandleKind {
     AguiStream,
     Acp,
     McpClient,
+    EvalRun,
     AgentStream,
     ControlPlane,
 }
@@ -263,7 +263,6 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("blob_", HandleKind::BlobTable),
         ("events_", HandleKind::EventBus),
         ("sub_", HandleKind::EventSubscription),
-        ("durable_mailbox_", HandleKind::DurableMailbox),
         ("mailbox_", HandleKind::Mailbox),
         ("perm_", HandleKind::Permissions),
         ("policy_", HandleKind::DataPlanePolicy),
@@ -293,6 +292,7 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("agui_stream_", HandleKind::AguiStream),
         ("acp_", HandleKind::Acp),
         ("mcp_client_", HandleKind::McpClient),
+        ("evalrun_", HandleKind::EvalRun),
         (super::stream::STREAM_HANDLE_PREFIX, HandleKind::AgentStream),
         (
             super::control_plane::HANDLE_PREFIX,
@@ -350,10 +350,13 @@ pub(super) fn close_registered_handle(
                 false
             }
         }
+        HandleKind::EvalRun => super::eval::close_eval_run(reg, handle)?,
         HandleKind::AgentStream => super::stream::close_handle(handle),
         HandleKind::ControlPlane => super::control_plane::close_handle(handle),
-        HandleKind::Mailbox => reg.mailboxes.remove(handle).is_some(),
-        HandleKind::DurableMailbox => reg.durable_mailboxes.remove(handle).is_some(),
+        // One mailbox kind: the in-memory mailbox and the durable one (created with a `path`).
+        HandleKind::Mailbox => {
+            reg.mailboxes.remove(handle).is_some() || reg.durable_mailboxes.remove(handle).is_some()
+        }
         HandleKind::Permissions => reg.permissions.remove(handle).is_some(),
         HandleKind::DataPlanePolicy => {
             reg.host_callbacks.retain(|(owner, _), _| owner != handle);
@@ -439,7 +442,6 @@ mod tests {
             ("events_1", HandleKind::EventBus),
             ("sub_1", HandleKind::EventSubscription),
             ("mailbox_1", HandleKind::Mailbox),
-            ("durable_mailbox_1", HandleKind::DurableMailbox),
             ("perm_1", HandleKind::Permissions),
             ("policy_1", HandleKind::DataPlanePolicy),
             ("masker_1", HandleKind::Masker),
@@ -460,6 +462,7 @@ mod tests {
             ("a2a_1", HandleKind::A2A),
             ("acp_1", HandleKind::Acp),
             ("mcp_client_1", HandleKind::McpClient),
+            ("evalrun_1", HandleKind::EvalRun),
         ];
         for (handle, expected) in cases {
             assert_eq!(handle_kind(handle), Some(expected), "{handle}");

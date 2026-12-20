@@ -45,10 +45,10 @@ unsafe extern "C" fn answer(id: u64, name: *const c_char, _args: *const c_char, 
 fn payload() -> CString {
     CString::new(
         json!({
-            "agent_name": "v2",
-            "system_prompt": "s",
+            "name": "v2",
+            "instructions": "s",
             "user_prompt": "p",
-            "model": {"provider": "openai_chat", "name": "fixture",
+            "model_config": {"provider": "openai_chat", "name": "fixture",
                       "base_url": "http://127.0.0.1:1/v1", "api_key": "fixture"},
         })
         .to_string(),
@@ -81,6 +81,23 @@ fn model_and_lifecycle_handlers_are_served_through_notify() {
 }
 
 #[test]
+fn an_async_model_handler_is_served_like_a_model_handler() {
+    let payload = payload();
+    let out = envelope(unsafe {
+        ish_ffi_agent_run_completion_v2(
+            payload.as_ptr(),
+            Some(answer),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+            HANDLER_ASYNC_MODEL,
+        )
+    });
+    assert_eq!(out["ok"], true, "{out}");
+    assert!(out.to_string().contains("from host model"), "{out}");
+}
+
+#[test]
 fn without_the_model_bit_the_provider_is_used() {
     let payload = payload();
     let out = envelope(unsafe {
@@ -107,26 +124,34 @@ fn unknown_handler_bits_and_a_missing_notify_are_errors() {
             std::ptr::null_mut(),
             std::ptr::null(),
             0,
-            64,
+            128,
         )
     });
     assert_eq!(out["ok"], false);
+    // A run takes one model handler: the bits of model_handler and async_model_handler together are refused.
+    let both = envelope(unsafe {
+        ish_ffi_agent_run_completion_v2(
+            payload.as_ptr(),
+            Some(answer),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+            HANDLER_MODEL | HANDLER_ASYNC_MODEL,
+        )
+    });
+    assert_eq!(both["ok"], false);
+    assert_eq!(both["code"], "invalid_argument");
+    assert!(
+        both["error"]
+            .as_str()
+            .unwrap()
+            .contains("async_model_handler"),
+        "{both}"
+    );
     let out = envelope(unsafe {
         ish_ffi_agent_run_completion_v2(
             payload.as_ptr(),
             None,
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            0,
-            4,
-        )
-    });
-    assert_eq!(out["ok"], false);
-    let out = envelope(unsafe {
-        ish_ffi_agent_stream_completion_v2(
-            payload.as_ptr(),
-            None,
-            Some(answer),
             std::ptr::null_mut(),
             std::ptr::null(),
             0,
@@ -188,7 +213,22 @@ fn model_generate_returns_one_raw_completion() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
+        // Never wait forever for a client that failed before it connected.
+        listener.set_nonblocking(true).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return,
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
@@ -229,12 +269,16 @@ fn model_generate_returns_one_raw_completion() {
         );
     });
     let request = json!({
-        "model": {"provider": "openai_chat", "name": "fixture",
+        "model_config": {"provider": "openai_chat", "name": "fixture",
                   "base_url": format!("http://{address}/v1"), "api_key": "fixture"},
-        "messages": [{"role": "user", "content": "hello"}],
+        "prompt": "hello",
     });
     let response: Value =
         serde_json::from_str(&ish_invoke_json("model.generate", &request.to_string())).unwrap();
+    if response["ok"] != true {
+        // The request never reached the fixture server: release it before reporting.
+        let _ = std::net::TcpStream::connect(address);
+    }
     let _ = server.join();
     assert_eq!(response["ok"], true, "{response}");
     assert_eq!(response["data"]["content"], "raw reply", "{response}");
@@ -242,10 +286,17 @@ fn model_generate_returns_one_raw_completion() {
 
     let bad: Value = serde_json::from_str(&ish_invoke_json(
         "model.generate",
-        &json!({"model": {"provider": "nope"}, "messages": []}).to_string(),
+        &json!({"model_config": {"provider": "nope"}, "prompt": "x"}).to_string(),
     ))
     .unwrap();
     assert_eq!(bad["ok"], false);
+    let both: Value = serde_json::from_str(&ish_invoke_json(
+        "model.generate",
+        &json!({"model": "gpt-4o", "model_config": {}, "prompt": "x"}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(both["code"], "invalid_argument");
+    assert!(both["error"].as_str().unwrap().contains("both"), "{both}");
 }
 
 static SEEN: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
@@ -275,7 +326,7 @@ fn invoke(op: &str, args: Value) -> Value {
 
 #[test]
 fn a_callback_step_and_a_graph_run_through_notify() {
-    let created = invoke("persistence.create", json!({"mode": "Memory"}));
+    let created = invoke("persistence.create", json!({"mode": "memory"}));
     let handle = created["data"]["handle"].as_str().unwrap().to_string();
     let request = CString::new(
         json!({"handle": handle, "workflow_id": "wf_v2", "step_name": "fetch",
@@ -298,7 +349,7 @@ fn a_callback_step_and_a_graph_run_through_notify() {
 
     let graph = json!({
         "handle": handle, "workflow_id": "wf_graph", "initial_state": {"n": 0},
-        "graph": {"entry": "a", "max_steps": 5, "nodes": [{"id": "a", "handler": "step_a"}], "edges": {"a": ["END"]}},
+        "graph_handle": crate::ffi::workflow_graph::test_graph_handle(&json!({"entry": "a", "max_steps": 5, "nodes": [{"id": "a", "handler": "step_a"}], "edges": {"a": ["END"]}})),
     });
     let request = CString::new(graph.to_string()).unwrap();
     let out = envelope(unsafe {
@@ -327,7 +378,7 @@ fn a_callback_step_and_a_graph_run_through_notify() {
 
 #[test]
 fn a_connector_serves_storage_requests_through_notify_and_reports_its_close() {
-    let options = CString::new(json!({"mode": "DiskSync"}).to_string()).unwrap();
+    let options = CString::new(json!({"mode": "disk_sync"}).to_string()).unwrap();
     let out = envelope(unsafe {
         ish_ffi_persistence_open_connector_completion(
             options.as_ptr(),
@@ -384,7 +435,7 @@ unsafe extern "C" fn fail_storage(
 
 #[test]
 fn a_failing_storage_callback_surfaces_the_host_failure_text() {
-    let options = CString::new(json!({"mode": "DiskSync"}).to_string()).unwrap();
+    let options = CString::new(json!({"mode": "disk_sync"}).to_string()).unwrap();
     let out = envelope(unsafe {
         ish_ffi_persistence_open_connector_completion(
             options.as_ptr(),
@@ -440,7 +491,7 @@ fn connector_options_and_persistence_arguments_fail_with_invalid_argument() {
     assert_eq!(bad_mode["error"], "unsupported persistence mode 'Bogus'");
     let bad_policy = invoke("persistence.create", json!({"overflow_policy": "Nope"}));
     assert_eq!(bad_policy["error"], "unsupported overflow policy 'Nope'");
-    let created = invoke("persistence.create", json!({"mode": "Memory"}));
+    let created = invoke("persistence.create", json!({"mode": "memory"}));
     let handle = created["data"]["handle"].as_str().unwrap().to_string();
     for op in ["persistence.trace.list", "persistence.workflow.list"] {
         let out = invoke(op, json!({"handle": handle, "limit": -1}));
@@ -458,7 +509,7 @@ fn connector_options_and_persistence_arguments_fail_with_invalid_argument() {
 
 #[test]
 fn a_workflow_sequence_runs_through_notify() {
-    let created = invoke("persistence.create", json!({"mode": "Memory"}));
+    let created = invoke("persistence.create", json!({"mode": "memory"}));
     let handle = created["data"]["handle"].as_str().unwrap().to_string();
     let request = CString::new(
         json!({
@@ -499,7 +550,7 @@ fn a_workflow_sequence_runs_through_notify() {
 
 #[test]
 fn a_sequence_paused_for_approval_raises_only_on_request() {
-    let created = invoke("persistence.create", json!({"mode": "Memory"}));
+    let created = invoke("persistence.create", json!({"mode": "memory"}));
     let handle = created["data"]["handle"].as_str().unwrap().to_string();
     let run = |workflow_id: &str, raise: Value| {
         let mut request = json!({
@@ -904,15 +955,15 @@ fn fan_out_peak(mask: u32) -> usize {
     use std::sync::atomic::Ordering::SeqCst;
     FANOUT_RUNNING.store(0, SeqCst);
     FANOUT_PEAK.store(0, SeqCst);
-    let handle = invoke("persistence.create", json!({"mode": "Memory"}))["data"]["handle"]
+    let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
         .as_str()
         .unwrap()
         .to_string();
     let request = CString::new(
         json!({"handle": handle, "workflow_id": "wf_fan", "initial_state": {"items": [1, 2, 3, 4]},
-               "graph": {"entry": "map", "max_steps": 5, "edges": {"map": ["END"]},
+               "graph_handle": crate::ffi::workflow_graph::test_graph_handle(&json!({"entry": "map", "max_steps": 5, "edges": {"map": ["END"]},
                          "nodes": [{"id": "map", "kind": "map_fan_out", "handler": "item",
-                                    "items_path": "items", "output_key": "mapped", "max_concurrency": 4}]}})
+                                    "items_path": "items", "output_key": "mapped", "max_concurrency": 4}]}))})
         .to_string(),
     )
     .unwrap();
@@ -945,4 +996,293 @@ fn a_blocking_call_serves_one_handler_at_a_time_and_an_asynchronous_call_is_not_
         fan_out_peak(0) > 1,
         "an asynchronous call serves its handlers concurrently"
     );
+}
+
+/// A stream needs no host `on_event`: the host pulls the events with agent.stream.advance and then asks for the result.
+#[test]
+fn a_stream_without_on_event_is_pulled_to_the_end_and_has_a_result() {
+    let call = |operation: &str, payload: Value| -> Value {
+        serde_json::from_str(&ish_invoke_json(operation, &payload.to_string())).unwrap()
+    };
+    let stream = call("agent.stream.open", json!({}))["data"]["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut request: Value = serde_json::from_str(payload().to_str().unwrap()).unwrap();
+    request["stream_handle"] = json!(stream);
+    // The stream takes the same agent definition as a run: the short form is expanded and the model string resolved alike.
+    request["tools"] =
+        json!([{"name": "t", "description": "d", "parameters": "city: string, days: integer?"}]);
+    let payload = CString::new(request.to_string()).unwrap();
+    let runner = std::thread::spawn(move || {
+        envelope(unsafe {
+            ish_ffi_agent_stream_completion_v2(
+                payload.as_ptr(),
+                None,
+                Some(answer),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                0,
+                HANDLER_MODEL,
+            )
+        })
+    });
+    let early = call("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(early["code"], "stream_not_finished", "{early}");
+    let mut events = 0;
+    loop {
+        let page = call("agent.stream.advance", json!({"stream": stream}));
+        assert_eq!(page["ok"], true, "{page}");
+        if page["data"]["event"].is_null() {
+            break;
+        }
+        events += 1;
+    }
+    assert!(events > 0);
+    let outcome = runner.join().unwrap();
+    assert_eq!(outcome["ok"], true, "{outcome}");
+    let result = call("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(result["ok"], true, "{result}");
+    assert!(
+        result["data"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("from host model"),
+        "{result}"
+    );
+    call("handle.close", json!({"handle": stream}));
+}
+
+/// The shape of a JSON value: object keys and the kinds of the leaves.
+fn shape(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => {
+            Value::Object(members.iter().map(|(k, v)| (k.clone(), shape(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.iter().take(1).map(shape).collect()),
+        Value::Null => json!("null"),
+        Value::Bool(_) => json!("bool"),
+        Value::Number(_) => json!("number"),
+        Value::String(_) => json!("string"),
+    }
+}
+
+/// `agent.stream.result` is the response of the run it streams: the same type and shape as `agent.run`'s data.
+#[test]
+fn the_stream_result_has_the_shape_of_the_run_response() {
+    let run = envelope(unsafe {
+        ish_ffi_agent_run_completion_v2(
+            payload().as_ptr(),
+            Some(answer),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+            HANDLER_MODEL,
+        )
+    });
+    assert_eq!(run["ok"], true, "{run}");
+    let call = |operation: &str, payload: Value| -> Value {
+        serde_json::from_str(&ish_invoke_json(operation, &payload.to_string())).unwrap()
+    };
+    let stream = call("agent.stream.open", json!({}))["data"]["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut request: Value = serde_json::from_str(payload().to_str().unwrap()).unwrap();
+    request["stream_handle"] = json!(stream);
+    let request = CString::new(request.to_string()).unwrap();
+    let runner = std::thread::spawn(move || {
+        envelope(unsafe {
+            ish_ffi_agent_stream_completion_v2(
+                request.as_ptr(),
+                None,
+                Some(answer),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                0,
+                HANDLER_MODEL,
+            )
+        })
+    });
+    while !call("agent.stream.advance", json!({"stream": stream}))["data"]["event"].is_null() {}
+    let streamed_response = runner.join().unwrap();
+    let result = call("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(
+        shape(&result["data"]),
+        shape(&run["data"]),
+        "{result} vs {run}"
+    );
+    assert_eq!(shape(&streamed_response["data"]), shape(&run["data"]));
+    assert!(
+        result["data"]["content"].is_string() && result["data"].get("data").is_none(),
+        "{result}"
+    );
+}
+
+static CATALOGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static FAIL_MODEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records the skill catalog handles the model request carries, then answers (or fails the model call when told to).
+unsafe extern "C" fn record_catalog(
+    id: u64,
+    name: *const c_char,
+    args: *const c_char,
+    _: *mut c_void,
+) {
+    if id == 0 {
+        return;
+    }
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let _ = args;
+    if name == "__ish_model" {
+        // The catalog of this test is the registered one that lists its skill.
+        let handles: Vec<String> = crate::ffi::global_registry()
+            .skills
+            .iter()
+            .map(|entry| entry.key().clone())
+            .collect();
+        for handle in handles {
+            let listed = ish_invoke_json("skills.list", &json!({"handle": handle}).to_string());
+            let mut seen = CATALOGS.lock();
+            if listed.contains("release-greeter") && !seen.contains(&handle) {
+                seen.push(handle);
+            }
+        }
+    }
+    let fail = name == "__ish_model" && FAIL_MODEL.load(std::sync::atomic::Ordering::SeqCst);
+    std::thread::spawn(move || unsafe {
+        if fail {
+            assert_eq!(
+                ish_ffi_callback_fail(id, c"model down".as_ptr()),
+                COMPLETION_OK
+            );
+        } else {
+            let result = match name.as_str() {
+                "__ish_model" => c"{\"content\":\"done\",\"tool_calls\":[]}",
+                _ => c"{}",
+            };
+            assert_eq!(
+                ish_ffi_callback_complete(id, result.as_ptr()),
+                COMPLETION_OK
+            );
+        }
+    });
+}
+
+/// The catalog a run builds from `skill_paths` is released when the run ends: run, spawned (async) run and stream, and a failing run.
+#[test]
+fn the_catalog_built_from_skill_paths_is_released_at_the_end_of_every_run() {
+    let directory = std::env::temp_dir().join(format!("ish-skill-release-{}", std::process::id()));
+    let skill = directory.join("release-greeter");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: release-greeter\ndescription: Greets people.\n---\nSay hello.\n",
+    )
+    .unwrap();
+    let base = || -> Value {
+        let mut request: Value = serde_json::from_str(payload().to_str().unwrap()).unwrap();
+        request["skill_paths"] = json!([directory.to_string_lossy()]);
+        request
+    };
+    let released = |handle: &str| {
+        let out: Value = serde_json::from_str(&ish_invoke_json(
+            "skills.list",
+            &json!({"handle": handle}).to_string(),
+        ))
+        .unwrap();
+        out["ok"] == false
+    };
+    let take_seen = || -> String {
+        let mut seen = CATALOGS.lock();
+        assert_eq!(seen.len(), 1, "one catalog per run: {seen:?}");
+        seen.pop().unwrap()
+    };
+    let run = |request: Value, stream: bool| -> Value {
+        let payload = CString::new(request.to_string()).unwrap();
+        envelope(unsafe {
+            if stream {
+                ish_ffi_agent_stream_completion_v2(
+                    payload.as_ptr(),
+                    None,
+                    Some(record_catalog),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    0,
+                    HANDLER_MODEL,
+                )
+            } else {
+                ish_ffi_agent_run_completion_v2(
+                    payload.as_ptr(),
+                    Some(record_catalog),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    0,
+                    HANDLER_MODEL,
+                )
+            }
+        })
+    };
+    CATALOGS.lock().clear();
+    FAIL_MODEL.store(false, std::sync::atomic::Ordering::SeqCst);
+
+    // A run.
+    assert_eq!(run(base(), false)["ok"], true);
+    assert!(released(&take_seen()));
+
+    // A spawned (async) run.
+    let payload = CString::new(base().to_string()).unwrap();
+    let status = unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_agent_run_completion_v2".as_ptr(),
+            payload.as_ptr(),
+            None,
+            Some(record_catalog),
+            std::ptr::null_mut(),
+            0,
+            0,
+            HANDLER_MODEL,
+        )
+    };
+    assert_eq!(status, 0);
+    let started = std::time::Instant::now();
+    while CATALOGS.lock().is_empty() && started.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let handle = take_seen();
+    let started = std::time::Instant::now();
+    while !released(&handle) && started.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(released(&handle), "the spawned run released {handle}");
+
+    // A stream.
+    let stream = serde_json::from_str::<Value>(&ish_invoke_json("agent.stream.open", "{}"))
+        .unwrap()["data"]["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut request = base();
+    request["stream_handle"] = json!(stream);
+    let runner = std::thread::spawn(move || run(request, true));
+    loop {
+        let page: Value = serde_json::from_str(&ish_invoke_json(
+            "agent.stream.advance",
+            &json!({"stream": stream}).to_string(),
+        ))
+        .unwrap();
+        if page["data"]["event"].is_null() {
+            break;
+        }
+    }
+    assert_eq!(runner.join().unwrap()["ok"], true);
+    assert!(released(&take_seen()));
+
+    // A run that fails (the host model call fails) releases it too.
+    FAIL_MODEL.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(run(base(), false)["ok"], false);
+    assert!(released(&take_seen()));
+    FAIL_MODEL.store(false, std::sync::atomic::Ordering::SeqCst);
+    std::fs::remove_dir_all(&directory).ok();
 }

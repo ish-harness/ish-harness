@@ -38,6 +38,41 @@ pub fn resolve_provider(
     }
 }
 
+/// The provider prefixes of a `provider:name` model string, and the provider each one names. `openai` is the OpenAI chat wire
+/// (the Responses wire when `base_url` names it, as for an unprefixed name); the others are the provider names themselves.
+const MODEL_PREFIXES: [&str; 5] = [
+    "openai",
+    "openai_chat",
+    "openai_responses",
+    "anthropic",
+    "gemini",
+];
+
+/// Parse a model string: `provider:name` (a prefix from [`MODEL_PREFIXES`]) or a bare name whose provider is inferred from the
+/// name and `base_url` ([`infer_provider`]). Returns the provider and the model name without the prefix. Any other text before a
+/// colon is part of the name (`llama3:8b`).
+pub fn parse_model_string<'a>(
+    model: &'a str,
+    base_url: Option<&str>,
+) -> Result<(&'static str, &'a str), String> {
+    if model.trim().is_empty() {
+        return Err("model must not be empty".to_string());
+    }
+    if let Some((prefix, name)) = model.split_once(':') {
+        if MODEL_PREFIXES.contains(&prefix) {
+            if name.trim().is_empty() {
+                return Err(format!("model '{model}' names a provider but no model"));
+            }
+            let provider = match prefix {
+                "openai" => resolve_provider(None, "gpt", base_url)?,
+                other => resolve_provider(Some(other), name, base_url)?,
+            };
+            return Ok((provider, name));
+        }
+    }
+    Ok((infer_provider(model, base_url), model))
+}
+
 /// The environment variables that point a provider's calls at another endpoint, in lookup order.
 pub fn base_url_env_names(provider: &str) -> &'static [&'static str] {
     match provider {
@@ -51,9 +86,14 @@ pub fn base_url_env_names(provider: &str) -> &'static [&'static str] {
 /// set and not empty), else the provider's own endpoint. Read when the model is built for a run,
 /// so every SDK sees the same default.
 pub fn default_base_url_from_env(provider: &str) -> String {
+    default_base_url_with(provider, &|name| std::env::var(name).ok())
+}
+
+/// [`default_base_url_from_env`] reading variables through `lookup`.
+pub fn default_base_url_with(provider: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
     base_url_env_names(provider)
         .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .find_map(|name| lookup(name).filter(|value| !value.is_empty()))
         .map(|url| url.trim_end_matches('/').to_owned())
         .unwrap_or_else(|| default_base_url(provider).to_owned())
 }
@@ -91,10 +131,45 @@ pub fn missing_api_key_error(provider: &str, base_url: &str, api_key: &str) -> O
 /// The API key from the provider's environment variables (the first one set and not empty), read
 /// when the model is built for a run; empty when none is set.
 pub fn default_api_key(provider: &str) -> String {
+    default_api_key_with(provider, &|name| std::env::var(name).ok())
+}
+
+/// [`default_api_key`] reading variables through `lookup`.
+pub fn default_api_key_with(provider: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String {
     api_key_env_names(provider)
         .iter()
-        .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()))
+        .find_map(|name| lookup(name).filter(|value| !value.is_empty()))
         .unwrap_or_default()
+}
+
+/// The endpoint and key of a call to `provider`: what the request gave, else the provider's environment
+/// variables (and its own endpoint). The one resolver of every operation that calls a model provider
+/// (`model.generate`, `model.decide`, an agent run), so an unset option means the same everywhere.
+pub fn resolve_endpoint(
+    provider: &str,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+) -> (String, String) {
+    resolve_endpoint_with(provider, base_url, api_key, &|name| {
+        std::env::var(name).ok()
+    })
+}
+
+/// [`resolve_endpoint`] reading the provider's variables through `lookup`.
+pub fn resolve_endpoint_with(
+    provider: &str,
+    base_url: Option<&str>,
+    api_key: Option<&str>,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> (String, String) {
+    let base_url = base_url
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_base_url_with(provider, lookup));
+    let api_key = api_key
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| default_api_key_with(provider, lookup));
+    (base_url, api_key)
 }
 
 /// Construct the provider backend described by an agent model JSON value.
@@ -159,17 +234,11 @@ fn provider_from_config(
         config.get("base_url").and_then(Value::as_str),
     )?
     .to_string();
-    let base_url = config
-        .get("base_url")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .unwrap_or_else(|| default_base_url_from_env(&provider));
-    let api_key = config
-        .get("api_key")
-        .and_then(Value::as_str)
-        .filter(|key| !key.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| default_api_key(&provider));
+    let (base_url, api_key) = resolve_endpoint(
+        &provider,
+        config.get("base_url").and_then(Value::as_str),
+        config.get("api_key").and_then(Value::as_str),
+    );
 
     let temperature = config
         .get("temperature")
@@ -250,6 +319,37 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn an_unset_endpoint_and_key_come_from_the_provider_variables() {
+        let env = std::collections::HashMap::from([
+            ("OPENAI_BASE_URL", "http://env-host/v1/"),
+            ("OPENAI_API_KEY", "env-key"),
+            ("ANTHROPIC_API_KEY", "anthropic-key"),
+        ]);
+        let lookup = |name: &str| env.get(name).map(|value| value.to_string());
+        let resolve =
+            |provider, url, key| super::resolve_endpoint_with(provider, url, key, &lookup);
+        assert_eq!(
+            resolve("openai", None, None),
+            ("http://env-host/v1".to_string(), "env-key".to_string())
+        );
+        // What the request gives wins; an empty key counts as unset.
+        assert_eq!(
+            resolve("openai", Some("http://x/v1"), Some("k")),
+            ("http://x/v1".to_string(), "k".to_string())
+        );
+        assert_eq!(resolve("openai", None, Some("")).1, "env-key");
+        // Each provider reads its own variables and falls back to its own endpoint.
+        assert_eq!(
+            resolve("anthropic", None, None),
+            (
+                "https://api.anthropic.com/v1".to_string(),
+                "anthropic-key".to_string()
+            )
+        );
+        assert_eq!(resolve("gemini", None, None).1, "");
+    }
+
+    #[test]
     fn infers_provider_and_responses_endpoint_from_shared_model_config() {
         assert_eq!(infer_provider("claude-3-7-sonnet", None), "anthropic");
         assert_eq!(infer_provider("gemini-2.5-pro", None), "gemini");
@@ -267,6 +367,38 @@ mod tests {
             "openai_chat"
         );
         assert!(super::resolve_provider(Some("other"), "model", None).is_err());
+    }
+
+    #[test]
+    fn a_model_string_is_a_provider_prefix_and_a_name_or_a_bare_name() {
+        use super::parse_model_string;
+        assert_eq!(
+            parse_model_string("openai:gpt-4o", None).unwrap(),
+            ("openai_chat", "gpt-4o")
+        );
+        assert_eq!(
+            parse_model_string("openai:gpt-4o", Some("https://x/v1/responses")).unwrap(),
+            ("openai_responses", "gpt-4o")
+        );
+        assert_eq!(
+            parse_model_string("anthropic:claude-sonnet", None).unwrap(),
+            ("anthropic", "claude-sonnet")
+        );
+        assert_eq!(
+            parse_model_string("gemini:gemini-2.5-pro", None).unwrap().0,
+            "gemini"
+        );
+        assert_eq!(
+            parse_model_string("claude-3-7-sonnet", None).unwrap(),
+            ("anthropic", "claude-3-7-sonnet")
+        );
+        // A colon after something that is not a provider belongs to the name.
+        assert_eq!(
+            parse_model_string("llama3:8b", None).unwrap(),
+            ("openai_chat", "llama3:8b")
+        );
+        assert!(parse_model_string("anthropic:", None).is_err());
+        assert!(parse_model_string(" ", None).is_err());
     }
 
     #[test]

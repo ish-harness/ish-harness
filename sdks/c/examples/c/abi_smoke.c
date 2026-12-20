@@ -194,7 +194,7 @@ int main(int argc, char **argv) {
     response = call(
         "sandbox.wasm.execute",
         "{\"profile\":{\"required_isolation\":\"runtime\",\"limits\":{\"wall_time_ms\":1000,\"memory_bytes\":131072,\"output_bytes\":64}},"
-        "\"module_b64\":\"AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL\",\"fuel_limit\":100000}");
+        "\"module\":\"AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL\",\"fuel_limit\":100000}");
     if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
         strstr(response, "\"exit_code\":0") == NULL ||
         strstr(response, "\"timed_out\":false") == NULL) {
@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
     free_response(response);
 
     response = call("trace.context.child",
-                    "{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\",\"child_span_id\":\"b7ad6b7169203331\",\"tracestate\":\"vendor=value\"}");
+                    "{\"parent\":{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\",\"tracestate\":\"vendor=value\"},\"child_span_id\":\"b7ad6b7169203331\"}");
     if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
         strstr(response, "\"trace_id\":\"4bf92f3577b34da6a3ce929d0e0e4736\"") == NULL ||
         strstr(response, "\"parent_id\":\"b7ad6b7169203331\"") == NULL ||
@@ -307,7 +307,7 @@ int main(int argc, char **argv) {
     char mailbox_open_payload[512];
     snprintf(mailbox_open_payload, sizeof(mailbox_open_payload),
              "{\"path\":\"%s\",\"max_queue_messages\":2}", mailbox_path);
-    response = call("events.durable_mailbox.open", mailbox_open_payload);
+    response = call("events.mailbox.create", mailbox_open_payload);
     char *handle_field = response == NULL ? NULL : strstr(response, "\"handle\":\"");
     if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
         handle_field == NULL) {
@@ -338,7 +338,7 @@ int main(int argc, char **argv) {
              mailbox_handle);
     char mailbox_close_request[256];
     snprintf(mailbox_close_request, sizeof(mailbox_close_request), "{\"handle\":\"%s\"}", mailbox_handle);
-    response = call("events.durable_mailbox.send", mailbox_request);
+    response = call("events.mailbox.send", mailbox_request);
     if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
         strstr(response, "\"sequence\":1") == NULL) {
         fprintf(stderr, "unexpected durable mailbox send response: %s\n",
@@ -406,7 +406,7 @@ int main(int argc, char **argv) {
     snprintf(mailbox_request, sizeof(mailbox_request),
              "{\"handle\":\"%s\",\"topic\":\"c.smoke\",\"payload\":\"legacy-pop\"}",
              mailbox_handle);
-    response = call("events.durable_mailbox.send", mailbox_request);
+    response = call("events.mailbox.send", mailbox_request);
     if (response == NULL || strstr(response, "\"sequence\":2") == NULL) {
         fprintf(stderr, "unexpected durable mailbox second send response: %s\n",
                 response == NULL ? "(null)" : response);
@@ -419,7 +419,7 @@ int main(int argc, char **argv) {
     free_response(response);
     snprintf(mailbox_request, sizeof(mailbox_request), "{\"handle\":\"%s\"}",
              mailbox_handle);
-    response = call("events.durable_mailbox.stats", mailbox_request);
+    response = call("events.mailbox.stats", mailbox_request);
     if (response == NULL || strstr(response, "\"len\":1") == NULL) {
         fprintf(stderr, "unexpected durable mailbox stats response: %s\n",
                 response == NULL ? "(null)" : response);
@@ -430,7 +430,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     free_response(response);
-    response = call("events.durable_mailbox.pop", mailbox_request);
+    response = call("events.mailbox.pop", mailbox_request);
     if (response == NULL || strstr(response, "\"seq\":2") == NULL ||
         strstr(response, "\"topic\":\"c.smoke\"") == NULL) {
         fprintf(stderr, "unexpected durable mailbox pop response: %s\n",
@@ -620,7 +620,7 @@ int main(int argc, char **argv) {
     free_response(response);
 
     response = call("abi.validate",
-                    "{\"operation\":\"agent.run\",\"payload\":{\"tools\":[{\"name\":\"lookup\",\"description\":\"Look up\",\"parameters\":{}}]}}");
+                    "{\"operation\":\"agent.run\",\"payload\":{\"tools\":[{\"name\":\"lookup\",\"description\":\"Look up\",\"parameters\":\"\"}]}}");
     if (response == NULL || strstr(response, "\"schema_available\":true") == NULL ||
         strstr(response, "\"valid\":true") == NULL) {
         fprintf(stderr, "unexpected nested validation response: %s\n",
@@ -649,7 +649,7 @@ int main(int argc, char **argv) {
     free_response(response);
 
     response = call("mcp.client.catalog_page",
-                    "{\"result\":{\"tools\":[{\"name\":\"lookup\",\"description\":\"Look up\",\"parameters\":{}}],\"nextCursor\":\"opaque\"},\"kind\":\"tools\"}");
+                    "{\"result\":{\"tools\":[{\"name\":\"lookup\",\"description\":\"Look up\",\"parameters\":\"\"}],\"nextCursor\":\"opaque\"},\"kind\":\"tools\"}");
     if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
         strstr(response, "\"name\":\"lookup\"") == NULL ||
         strstr(response, "\"next_cursor\":\"opaque\"") == NULL) {

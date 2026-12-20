@@ -345,19 +345,19 @@ pub(super) fn intent_from_value(row: Value) -> Result<SideEffectIntent, String> 
 
 fn parse_tier(value: &str) -> CapabilityTier {
     match value {
-        "StableIdempotency" | "stable_idempotency" => CapabilityTier::StableIdempotency,
-        "StatusLookup" | "status_lookup" => CapabilityTier::StatusLookup,
+        "stable_idempotency" => CapabilityTier::StableIdempotency,
+        "status_lookup" => CapabilityTier::StatusLookup,
         _ => CapabilityTier::Neither,
     }
 }
 
 fn parse_intent_status(value: &str) -> SideEffectStatus {
     match value {
-        "PendingIntent" | "pending_intent" => SideEffectStatus::PendingIntent,
-        "CommittedIntent" | "committed_intent" => SideEffectStatus::CommittedIntent,
-        "Executed" | "executed" => SideEffectStatus::Executed,
-        "Completed" | "completed" => SideEffectStatus::Completed,
-        "Failed" | "failed" => SideEffectStatus::Failed,
+        "pending_intent" => SideEffectStatus::PendingIntent,
+        "committed_intent" => SideEffectStatus::CommittedIntent,
+        "executed" => SideEffectStatus::Executed,
+        "completed" => SideEffectStatus::Completed,
+        "failed" => SideEffectStatus::Failed,
         _ => SideEffectStatus::ManualReconciliationRequired,
     }
 }

@@ -62,10 +62,10 @@ BANNED = {
     "go-c": [r"\b(?:sleep|usleep|nanosleep|clock_gettime|gettimeofday|time)\s*\(", r"\b(?:socket|connect|system|popen|fork|exec\w*|CreateProcess\w*)\s*\(",
              r"\b(?:regcomp|regexec)\s*\(", r"\b(?:abort|exit|perror|assert|snprintf|sprintf|fprintf|printf)\s*\("],
 }
-# FILE SYSTEM AND ENVIRONMENT. The one native-library lookup (targets/native_library.py: explicit path, ISH_NATIVE_LIBRARY, the bundled copy, the system
-# loader name) is the only thing in an SDK that touches the file system, and it is generated into ONE file per SDK (native_library.LOADER_FILES).
+# FILE SYSTEM AND ENVIRONMENT. The one native-library lookup (targets/native_library.py: ISH_NATIVE_LIBRARY, the bundled copy, the system
+# loader name; no public API passes a path) is the only thing in an SDK that touches the file system, and it is generated into ONE file per SDK (native_library.LOADER_FILES).
 # FILESYSTEM names the primitives no SDK source may use; the loader file alone may use the LOADER_ALLOWED ones, for the capabilities
-# native_library.LOADER_CAPABILITIES grants that SDK ("lookup": is-regular-file, same-file identity, the environment variable and the package
+# native_library.LOADER_CAPABILITIES grants that SDK ("lookup": is-regular-file, the environment variable and the package
 # root; "extract": Java and Go write the bundled copy (a jar entry, a go:embed file) to a content-addressed file because the system loader cannot open either). Every language gets the
 # same capabilities in the same shape; a primitive outside the list, or any of them in another file, fails the gate and no glue.json entry allows it.
 FILESYSTEM = {
@@ -83,7 +83,7 @@ FILESYSTEM = {
     "go-c": [r"\b(?:getenv|secure_getenv|stat|lstat|access|realpath|fopen|opendir)\s*\("],
 }
 LOADER_ALLOWED = {
-    "go": {"lookup": [r'"os"', r"\bos\.(Stat|SameFile|Getenv)\b"],
+    "go": {"lookup": [r'"os"', r"\bos\.(Stat|Getenv)\b"],
            "extract": [r'"path/filepath"', r"\bfilepath\.Join\b", r"\bos\.(TempDir|MkdirAll|CreateTemp|ReadFile|Rename|Remove)\b"]},
     "csharp": {"lookup": [r"\bnew FileInfo\(", r"\bPath\.Combine\b", r"\bAppContext\.BaseDirectory\b", r"\bEnvironment\.GetEnvironmentVariable\b"]},
     "java": {"lookup": [r"\bjava\.io\.File\b", r"\bnew File\(", r"\bSystem\.getenv\b", r"\.getCanonicalFile\(", r"\.class\.getResource(AsStream)?\("],
@@ -91,7 +91,7 @@ LOADER_ALLOWED = {
                          r"\bjava\.io\.tmpdir\b"]},
     "typescript": {"lookup": [r'from "node:fs"', r"\bstatSync\b", r"\bprocess\.env\b", r"\bimport\.meta\.url\b", r"\bfileURLToPath\b",
                               r'"node:path"|"node:url"']},
-    "python": {"lookup": [r"\bos\.path\.(isfile|samefile|join|dirname)\b", r"\bos\.environ\.get\b", r"\b__file__\b"]},
+    "python": {"lookup": [r"\bos\.path\.(isfile|join|dirname)\b", r"\bos\.environ\.get\b", r"\b__file__\b"]},
 }
 FILESYSTEM["python"] = [r"\bos\.(path|environ|getenv|stat|lstat|walk|scandir|listdir|remove|unlink|rename|replace|mkdir|makedirs|rmdir|chdir|getcwd|fspath|"
                         r"fsync)\b", r"\bpathlib\b", r"\b(shutil|tempfile)\b", r"(?<![\w.])(?<!def )open\(", r"\b__file__\b"]
@@ -210,7 +210,7 @@ def filesystem_hits(lang: str, rel: str, text: str, already_stripped: bool = Fal
 
 def filesystem_problems(lang: str, rel: str, text: str, already_stripped: bool = False) -> list[str]:
     return [f"{lang}: {rel} uses {hit!r}; only the generated native-library lookup ({LOADER_FILES.get(lang, 'none')}) may touch the file system "
-            "or the environment, and only for the lookup's own capabilities (explicit path, ISH_NATIVE_LIBRARY, bundled copy): "
+            "or the environment, and only for the lookup's own capabilities (ISH_NATIVE_LIBRARY, bundled copy): "
             "the decision belongs in Rust or in targets/native_library.py, no glue.json entry allows it" for hit in filesystem_hits(lang, rel, text, already_stripped)]
 
 # The one timer an SDK may use: waiting out the caller's own timeout. TypeScript has no blocking wait, so `Cancellation.wait(timeout)` is
@@ -350,8 +350,11 @@ KERNEL_FILES = {"java": set()}
 def files(lang: str) -> list[Path]:
     base, patterns = SOURCES[lang]
     found = sorted({p for pattern in patterns for p in base.glob(pattern)})
-    return [p for p in found if "kernel" not in p.relative_to(base).parts
-            and p.relative_to(base).as_posix() not in KERNEL_FILES.get(lang, set())]
+    selected = [p for p in found if "kernel" not in p.relative_to(base).parts
+                and p.relative_to(base).as_posix() not in KERNEL_FILES.get(lang, set())]
+    if not selected:
+        raise ValueError(f"{lang}: no SDK files match {patterns} under {base}")
+    return selected
 
 
 def always_banned(lang: str, rel: str, lines: list[str], http_adapter: bool) -> list[str]:
@@ -372,7 +375,9 @@ def always_banned(lang: str, rel: str, lines: list[str], http_adapter: bool) -> 
 
 
 PYTHON = "sdks/python/src/ish"  # under ROOT, resolved per run so tests can point ROOT at a fixture tree
-PYTHON_HAND_WRITTEN = {"_kernel.py", "_ops_gen.py"}
+# The Python kernel modules (the runtime and the native loader, as in every other SDK where the loader is a kernel file) and the operation table are
+# plumbing, not schema-derived code: the file names come from the loader table of targets/native_library.py, not a second list.
+PYTHON_HAND_WRITTEN = {"_kernel.py", "_ops_gen.py", Path(LOADER_FILES["python"]).name}
 
 
 def python_split(text: str) -> tuple[dict[str, list[str]], list[str]]:
