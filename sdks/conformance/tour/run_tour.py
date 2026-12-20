@@ -4,7 +4,7 @@
 `docs/design/simple-api-tour.md` is the single source: the first fenced block under each language heading is the program.
 The files in this directory (`python/tour.py`, `typescript/tour.ts`, `go/main.go`, `csharp/Program.cs`, `java/Tour.java`,
 `rust/src/main.rs`) are those blocks, verbatim; `run_tour.py` fails when one differs from the document, and
-`run_tour.py --extract` rewrites them. The build files beside them (`package.json`, `tsconfig.json`, `go.mod`, `Tour.csproj`,
+`run_tour.py --extract` rewrites them. The build files beside them (`package.json`, `tsconfig.json`, `go.mod.in` (copied as `go.mod`), `Tour.csproj`,
 `Cargo.toml`) point at the SDKs generated in this tree through `@ROOT@`, the repository root.
 
 Nothing external is touched, and nothing in an SDK knows it is under test. Everything the programs name that lives outside
@@ -329,6 +329,10 @@ def java_classpath(env: dict[str, str]) -> tuple[list[str], str | None]:
 def build_and_run(language: str, work: Path, urls: dict[str, str], env: dict[str, str], block: str) -> Result:
     directory = work / language
     shutil.copytree(HERE / language, directory)
+    # Go's build file is kept as go.mod.in: with `@ROOT@` in it, it is not a valid go.mod, and tools that scan the
+    # repository for go.mod files (dependency scanners) must not read it.
+    if (directory / "go.mod.in").is_file():
+        (directory / "go.mod.in").rename(directory / "go.mod")
     fill_root(directory)
     (directory / SOURCES[language][2]).write_text(substitute(language, block, urls), encoding="utf-8", newline="\n")
     cwd = work / f"cwd-{language}"
