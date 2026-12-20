@@ -1,0 +1,19 @@
+[package]
+name = "ish-code"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.97"
+license = "Apache-2.0"
+description = "Native Rust coding agent CLI for ISh"
+
+[dependencies]
+ish-engine = { path = "../ish-harness/crates/ish-engine", version = "0.2.0" }
+ish-models = { path = "../ish-harness/crates/ish-models", version = "0.2.0" }
+ish-caps = { path = "../ish-harness/crates/ish-caps", version = "0.2.0" }
+ish-context = { path = "../ish-harness/crates/ish-context", version = "0.2.0" }
+ish-storage = { path = "../ish-harness/crates/ish-storage", version = "0.2.0" }
+tokio = { version = "1.54", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+async-trait = "0.1"
+ish-data-plane = { path = "../ish-harness/crates/ish-data-plane", version = "0.2.0" }

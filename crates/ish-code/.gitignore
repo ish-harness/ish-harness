@@ -1,0 +1,6 @@
+/target/
+.ish/
+*.sqlite*
+.env*
+!.env.example
+.DS_Store
