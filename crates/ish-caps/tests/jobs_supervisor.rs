@@ -65,10 +65,12 @@ fn req(e: &Env, id: &str, command: &str, timeout_s: f64) -> CallRequest {
 
 fn hb_server(file: &Path) -> String {
     // A "server": a loop appending a heartbeat; stdout/stderr redirected so the call never blocks on it.
-    format!(
-        "(while :; do echo hb >> {f}; sleep 0.1; done) > /dev/null 2>&1 &",
-        f = file.display()
-    )
+    // On Windows the path has backslashes, which bash would read as escapes: forward slashes, quoted.
+    #[cfg(windows)]
+    let f = format!("'{}'", file.to_string_lossy().replace('\\', "/"));
+    #[cfg(not(windows))]
+    let f = file.display().to_string();
+    format!("(while :; do echo hb >> {f}; sleep 0.1; done) > /dev/null 2>&1 &")
 }
 
 fn size(p: &Path) -> u64 {
@@ -136,6 +138,29 @@ async fn call_returns_output_exit_code_and_merges_streams() {
     let text = std::fs::read_to_string(&out.output_path).unwrap();
     assert!(text.contains("out") && text.contains("err"), "{text:?}");
     assert!(out.jobs.is_empty());
+}
+
+/// The supervisor raises its own descriptor limit (one pidfd per tracked process) but the call's processes
+/// see the limit ish itself had.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shell_sees_the_callers_descriptor_limit() {
+    if !have_shell() {
+        return;
+    }
+    let mine = std::process::Command::new("sh")
+        .args(["-c", "ulimit -n"])
+        .output()
+        .unwrap();
+    let mine = String::from_utf8_lossy(&mine.stdout).trim().to_string();
+    let e = env(false);
+    let c = JobController::new(e.cfg.clone());
+    let out = c
+        .run_call(req(&e, "c1", "ulimit -n", 20.0))
+        .await
+        .unwrap();
+    let text = std::fs::read_to_string(&out.output_path).unwrap();
+    assert_eq!(text.trim(), mine);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -211,6 +211,7 @@ mod unix {
         fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
         fn chdir(path: *const c_char) -> c_int;
         fn setrlimit(resource: c_int, lim: *const [u64; 2]) -> c_int;
+        fn getrlimit(resource: c_int, lim: *mut [u64; 2]) -> c_int;
         fn signal(sig: c_int, handler: usize) -> usize;
         fn _exit(code: c_int) -> !;
         #[cfg(target_os = "linux")]
@@ -282,18 +283,34 @@ mod unix {
         parse_stat(pid, &fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
     }
 
+    /// Set when the last `snapshot()` could not read the process table completely because the supervisor ran
+    /// out of file descriptors (a scan then must not conclude that unlisted processes are gone).
+    pub static SNAPSHOT_INCOMPLETE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
     #[cfg(target_os = "linux")]
     pub fn snapshot() -> Vec<Proc> {
         let mut v = Vec::new();
-        if let Ok(rd) = fs::read_dir("/proc") {
-            for e in rd.flatten() {
-                if let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) {
-                    if let Some(p) = stat_of(pid) {
-                        v.push(p);
+        let mut incomplete = false;
+        match fs::read_dir("/proc") {
+            Ok(rd) => {
+                for e in rd.flatten() {
+                    if let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) {
+                        match fs::read_to_string(format!("/proc/{pid}/stat")) {
+                            Ok(t) => {
+                                if let Some(p) = parse_stat(pid, &t) {
+                                    v.push(p);
+                                }
+                            }
+                            // EMFILE / ENFILE: the process may well exist.
+                            Err(err) if matches!(err.raw_os_error(), Some(23) | Some(24)) => incomplete = true,
+                            Err(_) => {}
+                        }
                     }
                 }
             }
+            Err(_) => incomplete = true,
         }
+        SNAPSHOT_INCOMPLETE.store(incomplete, std::sync::atomic::Ordering::SeqCst);
         v
     }
 
@@ -575,6 +592,7 @@ mod unix {
         ended_all: bool,
     }
 
+
     fn decode_status(st: c_int) -> Exit {
         let sig = st & 0x7f;
         if sig == 0 {
@@ -584,10 +602,37 @@ mod unix {
         }
     }
 
+    /// The descriptor limit the supervisor inherited, restored in the shell it starts: the supervisor holds one
+    /// pidfd per tracked process, so it raises its own soft limit, but the call's processes see the original.
+    static ORIG_NOFILE: [std::sync::atomic::AtomicU64; 2] = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
+    #[cfg(target_os = "linux")]
+    const RLIMIT_NOFILE: c_int = 7;
+    #[cfg(not(target_os = "linux"))]
+    const RLIMIT_NOFILE: c_int = 8;
+
+    fn raise_nofile() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut lim = [0u64; 2];
+        if unsafe { getrlimit(RLIMIT_NOFILE, &mut lim) } != 0 {
+            return;
+        }
+        ORIG_NOFILE[0].store(lim[0], SeqCst);
+        ORIG_NOFILE[1].store(lim[1], SeqCst);
+        #[cfg(target_os = "linux")]
+        let cap: u64 = 1 << 20;
+        #[cfg(not(target_os = "linux"))]
+        let cap: u64 = 10240;
+        let want = lim[1].min(cap);
+        if want > lim[0] {
+            let _ = unsafe { setrlimit(RLIMIT_NOFILE, &[want, lim[1]]) };
+        }
+    }
+
     pub fn run(a: Args) -> i32 {
         unsafe {
             setsid();
         }
+        raise_nofile();
         let _ = fs::remove_file(&a.socket);
         let listener = match UnixListener::bind(&a.socket) {
             Ok(l) => l,
@@ -767,6 +812,12 @@ mod unix {
                             let e = [4u8, errno() as u8];
                             write(err_fd, e.as_ptr().cast(), 2);
                             _exit(127);
+                        }
+                    }
+                    {
+                        let lim = [ORIG_NOFILE[0].load(std::sync::atomic::Ordering::SeqCst), ORIG_NOFILE[1].load(std::sync::atomic::Ordering::SeqCst)];
+                        if lim[1] != 0 {
+                            setrlimit(RLIMIT_NOFILE, &lim);
                         }
                     }
                     if null_fd >= 0 {
@@ -1067,6 +1118,10 @@ mod unix {
                 return;
             }
             let snap = snapshot();
+            if SNAPSHOT_INCOMPLETE.load(std::sync::atomic::Ordering::SeqCst) {
+                // Out of descriptors: keep what is known rather than concluding processes exited.
+                return;
+            }
             let tracked = self.tracked(&snap);
             let live: HashSet<i32> = tracked.iter().map(|p| p.pid).collect();
             // Parents before children, so a child inherits its parent's job.
@@ -1098,8 +1153,11 @@ mod unix {
                 // First sight: open a pidfd, then re-read identity and confirm the process is still the same one.
                 #[allow(unused_mut)]
                 let mut pidfd = pidfd_open(p.pid);
+                // The same process (same start time) may have been reparented since the scan, when its parent
+                // exited: that is not a different process, and skipping it would leave its children attributed
+                // to nobody. The job attribution below uses the parent seen by the scan.
                 match stat_of(p.pid) {
-                    Some(q) if q.start == p.start && q.ppid == p.ppid => {}
+                    Some(q) if q.start == p.start => {}
                     _ => {
                         if pidfd >= 0 {
                             unsafe { close(pidfd) };
@@ -1191,6 +1249,15 @@ mod unix {
             let entries = &self.entries;
             for j in self.jobs.iter_mut().filter(|j| !j.exited) {
                 if live_roots.contains(&j.key) {
+                    // The command follows the job's process: one seen between fork and exec still shows its
+                    // parent's image, so it is read again until the job ends.
+                    if entries.contains_key(&j.display_pid) {
+                        let now = cmdline_of(j.display_pid, &j.cmd);
+                        if now != j.cmd {
+                            j.cmd = now;
+                            j.dirty = true;
+                        }
+                    }
                     // Keep the shown pid on a live member.
                     if !entries.get(&j.display_pid).map(|e| e.root == j.key).unwrap_or(false) {
                         if let Some(m) = entries.values().filter(|e| e.root == j.key).min_by_key(|e| e.pid) {
