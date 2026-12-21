@@ -77,7 +77,7 @@ def facades_test(d: dict) -> str:
         else:
             values.append(f"    {c['name']!r}: lambda: {construct(d, c)},\n")
     return (HASH_BANNER + '"""Every public class of the SDK description is exported; a value class constructs without Rust and a handle runs its creator in its constructor."""\n\n'
-            "import inspect\n\nimport pytest\n\nimport ish\nfrom ish import _kernel\nfrom ish.errors import HandleClosedError, IshError\n\n"
+            "import inspect\n\nimport pytest\n\nimport ish\nfrom ish import _kernel\nfrom ish.errors import HandleClosedError, InvalidArgumentError, IshError\n\n"
             "VALUES = {\n" + "".join(values) + "}\n\nHANDLES = {\n" + "".join(handles) + "}\n\n"
             "NEEDS_INPUT = {\n" + "".join(refusing) + "}\n\n\n"
             "@pytest.mark.parametrize(\"name\", [*VALUES, *HANDLES, *NEEDS_INPUT])\n"
@@ -121,9 +121,8 @@ def facades_test(d: dict) -> str:
             "@pytest.mark.parametrize(\"name\", list(NEEDS_INPUT))\n"
             "def test_a_handle_that_needs_input_refuses_construction_without_arguments(name):\n"
             "    creator, build = NEEDS_INPUT[name]\n"
-            "    with pytest.raises(IshError) as refused:\n"
+            "    with pytest.raises(InvalidArgumentError) as refused:\n"
             "        build()\n"
-            "    assert refused.value.code == \"invalid_argument\"\n"
             "    assert f\"{creator} requires\" in str(refused.value)\n")
 
 
