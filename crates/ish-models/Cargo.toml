@@ -9,6 +9,13 @@ repository.workspace = true
 description = "LLM wire protocols, OpenAI/Anthropic/Gemini adapters, SSE streaming, failover cascade, and gateway support for ISH."
 readme = "README.md"
 
+[features]
+default = ["native-tls"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
+# neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
+native-tls = ["reqwest/native-tls"]
+rustls-tls = ["reqwest/rustls-tls"]
+
 [dependencies]
 async-trait.workspace = true
 eventsource-stream.workspace = true

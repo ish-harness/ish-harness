@@ -10,7 +10,11 @@ description = "Capabilities, OS sandboxing (Seatbelt, Bubblewrap, Docker), WASM 
 readme = "README.md"
 
 [features]
-default = ["wasm"]
+default = ["wasm", "native-tls"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
+# neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
+native-tls = ["reqwest/native-tls"]
+rustls-tls = ["reqwest/rustls-tls"]
 wasm = ["dep:wasmtime", "dep:wasmtime-wasi"]
 
 [dependencies]

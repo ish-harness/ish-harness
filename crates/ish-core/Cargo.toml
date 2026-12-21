@@ -23,19 +23,20 @@ wasm = ["ish-caps/wasm"]
 server = ["dep:ish-server"]
 # The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): the platform library through reqwest. A build with neither
 # TLS feature is for tests that make no HTTPS calls.
-native-tls = ["reqwest/native-tls"]
+native-tls = ["reqwest/native-tls", "ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls", "ish-testkit/native-tls", "ish-server?/native-tls"]
+rustls-tls = ["reqwest/rustls-tls", "ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls", "ish-testkit/rustls-tls", "ish-server?/rustls-tls"]
 
 [dependencies]
 dunce = "1.0.5"
 ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
 ish-context = { version = "0.2.1", path = "../ish-context" }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
-ish-engine = { version = "0.2.1", path = "../ish-engine" }
+ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
 ish-eval = { version = "0.2.1", path = "../ish-eval" }
-ish-models = { version = "0.2.1", path = "../ish-models" }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
 ish-server = { version = "0.2.1", path = "../ish-server", optional = true, default-features = false }
 ish-storage = { version = "0.2.1", path = "../ish-storage" }
-ish-testkit = { version = "0.2.1", path = "../ish-testkit" }
+ish-testkit = { version = "0.2.1", path = "../ish-testkit", default-features = false }
 ish-workflows = { version = "0.2.1", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true

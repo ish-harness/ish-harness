@@ -314,7 +314,10 @@ class ClassBuilder:
             elif hk["creator"]:
                 cop = self.op_types[hk["creator"]]
                 creator = {"kind": "operation", "op": hk["creator"], "request": cop["request"], "response": cop["response"],
-                           "handle_response_field": hk.get("response_field", "handle")}
+                           "handle_response_field": hk.get("response_field", "handle"),
+                           # Rust refuses a call that names none of an any-of group (mcp.transport.start: command or url): the class cannot be
+                           # built from nothing, so no generated test constructs it without arguments.
+                           "needs_input": bool(self.any_of({"op": hk["creator"]}))}
                 if c.get("constructible", True):
                     members = self.creator_members(cop["request"], hk["request_field"], hk["creator"])
                 if c.get("creator_alternatives"):

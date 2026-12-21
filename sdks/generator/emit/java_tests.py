@@ -266,7 +266,7 @@ def eager_handles(description: dict) -> str:
     `handle_closed`, and without a native library the construction itself fails (`library_not_found`). Handles with required members are built by the conformance suite."""
     cases, refused = [], []
     for name, c in description["classes"].items():
-        if c["internal"] or not eager(c) or not c.get("close"):
+        if c["internal"] or not eager(c) or not c.get("close") or (c.get("creator") or {}).get("needs_input"):
             continue
         positional = [m for m in c["members"] if m.get("positional")]
         if positional:

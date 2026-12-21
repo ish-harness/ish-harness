@@ -1,6 +1,8 @@
-use ish_core::caps::coding_tools::ToolSelection;
-use ish_core::data_plane::tool_backend::ToolBackend;
-use ish_core::{Agent, LocalSandbox, OpenAIModel};
+use ish_caps::coding_tools::ToolSelection;
+use ish_caps::os_sandbox::LocalSandbox;
+use ish_data_plane::tool_backend::ToolBackend;
+use ish_engine::Agent;
+use ish_models::OpenAIModel;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -358,7 +358,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*ish-caps-*')
+          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*/ish-caps*')
           if [[ ${#bins[@]} -eq 0 ]]; then echo "no embedded supervisor binary found" >&2; exit 1; fi
           for bin in "${bins[@]}"; do
             if readelf -d "$bin" | grep -q NEEDED; then echo "$bin has NEEDED entries" >&2; readelf -d "$bin" >&2; exit 1; fi
@@ -481,7 +481,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*ish-caps-*')
+          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*/ish-caps*')
           if [[ ${#bins[@]} -eq 0 ]]; then echo "no embedded supervisor binary found" >&2; exit 1; fi
           for bin in "${bins[@]}"; do
             if readelf -d "$bin" | grep -q NEEDED; then echo "$bin has NEEDED entries" >&2; readelf -d "$bin" >&2; exit 1; fi
@@ -832,7 +832,13 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - name: Install the musl C toolchain (bundled SQLite and ring)
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+        run: |
+          set -euo pipefail
+          # The runner image can list the Microsoft package repository, which answers 403 to some runners and fails
+          # `apt-get update`; musl-tools comes from the Ubuntu mirrors.
+          { sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list.d 2>/dev/null || true; } | xargs -r sudo rm -f
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
       - name: Build the static ish binary
         run: |
           set -euo pipefail

@@ -78,7 +78,8 @@ def typescript(description: dict) -> str:
     construction itself fails."""
     cases = {n: c["creator"]["op"] for n, c in description["classes"].items()
              if c["constructible"] and not c["internal"] and c["top_level"] and c["kind"] == "handle" and c.get("close")
-             and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))}
+             and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+             and not (c.get("creator") or {}).get("needs_input")}
     return (f"// {BANNER}\n"
             "// A handle class is created in its constructor: the creator operation runs there and not at the first call, construction throws Rust's error,\n"
             "// close is idempotent and a call on a closed handle fails with handle_closed.\n"
@@ -129,7 +130,8 @@ def go(description: dict) -> str:
         elif c["kind"] == "value" and (c.get("creator") or {}).get("kind") != "borrowed":
             values.append(f'\t\t{{"{n}", func() any {{ return ish.{n}{{}} }}}},\n')
         elif (c["kind"] == "handle" and c.get("constructible") and c.get("close") and c.get("handle_kind")
-              and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))):
+              and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+              and not (c.get("creator") or {}).get("needs_input")):
             has_options = any(not m.get("positional") for m in c.get("members", []))
             options = ("ish." + n + ("OptionsInit" if n + "Options" in description["types"] else "Options") + "{}") if has_options else ""
             eager.append(f'\t\t"{n}": {{"{c["creator"]["op"]}", func() (interface{{ Close() error }}, func() (string, error), error) {{\n'
@@ -354,7 +356,7 @@ def rust_handles(emitter, description: dict) -> str:
         n = c["name"]
         creator = c.get("creator") or {}
         if (c.get("internal") or c["kind"] != "handle" or not c.get("constructible") or not c.get("close") or not c.get("handle_kind")
-                or creator.get("kind") != "operation" or any(m.get("positional") for m in c.get("members", []))):
+                or creator.get("kind") != "operation" or creator.get("needs_input") or any(m.get("positional") for m in c.get("members", []))):
             continue
         opts = f"{emitter.options_name(c)}::new()" if emitter.optional_members(c) else ""
         call = next((m for m in c.get("methods", []) if not m.get("static") and not m["params"] and m["call"]["kind"] in ("operation", "self_request")

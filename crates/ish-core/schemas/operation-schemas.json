@@ -38515,7 +38515,19 @@
           }
         },
         "additionalProperties": false,
-        "description": "Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only)."
+        "description": "Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only).",
+        "anyOf": [
+          {
+            "required": [
+              "command"
+            ]
+          },
+          {
+            "required": [
+              "url"
+            ]
+          }
+        ]
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

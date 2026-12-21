@@ -59162,7 +59162,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "The server options; omitted: every default.",
+     "doc": "The server options (an empty object keeps every default).",
      "plain": true,
      "render": "plain"
     }
@@ -76444,7 +76444,14 @@
    "response": "McpTransportStartResponse",
    "doc": "Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only).",
    "required_order": [],
-   "any_of": [],
+   "any_of": [
+    [
+     "command"
+    ],
+    [
+     "url"
+    ]
+   ],
    "catalog_internal": false,
    "public": true,
    "home": {
@@ -83953,7 +83960,14 @@
    "response": "McpTransportStartResponse",
    "doc": "Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only).",
    "required_order": [],
-   "any_of": [],
+   "any_of": [
+    [
+     "command"
+    ],
+    [
+     "url"
+    ]
+   ],
    "internal": false,
    "cancellable": false
   },
@@ -87292,7 +87306,8 @@
     "op": "a2a.create",
     "request": "A2aCreateRequest",
     "response": "A2aCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -92868,7 +92883,8 @@
     "op": "agents_md.create",
     "request": "AgentsMdCreateRequest",
     "response": "AgentsMdCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -93229,7 +93245,8 @@
     "op": "agui.stream.create",
     "request": "AguiStreamCreateRequest",
     "response": "AguiStreamCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [],
    "close": true,
@@ -93415,7 +93432,8 @@
     "op": "approval.resume.session.begin",
     "request": "ApprovalResumeSessionBeginRequest",
     "response": "ApprovalResumeSessionBeginResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -94025,7 +94043,8 @@
     "op": "data.blob.create",
     "request": "DataBlobCreateRequest",
     "response": "DataBlobCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -94679,7 +94698,8 @@
     "op": "context.create",
     "request": "ContextCreateRequest",
     "response": "ContextCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -96973,7 +96993,8 @@
     "op": "control_plane.start",
     "request": "ControlPlaneStartRequest",
     "response": "ControlPlaneStartResult",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -97316,7 +97337,8 @@
     "op": "cycle_detector.create",
     "request": "CycleDetectorCreateRequest",
     "response": "CycleDetectorCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -97545,7 +97567,8 @@
     "op": "data_policy.create",
     "request": "DataPolicyCreateRequest",
     "response": "DataPolicyCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -98652,7 +98675,8 @@
     "op": "document_index.create",
     "request": "DocumentIndexCreateRequest",
     "response": "DocumentIndexCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -99034,7 +99058,8 @@
     "op": "eval.run.prepare",
     "request": "EvalRunPrepareRequest",
     "response": "EvalRunPrepareResponse",
-    "handle_response_field": "run_handle"
+    "handle_response_field": "run_handle",
+    "needs_input": false
    },
    "members": [],
    "close": true,
@@ -101418,7 +101443,8 @@
     "op": "events.create",
     "request": "EventsCreateRequest",
     "response": "EventsCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -103010,7 +103036,8 @@
     "op": "workflow.graph.create",
     "request": "WorkflowGraphCreateRequest",
     "response": "WorkflowGraphCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -103646,7 +103673,8 @@
     "op": "guardrail.create",
     "request": "GuardrailCreateRequest",
     "response": "GuardrailCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -104216,7 +104244,8 @@
     "op": "events.mailbox.create",
     "request": "EventsMailboxCreateRequest",
     "response": "EventsMailboxCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -104708,7 +104737,8 @@
     "op": "mcp.transport.start",
     "request": "McpTransportStartRequest",
     "response": "McpTransportStartResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": true
    },
    "members": [
     {
@@ -105397,7 +105427,8 @@
     "op": "mcp.server.create",
     "request": "McpServerCreateRequest",
     "response": "McpServerCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -105774,7 +105805,8 @@
     "op": "memory.create",
     "request": "MemoryCreateRequest",
     "response": "MemoryCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -106202,7 +106234,8 @@
     "op": "metrics.create",
     "request": "MetricsCreateRequest",
     "response": "MetricsCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [],
    "close": true,
@@ -106681,7 +106714,8 @@
     "op": "data.object.create",
     "request": "DataObjectCreateRequest",
     "response": "DataObjectCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -107046,7 +107080,8 @@
     "op": "otel.exporter.create",
     "request": "OtelExporterCreateRequest",
     "response": "OtelExporterCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -107459,7 +107494,8 @@
     "op": "permissions.create",
     "request": "PermissionsCreateRequest",
     "response": "PermissionsCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -107732,6 +107768,7 @@
     "request": "PersistenceCreateRequest",
     "response": "PersistenceCreateResponse",
     "handle_response_field": "handle",
+    "needs_input": false,
     "alternatives": [
      {
       "when_member": "storage",
@@ -110824,7 +110861,8 @@
     "op": "plan.create",
     "request": "PlanCreateRequest",
     "response": "PlanCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [],
    "close": true,
@@ -111151,7 +111189,8 @@
     "op": "sandbox.create",
     "request": "SandboxCreateRequest",
     "response": "SandboxCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -113033,7 +113072,8 @@
     "op": "scratchpad.create",
     "request": "ScratchpadCreateRequest",
     "response": "ScratchpadCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -113351,7 +113391,8 @@
     "op": "security.masker.create",
     "request": "SecurityMaskerCreateRequest",
     "response": "SecurityMaskerCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -114883,7 +114924,8 @@
     "op": "skills.create",
     "request": "SkillsCreateRequest",
     "response": "SkillsCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [],
    "close": true,
@@ -117058,7 +117100,8 @@
     "op": "persistence.create",
     "request": "PersistenceCreateRequest",
     "response": "PersistenceCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -118188,7 +118231,8 @@
     "op": "async_jobs.create",
     "request": "AsyncJobsCreateRequest",
     "response": "AsyncJobsCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -119417,7 +119461,8 @@
     "op": "bm25.create",
     "request": "Bm25CreateRequest",
     "response": "Bm25CreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -123606,7 +123651,8 @@
     "op": "persistence.create",
     "request": "PersistenceCreateRequest",
     "response": "PersistenceCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -123883,7 +123929,8 @@
     "op": "runner.registers.create",
     "request": "RunnerRegistersCreateRequest",
     "response": "RunnerRegistersCreateResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [
     {
@@ -125059,7 +125106,8 @@
     "op": "session.start",
     "request": "SessionStartRequest",
     "response": "SessionStartResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [],
    "close": true,
@@ -125543,7 +125591,8 @@
     "op": "session.serve_http",
     "request": "SessionServeHttpRequest",
     "response": "SessionServeHttpResponse",
-    "handle_response_field": "handle"
+    "handle_response_field": "handle",
+    "needs_input": false
    },
    "members": [],
    "close": true,

@@ -22,6 +22,7 @@ server = ["ish-core/server"]
 wasm = ["ish-core/wasm"]
 # The TLS stack ish-core uses for HTTPS calls.
 native-tls = ["ish-core/native-tls"]
+rustls-tls = ["ish-core/rustls-tls"]
 # Internal access for the conformance runner (a class object's handle, an object over a handle). Never a default feature: not part of the API.
 conformance-internals = []
 

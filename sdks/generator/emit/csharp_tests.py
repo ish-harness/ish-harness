@@ -76,7 +76,7 @@ def facades(e) -> str:
             continue
         if _eager(c):
             # built eagerly (a native call): the eager tests below cover it; a creator operation without required members is probed
-            if (c.get("creator") or {}).get("kind") == "operation" and c.get("close") and not any(m.get("positional") for m in c.get("members", [])):
+            if (c.get("creator") or {}).get("kind") == "operation" and c.get("close") and not any(m.get("positional") for m in c.get("members", [])) and not c["creator"].get("needs_input"):
                 probes[name] = c["creator"]["op"]
             continue
         source = e.classes[c["extends"]] if c.get("extends") else c

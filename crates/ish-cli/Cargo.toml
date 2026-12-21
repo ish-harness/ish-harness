@@ -16,10 +16,19 @@ categories = ["command-line-utilities", "development-tools"]
 name = "ish"
 path = "src/main.rs"
 
+[features]
+default = ["rustls-tls"]
+# The TLS stack: `rustls-tls` so `cargo install ish-cli` builds without OpenSSL and the release tarball is a static binary.
+native-tls = ["ish-caps/native-tls", "ish-code/native-tls", "ish-engine/native-tls", "ish-models/native-tls"]
+rustls-tls = ["ish-caps/rustls-tls", "ish-code/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls"]
+
 [dependencies]
-ish-core = { version = "0.2.1", path = "../ish-core" }
+ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
+ish-code = { version = "0.2.1", path = "../ish-code", default-features = false }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
 tokio.workspace = true
-ish-code = { version = "0.2.1", path = "../ish-code" }
 
 [dev-dependencies]
 serde_json.workspace = true
