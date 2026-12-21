@@ -1492,22 +1492,14 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	if err != nil {
 		return nil, err
 	}
-	wasiModule, err := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
-	if err != nil {
-		return nil, err
-	}
-	wasiSandbox, err := gen.NewSandbox(gen.SandboxOptions{})
-	if err != nil {
-		return nil, err
-	}
-	defer wasiSandbox.Close()
-	wasiRes, err := wasiSandbox.RunWasiModuleWith(wasiModule, types.SandboxWasmExecuteRequest{
-		Args: []string{}, Env: map[string]string{}, Stdin: []byte{},
+	// The raw operation, as in every other runner: a Sandbox object would create a sandbox of its own (handles are made at construction).
+	wasiMap, err := invoke(client, "sandbox.wasm.execute", map[string]any{
+		"module": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL", "args": []any{}, "env": map[string]any{}, "stdin": "",
 	})
-	wasi := decodeWasi(ref(wasiRes))
 	if err != nil {
 		return nil, err
 	}
+	wasi := wasiOfMap(wasiMap)
 
 	domAllow, err := invoke(client, "security.check_domain", map[string]any{"url": "https://api.example.com/v1", "allowed_domains": []string{"*.example.com"}})
 	if err != nil {

@@ -626,7 +626,7 @@
       ],
       "cases": [
         "context_compaction_preserves_anchors",
-        "context_compaction_at_threshold_does_not_compact"
+        "context_window_tokens_triggers_compaction"
       ]
     },
     {
@@ -657,7 +657,6 @@
         "agent.context-output-offload"
       ],
       "cases": [
-        "context_offload_tool_output",
         "portable_rust_helper_apis"
       ],
       "scope": "portable",
@@ -1334,26 +1333,6 @@
       ]
     },
     {
-      "id": "observation-virtualization-tombstoning",
-      "source": "Rust implementation: crates/ish-engine/src/data_plane.rs, crates/ish-engine/src/lib.rs",
-      "differential_status": "covered",
-      "contract_ids": [
-        "agent.observation-tombstoning",
-        "agent.observation-virtualization"
-      ],
-      "scope": "portable",
-      "source_files": [
-        "crates/ish-engine/src/data_plane.rs",
-        "crates/ish-engine/src/lib.rs"
-      ],
-      "cases": [
-        "tool_output_auto_virtualization",
-        "context_offload_tool_output",
-        "observation_tombstone_preserves_recent_result",
-        "nano_preset_applies_rust_tombstone_defaults"
-      ]
-    },
-    {
       "id": "otel-exporter-config",
       "source": "Rust-owned OTel exporter handle resolves presets and headers, filters lifecycle events, constructs privacy-projected spans and OTLP payloads, buffers spans, and delivers OTLP over HTTP with bounded concurrency and timeout.",
       "differential_status": "covered",
@@ -1979,15 +1958,12 @@
       "source": "agent.run Rust history compaction policy",
       "cases": [
         "context_compaction_preserves_anchors",
-        "context_compaction_at_threshold_does_not_compact",
         "context_window_tokens_triggers_compaction"
       ],
       "observable": [
-        "reduced model context",
-        "preserved anchors and recent prompt",
-        "strict threshold boundary",
-        "digest",
-        "Rust-owned default/override probe: context_window_tokens_triggers_compaction"
+        "a context-length error compacts the history and retries with the summary",
+        "a reported prompt count at the trigger compacts before the next request",
+        "the summary and the task verbatim in place of the older turns"
       ],
       "operations": []
     },
@@ -1995,13 +1971,9 @@
       "id": "agent.context-output-offload",
       "source": "Rust agent runner and shared artifact I/O implementation",
       "cases": [
-        "context_offload_tool_output",
         "portable_rust_helper_apis"
       ],
       "observable": [
-        "explicit max_bytes, offload_dir, and preview_chars behavior",
-        "oversized tool output is replaced in the next model request with a preview and stable file reference",
-        "offload artifact is written with the exact original tool output",
         "the ContextOffloader facade returns no artifact at the byte limit and a bounded preview above it",
         "ContextOffloader creates the artifact with the exact original data and rejects negative numeric limits through every SDK facade"
       ],
@@ -2158,31 +2130,6 @@
       "operations": []
     },
     {
-      "id": "agent.observation-tombstoning",
-      "source": "agent.run Rust observation data-plane policy",
-      "cases": [
-        "observation_tombstone_preserves_recent_result"
-      ],
-      "observable": [
-        "old observation tombstone marker",
-        "recent observation preserved",
-        "final result"
-      ],
-      "operations": []
-    },
-    {
-      "id": "agent.observation-virtualization",
-      "source": "Rust agent runner and shared BlobTable",
-      "cases": [
-        "tool_output_auto_virtualization"
-      ],
-      "observable": [
-        "explicit auto_virtualize and threshold override",
-        "large host tool output becomes a $DATA reference backed by the shared BlobTable before the next model request"
-      ],
-      "operations": []
-    },
-    {
       "id": "agent.options.max-turns",
       "source": "agent.run Rust runner config",
       "cases": [
@@ -2228,9 +2175,8 @@
         "nano_preset_applies_rust_tombstone_defaults"
       ],
       "observable": [
-        "preset-applied tombstone policy",
-        "recent observation preservation",
-        "final result"
+        "preset caps the turns at ten with compaction on",
+        "stop reason max_turns"
       ],
       "operations": []
     },

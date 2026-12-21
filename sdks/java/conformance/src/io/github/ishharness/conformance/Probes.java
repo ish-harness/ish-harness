@@ -1528,7 +1528,7 @@ public final class Probes {
     if (state.kind.equals("model_lifecycle") && event.equals("before_model")) {
       JsonNode input = ctx.isObject() ? ctx.get("input_payload") : null;
       if (input != null && input.isArray()) {
-        ((ArrayNode) input).add(obj("role", "system", "content", "conformance-before-model"));
+        ((ArrayNode) input).add(obj("role", "system", "content", arr(obj("type", "text", "text", "conformance-before-model"))));
       }
       return ctx;
     }
@@ -1678,10 +1678,6 @@ public final class Probes {
       case "flaky_query":
         state.toolArguments.add(F.textNode(arg(args, "query")));
         return "Not found";
-      case "large_output": {
-        state.toolArguments.add(F.textNode(arg(args, "value")));
-        return "large-output:" + "x".repeat(128);
-      }
       case "zip_pairs":
       case "cartesian_pairs":
       case "invalid_pairs": {
@@ -1789,16 +1785,16 @@ public final class Probes {
   public static void copyAgentFields(JsonNode testCase, ObjectNode req) {
     for (String key : new String[] {
         "max_turns", "timeout", "context_window_tokens", "max_unfolded_calls", "tool_errors", "max_depth",
-        "pass_by_reference", "auto_virtualize", "virtualize_threshold", "context_offload", "initial_source_data",
+        "pass_by_reference", "initial_source_data",
         "inherited_source_data", "max_total_tokens", "max_cost_usd", "guardrails", "on_budget_exceeded",
-        "structured_output_schema", "structured_output_retries", "max_artifact_retries", "context_compaction",
-        "compaction_turn_threshold", "tombstone_observations", "tombstone_threshold", "enable_circuit_breaker",
+        "structured_output_schema", "structured_output_retries", "max_artifact_retries",
+        "enable_circuit_breaker",
         "resolve_source_data_in_rust", "skip_rust_deref", "preset", "prompt_cost_per_million_tokens",
         "completion_cost_per_million_tokens", "cost_rate_provenance", "cached_prompt_cost_per_million_tokens",
         "cache_write_cost_per_million_tokens", "sanitize_literal_arguments", "known_secrets", "sovereign"}) {
       JsonNode value = testCase.get(key);
       // Rust's typed request omits these two members when they are false.
-      boolean falseFlag = (key.equals("context_compaction") || key.equals("skip_rust_deref")) && value != null && value.isBoolean() && !value.asBoolean();
+      boolean falseFlag = key.equals("skip_rust_deref") && value != null && value.isBoolean() && !value.asBoolean();
       if (value != null && !value.isNull() && !falseFlag) {
         req.set(key, value.deepCopy());
       }

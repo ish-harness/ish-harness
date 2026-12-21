@@ -284,7 +284,7 @@ def on_lifecycle(state: AgentCallbackState, req: Any) -> Any:
     if state.kind == "model_lifecycle" and event == "before_model":
         arr = _get(ctx, "input_payload")
         if isinstance(arr, list):
-            arr.append({"role": "system", "content": "conformance-before-model"})
+            arr.append({"role": "system", "content": python_host.text_parts("conformance-before-model")})
         return ctx
     if state.kind == "model_lifecycle" and event == "after_model":
         obj = _get(ctx, "output_payload")
@@ -537,9 +537,6 @@ _AGENT_FIELDS = (
     "tool_errors",
     "max_depth",
     "pass_by_reference",
-    "auto_virtualize",
-    "virtualize_threshold",
-    "context_offload",
     "initial_source_data",
     "inherited_source_data",
     "max_total_tokens",
@@ -549,10 +546,6 @@ _AGENT_FIELDS = (
     "structured_output_schema",
     "structured_output_retries",
     "max_artifact_retries",
-    "context_compaction",
-    "compaction_turn_threshold",
-    "tombstone_observations",
-    "tombstone_threshold",
     "enable_circuit_breaker",
     "resolve_source_data_in_rust",
     "skip_rust_deref",
@@ -571,7 +564,7 @@ _AGENT_FIELDS = (
 def copy_agent_fields(test_case: Any, req: dict) -> None:
     for key in _AGENT_FIELDS:
         val = _get(test_case, key)
-        if val is False and key in ("skip_rust_deref", "context_compaction"):
+        if val is False and key == "skip_rust_deref":
             continue
         if val is not None:
             req[key] = val

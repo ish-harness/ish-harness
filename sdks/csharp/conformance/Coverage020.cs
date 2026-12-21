@@ -29,7 +29,7 @@ internal static class Coverage020
                 modelHandler: (request, _) =>
                 {
                     if (record && seen.Count == 0)
-                        seen.AddRange(request.Messages.Where(m => m.Role != "system").Select(m => $"{m.Role}:{m.Content}"));
+                        seen.AddRange(request.Messages.Where(m => m.Role != "system").Select(m => $"{m.Role}:{string.Concat((m.Content ?? []).OfType<TextPart>().Select(part => part.Text))}"));
                     if (request.Messages.Any(m => m.Role == "tool")) return new ModelResponse { Content = "done" };
                     return new ModelResponse { ToolCalls = [new ToolCall { Id = "call-1", Name = "echo", Arguments = new JsonObject { ["value"] = "approved" } }] };
                 });

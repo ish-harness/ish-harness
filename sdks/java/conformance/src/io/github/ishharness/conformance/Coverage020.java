@@ -32,7 +32,7 @@ final class Coverage020 {
         .withModelHandler((request, chunks) -> {
           if (seen.isEmpty()) {
             for (ChatMessage m : request.getMessages()) {
-              if (!"system".equals(m.getRole())) seen.add(m.getRole() + ":" + m.getContent());
+              if (!"system".equals(m.getRole())) seen.add(m.getRole() + ":" + (m.getContent() == null ? "" : m.getContent().stream().filter(p -> p instanceof TextPart).map(p -> ((TextPart) p).getText()).collect(java.util.stream.Collectors.joining())));
             }
           }
           if (request.getMessages().stream().anyMatch(m -> "tool".equals(m.getRole())))

@@ -343,8 +343,8 @@ pub fn agent_history() -> Value {
     let envelope = run(
         &script,
         &json!({"user_prompt": "and now?", "history": [
-            {"role": "user", "content": "earlier question"},
-            {"role": "assistant", "content": "earlier answer"}]}),
+            {"role": "user", "content": [{"type": "text", "text": "earlier question"}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "earlier answer"}]}]}),
     );
     let first_request = script
         .model_requests

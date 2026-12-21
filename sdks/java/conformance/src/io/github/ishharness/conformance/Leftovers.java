@@ -390,8 +390,8 @@ public final class Leftovers {
     Script script = new Script(List.of(content("continued")), null);
     ObjectNode request = obj().put("user_prompt", "and now?");
     ArrayNode history = request.putArray("history");
-    history.addObject().put("role", "user").put("content", "earlier question");
-    history.addObject().put("role", "assistant").put("content", "earlier answer");
+    history.addObject().put("role", "user").putArray("content").addObject().put("type", "text").put("text", "earlier question");
+    history.addObject().put("role", "assistant").putArray("content").addObject().put("type", "text").put("text", "earlier answer");
     ObjectNode envelope = run(script, request);
     JsonNode firstRequest = script.firstModelRequest();
     ArrayNode seen = Host.F.arrayNode();

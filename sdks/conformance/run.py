@@ -120,6 +120,13 @@ def sse_frame(event, data):
     return f"{head}data: {json.dumps(data, separators=(',', ':'))}\n\n"
 
 
+def wants_stream(provider, path, body):
+    """Whether a request asks for a stream: Gemini streams by URL (`:streamGenerateContent`), the other providers by `stream` in the body."""
+    if provider == "gemini":
+        return ":streamGenerateContent" in path
+    return bool(body.get("stream"))
+
+
 def stream_frames(provider, body):
     """The Server-Sent Events of the reply `body` (the JSON body a provider answers a non-streaming request with) for a request that asks
     for a stream: every agent call streams, so a case's scripted reply is sent in its provider's own stream form. `None` when `body` is
@@ -254,7 +261,7 @@ class MockHandler(BaseHTTPRequestHandler):
                 step = script[min(call, len(script)) - 1]
         if step is not None:
             status = step.get("status", 200)
-            streamed = stream_frames(case.get("provider", "openai_chat"), step["body"]) if body.get("stream") and status == 200 else None
+            streamed = stream_frames(case.get("provider", "openai_chat"), step["body"]) if wants_stream(case.get("provider", "openai_chat"), self.path, body) and status == 200 else None
             response = streamed if streamed is not None else json.dumps(step["body"]).encode()
             self.send_response(status)
             self.send_header("Content-Type", "text/event-stream" if streamed is not None else "application/json")
@@ -368,12 +375,13 @@ class MockHandler(BaseHTTPRequestHandler):
                     'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":3,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}\n\n',
                     'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"stream-"}}\n\n',
                     'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
-                    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":2}}\n\n',
+                    'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\n',
+                    'event: message_stop\ndata: {"type":"message_stop"}\n\n',
                 ]
             elif provider == "gemini":
                 frames = [
                     'data: {"candidates":[{"content":{"parts":[{"text":"stream-"}]}}]}\n\n',
-                    'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"totalTokenCount":5}}\n\n',
+                    'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2,"totalTokenCount":5}}\n\n',
                 ]
             elif provider == "openai_responses":
                 frames = [
@@ -537,11 +545,6 @@ class MockHandler(BaseHTTPRequestHandler):
             message = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": "conformance-array-fanout", "type": "function",
                 "function": {"name": "batch_lookup", "arguments": '{"items":["A-17","B-29"]}'},
-            }]}
-        elif case["kind"] in ("auto_virtualize_large_tool_output", "context_offload_tool_output") and call == 1:
-            message = {"role": "assistant", "content": None, "tool_calls": [{
-                "id": "conformance-virtualize-output" if case["kind"] == "auto_virtualize_large_tool_output" else "conformance-context-offload", "type": "function",
-                "function": {"name": "large_output", "arguments": '{"value":"record"}'},
             }]}
         elif case["kind"] == "memory_store" and call == 1:
             message = {"role": "assistant", "content": None, "tool_calls": [{
@@ -711,12 +714,6 @@ class MockHandler(BaseHTTPRequestHandler):
             message = {"role": "assistant", "content": case.get("model_response", '{"answer":"ok"}')}
         elif case["kind"] in ("artifact_barrier", "artifact_barrier_complete"):
             message = {"role": "assistant", "content": "Done."}
-        elif case["kind"] == "context_compaction":
-            message = {"role": "assistant", "content": "Final compacted response."}
-        elif case["kind"] in ("context_compaction_boundary", "context_compaction_window"):
-            message = {"role": "assistant", "content": "threshold check complete"}
-        elif case["kind"] in ("observation_tombstone", "nano_preset"):
-            message = {"role": "assistant", "content": "synthesized"}
         elif case["kind"] == "circuit_breaker":
             message = ({"role": "assistant", "content": "Circuit breaker acknowledged."} if call == 4 else {
                 "role": "assistant", "content": "Retrying query.", "tool_calls": [{
@@ -728,8 +725,7 @@ class MockHandler(BaseHTTPRequestHandler):
             content = "model-original" if case["kind"] == "model_lifecycle" else (
                 "done" if case["kind"] == "tool_lifecycle" else
                 "Skill context applied." if case["kind"] in ("skill_tool_activation", "skill_tool_roundtrip") else
-                "Virtualization check complete." if case["kind"] == "auto_virtualize_large_tool_output" else
-                "Output offload check complete." if case["kind"] == "context_offload_tool_output" else "ok"
+                "ok"
             )
             message = {"role": "assistant", "content": content}
         if case["kind"] in ("provider_cascade_fallback", "provider_inference"):
@@ -795,7 +791,7 @@ class MockHandler(BaseHTTPRequestHandler):
         if delay:
             time.sleep(delay)
         failed = case["kind"] == "provider_failure"
-        streamed = stream_frames(provider, response_body) if body.get("stream") and not failed else None
+        streamed = stream_frames(provider, response_body) if wants_stream(provider, self.path, body) and not failed else None
         response = streamed if streamed is not None else json.dumps(response_body).encode()
         self.send_response(500 if failed else 200)
         self.send_header("Content-Type", "text/event-stream" if streamed is not None else "application/json")
@@ -1361,17 +1357,6 @@ def run_one(sdk, case):
             "abi_validation_probe_count": len(abi_validation_probe_results) if isinstance(abi_validation_probe_results, list) else 0,
             "abi_validation_probe_digest": abi_validation_probe_digest,
         }
-        if case["kind"] == "context_offload_tool_output":
-            tool_messages = [message for message in actual["request_messages"][1] if message.get("role") == "tool"]
-            tool_result = str(tool_messages[0].get("content", "")) if len(tool_messages) == 1 else ""
-            offload_directory = Path(case["storage_path"])
-            artifacts = sorted(offload_directory.glob("offload_*.txt"))
-            actual["context_offload_results"] = {
-                "artifact_count": len(artifacts),
-                "artifact_content": artifacts[0].read_text(encoding="utf-8") if len(artifacts) == 1 else None,
-                "result_contains_marker": " bytes offloaded to file://" in tool_result,
-                "result_contains_preview": "\nPreview:\nlarge-ou..." in tool_result,
-            }
         if case["kind"] == "otel_exporter_telemetry":
             actual["workflow_results"] = otel_telemetry_view(actual["workflow_results"])
         expected = CheckedExpectations(case["expected"])
@@ -1473,7 +1458,7 @@ def run_one(sdk, case):
                 if stream:
                     raise AssertionError(f"failed stream emitted unexpected events: {stream!r}")
             else:
-                if [event.get("event_type") for event in stream] != ["token", "token", "done"]:
+                if [event.get("event_type") for event in stream] != ["token", "token", "usage", "done"]:
                     raise AssertionError(f"stream event sequence differs: {stream!r}")
                 if [event.get("data") for event in stream[:2]] != ["stream-", "ok"]:
                     raise AssertionError(f"stream token payloads differ: {stream!r}")
@@ -1586,18 +1571,6 @@ def run_one(sdk, case):
             raise AssertionError(f"invalid fan-out strategy ran host tools: {actual['tool_arguments']!r}")
         if case["kind"] == "tool_array_empty" and actual["tool_arguments"]:
             raise AssertionError(f"empty array ran host tools before rejection: {actual['tool_arguments']!r}")
-        if case["kind"] == "auto_virtualize_large_tool_output":
-            if actual["tool_arguments"] != ["record"] or actual["tool_calls"] != 1:
-                raise AssertionError(f"virtualization tool dispatch differed: {actual['tool_arguments']!r}, {actual['tool_calls']}")
-            tool_messages = [item for item in actual["request_messages"][1] if item.get("role") == "tool"]
-            if len(tool_messages) != 1:
-                raise AssertionError(f"virtualized tool output did not remain a single result: {tool_messages!r}")
-            try:
-                virtual_ref = json.loads(tool_messages[0].get("content", ""))
-            except json.JSONDecodeError as error:
-                raise AssertionError(f"tool result was not a virtualized data reference: {tool_messages!r}") from error
-            if virtual_ref.get("status") != "stored" or not str(virtual_ref.get("handle", "")).startswith("$DATA:"):
-                raise AssertionError(f"tool result was not stored in the Rust blob table: {virtual_ref!r}")
         if "events" in expected and actual["events"] != expected["events"]:
             raise AssertionError(f"lifecycle events expected {expected['events']}, got {actual['events']}")
         if "tool_argument" in expected and actual["tool_arguments"] != [expected["tool_argument"]]:
@@ -1642,8 +1615,6 @@ def run_one(sdk, case):
             raise AssertionError(f"state expected {expected['state']}, got {actual['state']}")
         if "portable_helper_results" in expected and actual.get("portable_helper_results") != expected["portable_helper_results"]:
             raise AssertionError(f"portable Rust helper behavior differed: {actual.get('portable_helper_results')!r}")
-        if "context_offload_results" in expected and actual.get("context_offload_results") != expected["context_offload_results"]:
-            raise AssertionError(f"Rust context-output offload behavior differed: {actual.get('context_offload_results')!r}")
         if "event_callback_results" in expected and actual.get("event_callback_results") != expected["event_callback_results"]:
             raise AssertionError(f"event callback behavior differed: {actual.get('event_callback_results')!r}")
         if "http_server_policy_results" in expected and actual.get("http_server_policy_results") != expected["http_server_policy_results"]:
@@ -1924,24 +1895,16 @@ def run_one(sdk, case):
             if not any(expected["repair_feedback"] in str(message.get("content", ""))
                        for message in actual["request_messages"][-1]):
                 raise AssertionError(f"repair feedback {expected['repair_feedback']!r} missing from final request")
-        if "compaction_digest" in expected:
-            messages = actual["request_messages"][0]
-            if len(messages) >= 44 or not any(expected["compaction_digest"] in str(message.get("content", "")) for message in messages):
-                raise AssertionError("history compaction failed to reduce the provider context or insert its digest")
-            for anchor in expected["history_anchors"]:
-                if not any(anchor in str(message.get("content", "")) for message in messages):
-                    raise AssertionError(f"compaction removed required history anchor: {anchor}")
-        if "no_compaction_digest" in expected:
-            messages = actual["request_messages"][0]
-            if len(messages) != expected["message_count"] or any(expected["no_compaction_digest"] in str(message.get("content", "")) for message in messages):
-                raise AssertionError("history at the configured threshold was compacted")
-        if "tombstone_marker" in expected:
-            messages = actual["request_messages"][0]
-            tool_contents = [str(message.get("content", "")) for message in messages if message.get("role") == "tool"]
-            if len(tool_contents) != 2 or expected["tombstone_marker"] not in tool_contents[0]:
-                raise AssertionError(f"older tool observation was not tombstoned as expected: {tool_contents}")
-            if expected["recent_observation"] not in tool_contents[1]:
-                raise AssertionError(f"most recent tool observation was not preserved: {tool_contents}")
+        if "last_request_contains" in expected:
+            last = json.dumps(actual["request_messages"][-1])
+            for text in expected["last_request_contains"]:
+                if json.dumps(text)[1:-1] not in last:
+                    raise AssertionError(f"the last request does not hold {text!r}")
+        if "last_request_lacks" in expected:
+            last = json.dumps(actual["request_messages"][-1])
+            for text in expected["last_request_lacks"]:
+                if json.dumps(text)[1:-1] in last:
+                    raise AssertionError(f"the last request still holds {text!r}")
         if "circuit_breaker_marker" in expected:
             messages = actual["request_messages"][-1]
             if not any(expected["circuit_breaker_marker"] in str(message.get("content", "")) for message in messages):
@@ -2348,8 +2311,6 @@ def main():
             case["artifact_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-artifact-{os.getpid()}-{uuid.uuid4().hex}")
         if case.get("context_document") or case.get("temporary_directory"):
             case["storage_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-context-{os.getpid()}-{uuid.uuid4().hex}")
-        if case.get("context_offload") and case["context_offload"].get("offload_dir") == "temporary":
-            case["context_offload"]["offload_dir"] = case["storage_path"]
         results = {}
         for sdk in sdks:
             if sdk not in case_sdks(case["id"]):

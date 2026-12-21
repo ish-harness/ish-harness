@@ -956,39 +956,498 @@
     },
     {
       "id": "context_compaction_preserves_anchors",
-      "kind": "context_compaction",
+      "kind": "basic",
       "level": "sdk",
+      "items": [
+        "A.8"
+      ],
       "temperature": null,
-      "history_turns": 20,
-      "user_prompt": "What is the current summary?",
-      "context_compaction": true,
-      "compaction_turn_threshold": 15,
+      "temporary_directory": true,
+      "description": "A context-length 400 that persists after the reply limit is halved compacts the history and retries: the model is asked for a summary of the older turns, and the retried request holds that summary and the task verbatim in place of the older turns (the summary call and the retry are two more model calls).",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "What is the current summary?",
+            "history": [
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "System instruction anchor"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Turn 1: Root objective"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 0 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 0"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 1 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 1"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 2 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 2"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 3 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 3"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 4 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 4"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 5 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 5"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 6 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 6"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 7 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 7"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 8 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 8"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 9 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 9"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 10 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 10"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 11 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 11"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 12 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 12"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 13 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 13"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 14 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 14"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 15 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 15"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 16 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 16"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 17 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 17"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 18 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 18"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 19 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 19"
+                  }
+                ]
+              }
+            ],
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key"
+            }
+          },
+          "fields": [
+            "content"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "status": 400,
+          "body": {
+            "error": {
+              "message": "This model's maximum context length is 8192 tokens, however you requested 9000 tokens (9000 in your prompt; 0 for the completion). Please reduce your prompt.",
+              "type": "invalid_request_error",
+              "code": "context_length_exceeded"
+            }
+          }
+        },
+          {
+          "status": 400,
+          "body": {
+            "error": {
+              "message": "This model's maximum context length is 8192 tokens, however you requested 9000 tokens (9000 in your prompt; 0 for the completion). Please reduce your prompt.",
+              "type": "invalid_request_error",
+              "code": "context_length_exceeded"
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "Task: root objective. Decisions: none. Next step: answer."
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "Final compacted response."
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
       "expected": {
         "request_temperature": null,
-        "content": "Final compacted response.",
-        "model_calls": 1,
-        "compaction_digest": "Dual-Horizon Context Compaction Digest",
-        "history_anchors": [
-          "System instruction anchor",
-          "Turn 1: Root objective",
+        "content": "ok",
+        "model_calls": 5,
+        "last_request_contains": [
+          "Task: root objective. Decisions: none. Next step: answer.",
           "What is the current summary?"
-        ]
-      }
-    },
-    {
-      "id": "context_compaction_at_threshold_does_not_compact",
-      "kind": "context_compaction_boundary",
-      "level": "sdk",
-      "temperature": null,
-      "context_compaction": true,
-      "compaction_turn_threshold": 5,
-      "user_prompt": "Current question",
-      "expected": {
-        "request_temperature": null,
-        "content": "threshold check complete",
-        "model_calls": 1,
-        "message_count": 5,
-        "no_compaction_digest": "Dual-Horizon Context Compaction Digest"
+        ],
+        "last_request_lacks": [
+          "Step 0 completed"
+        ],
+        "operation_sequence_results": {
+          "run": {
+            "content": "Final compacted response."
+          }
+        }
       }
     },
     {
@@ -1008,69 +1467,6 @@
       }
     },
     {
-      "id": "tool_output_auto_virtualization",
-      "kind": "auto_virtualize_large_tool_output",
-      "level": "sdk",
-      "provider": "openai_chat",
-      "root_model": "gpt-4.1",
-      "temperature": null,
-      "auto_virtualize": true,
-      "virtualize_threshold": 32,
-      "expected": {
-        "request_temperature": null,
-        "content": "Virtualization check complete.",
-        "model_calls": 2,
-        "tool_calls": 1,
-        "tool_arguments": [
-          "record"
-        ]
-      }
-    },
-    {
-      "id": "context_offload_tool_output",
-      "kind": "context_offload_tool_output",
-      "level": "sdk",
-      "provider": "openai_chat",
-      "root_model": "gpt-4.1",
-      "temperature": null,
-      "context_offload": {
-        "max_bytes": 32,
-        "offload_dir": "temporary",
-        "preview_chars": 8
-      },
-      "temporary_directory": true,
-      "expected": {
-        "request_temperature": null,
-        "content": "Output offload check complete.",
-        "model_calls": 2,
-        "tool_calls": 1,
-        "tool_arguments": [
-          "record"
-        ],
-        "context_offload_results": {
-          "artifact_count": 1,
-          "artifact_content": "large-output:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-          "result_contains_marker": true,
-          "result_contains_preview": true
-        }
-      }
-    },
-    {
-      "id": "observation_tombstone_preserves_recent_result",
-      "kind": "observation_tombstone",
-      "level": "sdk",
-      "temperature": null,
-      "tombstone_observations": true,
-      "tombstone_threshold": 100,
-      "expected": {
-        "request_temperature": null,
-        "content": "synthesized",
-        "model_calls": 1,
-        "tombstone_marker": "retained in storage -> $SOURCE_DATA:heavy_query",
-        "recent_observation": "latest-result:"
-      }
-    },
-    {
       "id": "circuit_breaker_trips_after_repeated_tool_call",
       "kind": "circuit_breaker",
       "level": "sdk",
@@ -1083,24 +1479,94 @@
         "model_calls": 4,
         "tool_arguments": [
           "stuck_key",
+          "stuck_key",
           "stuck_key"
         ],
-        "circuit_breaker_marker": "[Circuit Breaker] Trip"
+        "circuit_breaker_marker": "This is the third identical call"
       }
     },
     {
       "id": "nano_preset_applies_rust_tombstone_defaults",
-      "kind": "nano_preset",
+      "kind": "basic",
       "level": "sdk",
+      "items": [
+        "D"
+      ],
       "temperature": null,
-      "preset": "nano",
-      "tombstone_threshold": 100,
+      "temporary_directory": true,
+      "description": "The nano preset is max_turns of at most 10 with compaction on (the removed tombstone and virtualise options no longer play a part): a model that calls a tool on every turn is stopped at the tenth model call with stop reason max_turns.",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "keep working",
+            "preset": "nano",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key"
+            }
+          },
+          "fields": [
+            "stop_reason"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_read_1",
+                      "type": "function",
+                      "function": {
+                        "name": "read_doc",
+                        "arguments": "{}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
       "expected": {
         "request_temperature": null,
-        "content": "synthesized",
-        "model_calls": 1,
-        "tombstone_marker": "retained in storage -> $SOURCE_DATA:heavy_query",
-        "recent_observation": "latest-result:"
+        "content": "ok",
+        "model_calls": 11,
+        "operation_sequence_results": {
+          "run": {
+            "stop_reason": "max_turns"
+          }
+        }
       }
     },
     {
@@ -3439,7 +3905,7 @@
             },
             "body": {
               "model": "gpt-4.1",
-              "stream": false,
+              "stream": true,
               "store": false
             }
           }
@@ -3469,9 +3935,9 @@
             },
             "body": {
               "model": "claude-3-5-sonnet",
-              "max_tokens": 4096,
-              "temperature": 0.7,
-              "stream": false
+              "max_tokens": 8192,
+              "temperature": null,
+              "stream": true
             }
           }
         ]
@@ -3531,12 +3997,9 @@
         "total_tokens": 5,
         "provider_request": [
           {
-            "path_suffix": "/v1/models/gemini-2.5-flash:generateContent?key=conformance-test-key",
+            "path_suffix": "/v1/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=conformance-test-key",
             "body": {
-              "generationConfig": {
-                "temperature": 0.7
-              },
-              "stream": false
+              "generationConfig": null
             }
           }
         ],
@@ -3575,7 +4038,7 @@
             },
             "body": {
               "model": "gpt-4.1",
-              "stream": false,
+              "stream": true,
               "store": false
             }
           },
@@ -3586,7 +4049,7 @@
             },
             "body": {
               "model": "gpt-4.1",
-              "stream": false,
+              "stream": true,
               "store": false
             }
           }
@@ -3624,9 +4087,9 @@
             },
             "body": {
               "model": "claude-3-5-sonnet",
-              "max_tokens": 4096,
-              "temperature": 0.7,
-              "stream": false
+              "max_tokens": 8192,
+              "temperature": null,
+              "stream": true
             }
           },
           {
@@ -3637,9 +4100,9 @@
             },
             "body": {
               "model": "claude-3-5-sonnet",
-              "max_tokens": 4096,
-              "temperature": 0.7,
-              "stream": false
+              "max_tokens": 8192,
+              "temperature": null,
+              "stream": true
             }
           }
         ]
@@ -3669,23 +4132,17 @@
         ],
         "provider_request": [
           {
-            "path_suffix": "/v1/models/gemini-2.5-flash:generateContent?key=conformance-test-key",
+            "path_suffix": "/v1/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=conformance-test-key",
             "headers": {},
             "body": {
-              "generationConfig": {
-                "temperature": 0.7
-              },
-              "stream": false
+              "generationConfig": null
             }
           },
           {
-            "path_suffix": "/v1/models/gemini-2.5-flash:generateContent?key=conformance-test-key",
+            "path_suffix": "/v1/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=conformance-test-key",
             "headers": {},
             "body": {
-              "generationConfig": {
-                "temperature": 0.7
-              },
-              "stream": false
+              "generationConfig": null
             }
           }
         ]
@@ -4476,22 +4933,505 @@
     },
     {
       "id": "context_window_tokens_triggers_compaction",
-      "kind": "context_compaction_window",
+      "kind": "basic",
       "level": "sdk",
+      "items": [
+        "A.8"
+      ],
       "temperature": null,
-      "context_compaction": false,
-      "context_window_tokens": 32,
-      "history_turns": 12,
+      "temporary_directory": true,
+      "description": "With context_window_tokens 16384 (the smallest window with a trigger), a request whose reported prompt tokens reach the trigger T = W - R - M makes the next request wait for a compaction: the model is asked for a summary of the older turns and the next request holds that summary and the task verbatim.",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "What is the current summary?",
+            "context_window_tokens": 16384,
+            "history": [
+              {
+                "role": "system",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "System instruction anchor"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Turn 1: Root objective"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 0 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 0"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 1 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 1"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 2 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 2"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 3 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 3"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 4 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 4"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 5 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 5"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 6 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 6"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 7 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 7"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 8 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 8"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 9 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 9"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 10 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 10"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 11 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 11"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 12 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 12"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 13 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 13"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 14 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 14"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 15 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 15"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 16 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 16"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 17 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 17"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 18 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 18"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Step 19 completed"
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Document snippet 19"
+                  }
+                ]
+              }
+            ],
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key"
+            }
+          },
+          "fields": [
+            "content"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_read_1",
+                      "type": "function",
+                      "function": {
+                        "name": "read_doc",
+                        "arguments": "{}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 12000,
+              "completion_tokens": 5
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "Task: root objective. Decisions: none. Next step: answer."
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "threshold check complete"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
       "expected": {
         "request_temperature": null,
-        "content": "threshold check complete",
-        "model_calls": 1,
-        "compaction_digest": "Dual-Horizon Context Compaction Digest",
-        "history_anchors": [
-          "System instruction anchor",
-          "Turn 1: Root objective",
+        "content": "ok",
+        "model_calls": 4,
+        "last_request_contains": [
+          "Task: root objective. Decisions: none. Next step: answer.",
           "What is the current summary?"
-        ]
+        ],
+        "last_request_lacks": [
+          "Step 0 completed"
+        ],
+        "operation_sequence_results": {
+          "run": {
+            "content": "threshold check complete"
+          }
+        }
       }
     },
     {
@@ -4743,7 +5683,7 @@
       "expected": {
         "model_calls": 1,
         "request_temperatures": [
-          0.0
+          null
         ],
         "request_models": [
           "claude-3-5-sonnet-conformance"
@@ -4762,7 +5702,7 @@
             "body": {
               "model": "claude-3-5-sonnet-conformance",
               "max_tokens": 1024,
-              "temperature": 0.0,
+              "temperature": null,
               "tools": [
                 {
                   "name": "submit_decisions",
@@ -4871,7 +5811,7 @@
       "expected": {
         "model_calls": 1,
         "request_temperatures": [
-          0.0
+          null
         ],
         "request_models": [
           "claude-3-5-sonnet-conformance"
@@ -4890,7 +5830,7 @@
             "body": {
               "model": "claude-3-5-sonnet-conformance",
               "max_tokens": 1024,
-              "temperature": 0.0,
+              "temperature": null,
               "tools": [
                 {
                   "name": "submit_decisions",
@@ -9653,9 +10593,12 @@
             "result_before_pull": "stream_not_finished"
           },
           "event_types": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ],
           "early_stop": {
@@ -13246,9 +14189,12 @@
             "sanitize"
           ],
           "event_types": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ]
         }
@@ -13265,9 +14211,12 @@
         "model_calls": 1,
         "agent_sse_results": {
           "frame_events": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ],
           "frames_well_formed": true,
@@ -13286,9 +14235,12 @@
         "model_calls": 1,
         "agent_sse_forms_results": {
           "frame_events": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ],
           "every_stream_form_has_an_sse_form": true,
@@ -13459,15 +14411,30 @@
           "model_saw": [
             {
               "role": "user",
-              "content": "earlier question"
+              "content": [
+                {
+                  "type": "text",
+                  "text": "earlier question"
+                }
+              ]
             },
             {
               "role": "assistant",
-              "content": "earlier answer"
+              "content": [
+                {
+                  "type": "text",
+                  "text": "earlier answer"
+                }
+              ]
             },
             {
               "role": "user",
-              "content": "and now?"
+              "content": [
+                {
+                  "type": "text",
+                  "text": "and now?"
+                }
+              ]
             }
           ]
         }
@@ -13497,15 +14464,21 @@
           ],
           "content": "done",
           "event_types": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ],
           "sse_event_types": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ],
           "sync_equals_async": true,
@@ -13570,15 +14543,21 @@
           ],
           "content": "done",
           "event_types": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ],
           "sse_event_types": [
+            "usage",
             "tool_start",
             "tool_end",
             "token",
+            "warning",
+            "usage",
             "done"
           ],
           "all_forms_equal": true
@@ -20178,6 +21157,7 @@
         "agent_stream_definition_results": {
           "event_types": [
             "token",
+            "usage",
             "done"
           ],
           "result_content": "ok",

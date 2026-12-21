@@ -1302,8 +1302,11 @@ impl CoreRunner {
                                 )));
                             }
                             structured_output_retries += 1;
-                            let schema_json = serde_json::to_string_pretty(schema)
-                                .unwrap_or_else(|_| schema.to_string());
+                            // Object keys are sorted so the repair prompt does not depend on the host's map order.
+                            let mut sorted_schema = schema.clone();
+                            ish_data_plane::canonical_json::sort_keys(&mut sorted_schema);
+                            let schema_json = serde_json::to_string_pretty(&sorted_schema)
+                                .unwrap_or_else(|_| sorted_schema.to_string());
                             history
                                 .push(crate::replies::assistant_message(&reasoning_parts, content));
                             history.push(ChatMessage::user(format!(

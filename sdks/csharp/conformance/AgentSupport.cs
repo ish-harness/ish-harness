@@ -321,7 +321,7 @@ internal static partial class Runner
         {
             if (Js.At(ctx, "input_payload") is JsonArray arr)
             {
-                arr.Add(Js.Obj(("role", "system"), ("content", "conformance-before-model")));
+                arr.Add(Js.Obj(("role", "system"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "conformance-before-model"))))));
             }
             return ctx;
         }
@@ -497,12 +497,6 @@ internal static partial class Runner
                     var q = Js.Str(Js.At(args, "query")) ?? "";
                     lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(q));
                     return "Not found";
-                }
-            case "large_output":
-                {
-                    var value = Js.Str(Js.At(args, "value")) ?? "";
-                    lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(value));
-                    return $"large-output:{new string('x', 128)}";
                 }
             case "zip_pairs" or "cartesian_pairs" or "invalid_pairs":
                 {
@@ -682,9 +676,6 @@ internal static partial class Runner
             "tool_errors",
             "max_depth",
             "pass_by_reference",
-            "auto_virtualize",
-            "virtualize_threshold",
-            "context_offload",
             "initial_source_data",
             "inherited_source_data",
             "max_total_tokens",
@@ -694,10 +685,6 @@ internal static partial class Runner
             "structured_output_schema",
             "structured_output_retries",
             "max_artifact_retries",
-            "context_compaction",
-            "compaction_turn_threshold",
-            "tombstone_observations",
-            "tombstone_threshold",
             "enable_circuit_breaker",
             "resolve_source_data_in_rust",
             "skip_rust_deref",
@@ -713,7 +700,7 @@ internal static partial class Runner
         })
         {
             // Rust's typed request omits these two members when they are false.
-            if (Js.At(testCase, key) is { } val && !(key is "context_compaction" or "skip_rust_deref" && val is JsonValue flag && flag.TryGetValue<bool>(out var on) && !on))
+            if (Js.At(testCase, key) is { } val && !(key is "skip_rust_deref" && val is JsonValue flag && flag.TryGetValue<bool>(out var on) && !on))
             {
                 req[key] = Js.Clone(val);
             }

@@ -1813,7 +1813,7 @@ fn on_lifecycle(state: &AgentCallbackState, req: &Value) -> Result<Value, Error>
     let mut ctx = req.get("context").cloned().unwrap_or(Value::Null);
     if state.kind == "model_lifecycle" && event == "before_model" {
         if let Some(arr) = ctx.get_mut("input_payload").and_then(Value::as_array_mut) {
-            arr.push(json!({"role": "system", "content": "conformance-before-model"}));
+            arr.push(json!({"role": "system", "content": [{"type": "text", "text": "conformance-before-model"}]}));
         }
         return Ok(ctx);
     }
@@ -1974,11 +1974,6 @@ fn tool_call(state: &AgentCallbackState, name: &str, args: &Value) -> Result<Str
             let q = args["query"].as_str().unwrap_or_default().to_string();
             state.tool_arguments.lock().push(Value::String(q));
             Ok("Not found".to_string())
-        }
-        "large_output" => {
-            let value = args["value"].as_str().unwrap_or_default().to_string();
-            state.tool_arguments.lock().push(Value::String(value));
-            Ok(format!("large-output:{}", "x".repeat(128)))
         }
         "zip_pairs" | "cartesian_pairs" | "invalid_pairs" => {
             let left = args["left"].as_str().unwrap_or_default();
@@ -2142,9 +2137,6 @@ fn copy_agent_fields(test_case: &Value, req: &mut Map<String, Value>) {
         "tool_errors",
         "max_depth",
         "pass_by_reference",
-        "auto_virtualize",
-        "virtualize_threshold",
-        "context_offload",
         "initial_source_data",
         "inherited_source_data",
         "max_total_tokens",
@@ -2154,10 +2146,6 @@ fn copy_agent_fields(test_case: &Value, req: &mut Map<String, Value>) {
         "structured_output_schema",
         "structured_output_retries",
         "max_artifact_retries",
-        "context_compaction",
-        "compaction_turn_threshold",
-        "tombstone_observations",
-        "tombstone_threshold",
         "enable_circuit_breaker",
         "resolve_source_data_in_rust",
         "skip_rust_deref",
@@ -2548,41 +2536,6 @@ fn run_case() -> Result<Value, InvokeError> {
         }));
     }
 
-    // Build history
-    let mut history: Option<Vec<Value>> = if matches!(
-        kind.as_str(),
-        "context_compaction" | "context_compaction_boundary" | "context_compaction_window"
-    ) {
-        let mut h = vec![
-            json!({"role": "system", "content": "System instruction anchor"}),
-            json!({"role": "user", "content": "Turn 1: Root objective"}),
-        ];
-        if matches!(
-            kind.as_str(),
-            "context_compaction" | "context_compaction_window"
-        ) {
-            let turns = test_case["history_turns"].as_u64().unwrap_or(0);
-            for idx in 0..turns {
-                h.push(json!({"role": "assistant", "content": format!("Step {idx} completed")}));
-                h.push(json!({"role": "tool", "name": "read_doc", "content": format!("Document snippet {idx}")}));
-            }
-            h.push(json!({"role": "user", "content": "Turn 22: What is the current summary?"}));
-        } else {
-            h.push(json!({"role": "assistant", "content": "Prior step"}));
-            h.push(json!({"role": "tool", "name": "read_doc", "content": "Prior observation"}));
-        }
-        Some(h)
-    } else {
-        None
-    };
-    if matches!(kind.as_str(), "observation_tombstone" | "nano_preset") {
-        history = Some(vec![
-            json!({"role": "tool", "name": "heavy_query", "content": format!("old-result:{}", "x".repeat(120))}),
-            json!({"role": "assistant", "content": "Next query"}),
-            json!({"role": "tool", "name": "heavy_query", "content": format!("latest-result:{}", "y".repeat(120))}),
-        ]);
-    }
-
     // Build model object
     let is_host_model = kind == "host_model_callback";
     let model_value = if is_host_model {
@@ -2941,13 +2894,6 @@ fn run_case() -> Result<Value, InvokeError> {
             )));
         }
         blob_table_handle = Some(h);
-    } else if kind == "auto_virtualize_large_tool_output" {
-        let h = invoke("data.blob.create", json!({}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        owned_handles.push(h.clone());
-        blob_table_handle = Some(h);
     }
 
     // Tools list
@@ -3013,16 +2959,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "name": "flaky_query",
             "description": "Look up a record.",
             "schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-        }));
-    }
-    if matches!(
-        kind.as_str(),
-        "auto_virtualize_large_tool_output" | "context_offload_tool_output"
-    ) {
-        configured_tools.push(json!({
-            "name": "large_output",
-            "description": "Return a long record body.",
-            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         }));
     }
     if matches!(
@@ -3320,9 +3256,6 @@ fn run_case() -> Result<Value, InvokeError> {
     );
     if !configured_tools.is_empty() {
         agent_req.insert("tools".to_string(), Value::Array(configured_tools));
-    }
-    if let Some(h) = &history {
-        agent_req.insert("history".to_string(), Value::Array(h.clone()));
     }
     if kind == "speculative_prefetch" {
         agent_req.insert(

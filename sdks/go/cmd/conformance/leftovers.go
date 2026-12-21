@@ -219,8 +219,8 @@ func agentSSE() any {
 func agentHistory() any {
 	s := a_newScript(nil, map[string]any{"content": "continued"})
 	envelope := s.run(map[string]any{"user_prompt": "and now?", "history": []any{
-		map[string]any{"role": "user", "content": "earlier question"},
-		map[string]any{"role": "assistant", "content": "earlier answer"}}})
+		map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "earlier question"}}},
+		map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": "earlier answer"}}}}})
 	seen := []any{}
 	for _, m := range asSlice(s.firstModelRequest()["messages"]) {
 		message := asMap(m)

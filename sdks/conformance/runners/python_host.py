@@ -30,6 +30,18 @@ _OPERATIONS: Operations | None = None
 _LOCK = threading.Lock()
 
 
+def text_parts(text: str) -> list:
+    """A message's content as the wire has it: a list of typed parts (a plain string is not accepted)."""
+    return [{"type": "text", "text": text}]
+
+
+def content_text(content: Any) -> str:
+    """The text of a message's content: its text parts joined (a part list is how every message carries content)."""
+    if isinstance(content, list):
+        return "".join(part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text")
+    return "" if content is None else str(content)
+
+
 def client() -> Operations:
     """The one operation layer of the runner (one typed method per operation, the request a JSON object)."""
     global _OPERATIONS

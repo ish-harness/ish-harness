@@ -777,8 +777,8 @@ def agent_history() -> dict:
     prompt."""
     script = _Script([{"content": "continued"}], None)
     envelope = _run(script, {"user_prompt": "and now?", "history": [
-        {"role": "user", "content": "earlier question"},
-        {"role": "assistant", "content": "earlier answer"}]})
+        {"role": "user", "content": host.text_parts("earlier question")},
+        {"role": "assistant", "content": host.text_parts("earlier answer")}]})
     first_request = script.model_requests[0] if script.model_requests else None
     messages = _get(first_request, "messages")
     seen = [{"role": _get(message, "role"), "content": _get(message, "content")}
@@ -1847,7 +1847,7 @@ def _simple_agent_run_options(test_case: dict) -> dict:
         make("second", []).run(prompt, **run_options, resume_checkpoint=True)
     except IshError as error:
         resumed_message = error.message
-    roles = [f"{message.get('role')}:{message.get('content')}" for message in seen[0] if message.get("role") != "system"]
+    roles = [f"{message.get('role')}:{host.content_text(message.get('content'))}" for message in seen[0] if message.get("role") != "system"]
     return {"content": first.content, "tool_calls": len(tool_calls), "tool_arguments": tool_calls, "provider_messages": roles,
             "trace_id": first.trace_id, "resume_without_checkpoint_rejected": "has no checkpoint to resume" in resumed_message}
 

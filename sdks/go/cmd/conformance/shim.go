@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -314,17 +315,20 @@ type wasiResult struct {
 	Stdout, Stderr  []byte
 }
 
-// decodeWasi decodes the base64 output fields Rust returns.
-func decodeWasi(r *types.SandboxWasmExecuteResponse) wasiResult {
-	if r == nil {
-		return wasiResult{}
+// wasiOfMap decodes the answer of sandbox.wasm.execute as the raw operation returns it (base64 output fields).
+func wasiOfMap(m map[string]any) wasiResult {
+	decode := func(key string) []byte {
+		text, _ := m[key].(string)
+		out, _ := base64.StdEncoding.DecodeString(text)
+		return out
 	}
-	out, errb := r.Stdout, r.Stderr
 	code := 0
-	if r.ExitCode != nil {
-		code = int(*r.ExitCode)
+	if value, ok := m["exit_code"].(float64); ok {
+		code = int(value)
 	}
-	return wasiResult{ExitCode: code, TimedOut: r.TimedOut, OutputTruncated: r.OutputTruncated, Stdout: out, Stderr: errb}
+	timedOut, _ := m["timed_out"].(bool)
+	truncated, _ := m["output_truncated"].(bool)
+	return wasiResult{ExitCode: code, TimedOut: timedOut, OutputTruncated: truncated, Stdout: decode("stdout"), Stderr: decode("stderr")}
 }
 
 // contextOf is the context.Context form of the cancellation a handler receives (the runner's own helpers take a context).

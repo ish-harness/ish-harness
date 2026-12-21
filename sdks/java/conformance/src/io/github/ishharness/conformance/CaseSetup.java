@@ -171,34 +171,6 @@ public final class CaseSetup {
     String kind = c.kind;
     String mockUrl = c.mockUrl;
 
-    // Build history
-    if (kind.equals("context_compaction") || kind.equals("context_compaction_boundary") || kind.equals("context_compaction_window")) {
-      List<JsonNode> h = new ArrayList<>();
-      h.add(obj("role", "system", "content", "System instruction anchor"));
-      h.add(obj("role", "user", "content", "Turn 1: Root objective"));
-      if (kind.equals("context_compaction") || kind.equals("context_compaction_window")) {
-        long turns = u64Or(idx(testCase, "history_turns"), 0);
-        for (long i = 0; i < turns; i++) {
-          h.add(obj("role", "assistant", "content", "Step " + i + " completed"));
-          h.add(obj("role", "tool", "name", "read_doc", "content", "Document snippet " + i));
-        }
-        h.add(obj("role", "user", "content", "Turn 22: What is the current summary?"));
-      } else {
-        h.add(obj("role", "assistant", "content", "Prior step"));
-        h.add(obj("role", "tool", "name", "read_doc", "content", "Prior observation"));
-      }
-      c.history = h;
-    } else {
-      c.history = null;
-    }
-    if (kind.equals("observation_tombstone") || kind.equals("nano_preset")) {
-      List<JsonNode> h = new ArrayList<>();
-      h.add(obj("role", "tool", "name", "heavy_query", "content", "old-result:" + "x".repeat(120)));
-      h.add(obj("role", "assistant", "content", "Next query"));
-      h.add(obj("role", "tool", "name", "heavy_query", "content", "latest-result:" + "y".repeat(120)));
-      c.history = h;
-    }
-
     // Build model object
     c.isHostModel = kind.equals("host_model_callback");
     JsonNode providers = testCase.get("providers");
@@ -417,10 +389,6 @@ public final class CaseSetup {
         throw new Host.InvokeError("blob table reference mismatch: " + reference);
       }
       c.blobTableHandle = h;
-    } else if (kind.equals("auto_virtualize_large_tool_output")) {
-      String h = handleOf(Host.invoke("data.blob.create", obj()));
-      c.ownedHandles.add(h);
-      c.blobTableHandle = h;
     }
 
     // Tools list
@@ -477,12 +445,6 @@ public final class CaseSetup {
           "name", "flaky_query",
           "description", "Look up a record.",
           "parameters", obj("type", "object", "properties", obj("query", obj("type", "string")), "required", arr("query"))));
-    }
-    if (kind.equals("auto_virtualize_large_tool_output") || kind.equals("context_offload_tool_output")) {
-      configuredTools.add(obj(
-          "name", "large_output",
-          "description", "Return a long record body.",
-          "parameters", obj("type", "object", "properties", obj("value", obj("type", "string")), "required", arr("value"))));
     }
     if (kind.equals("tool_array_strategies") || kind.equals("tool_array_zip_unequal") || kind.equals("tool_array_empty")) {
       String[] strategies = kind.equals("tool_array_strategies") ? new String[] {"zip", "cartesian_product"} : new String[] {"zip"};
@@ -671,9 +633,6 @@ public final class CaseSetup {
     agentReq.put("user_prompt", strOr(testCase.get("user_prompt"), "Return the expected response."));
     if (!configuredTools.isEmpty()) {
       agentReq.set("tools", arrOf(configuredTools));
-    }
-    if (c.history != null) {
-      agentReq.set("history", arrOf(c.history));
     }
     if (kind.equals("speculative_prefetch")) {
       agentReq.set("speculative_draft_model", obj(

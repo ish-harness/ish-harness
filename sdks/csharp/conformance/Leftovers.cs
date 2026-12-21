@@ -328,8 +328,8 @@ internal static class Leftovers
         var envelope = Run(
             script,
             Js.Obj(("user_prompt", "and now?"), ("history", Js.Arr(
-                Js.Obj(("role", "user"), ("content", "earlier question")),
-                Js.Obj(("role", "assistant"), ("content", "earlier answer"))))));
+                Js.Obj(("role", "user"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "earlier question"))))),
+                Js.Obj(("role", "assistant"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "earlier answer")))))))));
         JsonNode? firstRequest;
         lock (script.Gate) firstRequest = script.ModelRequests.Count > 0 ? Js.Clone(script.ModelRequests[0]) : null;
         var seen = new List<JsonNode?>();

@@ -26,7 +26,6 @@ public final class Ctx {
   public List<Probes.TempDirGuard> tempGuards = new ArrayList<>();
 
   // setup (CaseSetup.run)
-  public List<JsonNode> history;
   public boolean isHostModel;
   public JsonNode modelValue;
   public String sharedContextHandle;

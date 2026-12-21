@@ -349,7 +349,7 @@ func (s *agentCallbackState) onLifecycle(_ context.Context, req map[string]any) 
 	ctxMap := cloneMap(asMap(req["context"]))
 	if s.kind == "model_lifecycle" && event == "before_model" {
 		if arr, ok := ctxMap["input_payload"].([]any); ok {
-			arr = append(arr, map[string]any{"role": "system", "content": "conformance-before-model"})
+			arr = append(arr, map[string]any{"role": "system", "content": []any{map[string]any{"type": "text", "text": "conformance-before-model"}}})
 			ctxMap["input_payload"] = arr
 		}
 		return ctxMap, true, nil
@@ -453,12 +453,6 @@ func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map
 		s.toolArguments = append(s.toolArguments, q)
 		s.mu.Unlock()
 		return "Not found", nil
-	case "large_output":
-		val := asString(args["value"])
-		s.mu.Lock()
-		s.toolArguments = append(s.toolArguments, val)
-		s.mu.Unlock()
-		return "large-output:" + strings.Repeat("x", 128), nil
 	case "zip_pairs", "cartesian_pairs", "invalid_pairs":
 		left := asString(args["left"])
 		right := asString(args["right"])
@@ -625,9 +619,6 @@ var copyAgentFieldKeys = []string{
 	"tool_errors",
 	"max_depth",
 	"pass_by_reference",
-	"auto_virtualize",
-	"virtualize_threshold",
-	"context_offload",
 	"initial_source_data",
 	"inherited_source_data",
 	"max_total_tokens",
@@ -637,10 +628,6 @@ var copyAgentFieldKeys = []string{
 	"structured_output_schema",
 	"structured_output_retries",
 	"max_artifact_retries",
-	"context_compaction",
-	"compaction_turn_threshold",
-	"tombstone_observations",
-	"tombstone_threshold",
 	"enable_circuit_breaker",
 	"resolve_source_data_in_rust",
 	"skip_rust_deref",
@@ -1028,33 +1015,6 @@ func runCase() (_ map[string]any, closeErr error) {
 		}, nil
 	}
 
-	var history []any
-	switch kind {
-	case "context_compaction", "context_compaction_boundary", "context_compaction_window":
-		h := []any{
-			map[string]any{"role": "system", "content": "System instruction anchor"},
-			map[string]any{"role": "user", "content": "Turn 1: Root objective"},
-		}
-		if kind == "context_compaction" || kind == "context_compaction_window" {
-			turns, _ := asInt64(testCase["history_turns"])
-			for idx := int64(0); idx < turns; idx++ {
-				h = append(h, map[string]any{"role": "assistant", "content": fmt.Sprintf("Step %d completed", idx)})
-				h = append(h, map[string]any{"role": "tool", "name": "read_doc", "content": fmt.Sprintf("Document snippet %d", idx)})
-			}
-			h = append(h, map[string]any{"role": "user", "content": "Turn 22: What is the current summary?"})
-		} else {
-			h = append(h, map[string]any{"role": "assistant", "content": "Prior step"})
-			h = append(h, map[string]any{"role": "tool", "name": "read_doc", "content": "Prior observation"})
-		}
-		history = h
-	case "observation_tombstone", "nano_preset":
-		history = []any{
-			map[string]any{"role": "tool", "name": "heavy_query", "content": "old-result:" + strings.Repeat("x", 120)},
-			map[string]any{"role": "assistant", "content": "Next query"},
-			map[string]any{"role": "tool", "name": "heavy_query", "content": "latest-result:" + strings.Repeat("y", 120)},
-		}
-	}
-
 	isHostModel := kind == "host_model_callback"
 	var modelValue any
 	if isHostModel {
@@ -1323,13 +1283,6 @@ func runCase() (_ map[string]any, closeErr error) {
 		if ref != asString(testCase["blob_reference"]) {
 			return nil, fmt.Errorf("blob table reference mismatch: %s", ref)
 		}
-	} else if kind == "auto_virtualize_large_tool_output" {
-		res, err := invoke(client, "data.blob.create", map[string]any{})
-		if err != nil {
-			return nil, err
-		}
-		blobTableHandle = asString(res["handle"])
-		ownedHandles = append(ownedHandles, blobTableHandle)
 	}
 
 	type rawToolSpec struct {
@@ -1415,16 +1368,6 @@ func runCase() (_ map[string]any, closeErr error) {
 				isHost: true,
 			},
 		)
-	}
-	if kind == "auto_virtualize_large_tool_output" || kind == "context_offload_tool_output" {
-		configuredSpecs = append(configuredSpecs, rawToolSpec{
-			def: map[string]any{
-				"name":        "large_output",
-				"description": "Return a long record body.",
-				"schema":      map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}, "required": []string{"value"}},
-			},
-			isHost: true,
-		})
 	}
 	if kind == "tool_array_strategies" || kind == "tool_array_zip_unequal" || kind == "tool_array_empty" {
 		strategies := []string{"zip"}
@@ -1754,9 +1697,6 @@ func runCase() (_ map[string]any, closeErr error) {
 	}
 	if systemPrompt != nil {
 		agentReq["instructions"] = *systemPrompt
-	}
-	if history != nil {
-		agentReq["history"] = history
 	}
 	if kind == "speculative_prefetch" {
 		agentReq["speculative_draft_model"] = map[string]any{

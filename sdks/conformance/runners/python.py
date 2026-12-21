@@ -165,31 +165,6 @@ def run_case():
             "abi": abi,
         }
 
-    # Build history
-    if kind in ("context_compaction", "context_compaction_boundary", "context_compaction_window"):
-        h = [
-            {"role": "system", "content": "System instruction anchor"},
-            {"role": "user", "content": "Turn 1: Root objective"},
-        ]
-        if kind in ("context_compaction", "context_compaction_window"):
-            turns = _u64(test_case.get("history_turns")) or 0
-            for idx in range(turns):
-                h.append({"role": "assistant", "content": f"Step {idx} completed"})
-                h.append({"role": "tool", "name": "read_doc", "content": f"Document snippet {idx}"})
-            h.append({"role": "user", "content": "Turn 22: What is the current summary?"})
-        else:
-            h.append({"role": "assistant", "content": "Prior step"})
-            h.append({"role": "tool", "name": "read_doc", "content": "Prior observation"})
-        history = h
-    else:
-        history = None
-    if kind in ("observation_tombstone", "nano_preset"):
-        history = [
-            {"role": "tool", "name": "heavy_query", "content": "old-result:" + "x" * 120},
-            {"role": "assistant", "content": "Next query"},
-            {"role": "tool", "name": "heavy_query", "content": "latest-result:" + "y" * 120},
-        ]
-
     # Build model object
     is_host_model = kind == "host_model_callback"
     if is_host_model:
@@ -370,10 +345,6 @@ def run_case():
         if reference != test_case.get("blob_reference") or not isinstance(test_case.get("blob_reference"), str):
             raise InvokeError(f"blob table reference mismatch: {reference}")
         blob_table_handle = h
-    elif kind == "auto_virtualize_large_tool_output":
-        h = _handle_of(invoke("data.blob.create", {}))
-        owned_handles.append(h)
-        blob_table_handle = h
 
     # Tools list
     configured_tools = []
@@ -427,12 +398,6 @@ def run_case():
             "name": "flaky_query",
             "description": "Look up a record.",
             "schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-        })
-    if kind in ("auto_virtualize_large_tool_output", "context_offload_tool_output"):
-        configured_tools.append({
-            "name": "large_output",
-            "description": "Return a long record body.",
-            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         })
     if kind in ("tool_array_strategies", "tool_array_zip_unequal", "tool_array_empty"):
         strategies = ["zip", "cartesian_product"] if kind == "tool_array_strategies" else ["zip"]
@@ -608,8 +573,6 @@ def run_case():
     agent_req["user_prompt"] = _str(test_case.get("user_prompt"), "Return the expected response.")
     if configured_tools:
         agent_req["tools"] = configured_tools
-    if history is not None:
-        agent_req["history"] = list(history)
     if kind == "speculative_prefetch":
         agent_req["speculative_draft_model"] = {
             "provider": "openai_chat",

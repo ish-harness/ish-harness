@@ -51,6 +51,8 @@ function at(value, ...path) {
 }
 /** `as_str().unwrap_or_default()` */
 const str = (value) => (typeof value === "string" ? value : "");
+/** The text of a message's content: its text parts joined (a part list is how every message carries content). */
+const content_text = (content) => (Array.isArray(content) ? content.filter((part) => part && part.type === "text").map((part) => part.text ?? "").join("") : content == null ? "" : String(content));
 /** `as_str()` (null when not a string) */
 const as_str = (value) => (typeof value === "string" ? value : null);
 /** `as_bool()` (null when not a bool) */
@@ -304,8 +306,7 @@ function graph_of(spec, table, fallback) {
 
 /** The `Workflow` of a store handle and a workflow id; it never releases the store (the runner holds the handle). */
 function workflow_of(store, request) {
-  const workflow = new ish.Workflow(typeof at(request, "workflow_id") === "string" ? request.workflow_id : "");
-  return over_handle(workflow, store);
+  return over_handle(ish.Workflow, store, { workflow_id: typeof at(request, "workflow_id") === "string" ? request.workflow_id : "" });
 }
 
 /** A store handle that runs workflow graphs and host steps, through the `Workflow` and `Graph` classes (rust/src/wf.rs). */
@@ -355,30 +356,31 @@ function side_effect_over(handle) {
       if (typeof request.idempotency_key === "string") options.idempotency_key = request.idempotency_key;
       if (request.arguments !== undefined) options.arguments = request.arguments;
       if (status_lookup !== undefined) options.status_lookup = function_of(status_lookup, "__ish_status_lookup");
-      const effect = new ish.SideEffect(over_handle(new ish.Persistence(), handle));
+      const effect = new ish.SideEffect(over_handle(ish.Persistence, handle));
       return effect.execute(text("intent_id"), text("step_id"), text("tool_name"), request.capability_tier, function_of(tool, text("tool_name")), options);
     },
   };
 }
 
 /** A public-API object over a handle that already exists (the runner holds the handle: the object never releases it). */
-function over_handle(object, handle) {
-  // The constructor made a handle of its own (handles are created eagerly): release it, then stand over the runner's handle.
-  object[CELL].close();
+function over_handle(Class, handle, members = {}) {
+  // The constructor would make a handle of its own (handles are created eagerly): stand over the runner's handle without constructing.
+  const object = Object.create(Class.prototype);
+  object.m = members;
   object[CELL] = { id: () => handle, idAsync: async () => handle, close() {}, closeAsync: async () => {} };
   return object;
 }
 
 /** A data policy handle that runs the engine operations with the host engine, through the `DataPolicy` class (rust/src/main.rs invoke_with_engine). */
 function policy_over(handle) {
-  const policy = over_handle(new ish.DataPolicy(), handle);
+  const policy = over_handle(ish.DataPolicy, handle);
   const engine_of = (engine) => (engine ? function_of(engine, "engine") : undefined);
   const members = (payload, names) => Object.fromEntries(names.filter((name) => payload[name] !== undefined && payload[name] !== null).map((name) => [name, payload[name]]));
   const text = (value) => (typeof value === "string" ? value : "");
   return {
     checkWithEngine: (payload, engine, cancellation) => wire(policy.check(text(payload.source_tool), text(payload.target_tool), { ...members(payload, ["agent_name", "payload"]), engine: engine_of(engine), cancellation })),
     sanitizeWithEngine: (payload, engine, cancellation) => ({ sanitized: policy.sanitize(text(payload.payload), { ...members(payload, ["agent_name", "source_tool", "target_tool"]), engine: engine_of(engine), cancellation }) }),
-    unmaskWithEngine: (payload, engine, cancellation) => ({ value: policy.unmask(over_handle(new ish.SecretMasker(), text(payload.masker_handle)), { ...members(payload, ["value", "principal", "target_tool", "argument_path", "fail_closed"]), engine: engine_of(engine), cancellation }) }),
+    unmaskWithEngine: (payload, engine, cancellation) => ({ value: policy.unmask(over_handle(ish.SecretMasker, text(payload.masker_handle)), { ...members(payload, ["value", "principal", "target_tool", "argument_path", "fail_closed"]), engine: engine_of(engine), cancellation }) }),
     close: () => { operations.handleClose({ handle }); },
   };
 }
@@ -1148,7 +1150,7 @@ function on_lifecycle(state, req) {
   state.events.push(event);
   const ctx = clone(at(req, "context"));
   if (state.kind === "model_lifecycle" && event === "before_model") {
-    if (Array.isArray(at(ctx, "input_payload"))) ctx.input_payload.push({ role: "system", content: "conformance-before-model" });
+    if (Array.isArray(at(ctx, "input_payload"))) ctx.input_payload.push({ role: "system", content: [{ type: "text", text: "conformance-before-model" }] });
     return ctx;
   }
   if (state.kind === "model_lifecycle" && event === "after_model") {
@@ -1260,9 +1262,6 @@ function tool_call(state, name, args) {
     case "flaky_query":
       state.tool_arguments.push(str(at(args, "query")));
       return "Not found";
-    case "large_output":
-      state.tool_arguments.push(str(at(args, "value")));
-      return `large-output:${"x".repeat(128)}`;
     case "zip_pairs":
     case "cartesian_pairs":
     case "invalid_pairs": {
@@ -1355,10 +1354,10 @@ function assemble_agent_prompt(base_instructions, subagents, context_block) {
 }
 
 const COPIED_AGENT_FIELDS = ["max_turns", "timeout", "context_window_tokens", "max_unfolded_calls", "tool_errors", "max_depth",
-  "pass_by_reference", "auto_virtualize", "virtualize_threshold", "context_offload", "initial_source_data",
+  "pass_by_reference", "initial_source_data",
   "inherited_source_data", "max_total_tokens", "max_cost_usd", "guardrails", "on_budget_exceeded",
-  "structured_output_schema", "structured_output_retries", "max_artifact_retries", "context_compaction",
-  "compaction_turn_threshold", "tombstone_observations", "tombstone_threshold", "enable_circuit_breaker",
+  "structured_output_schema", "structured_output_retries", "max_artifact_retries",
+  "enable_circuit_breaker",
   "resolve_source_data_in_rust", "skip_rust_deref", "preset", "prompt_cost_per_million_tokens",
   "completion_cost_per_million_tokens", "cost_rate_provenance", "cached_prompt_cost_per_million_tokens",
   "cache_write_cost_per_million_tokens", "sanitize_literal_arguments", "known_secrets", "sovereign"];
@@ -1367,7 +1366,7 @@ const COPIED_AGENT_FIELDS = ["max_turns", "timeout", "context_window_tokens", "m
 function copy_agent_fields(test_case, req) {
   for (const key of COPIED_AGENT_FIELDS) {
     const val = at(test_case, key);
-    if (val === false && (key === "skip_rust_deref" || key === "context_compaction")) continue;
+    if (val === false && key === "skip_rust_deref") continue;
     if (val !== null) req[key] = clone(val);
   }
   const opts = as_object(at(test_case, "agent_options"));
@@ -3088,8 +3087,8 @@ async function leftovers_agent_history() {
   const script = leftovers_Script_new([{ content: "continued" }], null);
   const env = await leftovers_run(script, {
     user_prompt: "and now?", history: [
-      { role: "user", content: "earlier question" },
-      { role: "assistant", content: "earlier answer" }],
+      { role: "user", content: [{ type: "text", text: "earlier question" }] },
+      { role: "assistant", content: [{ type: "text", text: "earlier answer" }] }],
   });
   const first_request = script.model_requests[0] ?? null;
   const seen = arr(at(first_request, "messages"))
@@ -3915,7 +3914,7 @@ async function simple_api_results(kind, test_case) {
       const first = make("first", seen, tool_calls).run(prompt, { ...run_options, resume_checkpoint: undefined });
       const resumed = caught(() => make("second", [], []).run(prompt, { ...run_options, resume_checkpoint: true }));
       for (const store of stores) store.close();
-      const roles = arr(at(seen[0], "messages")).filter((message) => at(message, "role") !== "system").map((message) => `${at(message, "role")}:${at(message, "content")}`);
+      const roles = arr(at(seen[0], "messages")).filter((message) => at(message, "role") !== "system").map((message) => `${at(message, "role")}:${content_text(at(message, "content"))}`);
       return {
         content: at(first, "content"),
         tool_calls: tool_calls.length,
@@ -4346,34 +4345,6 @@ async function run_case() {
     };
   }
 
-  // Build history
-  var history = null;
-  if (["context_compaction", "context_compaction_boundary", "context_compaction_window"].includes(kind)) {
-    const h = [
-      { role: "system", content: "System instruction anchor" },
-      { role: "user", content: "Turn 1: Root objective" },
-    ];
-    if (kind === "context_compaction" || kind === "context_compaction_window") {
-      const turns = num(at(test_case, "history_turns"));
-      for (let idx = 0; idx < turns; idx++) {
-        h.push({ role: "assistant", content: `Step ${idx} completed` });
-        h.push({ role: "tool", name: "read_doc", content: `Document snippet ${idx}` });
-      }
-      h.push({ role: "user", content: "Turn 22: What is the current summary?" });
-    } else {
-      h.push({ role: "assistant", content: "Prior step" });
-      h.push({ role: "tool", name: "read_doc", content: "Prior observation" });
-    }
-    history = h;
-  }
-  if (kind === "observation_tombstone" || kind === "nano_preset") {
-    history = [
-      { role: "tool", name: "heavy_query", content: `old-result:${"x".repeat(120)}` },
-      { role: "assistant", content: "Next query" },
-      { role: "tool", name: "heavy_query", content: `latest-result:${"y".repeat(120)}` },
-    ];
-  }
-
   // Build model object
   var is_host_model = kind === "host_model_callback";
   var model_value;
@@ -4567,10 +4538,6 @@ async function run_case() {
       throw new InvokeError(`blob table reference mismatch: ${reference}`);
     }
     blob_table_handle = h;
-  } else if (kind === "auto_virtualize_large_tool_output") {
-    const h = str(at(invoke("data.blob.create", {}), "handle"));
-    owned_handles.push(h);
-    blob_table_handle = h;
   }
 
   // Tools list
@@ -4629,13 +4596,6 @@ async function run_case() {
       name: "flaky_query",
       description: "Look up a record.",
       parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
-    });
-  }
-  if (kind === "auto_virtualize_large_tool_output" || kind === "context_offload_tool_output") {
-    configured_tools.push({
-      name: "large_output",
-      description: "Return a long record body.",
-      parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
     });
   }
   if (["tool_array_strategies", "tool_array_zip_unequal", "tool_array_empty"].includes(kind)) {
@@ -4802,7 +4762,6 @@ async function run_case() {
   if (system_prompt !== null) agent_req.system_prompt = system_prompt;
   agent_req.user_prompt = as_str(at(test_case, "user_prompt")) ?? "Return the expected response.";
   if (configured_tools.length > 0) agent_req.tools = configured_tools;
-  if (history !== null) agent_req.history = clone(history);
   if (kind === "speculative_prefetch") {
     agent_req.speculative_draft_model = {
       provider: "openai_chat",
