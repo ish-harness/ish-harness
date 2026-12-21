@@ -1118,7 +1118,11 @@ def run_rust_tests(sdk, case):
         if suite.get("features"):
             command += ["--features", ",".join(suite["features"])]
         command += ["--", "--exact", "--test-threads", str(suite.get("threads", 4)), *suite["tests"]]
-        completed = _tool_run(command, cwd=ROOT, text=True, capture_output=True, timeout=suite.get("timeout_seconds", 1800))
+        # The tests build without the CI compiler wrapper: a build script that probes the compiler with a source piped on stdin
+        # (io-extras, under cap-std) reads the wrapper's answer for the probe, takes an unstable feature as available and the
+        # crate then fails to compile on stable; the compiler run directly answers the probe correctly.
+        env = {**os.environ, "RUSTC_WRAPPER": ""}
+        completed = _tool_run(command, cwd=ROOT, text=True, capture_output=True, env=env, timeout=suite.get("timeout_seconds", 1800))
         results = {}
         for line in completed.stdout.splitlines():
             found = re.match(r"^test (\S+) \.\.\. (ok|FAILED|ignored)", line)
