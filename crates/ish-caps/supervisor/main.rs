@@ -1156,8 +1156,10 @@ mod unix {
                 // The same process (same start time) may have been reparented since the scan, when its parent
                 // exited: that is not a different process, and skipping it would leave its children attributed
                 // to nobody. The job attribution below uses the parent seen by the scan.
+                // Without a subreaper (macOS) a reparented process is only still the call's when it remains in
+                // the call's session: one that has left it (setsid) is untracked, as documented.
                 match stat_of(p.pid) {
-                    Some(q) if q.start == p.start => {}
+                    Some(q) if q.start == p.start && (cfg!(target_os = "linux") || q.ppid == p.ppid || q.sid == self.bash) => {}
                     _ => {
                         if pidfd >= 0 {
                             unsafe { close(pidfd) };
