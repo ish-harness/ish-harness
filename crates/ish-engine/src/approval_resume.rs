@@ -774,7 +774,11 @@ fn build_approval_snapshot(
     let base_dir = std::env::current_dir()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| ".".into());
-    let file_hashes = ish_context::capture_environment_fingerprint(&base_dir, 100);
+    // Members in key order: a `HashMap` serializes in a different order on every run, and the fingerprint is part of the snapshot a host reads back.
+    let file_hashes: std::collections::BTreeMap<_, _> =
+        ish_context::capture_environment_fingerprint(&base_dir, 100)
+            .into_iter()
+            .collect();
     let snapshot = json!({
         "snapshot_id": snapshot_id,
         "trace_id": trace_id,

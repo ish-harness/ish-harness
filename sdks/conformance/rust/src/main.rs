@@ -6589,7 +6589,7 @@ fn run_case() -> Result<Value, InvokeError> {
                         "payload":{
                             "snapshot_id":snapshot_id,"status":"pending_approval","trace_id":"tr_conformance",
                             "step_index":0,"history_json":"[]",
-                            "pending_actions_json":json!([{"id":action_id,"name":"write","arguments":{}}]).to_string()
+                            "pending_actions_json":json!([{"arguments":{},"id":action_id,"name":"write"}]).to_string()
                         }
                     }),
                 )?;

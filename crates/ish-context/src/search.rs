@@ -420,7 +420,10 @@ fn walk_fingerprint(
         return;
     }
     let Ok(rd) = fs::read_dir(curr) else { return };
-    for entry in rd.flatten() {
+    // Directory order is the file system's: sort so the files kept under `max_files` are the same on every run and host.
+    let mut entries: Vec<_> = rd.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
         if hashes.len() >= max_files {
             break;
         }
