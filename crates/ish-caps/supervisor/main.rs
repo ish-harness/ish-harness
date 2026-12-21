@@ -1649,6 +1649,8 @@ mod win {
     use std::sync::{Arc, Mutex};
 
     type Handle = *mut c_void;
+    /// What an ended job reports as its signal, as on Unix: ish ended it by force.
+    const SIGKILL: i32 = 9;
     const INVALID: Handle = -1isize as Handle;
 
     #[repr(C)]
@@ -1931,13 +1933,14 @@ mod win {
             }
             let _ = writeln!(
                 t,
-                "JOB id={} pid={} pgid={} start={} state={} code={} signal=- unattributed=0 members=1 procs={}@{} cmd={}",
+                "JOB id={} pid={} pgid={} start={} state={} code={} signal={} unattributed=0 members=1 procs={}@{} cmd={}",
                 j.id,
                 j.pid,
                 j.pid,
                 j.started_ms,
                 if j.exited { "exited" } else { "running" },
                 opt(j.code),
+                opt(j.signal),
                 j.pid,
                 j.start,
                 hex(&j.cmd)
@@ -1999,9 +2002,10 @@ mod win {
         if let Some(rec) = s.jobs.iter_mut().find(|j| j.id == id) {
             rec.exited = true;
             rec.code = Some(1);
+            rec.signal = Some(SIGKILL);
             rec.dirty = true;
         }
-        "OK signal=-\nEND\n".into()
+        "OK signal=9\nEND\n".into()
     }
 
     fn handle_request(st: &Arc<Mutex<State>>, line: &str) -> Option<String> {
@@ -2051,9 +2055,10 @@ mod win {
                 for j in s.jobs.iter_mut() {
                     j.exited = true;
                     j.code = Some(1);
+                    j.signal = Some(SIGKILL);
                     j.dirty = true;
                 }
-                Some("OK signal=-\nEND\n".into())
+                Some("OK signal=9\nEND\n".into())
             }
             "PING" => Some("OK\nEND\n".into()),
             _ => Some("ERR unknown request\nEND\n".into()),

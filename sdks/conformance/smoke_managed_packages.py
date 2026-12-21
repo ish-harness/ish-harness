@@ -7,10 +7,13 @@ import os
 import pathlib
 import subprocess
 import tempfile
+import tomllib
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 NATIVE_LIBRARY = os.environ.get("ISH_NATIVE_LIBRARY")
+# The single version source: [workspace.package] in the root Cargo.toml.
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
 
 
 def run(command: list[str], *, cwd: pathlib.Path, env: dict[str, str] | None = None) -> None:
@@ -26,7 +29,7 @@ def main() -> None:
         os.environ.get("ISH_NUGET_PACKAGE_DIR", str(ROOT / "dist" / "nuget"))
     ).resolve()
     required_nugets = {
-        "Ish.Harness.0.2.0.nupkg",
+        f"Ish.Harness.{VERSION}.nupkg",
     }
     available_nugets = {package.name for package in nuget_source.glob("*.nupkg")}
     missing_nugets = required_nugets - available_nugets
@@ -52,7 +55,7 @@ def main() -> None:
                 "package",
                 "Ish.Harness",
                 "--version",
-                "0.2.0",
+                VERSION,
                 "--source",
                 str(nuget_source),
             ],
@@ -93,10 +96,10 @@ def main() -> None:
   <modelVersion>4.0.0</modelVersion>
   <groupId>smoke</groupId><artifactId>ish-java-package-smoke</artifactId><version>1</version>
   <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
-  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>0.2.0</version></dependency></dependencies>
+  <dependencies><dependency><groupId>io.github.ish-harness</groupId><artifactId>ish-harness</artifactId><version>@VERSION@</version></dependency></dependencies>
   <build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version></plugin></plugins></build>
 </project>
-""",
+""".replace("@VERSION@", VERSION),
             encoding="utf-8",
         )
         (source / "PackageSmoke.java").write_text(
@@ -143,8 +146,8 @@ public final class PackageSmoke {
         maven_package_dir = os.environ.get("ISH_MAVEN_PACKAGE_DIR")
         if maven_package_dir:
             package_dir = pathlib.Path(maven_package_dir)
-            package_jar = package_dir / "ish-harness-0.2.0.jar"
-            package_pom = package_dir / "ish-harness-0.2.0.pom"
+            package_jar = package_dir / f"ish-harness-{VERSION}.jar"
+            package_pom = package_dir / f"ish-harness-{VERSION}.pom"
             if not package_jar.is_file() or not package_pom.is_file():
                 raise SystemExit(
                     "The Java package smoke requires both the published JAR and POM "

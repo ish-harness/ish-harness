@@ -61,6 +61,7 @@ jobs:
       - run: npm ci
         working-directory: sdks/typescript
       - run: npm test
+        timeout-minutes: 20
         working-directory: sdks/typescript
         env:
           ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/${{ matrix.platform }}/${{ matrix.library }}
@@ -146,6 +147,7 @@ jobs:
       - run: npm ci
         working-directory: sdks/typescript
       - run: npm test
+        timeout-minutes: 20
         working-directory: sdks/typescript
         env:
           ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/linux-x86_64/libish_core.so
