@@ -385,9 +385,19 @@ async fn http_stub() -> (
     (url, calls, task)
 }
 
+#[cfg(unix)]
 fn process_alive(pid: i32) -> bool {
     // SAFETY: signal 0 only checks that the process exists.
     unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[cfg(windows)]
+fn process_alive(pid: i32) -> bool {
+    std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()))
+        .unwrap_or(false)
 }
 
 #[tokio::test]
@@ -535,7 +545,7 @@ async fn prompt_streams_updates_then_the_stop_reason() {
     let id = s.client.new_session(json!([])).await;
     let reply = s.client.prompt(&id, "read it").await.unwrap();
     assert_eq!(reply["stopReason"], "end_turn");
-    assert_eq!(reply["_meta"]["ish"]["stop_reason"], "finished");
+    assert_eq!(reply["_meta"]["ish"]["stop_reason"], "end_turn");
     assert_eq!(reply["_meta"]["ish"]["event"]["kind"], "turn_end");
 
     // every update of the turn arrived before the response
@@ -907,7 +917,7 @@ async fn an_unknown_permission_option_is_logged_and_the_request_stays_pending() 
         Ok(json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}})),
     );
     let end = turn.finish().await.unwrap();
-    assert_eq!(end.payload["stop_reason"], "finished");
+    assert_eq!(end.payload["stop_reason"], "end_turn");
     assert_eq!(bash_calls(&bash), 1);
 }
 
@@ -1247,7 +1257,7 @@ async fn session_load_of_a_session_stored_mid_turn_shows_it_interrupted() {
 fn every_core_stop_reason_maps_to_an_acp_stop_reason_or_an_error_with_a_code() {
     type Expected = Result<&'static str, (&'static str, i64)>;
     let table: [(StopReason, Expected); 8] = [
-        (StopReason::Finished, Ok("end_turn")),
+        (StopReason::EndTurn, Ok("end_turn")),
         (StopReason::EmptyFinal, Ok("end_turn")),
         (StopReason::LengthError, Ok("max_tokens")),
         (StopReason::MaxTurns, Ok("max_turn_requests")),
@@ -1346,7 +1356,7 @@ async fn prompt_ended_with(reason: &str) -> Result<Value, Value> {
 #[tokio::test]
 async fn stop_reasons_over_the_wire_follow_the_mapping_table() {
     for (reason, stop) in [
-        ("finished", "end_turn"),
+        ("end_turn", "end_turn"),
         ("empty_final", "end_turn"),
         ("length_error", "max_tokens"),
         ("max_turns", "max_turn_requests"),
@@ -1912,7 +1922,7 @@ async fn end_to_end_new_prompt_with_tool_permission_cancel_and_load() {
         .filter(|p| p["event"]["kind"] == "turn_end")
         .map(|p| p["event"]["payload"]["stop_reason"].as_str().unwrap())
         .collect();
-    assert_eq!(ends, ["finished", "cancelled"]);
+    assert_eq!(ends, ["end_turn", "cancelled"]);
     assert!(second_client
         .params_of("session/request_permission")
         .is_empty());

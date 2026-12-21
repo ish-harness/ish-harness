@@ -429,9 +429,7 @@ impl Session {
                     .get("stop_reason")
                     .and_then(Value::as_str)
                     .and_then(StopReason::parse)
-                    .unwrap_or(StopReason::Finished);
-                // the loop names a normal finish `end_turn`; the core names it `finished`
-                json["stop_reason"] = json!(reason.as_str());
+                    .unwrap_or(StopReason::EndTurn);
                 self.state.lock().history = history;
                 self.save_state();
                 if reason == StopReason::Cancelled {

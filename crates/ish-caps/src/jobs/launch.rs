@@ -212,18 +212,39 @@ pub(super) fn start(
             ptrs.push(0);
             (cs, ptrs)
         };
+        // The supervisor's environment is exactly the request's plus the test hooks, passed to
+        // `fexecve` explicitly, never the caller's process environment.
+        #[cfg(target_os = "linux")]
+        let (envp_c, envp_ptrs) = {
+            use std::os::unix::ffi::OsStrExt;
+            let mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)> =
+                req.env.iter().map(|(k, v)| (k.into(), v.into())).collect();
+            for (k, v) in &cfg.test_hooks.supervisor_env {
+                vars.retain(|(name, _)| name != std::ffi::OsStr::new(k));
+                vars.push((k.into(), v.into()));
+            }
+            let cs: Vec<std::ffi::CString> = vars
+                .iter()
+                .filter_map(|(k, v)| {
+                    let mut b = k.as_bytes().to_vec();
+                    b.push(b'=');
+                    b.extend_from_slice(v.as_bytes());
+                    std::ffi::CString::new(b).ok()
+                })
+                .collect();
+            let mut ptrs: Vec<usize> = cs.iter().map(|c| c.as_ptr() as usize).collect();
+            ptrs.push(0);
+            (cs, ptrs)
+        };
         unsafe {
             cmd.pre_exec(move || {
                 libc::fcntl(wfd, libc::F_SETFD, 0);
                 #[cfg(target_os = "linux")]
                 if let Some(fd) = memfd_raw {
-                    extern "C" {
-                        static environ: *const *const libc::c_char;
-                    }
                     libc::fexecve(
                         fd,
                         argv_ptrs.as_ptr() as *const *const libc::c_char,
-                        environ,
+                        envp_ptrs.as_ptr() as *const *const libc::c_char,
                     );
                     return Err(std::io::Error::last_os_error());
                 }
@@ -233,7 +254,10 @@ pub(super) fn start(
         let spawned = cmd.spawn();
         drop(cmd);
         #[cfg(target_os = "linux")]
-        drop(argv_c);
+        {
+            drop(argv_c);
+            drop(envp_c);
+        }
         drop(wr);
         let mut child = match spawned {
             Ok(c) => c,

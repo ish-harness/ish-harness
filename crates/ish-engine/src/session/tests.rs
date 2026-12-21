@@ -273,7 +273,7 @@ async fn a_turn_streams_core_events_and_sequence_continues_across_turns() {
     assert_eq!(first[0].kind, "turn_start");
     assert!(kinds(&first).contains(&"tool_start") && kinds(&first).contains(&"tool_end"));
     assert_eq!(first.last().unwrap().kind, "turn_end");
-    assert_eq!(first.last().unwrap().payload["stop_reason"], "finished");
+    assert_eq!(first.last().unwrap().payload["stop_reason"], "end_turn");
     assert_gapless(&first, 1);
     let start = first.iter().find(|e| e.kind == "tool_start").unwrap();
     assert_eq!(start.payload["kind"], "read");
@@ -387,7 +387,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
         .find(|e| e.kind == "permission_resolved")
         .unwrap();
     assert_eq!(resolved.payload["outcome"], "allow_once");
-    assert_eq!(events.last().unwrap().payload["stop_reason"], "finished");
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
     assert_gapless(&events, 1);
 }
 
@@ -526,7 +526,7 @@ async fn cancel_ends_the_turn_cancelled_and_the_session_stays_usable() {
     assert_eq!(tool_end.payload["status"], "cancelled");
     // the next prompt runs normally
     let next = collect(session.prompt(text("again")).await.unwrap()).await;
-    assert_eq!(next.last().unwrap().payload["stop_reason"], "finished");
+    assert_eq!(next.last().unwrap().payload["stop_reason"], "end_turn");
     assert_eq!(StopReason::Cancelled.as_str(), "cancelled");
 }
 
@@ -647,7 +647,7 @@ async fn mode_switch_to_readonly_mid_turn_lets_the_call_in_flight_finish_and_hid
     assert!(!events
         .iter()
         .any(|e| e.payload["id"] == "c2" && e.kind.starts_with("tool_")));
-    assert_eq!(events.last().unwrap().payload["stop_reason"], "finished");
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
 }
 
 #[tokio::test]

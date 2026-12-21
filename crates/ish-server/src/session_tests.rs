@@ -303,7 +303,7 @@ async fn the_event_fixture_through_the_sse_endpoint_matches_the_engine_sequence(
     );
     assert_eq!(
         events.last().unwrap().data["payload"]["stop_reason"],
-        "finished"
+        "end_turn"
     );
     for ev in &events {
         assert_eq!(ev.data["session_id"], id.as_str());
@@ -344,7 +344,7 @@ async fn cancel_ends_the_turn_cancelled_and_the_next_prompt_runs() {
     let again = next.drain().await;
     assert_eq!(
         again.last().unwrap().data["payload"]["stop_reason"],
-        "finished"
+        "end_turn"
     );
     assert_gapless(&again, events.len() as u64 + 1);
     env.stop();
@@ -387,7 +387,7 @@ async fn ask_mode_permission_answers_allow_once_and_reject_once() {
         );
         assert_eq!(
             events.last().unwrap().data["payload"]["stop_reason"],
-            "finished"
+            "end_turn"
         );
     }
     env.stop();
@@ -854,7 +854,7 @@ async fn a_provider_turn_uses_the_server_key_and_the_model_option_and_sends_no_t
     let events = env.prompt(&id, "hi").await.drain().await;
     assert_eq!(
         events.last().unwrap().data["payload"]["stop_reason"],
-        "finished",
+        "end_turn",
         "{:?}",
         kinds(&events)
     );

@@ -264,7 +264,7 @@ async fn a_prompt_streams_the_turn_as_sse_and_the_stream_ends_after_turn_end() {
     }
     assert_eq!(
         data(frames.last().unwrap())["payload"]["stop_reason"],
-        "finished"
+        "end_turn"
     );
     // wire form
     let wire = frames[0].to_wire();
@@ -507,7 +507,7 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
     let frames = prompt_frames(&api, &id, "still fine").await;
     assert_eq!(
         data(frames.last().unwrap())["payload"]["stop_reason"],
-        "finished"
+        "end_turn"
     );
 
     // wrong method on a known path: 405
@@ -869,7 +869,7 @@ async fn cancel_through_the_route_ends_the_turn_cancelled_and_the_next_prompt_ru
     let next = prompt_frames(&api, &id, "again").await;
     assert_eq!(
         data(next.last().unwrap())["payload"]["stop_reason"],
-        "finished"
+        "end_turn"
     );
 }
 
@@ -1203,9 +1203,15 @@ fn kill_stub(pid_file: &std::path::Path) {
         .ok()
         .and_then(|t| t.trim().parse::<i32>().ok())
     {
+        #[cfg(unix)]
+        // SAFETY: a plain signal to a stub process this test started.
         unsafe {
             libc::kill(pid, libc::SIGKILL);
         }
+        #[cfg(windows)]
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/PID", &pid.to_string()])
+            .output();
     }
 }
 

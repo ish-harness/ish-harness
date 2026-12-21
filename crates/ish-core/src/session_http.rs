@@ -1040,7 +1040,7 @@ mod tests {
         }
         assert_eq!(
             events.last().unwrap().data["payload"]["stop_reason"],
-            "finished"
+            "end_turn"
         );
         // the same connection answers the next request (keep-alive after the stream)
         let config = client

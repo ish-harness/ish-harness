@@ -99,7 +99,7 @@ impl CoreEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopReason {
-    Finished,
+    EndTurn,
     LengthError,
     MaxTurns,
     Cancelled,
@@ -113,7 +113,7 @@ pub enum StopReason {
 impl StopReason {
     pub fn as_str(self) -> &'static str {
         match self {
-            StopReason::Finished => "finished",
+            StopReason::EndTurn => "end_turn",
             StopReason::LengthError => "length_error",
             StopReason::MaxTurns => "max_turns",
             StopReason::Cancelled => "cancelled",
@@ -127,7 +127,7 @@ impl StopReason {
 
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
-            "finished" => StopReason::Finished,
+            "end_turn" => StopReason::EndTurn,
             "length_error" => StopReason::LengthError,
             "max_turns" => StopReason::MaxTurns,
             "cancelled" => StopReason::Cancelled,
@@ -143,7 +143,7 @@ impl StopReason {
     /// ACP `stopReason` for this reason, or the error code a `session/prompt` fails with.
     pub fn acp(self) -> Result<&'static str, UiErrorCode> {
         match self {
-            StopReason::Finished | StopReason::EmptyFinal => Ok("end_turn"),
+            StopReason::EndTurn | StopReason::EmptyFinal => Ok("end_turn"),
             StopReason::LengthError => Ok("max_tokens"),
             StopReason::MaxTurns => Ok("max_turn_requests"),
             StopReason::Cancelled => Ok("cancelled"),
@@ -662,7 +662,7 @@ mod tests {
 
     #[test]
     fn stop_reasons_map_to_acp() {
-        assert_eq!(StopReason::Finished.acp(), Ok("end_turn"));
+        assert_eq!(StopReason::EndTurn.acp(), Ok("end_turn"));
         assert_eq!(StopReason::EmptyFinal.acp(), Ok("end_turn"));
         assert_eq!(StopReason::LengthError.acp(), Ok("max_tokens"));
         assert_eq!(StopReason::MaxTurns.acp(), Ok("max_turn_requests"));

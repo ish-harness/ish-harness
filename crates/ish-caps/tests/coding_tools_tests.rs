@@ -772,12 +772,15 @@ mod shell {
         .await
         .unwrap();
         assert!(started.elapsed() < Duration::from_secs(10));
-        let jobs = controller.jobs().await;
-        assert!(
-            jobs.iter()
-                .any(|j| j.state == ish_caps::jobs::JobState::Running),
-            "{jobs:?}"
-        );
+        if cfg!(target_os = "linux") {
+            // Linux: the subreaper adopts the server, so it is listed from the start.
+            let jobs = controller.jobs().await;
+            assert!(
+                jobs.iter()
+                    .any(|j| j.state == ish_caps::jobs::JobState::Running),
+                "{jobs:?}"
+            );
+        }
         // The helper execs into `sleep` a moment after the call returns.
         for _ in 0..30 {
             if alive("777") {
@@ -786,6 +789,16 @@ mod shell {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert!(alive("777"));
+        if !cfg!(target_os = "linux") {
+            // macOS: once the server has left the call's session nothing tracks it (documented);
+            // before that the helper still sits in the call's group, so the check waits for it.
+            let jobs = controller.jobs().await;
+            assert!(
+                jobs.iter()
+                    .all(|j| j.state != ish_caps::jobs::JobState::Running),
+                "{jobs:?}"
+            );
+        }
         // A later call's timeout stops its own sleep and leaves the server (tracked on Linux).
         let out = bash(&tools, json!({"command": "sleep 778", "timeout": 1}))
             .await

@@ -589,8 +589,9 @@ fn turn_outcome(payload: &Value) -> Result<Value, String> {
         .unwrap_or("error");
     let message = payload.get("message").and_then(Value::as_str);
     let stop = match reason {
-        "finished" => "end_turn",
-        "length_error" | "max_turns" | "cancelled" | "refusal" | "empty_final" => reason,
+        "end_turn" | "length_error" | "max_turns" | "cancelled" | "refusal" | "empty_final" => {
+            reason
+        }
         "context_overflow" => {
             return Err(ui_error(UiError::new(
                 UiErrorCode::ContextOverflow,

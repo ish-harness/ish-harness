@@ -338,8 +338,8 @@ fn permission_params(event: &CoreEvent) -> Value {
 /// The `session/prompt` response for a turn that ended with `turn_end` (`None` when the stop
 /// reason maps to a JSON-RPC error: see [`StopReason::acp`]).
 pub fn prompt_response(turn_end: &CoreEvent, ext: Vec<Value>) -> Result<Value, UiError> {
-    let reason_text = turn_end.payload_str("stop_reason").unwrap_or("finished");
-    let reason = StopReason::parse(reason_text).unwrap_or(StopReason::Finished);
+    let reason_text = turn_end.payload_str("stop_reason").unwrap_or("end_turn");
+    let reason = StopReason::parse(reason_text).unwrap_or(StopReason::EndTurn);
     let stop = reason.acp().map_err(|code| {
         let message = turn_end
             .payload
@@ -976,7 +976,7 @@ mod tests {
             ),
             (
                 kind::TURN_END,
-                json!({"stop_reason": "finished", "result": {}}),
+                json!({"stop_reason": "end_turn", "result": {}}),
             ),
             (kind::SESSION_CLOSED, json!({"reason": "closed"})),
         ];
@@ -1017,7 +1017,7 @@ mod tests {
         }
         // the queued extension events ride on the prompt response
         let response = prompt_response(
-            &event(kind::TURN_END, 99, json!({"stop_reason": "finished"})),
+            &event(kind::TURN_END, 99, json!({"stop_reason": "end_turn"})),
             live.take_pending(),
         )
         .unwrap();
