@@ -106,13 +106,15 @@ def main() -> None:
             """package smoke;
 
 import io.github.ishharness.CycleDetector;
+import io.github.ishharness.CycleDetectorOptions;
 import io.github.ishharness.HttpServer;
+import io.github.ishharness.HttpServerOptionsInit;
 import io.github.ishharness.Tool;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
     {
-      var detector = new CycleDetector().withMaxRepeatedCalls(2L);
+      var detector = new CycleDetector(new CycleDetectorOptions().withMaxRepeatedCalls(2L));
       var first = detector.record("lookup");
       var second = detector.record("lookup");
       if (first.getCycle() || !second.getCycle() || second.getRepeatedCalls() != 2L) {
@@ -120,7 +122,7 @@ public final class PackageSmoke {
       }
       detector.close();
       var tool = new Tool("run", "Returns a smoke response.", "", (arguments, cancellation) -> "ok");
-      var address = new HttpServer(java.util.List.of(tool)).start();
+      var address = new HttpServer(java.util.List.of(tool), new HttpServerOptionsInit()).start();
       try {
         var connection = (java.net.HttpURLConnection) new java.net.URL(address.getUrl() + "/health").openConnection();
         try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(connection.getInputStream()))) {
