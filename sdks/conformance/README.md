@@ -60,7 +60,7 @@ The Rust workspace's exported declarations are inventoried separately from the
 five language binding surfaces. First generate rustdoc JSON, then extract its declarations:
 
 ```bash
-RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' cargo doc --workspace --no-deps
+CARGO_TARGET_DIR=target/rustdoc-json RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' cargo doc --workspace --no-deps
 python3 sdks/conformance/rust_public_api_inventory.py
 ```
 

@@ -38,6 +38,7 @@ SDK_LIB = next((path for path in LIBRARY_CANDIDATES if path is not None and path
 RESULTS = HERE / "last-results.json"
 # The conformance runner workspace builds into its own target directory so it can never clobber the shared target's libish_core.
 RUST_RUNNER_TARGET_DIR = HERE / "rust" / "target"
+RUSTDOC_TARGET_DIR = ROOT / "target" / "rustdoc-json"
 PREBUILT_COMMANDS = {}
 
 
@@ -1118,11 +1119,7 @@ def run_rust_tests(sdk, case):
         if suite.get("features"):
             command += ["--features", ",".join(suite["features"])]
         command += ["--", "--exact", "--test-threads", str(suite.get("threads", 4)), *suite["tests"]]
-        # The tests build without the CI compiler wrapper: a build script that probes the compiler with a source piped on stdin
-        # (io-extras, under cap-std) reads the wrapper's answer for the probe, takes an unstable feature as available and the
-        # crate then fails to compile on stable; the compiler run directly answers the probe correctly.
-        env = {**os.environ, "RUSTC_WRAPPER": ""}
-        completed = _tool_run(command, cwd=ROOT, text=True, capture_output=True, env=env, timeout=suite.get("timeout_seconds", 1800))
+        completed = _tool_run(command, cwd=ROOT, text=True, capture_output=True, timeout=suite.get("timeout_seconds", 1800))
         results = {}
         for line in completed.stdout.splitlines():
             found = re.match(r"^test (\S+) \.\.\. (ok|FAILED|ignored)", line)
@@ -2083,7 +2080,10 @@ def main():
                                    cwd=ROOT, text=True, capture_output=True)  # the six API locks, recorded with their hashes
         if completed.returncode:
             raise SystemExit(f"public API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
+        # The JSON rustdoc needs unstable options; it builds in its own target directory, because a build script that runs under
+        # RUSTC_BOOTSTRAP records nightly-only features as available and a later stable build sharing the directory reuses that.
         rustdoc_env = os.environ.copy()
+        rustdoc_env["CARGO_TARGET_DIR"] = str(RUSTDOC_TARGET_DIR)
         rustdoc_env["RUSTC_BOOTSTRAP"] = "1"
         rustdoc_env["RUSTDOCFLAGS"] = "-Z unstable-options --output-format json"
         completed = _tool_run(["cargo", "doc", "--workspace", "--no-deps"], cwd=ROOT,

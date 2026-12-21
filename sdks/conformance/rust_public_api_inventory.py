@@ -2,8 +2,10 @@
 """Extract the public Rust workspace API from rustdoc's machine-readable output.
 
 Generate the rustdoc JSON first with:
-RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' \
+CARGO_TARGET_DIR=target/rustdoc-json RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' \
   cargo doc --workspace --no-deps
+(its own target directory: build scripts run under RUSTC_BOOTSTRAP record nightly-only features, and a stable build
+sharing the directory would reuse that record and fail)
 
 Every public declaration is classified in rust-public-api-map.json by rust_api_links.py: portable (linked to the
 described API entry it implements, which conformance must exercise) or rust-specific (an approved reason tied to crates,
@@ -31,7 +33,7 @@ import os
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
-DOCS = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "doc"
+DOCS = ROOT / "target" / "rustdoc-json" / "doc"
 OUTPUT = Path(__file__).resolve().parent / "rust-public-api-surface.json"
 MAPPING = Path(__file__).resolve().parent / "rust-public-api-map.json"
 CAPABILITIES = Path(__file__).resolve().parent / "capabilities.json"
