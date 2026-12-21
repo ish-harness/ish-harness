@@ -259,7 +259,10 @@ import (
 )
 
 func main() {
-	server := &ish.ControlPlaneServer{Port: 0}
+	server, err := ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 0})
+	if err != nil {
+		panic(err)
+	}
 	defer server.Close()
 	status, err := server.Status()
 	if err != nil {
@@ -274,7 +277,7 @@ func main() {
 ```csharp
 using Ish.Harness;
 
-using var server = new ControlPlaneServer { Port = 0 };
+using var server = new ControlPlaneServer(port: 0);
 Console.WriteLine(server.Status().Running);
 ```
 
@@ -283,7 +286,7 @@ Console.WriteLine(server.Status().Running);
 ```java
 import io.github.ishharness.*;
 
-try (var server = new ControlPlaneServer().withPort(0)) {
+try (var server = new ControlPlaneServer(new ControlPlaneServerOptions().withPort(0))) {
     System.out.println(server.status().getRunning());
 }
 ```
@@ -292,10 +295,10 @@ try (var server = new ControlPlaneServer().withPort(0)) {
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::ControlPlaneServer;
+use ish_harness::{ControlPlaneServer, ControlPlaneServerOptions};
 
 fn main() -> Result<(), Error> {
-    let server = ControlPlaneServer::new().port(0);
+    let server = ControlPlaneServer::new(ControlPlaneServerOptions::new().port(0))?;
     println!("{:?}", server.status()?);
     Ok(())
 }

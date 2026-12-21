@@ -46,7 +46,7 @@ using Ish.Harness;
 static Task<object> LookupPrice(JsonObject args, Cancellation c) => Task.FromResult<object>(new { item = (string?)args["item"], price = 240.0 });
 
 var price = new AsyncTool("lookup_price", "Look up an item's list price.", "item: string", LookupPrice, readOnly: true);
-var agent = new Agent { Model = "openai:gpt-4o", Tools = [price] };
+var agent = new Agent(model: "openai:gpt-4o", tools: [price]);
 
 Console.WriteLine((await agent.RunAsync("What is 15% off the lamp?")).Content);
 ```
@@ -55,7 +55,7 @@ Console.WriteLine((await agent.RunAsync("What is 15% off the lamp?")).Content);
 
 Rust decides everything. The SDK is generated from one language-neutral description of the Rust core (`sdks/generator/describe/api.json`); no line of it is hand-written, including the native-library loader and the raw binding.
 
-- Every class is a value built from its members, with object initializers (`new Sandbox { RootDir = "./work" }`) or generated optional named parameters. Required members are positional (`new Tool(name, description, parameters, function)`). Stateless classes are called statically (`Security.Sanitize`, `CodeEvaluator.Eval`, `Evaluation.EvaluateCase`, `Decisions.Decide`, `Web.FetchPage`, `Trace.Parse`).
+- Every class is a value built from its members, built by its constructor with named parameters (`new Sandbox(rootDir: "./work")`); construction is eager, so an invalid configuration fails there. Required members are positional (`new Tool(name, description, parameters, function)`). Stateless classes are called statically (`Security.Sanitize`, `CodeEvaluator.Eval`, `Evaluation.EvaluateCase`, `Decisions.Decide`, `Web.FetchPage`, `Trace.Parse`).
 - Every method has a blocking form and an `Async` twin. Optional members of a call are named arguments (`agent.Run("And tomorrow?", history: result.History)`), and cancellation is one of them (`cancellation: cancellation`).
 - Request and response types live in `Ish.Harness.Types` and errors in `Ish.Harness.Errors`. Enums are open string-backed value types.
 - An object owns its handle: `Dispose()` / `Close()` is idempotent, and using a closed object fails with Rust's catalogue error.
@@ -73,7 +73,7 @@ using Ish.Harness.Errors;
 using Ish.Harness.Types;
 
 var cancellation = new Cancellation();
-var agent = new Agent { Model = "openai:gpt-4o" };
+var agent = new Agent(model: "openai:gpt-4o");
 AgentStream stream = agent.Stream("Plan a trip to Oslo.", cancellation: cancellation);
 foreach (StreamEvent e in stream) Console.WriteLine(e.EventType);
 Console.WriteLine(stream.Result().Content);
@@ -81,7 +81,7 @@ Console.WriteLine(stream.Result().Content);
 var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) => "deleted", requiresApproval: true);
 try
 {
-    new Agent { Model = "openai:gpt-4o", Tools = [deleteFiles] }.Run("Delete the files in /tmp/demo.");
+    new Agent(model: "openai:gpt-4o", tools: [deleteFiles]).Run("Delete the files in /tmp/demo.");
 }
 catch (ApprovalRequiredError error)
 {
@@ -100,9 +100,9 @@ using System.Text.Json.Nodes;
 using Ish.Harness;
 
 var (context, memory) = (new Context(), new Memory());
-var sandbox = new Sandbox { RootDir = "./work" };
-var persistence = new Persistence { Path = "ish.db" };
-var agent = new Agent { Model = "openai:gpt-4o", Context = context, Memory = memory, Sandbox = sandbox, Persistence = persistence };
+var sandbox = new Sandbox(rootDir: "./work");
+var persistence = new Persistence(path: "ish.db");
+var agent = new Agent(model: "openai:gpt-4o", context: context, memory: memory, sandbox: sandbox, persistence: persistence);
 
 context.Set("plan", new { steps = 3 });
 Console.WriteLine(context.Get("plan"));
@@ -113,7 +113,7 @@ Console.WriteLine(Security.Sanitize("mail me at a@b.c", maskPii: true));
 
 var weather = new Tool("get_weather", "Current weather for a city.", "city: string", (args, c) => "Sunny");
 Console.WriteLine(new HttpServer([weather]).Start());
-Console.WriteLine(new ControlPlaneServer { Port = 8787 }.Status());
+Console.WriteLine(new ControlPlaneServer(port: 8787).Status());
 ```
 
 ## Native library and ABI
