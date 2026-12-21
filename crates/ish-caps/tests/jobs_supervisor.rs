@@ -155,10 +155,7 @@ async fn the_shell_sees_the_callers_descriptor_limit() {
     let mine = String::from_utf8_lossy(&mine.stdout).trim().to_string();
     let e = env(false);
     let c = JobController::new(e.cfg.clone());
-    let out = c
-        .run_call(req(&e, "c1", "ulimit -n", 20.0))
-        .await
-        .unwrap();
+    let out = c.run_call(req(&e, "c1", "ulimit -n", 20.0)).await.unwrap();
     let text = std::fs::read_to_string(&out.output_path).unwrap();
     assert_eq!(text.trim(), mine);
 }

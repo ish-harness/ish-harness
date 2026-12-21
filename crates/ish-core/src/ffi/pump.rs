@@ -454,7 +454,10 @@ mod tests {
             DELIVERED.store(0, Ordering::SeqCst);
             let user = 1_000 + round;
             let pump = ish_ffi_pump_create();
-            assert_eq!(ish_ffi_pump_route(pump, Some(count), user as *mut c_void), 0);
+            assert_eq!(
+                ish_ffi_pump_route(pump, Some(count), user as *mut c_void),
+                0
+            );
             let senders: Vec<_> = (0..4)
                 .map(|_| {
                     std::thread::spawn(move || {
