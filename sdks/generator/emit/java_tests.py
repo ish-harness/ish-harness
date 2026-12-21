@@ -275,7 +275,8 @@ def eager_handles(description: dict) -> str:
             continue
         positional = [m for m in c["members"] if m.get("positional")]
         if positional:
-            if all(m["type"]["k"] == "string" and not m.get("host") and not m.get("handle") for m in positional) and c["creator"]["kind"] == "operation":
+            # A member the creator never receives (carried only, like a workflow id) cannot make Rust refuse the construction.
+            if not any(m.get("carried_only") for m in positional) and all(m["type"]["k"] == "string" and not m.get("host") and not m.get("handle") for m in positional) and c["creator"]["kind"] == "operation":
                 args = ", ".join(["null"] * len(positional) + ([f"new {options_name(description, c)}()"] if options_name(description, c) else []))
                 refused.append((name, args))
             continue
