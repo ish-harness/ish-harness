@@ -264,9 +264,14 @@ def eager_handles(description: dict) -> str:
     """The handles a caller constructs make their Rust handle in the constructor: the creator operation runs there and not at the first call (read from the
     core's ABI trace, in a child JVM because the library reads `ISH_ABI_TRACE_FILE` once), `close` is idempotent, a call on a closed handle fails with
     `handle_closed`, and without a native library the construction itself fails (`library_not_found`). Handles with required members are built by the conformance suite."""
-    cases, refused = [], []
+    cases, refused, needing = [], [], []
     for name, c in description["classes"].items():
-        if c["internal"] or not eager(c) or not c.get("close") or (c.get("creator") or {}).get("needs_input"):
+        if c["internal"] or not eager(c) or not c.get("close"):
+            continue
+        if (c.get("creator") or {}).get("needs_input"):
+            if not any(m.get("positional") for m in c["members"]):
+                opts = options_name(description, c)
+                needing.append((name, c["creator"]["op"], f"new {name}({f'new {opts}()' if opts else ''})"))
             continue
         positional = [m for m in c["members"] if m.get("positional")]
         if positional:
@@ -279,7 +284,11 @@ def eager_handles(description: dict) -> str:
     arms = "".join(f"      case {json.dumps(n)} -> {{\n        {n} object = {expr};\n        yield after(trace, creator, object::handleId, object::close);\n      }}\n" for n, _, expr in cases)
     rows = "".join(f"      new String[] {{{json.dumps(n)}, {json.dumps(op)}}},\n" for n, op, _ in cases)
     refusals = "".join(f"  @Test\n  void {n[:1].lower() + n[1:]}RefusesAMissingRequiredMemberAtConstruction() {{\n    live();\n    assertThrows(IshError.class, () -> new {n}({a}));\n  }}\n\n" for n, a in refused)
-    return (HEAD + asserts("assertEquals", "assertThrows") + "import static org.junit.jupiter.api.Assumptions.assumeTrue;\n\n"
+    refusals += "".join(f"  @Test\n  void {n[:1].lower() + n[1:]}RefusesConstructionWithoutArguments() {{\n    live();\n"
+                        f"    IshError refused = assertThrows(IshError.class, () -> {expr});\n"
+                        f'    assertEquals("invalid_argument", refused.getCode());\n'
+                        f"    assertTrue(refused.getMessage().contains({json.dumps(op + ' requires')}), refused.getMessage());\n  }}\n\n" for n, op, expr in needing)
+    return (HEAD + asserts("assertEquals", "assertThrows", "assertTrue") + "import static org.junit.jupiter.api.Assumptions.assumeTrue;\n\n"
             "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.types.*;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.List;\n"
             "import java.util.function.Supplier;\nimport org.junit.jupiter.api.Test;\n\n"
             "/** A handle class is made in its constructor: Rust runs the creator operation there and not at the first call, construction throws Rust's error, `close` is idempotent and a call on a closed handle fails with handle_closed. */\n"

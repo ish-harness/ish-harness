@@ -61,11 +61,14 @@ def construct(d: dict, c: dict, depth: int = 0) -> str:
 def facades_test(d: dict) -> str:
     """The class surface: every public class is exported; a value class constructs without Rust; a handle a caller constructs runs its creator in the
     constructor (seen through the operation trace of the kernel), runs no creator at its first call, closes twice and then fails with `handle_closed`."""
-    values, handles = [], []
+    values, handles, refusing = [], [], []
     for c in d["classes"].values():
         if c.get("internal") or not c.get("top_level", True):
             continue
         creator = c.get("creator") or {}
+        if c["kind"] == "handle" and c.get("constructible", True) and creator.get("kind") == "operation" and creator.get("needs_input"):
+            refusing.append(f"    {c['name']!r}: ({creator['op']!r}, lambda: {construct(d, c)}),\n")
+            continue
         if c["kind"] == "stream" or c["kind"] == "static" or not c.get("constructible", True):
             values.append(f"    {c['name']!r}: None,\n")
         elif c["kind"] == "handle" and creator.get("kind") in ("operation", "entry"):
@@ -75,8 +78,9 @@ def facades_test(d: dict) -> str:
             values.append(f"    {c['name']!r}: lambda: {construct(d, c)},\n")
     return (HASH_BANNER + '"""Every public class of the SDK description is exported; a value class constructs without Rust and a handle runs its creator in its constructor."""\n\n'
             "import inspect\n\nimport pytest\n\nimport ish\nfrom ish import _kernel\nfrom ish.errors import HandleClosedError, IshError\n\n"
-            "VALUES = {\n" + "".join(values) + "}\n\nHANDLES = {\n" + "".join(handles) + "}\n\n\n"
-            "@pytest.mark.parametrize(\"name\", [*VALUES, *HANDLES])\n"
+            "VALUES = {\n" + "".join(values) + "}\n\nHANDLES = {\n" + "".join(handles) + "}\n\n"
+            "NEEDS_INPUT = {\n" + "".join(refusing) + "}\n\n\n"
+            "@pytest.mark.parametrize(\"name\", [*VALUES, *HANDLES, *NEEDS_INPUT])\n"
             "def test_a_class_is_exported(name):\n"
             "    assert inspect.isclass(getattr(ish, name))\n\n\n"
             "@pytest.mark.parametrize(\"name\", [name for name, build in VALUES.items() if build is not None])\n"
@@ -113,7 +117,14 @@ def facades_test(d: dict) -> str:
             "    value.close()\n"
             "    for _ in range(2):\n"
             "        with pytest.raises(HandleClosedError):\n"
-            "            value._handle()\n")
+            "            value._handle()\n\n\n"
+            "@pytest.mark.parametrize(\"name\", list(NEEDS_INPUT))\n"
+            "def test_a_handle_that_needs_input_refuses_construction_without_arguments(name):\n"
+            "    creator, build = NEEDS_INPUT[name]\n"
+            "    with pytest.raises(IshError) as refused:\n"
+            "        build()\n"
+            "    assert refused.value.code == \"invalid_argument\"\n"
+            "    assert f\"{creator} requires\" in str(refused.value)\n")
 
 
 def unions_test(d: dict) -> str:

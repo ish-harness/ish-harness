@@ -80,12 +80,17 @@ def typescript(description: dict) -> str:
              if c["constructible"] and not c["internal"] and c["top_level"] and c["kind"] == "handle" and c.get("close")
              and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
              and not (c.get("creator") or {}).get("needs_input")}
+    needing = sorted((n, c["creator"]["op"]) for n, c in description["classes"].items()
+                     if c["constructible"] and not c["internal"] and c["top_level"] and c["kind"] == "handle" and c.get("close")
+                     and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+                     and (c.get("creator") or {}).get("needs_input"))
     return (f"// {BANNER}\n"
             "// A handle class is created in its constructor: the creator operation runs there and not at the first call, construction throws Rust's error,\n"
             "// close is idempotent and a call on a closed handle fails with handle_closed.\n"
             'import assert from "node:assert/strict";\nimport { spawnSync } from "node:child_process";\nimport { existsSync, mkdtempSync } from "node:fs";\n'
             'import { tmpdir } from "node:os";\nimport { join } from "node:path";\nimport { test } from "node:test";\n\n'
             f"const classes = {json.dumps(dict(sorted(cases.items())))};\n"
+            f"const needsInput = {json.dumps(dict(needing))};\n"
             "const library = process.env.ISH_NATIVE_LIBRARY;\nconst live = library !== undefined && existsSync(library);\n"
             'const index = new URL("../dist/index.js", import.meta.url).href;\nconst runtime = new URL("../dist/runtime.js", import.meta.url).href;\n\n'
             "function run(program, env) {\n"
@@ -112,7 +117,15 @@ def typescript(description: dict) -> str:
             "      object.close(); object.close();\n"
             "      let code = null; try { object[HANDLE](); } catch (error) { code = error.code; }\n"
             "      console.log(JSON.stringify({ afterConstruction, afterFirstUse, afterClose: created(), code }));`, { ISH_ABI_TRACE_FILE: trace });\n"
-            "    assert.deepEqual(answer, { afterConstruction: 1, afterFirstUse: 1, afterClose: 1, code: \"handle_closed\" });\n  });\n}\n")
+            "    assert.deepEqual(answer, { afterConstruction: 1, afterFirstUse: 1, afterClose: 1, code: \"handle_closed\" });\n  });\n}\n\n"
+            "// A class whose creator needs input (an any-of group of the request) refuses construction from nothing with Rust's invalid_argument.\n"
+            "for (const [name, creator] of Object.entries(needsInput)) {\n"
+            "  test(`${name} refuses construction without arguments with invalid_argument`, { skip: !live }, () => {\n"
+            "    const answer = run(`import * as ish from ${JSON.stringify(index)};\n"
+            "      let code = null, message = null; try { new ish[${JSON.stringify(name)}](); } catch (error) { code = error.code; message = error.message; }\n"
+            "      console.log(JSON.stringify({ code, message }));`, {});\n"
+            '    assert.equal(answer.code, "invalid_argument");\n'
+            "    assert.ok(answer.message.includes(`${creator} requires`), answer.message);\n  });\n}\n")
 
 
 def go(description: dict) -> str:
@@ -120,7 +133,7 @@ def go(description: dict) -> str:
     operation runs in the constructor and not at the first call (checked through the core's ABI trace, in a child process because the trace file is read
     once), construction fails with Rust's error, close is idempotent and a call on a closed handle fails with `handle_closed`. Handles that take
     required members are built by the conformance suite; the cases here are the ones a constructor builds from nothing."""
-    values, eager = [], []
+    values, eager, refusing = [], [], []
     for c in description["classes"].values():
         n = c["name"]
         if c.get("internal") or n in ("AsyncTool", "AsyncSubagent", "AgentStream"):
@@ -129,6 +142,13 @@ def go(description: dict) -> str:
             values.append(f'\t\t{{"{n}", func() any {{ return ish.{n} }}}},\n')
         elif c["kind"] == "value" and (c.get("creator") or {}).get("kind") != "borrowed":
             values.append(f'\t\t{{"{n}", func() any {{ return ish.{n}{{}} }}}},\n')
+        elif (c["kind"] == "handle" and c.get("constructible") and c.get("close") and c.get("handle_kind")
+              and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+              and (c.get("creator") or {}).get("needs_input")):
+            has_options = any(not m.get("positional") for m in c.get("members", []))
+            options = ("ish." + n + ("OptionsInit" if n + "Options" in description["types"] else "Options") + "{}") if has_options else ""
+            refusing.append(f'\t\t"{n}": {{"{c["creator"]["op"]}", func() error {{\n\t\t\tobject, err := ish.New{n}({options})\n'
+                            f"\t\t\tif err == nil {{\n\t\t\t\t_ = object.Close()\n\t\t\t}}\n\t\t\treturn err\n\t\t}}}},\n")
         elif (c["kind"] == "handle" and c.get("constructible") and c.get("close") and c.get("handle_kind")
               and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
               and not (c.get("creator") or {}).get("needs_input")):
@@ -177,6 +197,34 @@ type eagerCase struct {
 // eagerCases are the handle classes a constructor builds from nothing, by the operation that creates each.
 var eagerCases = map[string]eagerCase{
 @EAGER@}
+
+// refusedCases are the handle classes whose creator needs input (an any-of group of the request): built from nothing, Rust refuses.
+var refusedCases = map[string]struct {
+	creator string
+	build   func() error
+}{
+@REFUSED@}
+
+// A class that needs input refuses construction from nothing with Rust's invalid_argument.
+func TestHandleClassesThatNeedInputRefuseConstructionWithoutArguments(t *testing.T) {
+	if library := os.Getenv("ISH_NATIVE_LIBRARY"); library == "" {
+		t.Skip("needs the native library (ISH_NATIVE_LIBRARY)")
+	} else if _, err := os.Stat(library); err != nil {
+		t.Skip("needs the native library (ISH_NATIVE_LIBRARY)")
+	}
+	for name, c := range refusedCases {
+		t.Run(name, func(t *testing.T) {
+			err := c.build()
+			var typed interface{ Code() *string }
+			if err == nil || !errors.As(err, &typed) || typed.Code() == nil || *typed.Code() != "invalid_argument" {
+				t.Fatalf("%s: want invalid_argument, got %v", name, err)
+			}
+			if !strings.Contains(err.Error(), c.creator+" requires") {
+				t.Fatalf("%s: the message is not Rust's: %v", name, err)
+			}
+		})
+	}
+}
 
 // TestEagerChild is the body of the child process the eager tests start: it builds the class named by ISH_EAGER_CHILD and prints one JSON line.
 func TestEagerChild(t *testing.T) {
@@ -274,7 +322,7 @@ func TestHandleClassesRunTheirCreatorInTheConstructor(t *testing.T) {
 	}
 }
 '''
-    return (text.replace("// BANNER", "// " + BANNER).replace("@VALUES@", "".join(values)).replace("@EAGER@", "".join(eager)))
+    return (text.replace("// BANNER", "// " + BANNER).replace("@VALUES@", "".join(values)).replace("@EAGER@", "".join(eager)).replace("@REFUSED@", "".join(refusing)))
 
 
 def csharp(description: dict) -> str:
@@ -356,7 +404,7 @@ def rust_handles(emitter, description: dict) -> str:
         n = c["name"]
         creator = c.get("creator") or {}
         if (c.get("internal") or c["kind"] != "handle" or not c.get("constructible") or not c.get("close") or not c.get("handle_kind")
-                or creator.get("kind") != "operation" or creator.get("needs_input") or any(m.get("positional") for m in c.get("members", []))):
+                or creator.get("kind") != "operation" or any(m.get("positional") for m in c.get("members", []))):
             continue
         opts = f"{emitter.options_name(c)}::new()" if emitter.optional_members(c) else ""
         call = next((m for m in c.get("methods", []) if not m.get("static") and not m["params"] and m["call"]["kind"] in ("operation", "self_request")
@@ -365,10 +413,11 @@ def rust_handles(emitter, description: dict) -> str:
         after = (f"    let refused = object.{ident(call['name'])}().expect_err(\"{n}: a call after close fails\");\n"
                  f"    assert_eq!(refused.code(), Some(\"handle_closed\"), \"{n}: a closed handle is not used again\");\n"
                  f"    assert_eq!(created({json.dumps(creator['op'])}), before + 1, \"{n}: a closed handle is never created again\");\n") if call else ""
-        if "exactly one" in (description["types"][creator["request"]].get("doc") or ""):
-            # a class that needs one of several members to be configured: with none, Rust refuses at construction
-            blocks.append(f"    {{\n    let refused = {n}::new({opts}).expect_err(\"{n}: needs a member\");\n"
-                          f"    assert_eq!(refused.code(), Some(\"invalid_argument\"), \"{n}: refused at construction\");\n    }}\n")
+        if creator.get("needs_input"):
+            # a class whose creator needs input (an any-of group of the request): with none, Rust refuses at construction
+            blocks.append(f"    {{\n    let refused = {n}::new({opts}).expect_err(\"{n}: needs input\");\n"
+                          f"    assert_eq!(refused.code(), Some(\"invalid_argument\"), \"{n}: refused at construction\");\n"
+                          f"    assert!(refused.message().contains({json.dumps(creator['op'] + ' requires')}), \"{{}}\", refused.message());\n    }}\n")
             continue
         blocks.append(f"    {{\n    let before = created({json.dumps(creator['op'])});\n    let object = {n}::new({opts}).expect(\"{n}: constructs\");\n"
                       f"    assert_eq!(created({json.dumps(creator['op'])}), before + 1, \"{n}: the creator runs at construction\");\n"

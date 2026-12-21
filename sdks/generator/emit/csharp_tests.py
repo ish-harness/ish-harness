@@ -70,14 +70,14 @@ def _eager(c: dict) -> bool:
 
 def facades(e) -> str:
     tests = []
-    probes = {}
+    probes, refusals = {}, {}
     for name, c in e.classes.items():
         if c["kind"] == "static" or c.get("internal") or c.get("constructible") is False or name == "Agent":
             continue
         if _eager(c):
             # built eagerly (a native call): the eager tests below cover it; a creator operation without required members is probed
-            if (c.get("creator") or {}).get("kind") == "operation" and c.get("close") and not any(m.get("positional") for m in c.get("members", [])) and not c["creator"].get("needs_input"):
-                probes[name] = c["creator"]["op"]
+            if (c.get("creator") or {}).get("kind") == "operation" and c.get("close") and not any(m.get("positional") for m in c.get("members", [])):
+                (refusals if c["creator"].get("needs_input") else probes)[name] = c["creator"]["op"]
             continue
         source = e.classes[c["extends"]] if c.get("extends") else c
         args = ", ".join(_value(e, m, asynchronous=bool(c.get("extends"))) for m in source["members"] if m.get("positional"))
@@ -104,13 +104,19 @@ def facades(e) -> str:
                          f'        Check.That(typeof(Agent).GetMethod("{n}") is not null && typeof(Agent).GetMethod("{n}Async") is not null, "Agent.{n} or its async form is missing");\n    }}\n')
     return (f"// {BANNER}\n\n#nullable enable\n\nusing Ish.Harness.Errors;\nusing Ish.Harness.Types;\n\nnamespace Ish.Harness.Tests;\n\n"
             "/// <summary>Every value class the SDK description defines constructs from its required members, with no native call.</summary>\n"
-            "public static class GeneratedFacadeTests\n{\n" + "\n".join(tests) + "}\n\n" + _eager_tests(e, probes))
+            "public static class GeneratedFacadeTests\n{\n" + "\n".join(tests) + "}\n\n" + _eager_tests(e, probes, refusals))
 
 
-def _eager_tests(e, probes: dict) -> str:
+def _eager_tests(e, probes: dict, refusals: dict) -> str:
     """A handle class is created in its constructor: the creator operation runs there and not at the first call (counted in the core's ABI trace
     of a child process, not timed), `Close` twice is fine and a call after `Close` fails with `handle_closed`; a class that needs members fails at construction with Rust's error. Like the rest of this suite they need the native library."""
     parent, child = [], []
+    needing = "".join(
+        f"    [Test]\n    public static void {name}RefusesConstructionWithoutArguments()\n    {{\n"
+        f"        var refused = Check.Throws<IshException>(() => new {name}(), \"{name} refuses construction\");\n"
+        f'        Check.Equal("invalid_argument", refused.Code, "{name} is refused with Rust\'s code");\n'
+        f'        Check.That(refused.Message.Contains({lit(op + " requires")}, StringComparison.Ordinal), "{name}: the message is not Rust\'s: " + refused.Message);\n    }}\n\n'
+        for name, op in sorted(refusals.items()))
     for name, op in sorted(probes.items()):
         parent.append(f"    [Test]\n    public static void {name}RunsItsCreatorInTheConstructor() => Run({lit(name)}, {lit(op)});\n")
         child.append(f"    [Test]\n    public static void Probe_{name}_Done() => Probe(() => new {name}(), {lit(name)});\n")
@@ -133,7 +139,7 @@ def _eager_tests(e, probes: dict) -> str:
         "            // a configuration that is not valid without members fails at construction: the creator ran once and Rust's error came out of it\n"
         "            var answer = line![6..].Trim();\n"
         "            Check.That(answer == \"1 1 1 handle_closed\" || answer.StartsWith(\"refused 1 \", StringComparison.Ordinal), name + \": the creator runs once, in the constructor, and a call after Close fails with handle_closed: \" + answer);\n"
-        "        }\n        finally\n        {\n            File.Delete(trace);\n        }\n    }\n\n" + "\n".join(parent) + "}\n\n"
+        "        }\n        finally\n        {\n            File.Delete(trace);\n        }\n    }\n\n" + needing + "\n".join(parent) + "}\n\n"
         "/// <summary>The child of the eager-handle tests: it only acts when the parent sets `ISH_EAGER_PROBE` (the creator operation to count).</summary>\n"
         "public static class GeneratedEagerProbe\n{\n"
         "    private static int Created(string creator) =>\n"

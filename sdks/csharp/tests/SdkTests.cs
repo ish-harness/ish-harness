@@ -39,7 +39,7 @@ public static class SdkTests
     }
 
     [Test]
-    public static void ACancellationReachesAHostToolAndFailsTheRun()
+    public static void ACancellationReachesAHostToolAndTheRunReturnsCancelled()
     {
         var cancel = new Cancellation();
         var saw = new ManualResetEventSlim();
@@ -52,9 +52,9 @@ public static class SdkTests
                 return "stopped";
             })],
             modelHandler: HostModel([0]));
-        var error = Check.Throws<IshException>(() => agent.Run("x", cancellation: cancel), "cancelled run");
+        var response = agent.Run("x", cancellation: cancel);
         Check.That(saw.Wait(TimeSpan.FromSeconds(5)), "the host tool saw the cancellation");
-        Check.That(error.Message.Length > 0, "Rust's error message");
+        Check.Equal("cancelled", response.StopReason.Value, "a cancelled run returns a result with stop_reason cancelled");
     }
 
     [Test]

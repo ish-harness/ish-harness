@@ -94,11 +94,11 @@ class SdkTest {
   }
 
   @Test
-  void aCancelledCallStops() {
+  void aCancelledAgentRunReturnsAResultWithStopReasonCancelled() throws Exception {
     Cancellation cancellation = new Cancellation();
     cancellation.cancel();
     CompletableFuture<AgentRunResponse> future = agent().runAsync("go", new AgentRunRequest().withCancellation(cancellation));
-    assertThrows(Exception.class, future::get);
+    assertEquals(StopReason.CANCELLED, future.get().getStopReason());
   }
 
   @Test

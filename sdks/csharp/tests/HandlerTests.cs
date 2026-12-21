@@ -60,7 +60,8 @@ public static class HandlerTests
             if (cancel.IsCancelled()) Volatile.Write(ref saw, 1);
             return "x";
         })], modelHandler: ToolThenDone());
-        Check.Throws<IshException>(() => agent.Run("x", cancellation: outer), "the cancelled run");
+        var response = agent.Run("x", cancellation: outer);
+        Check.Equal("cancelled", response.StopReason.Value, "the cancelled run returns stop_reason cancelled");
         Check.Equal(1, Volatile.Read(ref saw), "the handler saw the cancel by polling");
     }
 
