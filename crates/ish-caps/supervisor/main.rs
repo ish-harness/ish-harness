@@ -1115,9 +1115,11 @@ mod unix {
                     pidfd = -1;
                     continue;
                 }
+                // A direct child of the call's shell is always the root of its own job, even when the
+                // shell itself is tracked: a job's exit status is its root's, never the shell's.
                 let (root, unattributed) = match self.entries.get(&p.ppid) {
+                    _ if p.ppid == self.bash && self.bash_alive() => ((p.pid, p.start), false),
                     Some(parent) => (parent.root, parent.unattributed),
-                    None if p.ppid == self.bash && self.bash_alive() => ((p.pid, p.start), false),
                     None => ((p.pid, p.start), true),
                 };
                 self.entries.insert(
@@ -1146,6 +1148,9 @@ mod unix {
         }
 
         fn update_jobs(&mut self) {
+            // A job whose root left the scan as a zombie must have its status collected before the job
+            // is marked exited, or the exit is looked up before it is recorded.
+            self.reap();
             let mut roots: Vec<((i32, u64), bool)> = Vec::new();
             for e in self.entries.values() {
                 if e.pid == self.bash {
@@ -1293,7 +1298,13 @@ mod unix {
                         return;
                     }
                 }
-                "LIST" => self.list_reply(),
+                "LIST" => {
+                    // A listing reflects the processes now, not as of the last scan tick (which a
+                    // loaded machine can delay).
+                    self.reap();
+                    self.refresh();
+                    self.list_reply()
+                }
                 "CANCEL" => {
                     if self.bash_alive() && !self.timed_out && !self.cancelled {
                         self.cancelled = true;
@@ -1713,6 +1724,14 @@ mod win {
         pid: u32,
         start: u64,
         parent: u32,
+        /// Lower-cased image file name.
+        name: String,
+    }
+
+    /// Console hosts the system starts for the shell's console: part of the call's Job Object, but
+    /// never something the shell left running.
+    fn is_system_helper(p: &Proc) -> bool {
+        p.name == "conhost.exe" || p.name == "openconsole.exe"
     }
 
     /// Processes of the call's Job Object with their parent ids (Toolhelp snapshot) and creation times.
@@ -1730,6 +1749,7 @@ mod win {
             })
             .collect();
         let mut parents: HashMap<u32, u32> = HashMap::new();
+        let mut names: HashMap<u32, String> = HashMap::new();
         unsafe {
             let snap = CreateToolhelp32Snapshot(2, 0);
             if snap != INVALID {
@@ -1738,6 +1758,8 @@ mod win {
                 let mut ok = Process32FirstW(snap, &mut e);
                 while ok != 0 {
                     parents.insert(e.pid, e.parent);
+                    let len = e.exe.iter().position(|c| *c == 0).unwrap_or(e.exe.len());
+                    names.insert(e.pid, String::from_utf16_lossy(&e.exe[..len]).to_lowercase());
                     ok = Process32NextW(snap, &mut e);
                 }
                 CloseHandle(snap);
@@ -1751,7 +1773,7 @@ mod win {
                 }
                 let start = creation_time(h);
                 CloseHandle(h);
-                Some(Proc { pid, start, parent: parents.get(&pid).copied().unwrap_or(0) })
+                Some(Proc { pid, start, parent: parents.get(&pid).copied().unwrap_or(0), name: names.get(&pid).cloned().unwrap_or_default() })
             })
             .collect()
     }
@@ -1778,6 +1800,9 @@ mod win {
         bash_pid: u32,
         stopped: Vec<(u32, String)>,
         jobs: Vec<JobRec>,
+        /// Each process the supervisor has seen in the call's Job Object, mapped to the job root it
+        /// descends from (remembered after the parent has exited).
+        group: HashMap<(u32, u64), (u32, u64)>,
         warnings: Vec<String>,
         cmd: String,
         out: Option<File>,
@@ -1798,12 +1823,42 @@ mod win {
         )
     }
 
+    /// Records, for each process of the call's Job Object not seen before, the job root it descends from:
+    /// a direct child of the shell is a root; otherwise the root of its (earlier-seen) parent; a process
+    /// whose parent was never seen and is gone is a root of its own.
+    fn observe(s: &mut State, live: &[Proc]) {
+        let mut order: Vec<&Proc> = live.iter().collect();
+        order.sort_by_key(|p| p.start);
+        for p in order {
+            let key = (p.pid, p.start);
+            if p.pid == s.bash_pid || is_system_helper(p) || s.group.contains_key(&key) {
+                continue;
+            }
+            let parent = live.iter().find(|q| q.pid == p.parent && q.start <= p.start);
+            let root = match parent {
+                Some(q) if q.pid == s.bash_pid => key,
+                Some(q) => s.group.get(&(q.pid, q.start)).copied().unwrap_or(key),
+                None => {
+                    // The parent may be gone: use a remembered process with that pid created before this one.
+                    s.group
+                        .iter()
+                        .filter(|((pid, st), _)| *pid == p.parent && *st <= p.start)
+                        .max_by_key(|((_, st), _)| *st)
+                        .map(|(_, r)| *r)
+                        .unwrap_or(key)
+                }
+            };
+            s.group.insert(key, root);
+        }
+    }
+
     fn jobs_text(s: &mut State) -> String {
         let job = s.job as Handle;
         let live = job_members(job);
+        observe(s, &live);
         let mut t = String::new();
         for j in s.jobs.iter_mut() {
-            if !j.exited && !live.iter().any(|p| p.pid == j.pid && p.start == j.start) {
+            if !j.exited && !live.iter().any(|p| s.group.get(&(p.pid, p.start)) == Some(&(j.pid, j.start))) {
                 j.exited = true;
                 j.dirty = true;
             }
@@ -1825,34 +1880,38 @@ mod win {
         t
     }
 
-    /// After the shell returned: every process left in the call's Job Object is a job root unless its
-    /// parent is also in the Job Object with a creation time not later than its own.
+    /// After the shell returned: every process left in the call's Job Object belongs to a job whose root is
+    /// a direct child of the shell (or, when its ancestry was never seen, the process itself). System
+    /// helpers such as the console host are not jobs.
     fn make_jobs(s: &mut State) {
         let live = job_members(s.job as Handle);
+        observe(s, &live);
         for p in &live {
-            if p.pid == s.bash_pid {
+            if p.pid == s.bash_pid || is_system_helper(p) {
                 continue;
             }
-            let parent_in = live.iter().any(|q| q.pid == p.parent && q.start <= p.start);
-            if parent_in || s.jobs.iter().any(|j| j.pid == p.pid && j.start == p.start) {
+            let Some(root) = s.group.get(&(p.pid, p.start)).copied() else { continue };
+            if s.jobs.iter().any(|j| (j.pid, j.start) == root) {
                 continue;
             }
             let id = s.jobs.len() as u32 + 1;
-            s.jobs.push(JobRec { id, pid: p.pid, start: p.start, started_ms: now_ms(), exited: false, code: None, signal: None, cmd: s.cmd.clone(), dirty: true });
+            s.jobs.push(JobRec { id, pid: root.0, start: root.1, started_ms: now_ms(), exited: false, code: None, signal: None, cmd: s.cmd.clone(), dirty: true });
         }
     }
 
     fn end_job_process_tree(s: &mut State, id: u32) -> String {
         let Some(rec) = s.jobs.iter().find(|j| j.id == id) else { return "ERR job_not_found\nEND\n".into() };
-        let (rp, rs) = (rec.pid, rec.start);
+        let root = (rec.pid, rec.start);
         let live = job_members(s.job as Handle);
-        // The job's process and its descendants by parent id, each with a creation time not earlier than its parent's.
-        let mut set: Vec<Proc> = live.iter().filter(|p| p.pid == rp && p.start == rs).cloned().collect();
+        observe(s, &live);
+        // The job's processes: everything seen under its root, plus descendants by parent id, each with a
+        // creation time not earlier than its parent's.
+        let mut set: Vec<Proc> = live.iter().filter(|p| s.group.get(&(p.pid, p.start)) == Some(&root)).cloned().collect();
         let mut i = 0;
         while i < set.len() {
             let parent = set[i].clone();
             for p in &live {
-                if p.parent == parent.pid && p.start >= parent.start && !set.iter().any(|q| q.pid == p.pid) {
+                if p.parent == parent.pid && p.start >= parent.start && !is_system_helper(p) && !set.iter().any(|q| q.pid == p.pid) {
                     set.push(p.clone());
                 }
             }
@@ -1977,6 +2036,7 @@ mod win {
                 bash_pid: 0,
                 stopped: Vec::new(),
                 jobs: Vec::new(),
+                group: HashMap::new(),
                 warnings: Vec::new(),
                 cmd: a.call_command.clone(),
                 out: File::create(&a.out).ok(),
@@ -2078,6 +2138,20 @@ mod win {
                     s.out = None;
                     s.call_done = true;
                     make_jobs(&mut s);
+                });
+                // While the shell runs, record which job root each process descends from, so a process
+                // whose parent exits before the call returns is still attributed to its job.
+                let st = state.clone();
+                std::thread::spawn(move || loop {
+                    {
+                        let mut s = st.lock().unwrap();
+                        if s.call_done {
+                            break;
+                        }
+                        let live = job_members(s.job as Handle);
+                        observe(&mut s, &live);
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
                 });
             }
 
