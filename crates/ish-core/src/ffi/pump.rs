@@ -49,6 +49,21 @@ impl Pump {
         self.queue.lock().items.push_back(item);
         self.ready.notify_all();
     }
+
+    /// Queue `item` unless the pump is released; `false` means the caller must deliver it itself.
+    /// The release flag is read under the queue lock, the lock `ish_ffi_pump_release` holds when it sets
+    /// it, so an item is either in the queue before the release drains it (and is re-delivered there) or
+    /// is refused here: it is never queued behind the drain, where nobody would ever take it.
+    fn push_open(&self, item: Item) -> bool {
+        let mut queue = self.queue.lock();
+        if self.released.load(Ordering::Acquire) {
+            return false;
+        }
+        queue.items.push_back(item);
+        drop(queue);
+        self.ready.notify_all();
+        true
+    }
 }
 
 /// Pull the agent stream `handle` for pump `id` one event at a time: the next event (or the end) is
@@ -133,11 +148,10 @@ pub(crate) fn routed(
     let Some(pump) = pump(target) else {
         return false;
     };
-    pump.push((
+    pump.push_open((
         json!({"id": id, "name": name, "args": args, "routed": true}),
         Some((notify, user)),
-    ));
-    true
+    ))
 }
 
 unsafe extern "C" fn pump_notify(
@@ -267,17 +281,18 @@ pub extern "C" fn ish_ffi_pump_release(pump_id: u64) -> i32 {
     let Some(pump) = registry.pumps.lock().remove(&pump_id) else {
         return 5;
     };
-    {
-        // Under the queue lock, so a waiter cannot miss it between its check and its wait.
-        let _queue = pump.queue.lock();
+    // Under the queue lock, so a waiter cannot miss it between its check and its wait, and so no routed
+    // request is queued after the items are taken (`Pump::push_open` refuses once the flag is set).
+    let left: Vec<Item> = {
+        let mut queue = pump.queue.lock();
         pump.released.store(true, Ordering::Release);
         pump.ready.notify_all();
-    }
+        queue.items.drain(..).collect()
+    };
     registry
         .routes
         .lock()
         .retain(|_, target| *target != pump_id);
-    let left: Vec<Item> = pump.queue.lock().items.drain(..).collect();
     for (item, source) in left {
         let Some((notify, user)) = source else {
             continue;
@@ -424,6 +439,43 @@ mod tests {
         assert!(run.failure.lock().is_none());
         assert_eq!(ish_ffi_pump_release(pump_id), 0);
         assert!(host.join().unwrap(), "a released pump answers NULL");
+    }
+
+    /// A request of a routed session that races the release is either re-delivered by the release or
+    /// refused to its sender (who then calls the host itself): never queued where nobody takes it.
+    #[test]
+    fn a_routed_request_that_races_the_release_is_delivered_or_refused() {
+        use std::sync::atomic::AtomicUsize;
+        static DELIVERED: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn count(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+            DELIVERED.fetch_add(1, Ordering::SeqCst);
+        }
+        for round in 0..300usize {
+            DELIVERED.store(0, Ordering::SeqCst);
+            let user = 1_000 + round;
+            let pump = ish_ffi_pump_create();
+            assert_eq!(ish_ffi_pump_route(pump, Some(count), user as *mut c_void), 0);
+            let senders: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        let mut accepted = 0usize;
+                        for id in 1..=50u64 {
+                            if routed(count, user, id, "s", "{}") {
+                                accepted += 1;
+                            }
+                        }
+                        accepted
+                    })
+                })
+                .collect();
+            assert_eq!(ish_ffi_pump_release(pump), 0);
+            let accepted: usize = senders.into_iter().map(|s| s.join().unwrap()).sum();
+            assert_eq!(
+                DELIVERED.load(Ordering::SeqCst),
+                accepted,
+                "round {round}: a routed request was queued behind the release"
+            );
+        }
     }
 
     #[test]
