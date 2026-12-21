@@ -284,7 +284,7 @@ installed (pinned) into the scratch directory.
 
 ## Rust acceptance cases and wall-clock members
 
-A case of kind `rust_tests` (level `rust`) names Rust tests, not SDK calls: `package`, an optional `test_target` (a file under `tests/`; none means
+A case of kind `rust_tests` (level `rust`) names Rust tests, not SDK calls: `package`, an optional `target` (a file under `tests/`; none means
 the library's own tests), optional `features`, and the exact test names. `run.py` runs `cargo test ... -- --exact` for them and requires every
 named test to pass; `check_conformance_coverage.py` requires every named test to exist as a `#[test]` or `#[tokio::test]` function in that
 package, `expected.passed` to list exactly the named tests, and each `expected.codes` literal to appear as `"code"` in the source file of a named

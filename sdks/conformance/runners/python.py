@@ -2918,7 +2918,7 @@ def run_case():
             history = invoke(
                 "approval.resume.history",
                 {
-                    "history": [{"role": "assistant", "content": "seed"}],
+                    "history": [{"role": "assistant", "content": [{"type": "text", "text": "seed"}]}],
                     "warning": "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
                     "actions": [
                         {"id": "call_success", "name": "write", "arguments": {}},

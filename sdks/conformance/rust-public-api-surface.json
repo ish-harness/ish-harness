@@ -1,6 +1,6 @@
 {
   "authority": "rustdoc JSON generated from every ish-* workspace library",
-  "complete_mapping": false,
+  "complete_mapping": true,
   "items": [
     {
       "crate": "ish_caps",
@@ -63888,6 +63888,20 @@
     {
       "crate": "ish_data_plane",
       "documentation_present": false,
+      "id": "700a172f625ca79e00440da3876478a5867c7a5dde1084fb92f50c7d228c4c96",
+      "kind": "variant",
+      "line": 102,
+      "name": "EndTurn",
+      "parent": "StopReason",
+      "signature": {
+        "discriminant": null,
+        "kind": "plain"
+      },
+      "source": "crates/ish-data-plane/src/events.rs"
+    },
+    {
+      "crate": "ish_data_plane",
+      "documentation_present": false,
       "id": "855eeacb75423afde1fa74e8223020fa5c489648f4dfba262bb7ffb42533267e",
       "kind": "variant",
       "line": 110,
@@ -63921,20 +63935,6 @@
       "line": 323,
       "name": "Fetch",
       "parent": "ToolKind",
-      "signature": {
-        "discriminant": null,
-        "kind": "plain"
-      },
-      "source": "crates/ish-data-plane/src/events.rs"
-    },
-    {
-      "crate": "ish_data_plane",
-      "documentation_present": false,
-      "id": "adee9202af442fb8c39d75d63543d5a979d3c89592812b222a926e177c7893c7",
-      "kind": "variant",
-      "line": 102,
-      "name": "Finished",
-      "parent": "StopReason",
       "signature": {
         "discriminant": null,
         "kind": "plain"
@@ -981852,6 +981852,6 @@
   ],
   "public_item_count": 16044,
   "schema_version": 2,
-  "surface_fingerprint": "e55cb0af929192f3b7dd47fb8817240af42369a9d518936aecdfd737c449bbc2",
+  "surface_fingerprint": "970893304747aa008630b0b2052a211562b99081ac1a3f03a289cea835298a9f",
   "unmapped_item_count": 0
 }

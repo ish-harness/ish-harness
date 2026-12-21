@@ -136,7 +136,7 @@ internal static partial class Runner
                     Js.Obj(("handle", session), ("verify_environment", false)));
                 var history = Js.Clone(Js.At(Host.Invoke(
                     "approval.resume.history",
-                    Js.Obj(("history", Js.Arr(Js.Obj(("role", "user"), ("content", "go")))),
+                    Js.Obj(("history", Js.Arr(Js.Obj(("role", "user"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "go"))))))),
                         ("actions", Js.Arr(Js.Obj(("id", "call_1"), ("name", "write"), ("arguments", Js.Obj())))),
                         ("action_results", Js.Arr(Js.Obj(("id", "call_1"), ("content", "done")))))), "history"));
                 var settled = Host.Invoke(

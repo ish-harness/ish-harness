@@ -3104,7 +3104,7 @@
         "every SDK error is the catalogue type of the envelope's code with Rust's message, code and details; a host error that caused the failure is its cause",
         "a failed host tool is shown to the model as \"Error executing tool '<name>': <message>\" in every SDK; an ApprovalRequired error raised by a host tool ends the run with approval_required",
         "agent streams are one Rust pull stream: nothing runs before the first pull, events are Rust's JSON verbatim, an early stop cancels and waits",
-        "a cancelled call fails with stream_cancelled in every SDK, also for a pre-cancelled token, and the cancel reaches the running host callback",
+        "a cancelled agent run or stream returns stop_reason cancelled in every SDK, also for a pre-cancelled token, and the cancel reaches the running host callback; stream_cancelled remains the code for events.poll, workflows and model calls",
         "raise_on_pending_approval makes Rust fail a pending workflow run with approval_required",
         "events.poll waits are cancellable through a token; integers beyond 2^53 survive exactly and NaN/Infinity are rejected by Rust"
       ],
@@ -3187,7 +3187,7 @@
     "public_member_count": 30709
   },
   "rust_public_api_inventory": {
-    "status": "incomplete",
+    "status": "complete",
     "inventory_file": "rust-public-api-surface.json",
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
@@ -3196,8 +3196,8 @@
     "mapped_item_count": 16044,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "e55cb0af929192f3b7dd47fb8817240af42369a9d518936aecdfd737c449bbc2",
-    "unexercised_portable_count": 2357,
+    "surface_fingerprint": "970893304747aa008630b0b2052a211562b99081ac1a3f03a289cea835298a9f",
+    "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
     "portable_item_count": 14947,
     "rust_specific_item_count": 1097,

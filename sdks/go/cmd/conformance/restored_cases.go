@@ -183,7 +183,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 			return nil, err
 		}
 		resumed, err := invoke(client, "approval.resume.history", map[string]any{
-			"history":        []any{map[string]any{"role": "user", "content": "go"}},
+			"history":        []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "go"}}}},
 			"actions":        []any{map[string]any{"id": "call_1", "name": "write", "arguments": map[string]any{}}},
 			"action_results": []any{map[string]any{"id": "call_1", "content": "done"}}})
 		if err != nil {

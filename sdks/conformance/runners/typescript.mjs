@@ -2605,7 +2605,7 @@ async function restored_surface_results(kind) {
       const session = handle_of(invoke("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_settle" }));
       const inspected = invoke("approval.resume.session.inspect", { handle: session, verify_environment: false });
       const history = at(invoke("approval.resume.history", {
-        history: [{ role: "user", content: "go" }],
+        history: [{ role: "user", content: [{ type: "text", text: "go" }] }],
         actions: [{ id: "call_1", name: "write", arguments: {} }],
         action_results: [{ id: "call_1", content: "done" }],
       }), "history");
@@ -6550,7 +6550,7 @@ async function run_case() {
         const store_handle = str(at(invoke("persistence.create", {}), "handle"));
         const outcome_ = attempt(() => {
             const history = at(invoke("approval.resume.history", {
-                history: [{ role: "assistant", content: "seed" }],
+                history: [{ role: "assistant", content: [{ type: "text", text: "seed" }] }],
                 warning: "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
                 actions: [
                     { id: "call_success", name: "write", arguments: {} },

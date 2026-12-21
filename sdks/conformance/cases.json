@@ -208,10 +208,30 @@
         "model_calls": 1,
         "workflow_results": {
           "history_contents": [
-            "seed",
-            "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
-            "written",
-            "Unknown tool 'missing_tool'"
+            [
+              {
+                "type": "text",
+                "text": "seed"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "[ENVIRONMENT DRIFT WARNING: 1 files modified.]"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "written"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "Unknown tool 'missing_tool'"
+              }
+            ]
           ],
           "history_tool_ids": [
             "",
@@ -6787,37 +6807,77 @@
             "history": [
               {
                 "role": "system",
-                "content": "s"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "s"
+                  }
+                ]
               },
               {
                 "role": "user",
-                "content": "old"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "old"
+                  }
+                ]
               },
               {
                 "role": "assistant",
-                "content": "a1"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a1"
+                  }
+                ]
               },
               {
                 "role": "user",
-                "content": "new"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "new"
+                  }
+                ]
               },
               {
                 "role": "assistant",
-                "content": "a2"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a2"
+                  }
+                ]
               }
             ],
             "previous_history": [
               {
                 "role": "system",
-                "content": "s"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "s"
+                  }
+                ]
               },
               {
                 "role": "user",
-                "content": "old"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "old"
+                  }
+                ]
               },
               {
                 "role": "assistant",
-                "content": "a1"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a1"
+                  }
+                ]
               }
             ],
             "user_prompt": "new"
@@ -6830,33 +6890,68 @@
             "history": [
               {
                 "role": "system",
-                "content": "s"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "s"
+                  }
+                ]
               },
               {
                 "role": "user",
-                "content": "old"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "old"
+                  }
+                ]
               },
               {
                 "role": "assistant",
-                "content": "a1"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a1"
+                  }
+                ]
               },
               {
                 "role": "user",
-                "content": "new"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "new"
+                  }
+                ]
               },
               {
                 "role": "assistant",
-                "content": "a2"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a2"
+                  }
+                ]
               }
             ],
             "persisted_session_history": [
               {
                 "role": "user",
-                "content": "old"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "old"
+                  }
+                ]
               },
               {
                 "role": "assistant",
-                "content": "a1"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a1"
+                  }
+                ]
               }
             ],
             "user_prompt": "new"
@@ -6937,7 +7032,7 @@
               "trace_id": "trace-plan",
               "status": "pending_approval",
               "step_index": 2,
-              "history_json": "[{\"role\":\"user\",\"content\":\"perform action\"}]",
+              "history_json": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"perform action\"}]}]",
               "pending_actions_json": "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{\"path\":\"file.txt\"}}]"
             },
             "approved": true
@@ -7313,7 +7408,12 @@
             "approved": true,
             "history": [
               {
-                "content": "perform action",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "perform action"
+                  }
+                ],
                 "role": "user"
               }
             ],
@@ -7332,7 +7432,12 @@
             "approved": false,
             "history": [
               {
-                "content": "Action rejected: denied",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Action rejected: denied"
+                  }
+                ],
                 "name": "write",
                 "role": "tool",
                 "tool_call_id": "call_1"
@@ -7383,11 +7488,21 @@
           "transcript_after_prefix": {
             "messages": [
               {
-                "content": "new",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "new"
+                  }
+                ],
                 "role": "user"
               },
               {
-                "content": "a2",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a2"
+                  }
+                ],
                 "role": "assistant"
               }
             ]
@@ -7395,11 +7510,21 @@
           "transcript_new_run": {
             "messages": [
               {
-                "content": "new",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "new"
+                  }
+                ],
                 "role": "user"
               },
               {
-                "content": "a2",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a2"
+                  }
+                ],
                 "role": "assistant"
               }
             ]
@@ -8236,7 +8361,12 @@
             "history": [
               {
                 "role": "user",
-                "content": "deploy"
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "deploy"
+                  }
+                ]
               }
             ],
             "action": {
@@ -8394,11 +8524,16 @@
             "approved": true,
             "history": [
               {
-                "content": "deploy",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "deploy"
+                  }
+                ],
                 "role": "user"
               },
               {
-                "content": "",
+                "content": [],
                 "role": "assistant",
                 "tool_calls": [
                   {
@@ -8781,6 +8916,45 @@
           }
         },
         {
+          "key": "sandbox_tool_write",
+          "operation": "sandbox.write",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "tool/b.txt",
+            "content": "tool note"
+          }
+        },
+        {
+          "key": "sandbox_tool_read",
+          "operation": "sandbox.read",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "tool/b.txt"
+          }
+        },
+        {
+          "key": "sandbox_tool_edit",
+          "operation": "sandbox.edit",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "path": "tool/b.txt",
+            "edits": [
+              {
+                "old_string": "tool note",
+                "new_string": "edited note"
+              }
+            ]
+          }
+        },
+        {
+          "key": "sandbox_tool_bash",
+          "operation": "sandbox.bash",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "command": "cat tool/b.txt"
+          }
+        },
+        {
           "key": "sandbox_resolve_escape",
           "operation": "sandbox.resolve",
           "payload": {
@@ -8908,6 +9082,9 @@
           "context_write": {
             "output": "Successfully saved 'ticket' to shared context."
           },
+          "disk_blob_clear": {
+            "cleared": true
+          },
           "disk_blob_clear_cache": {
             "cleared": true
           },
@@ -8957,6 +9134,18 @@
             "error_contains": "Access denied",
             "error_type": "Unclassified"
           },
+          "sandbox_tool_bash": {
+            "output": "edited note"
+          },
+          "sandbox_tool_edit": {
+            "output": "Edited tool/b.txt.\nChanged lines:\n1: edited note"
+          },
+          "sandbox_tool_read": {
+            "output": "1: tool note"
+          },
+          "sandbox_tool_write": {
+            "output": "Wrote 9 bytes (1 lines) to tool/b.txt."
+          },
           "sandbox_write": {
             "output": "Successfully wrote 12 characters to 'notes/a.txt'."
           },
@@ -8997,9 +9186,6 @@
             "code": "security_policy_violation",
             "error": "SecurityPolicyError: Forged or unissued secret reference '[SECRET:forged]' rejected by anti-injection gate",
             "error_type": "SecurityPolicy"
-          },
-          "disk_blob_clear": {
-            "cleared": true
           }
         }
       }
@@ -11254,13 +11440,23 @@
           "history": [
             {
               "role": "user",
-              "content": "go"
+              "content": [
+                {
+                  "type": "text",
+                  "text": "go"
+                }
+              ]
             },
             {
               "role": "tool",
               "name": "write",
               "tool_call_id": "call_1",
-              "content": "done"
+              "content": [
+                {
+                  "type": "text",
+                  "text": "done"
+                }
+              ]
             }
           ],
           "settled": true,
@@ -17382,7 +17578,7 @@
               "history": [
                 {
                   "role": "assistant",
-                  "content": "",
+                  "content": [],
                   "tool_calls": [
                     {
                       "id": "call-1",
@@ -19757,11 +19953,21 @@
         "history": [
           {
             "role": "user",
-            "content": "earlier"
+            "content": [
+              {
+                "type": "text",
+                "text": "earlier"
+              }
+            ]
           },
           {
             "role": "assistant",
-            "content": "reply"
+            "content": [
+              {
+                "type": "text",
+                "text": "reply"
+              }
+            ]
           }
         ],
         "trace_id": "tr_0123456789abcdef0123456789abcdef",

@@ -314,8 +314,12 @@ fn lazy_close() -> Result<Value, InvokeError> {
 /// built without a storage directory answers none.
 fn storage_directory() -> Result<Value, InvokeError> {
     let directory = std::env::var("ISH_CONFORMANCE_STORAGE_DIR").unwrap_or_default();
-    let with_storage = ish_harness::Context::new(ish_harness::ContextOptions::new().storage_dir(directory.clone())).map_err(failed)?;
-    let without_storage = ish_harness::Context::new(ish_harness::ContextOptions::new()).map_err(failed)?;
+    let with_storage = ish_harness::Context::new(
+        ish_harness::ContextOptions::new().storage_dir(directory.clone()),
+    )
+    .map_err(failed)?;
+    let without_storage =
+        ish_harness::Context::new(ish_harness::ContextOptions::new()).map_err(failed)?;
     let found = with_storage.storage_directory().map_err(failed)?;
     let none = without_storage.storage_directory().map_err(failed)?;
     let _ = with_storage.close();

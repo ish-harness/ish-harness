@@ -3283,6 +3283,134 @@
       "rust",
       "typescript"
     ],
+    "session.answer_permission": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.cancel": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.config": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.end_job": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.events": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.events.advance": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.http.address": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.jobs": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.load": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.prompt": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.prompt_parts": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.serve_acp": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.serve_http": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.set_config": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.set_mode": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "session.start": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "skills.activate": [
       "csharp",
       "go",

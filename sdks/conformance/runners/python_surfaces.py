@@ -934,7 +934,7 @@ def restored_surface_results(kind: str) -> Any:
         session = handle_of(invoke("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_settle"}))
         inspected = invoke("approval.resume.session.inspect", {"handle": session, "verify_environment": False})
         history = _at(invoke("approval.resume.history", {
-            "history": [{"role": "user", "content": "go"}],
+            "history": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
             "actions": [{"id": "call_1", "name": "write", "arguments": {}}],
             "action_results": [{"id": "call_1", "content": "done"}]}), "history")
         settled = invoke("approval.resume.session.settle", {"handle": session, "outcome": "completed", "history": history})

@@ -1348,7 +1348,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
             )?;
             let history = invoke(
                 "approval.resume.history",
-                json!({"history": [{"role": "user", "content": "go"}],
+                json!({"history": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
                     "actions": [{"id": "call_1", "name": "write", "arguments": {}}],
                     "action_results": [{"id": "call_1", "content": "done"}]}),
             )?["history"]
@@ -4465,7 +4465,10 @@ fn run_case() -> Result<Value, InvokeError> {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let fs_tools = invoke("sandbox.tools", json!({"tool_toggles": {"ls": true, "delete": true, "grep": true, "glob": true}}))?["tools"]
+        let fs_tools = invoke(
+            "sandbox.tools",
+            json!({"tool_toggles": {"ls": true, "delete": true, "grep": true, "glob": true}}),
+        )?["tools"]
             .as_array()
             .cloned()
             .unwrap_or_default();
@@ -6626,7 +6629,7 @@ fn run_case() -> Result<Value, InvokeError> {
             let history = invoke(
                 "approval.resume.history",
                 json!({
-                    "history": [{"role":"assistant","content":"seed"}],
+                    "history": [{"role":"assistant","content":[{"type":"text","text":"seed"}]}],
                     "warning":"[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
                     "actions":[
                         {"id":"call_success","name":"write","arguments":{}},

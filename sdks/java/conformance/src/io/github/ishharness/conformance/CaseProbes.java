@@ -1440,7 +1440,7 @@ public final class CaseProbes {
   private static JsonNode approvalResumeRustHelpersWith(String store) {
     JsonNode history = at(inv("approval.resume.history", parse("""
         {
-          "history": [{"role":"assistant","content":"seed"}],
+          "history": [{"role":"assistant","content":[{"type":"text","text":"seed"}]}],
           "warning":"[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
           "actions":[
             {"id":"call_success","name":"write","arguments":{}},

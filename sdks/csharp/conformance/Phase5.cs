@@ -377,7 +377,7 @@ internal static partial class Runner
     private static JsonNode? ApprovalResumeRustHelpersBody5(string storeHandle)
     {
         var history = Js.Clone(Js.At(Inv5("approval.resume.history", Js.Obj(
-            ("history", Js.Arr(Js.Obj(("role", "assistant"), ("content", "seed")))),
+            ("history", Js.Arr(Js.Obj(("role", "assistant"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "seed"))))))),
             ("warning", "[ENVIRONMENT DRIFT WARNING: 1 files modified.]"),
             ("actions", Js.Arr(
                 Js.Obj(("id", "call_success"), ("name", "write"), ("arguments", new JsonObject())),

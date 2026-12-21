@@ -3503,7 +3503,7 @@ func runApprovalResumeRustHelpersSection(client *IshClient) (any, error) {
 	handle := asString(pRes["handle"])
 	defer invoke(client, "handle.close", map[string]any{"handle": handle})
 	historyRes, err := invoke(client, "approval.resume.history", map[string]any{
-		"history": []any{map[string]any{"role": "assistant", "content": "seed"}},
+		"history": []any{map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": "seed"}}}},
 		"warning": "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
 		"actions": []any{
 			map[string]any{"id": "call_success", "name": "write", "arguments": map[string]any{}},

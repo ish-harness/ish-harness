@@ -1155,7 +1155,7 @@ public final class Probes {
         String session = handleOf(invoke("approval.resume.session.begin", obj("persistence_handle", store, "snapshot_id", "snap_settle")));
         JsonNode inspected = invoke("approval.resume.session.inspect", obj("handle", session, "verify_environment", false));
         JsonNode history = g(invoke("approval.resume.history", obj(
-            "history", arr(obj("role", "user", "content", "go")),
+            "history", arr(obj("role", "user", "content", arr(obj("type", "text", "text", "go")))),
             "actions", arr(obj("id", "call_1", "name", "write", "arguments", obj())),
             "action_results", arr(obj("id", "call_1", "content", "done")))), "history");
         JsonNode settled = invoke("approval.resume.session.settle", obj("handle", session, "outcome", "completed", "history", history));
