@@ -939,38 +939,60 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  harbor-stub-model:
-    name: Harbor run against the stub model
+  headless-stub-model:
+    name: Headless ish run against the stub model
     needs: ish-release-tarball
     runs-on: ubuntu-latest
-    env:
-      HARBOR_VERSION: "0.30.0"
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
       - uses: actions/download-artifact@v7
         with:
           name: ish-tarball-linux-x86_64
           path: dist/release
-      - name: Install the pinned Harbor
-        run: python3 -m pip install "harbor==${HARBOR_VERSION}"
-      - name: Start the stub model in its own container
+      - name: Unpack the static ish binary
         run: |
           set -euo pipefail
-          gateway="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')"
-          echo "STUB_BASE_URL=http://${gateway}:8089/v1" >> "$GITHUB_ENV"
-          docker run -d --name ish-stub-model -p 8089:8089 \
-            -v "$PWD/scripts/stub_model_server.py:/stub_model_server.py:ro" \
-            python:3.12-slim python /stub_model_server.py --host 0.0.0.0 --port 8089
+          (cd dist/release && sha256sum -c ./*.tar.gz.sha256)
+          mkdir -p "$RUNNER_TEMP/ish-bin"
+          tar -xzf dist/release/ish-*-x86_64-unknown-linux-musl.tar.gz -C "$RUNNER_TEMP/ish-bin" --strip-components=1
+          "$RUNNER_TEMP/ish-bin/ish" --version
+      - name: Start the scripted stub model
+        run: |
+          set -euo pipefail
+          # Reply 1 calls the bash tool (`echo hi`), reply 2 is the final answer.
+          python3 scripts/stub_model_server.py --host 127.0.0.1 --port 8089 --script scripts/headless_stub_script.json \
+            > "$RUNNER_TEMP/stub.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/stub.pid"
           for _ in $(seq 1 30); do
             if (exec 3<>/dev/tcp/127.0.0.1/8089) 2>/dev/null; then break; fi
             sleep 1
           done
           (exec 3<>/dev/tcp/127.0.0.1/8089)
-      - name: Run ish code through Harbor and let Harbor read the trajectory
-        run: python3 scripts/harbor_stub_check.py --tarball-dir dist/release --base-url "$STUB_BASE_URL"
+      - name: Run ish code headless in clean debian and alpine containers
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/headless"
+          for image in debian:stable-slim alpine:3; do
+            name="${image%%:*}"
+            echo "== $image =="
+            docker run --rm --network host \
+              -v "$RUNNER_TEMP/ish-bin/ish:/usr/local/bin/ish:ro" \
+              -v "$PWD/scripts/headless_stub_run.sh:/headless_stub_run.sh:ro" \
+              -v "$RUNNER_TEMP/headless:/out" \
+              "$image" sh /headless_stub_run.sh /usr/local/bin/ish http://127.0.0.1:8089/v1 "/out/$name"
+          done
+      - name: Check exit status, JSON result and the ATIF trajectory
+        run: |
+          set -euo pipefail
+          for name in debian alpine; do
+            out="$RUNNER_TEMP/headless/$name"
+            echo "== $name =="
+            cat "$out/stdout.json"
+            python3 scripts/check_headless_run.py --stdout "$out/stdout.json" --log-dir "$out/logs" \
+              --trajectory "$out/logs/trajectory.json" --answer "stub answer" --tool bash --tool-output hi \
+              --exit-code "$(cat "$out/exit-code")"
+          done
       - name: Stop the stub model
         if: always()
-        run: docker rm -f ish-stub-model
+        run: |
+          if [[ -f "$RUNNER_TEMP/stub.pid" ]]; then kill "$(cat "$RUNNER_TEMP/stub.pid")" 2>/dev/null || true; fi

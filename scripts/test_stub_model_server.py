@@ -81,6 +81,74 @@ class StubServerTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 400)
 
 
+class ScriptedStubTest(unittest.TestCase):
+    SCRIPT = [
+        {"tool_calls": [{"name": "bash", "arguments": {"command": "echo hi"}}]},
+        {"text": "all done"},
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        stub.SCRIPT = cls.SCRIPT
+        cls.server = stub.make_server("127.0.0.1", 0)
+        cls.server.daemon_threads = True
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = "http://127.0.0.1:%d" % cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        stub.SCRIPT = None
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def post(self, body):
+        req = urllib.request.Request(
+            self.base + "/v1/chat/completions", data=json.dumps(body).encode(), headers={"content-type": "application/json"}
+        )
+        return urllib.request.urlopen(req, timeout=10)
+
+    def test_first_reply_calls_the_tool_then_the_final_answer(self):
+        with self.post({"messages": [{"role": "user", "content": "go"}]}) as r:
+            choice = json.load(r)["choices"][0]
+        self.assertEqual(choice["finish_reason"], "tool_calls")
+        call = choice["message"]["tool_calls"][0]
+        self.assertEqual(call["function"]["name"], "bash")
+        self.assertEqual(json.loads(call["function"]["arguments"]), {"command": "echo hi"})
+        history = [
+            {"role": "user", "content": "go"},
+            choice["message"],
+            {"role": "tool", "tool_call_id": call["id"], "content": "hi"},
+        ]
+        with self.post({"messages": history}) as r:
+            choice = json.load(r)["choices"][0]
+        self.assertEqual(choice["message"]["content"], "all done")
+        self.assertEqual(choice["finish_reason"], "stop")
+        self.assertNotIn("tool_calls", choice["message"])
+
+    def test_streamed_tool_call(self):
+        with self.post({"messages": [], "stream": True}) as r:
+            text = r.read().decode()
+        frames = [json.loads(l[6:]) for l in text.splitlines() if l.startswith("data: ") and l != "data: [DONE]"]
+        deltas = [c["choices"][0]["delta"] for c in frames if c["choices"]]
+        calls = [d["tool_calls"][0] for d in deltas if "tool_calls" in d]
+        self.assertEqual(calls[0]["function"]["name"], "bash")
+        self.assertEqual(json.loads("".join(c["function"]["arguments"] for c in calls)), {"command": "echo hi"})
+        self.assertEqual([c["choices"][0]["finish_reason"] for c in frames if c["choices"]][-1], "tool_calls")
+
+    def test_last_reply_repeats(self):
+        history = [{"role": "assistant", "content": ""}] * 5
+        with self.post({"messages": history}) as r:
+            self.assertEqual(json.load(r)["choices"][0]["message"]["content"], "all done")
+
+    def test_script_file_is_validated(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump([{"tool_calls": [{"arguments": {}}]}], f)
+        self.addCleanup(os.unlink, f.name)
+        with self.assertRaises(SystemExit):
+            stub.load_script(f.name)
+
+
 class StubProcessTest(unittest.TestCase):
     def test_sigterm_exits_cleanly(self):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stub_model_server.py")

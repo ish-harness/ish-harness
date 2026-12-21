@@ -1,4 +1,4 @@
-//! ATIF trajectory writer (the Agent Trajectory Interchange Format that Harbor-based runners read).
+//! ATIF trajectory writer (the Agent Trajectory Interchange Format, readable by any runner that drives a CLI agent).
 //!
 //! The writer consumes the run's [`StreamEvent`]s and rewrites the trajectory file, atomically (temp file and rename),
 //! each time a step completes, so a process killed at any moment leaves a parseable file holding every completed step.

@@ -26,8 +26,6 @@ and version. Adding a board needs no code change.
 4. **Write the board's manifest or form from the record**, not from memory. Run command: `ish code run --task-file
    <task> --workspace <dir> --isolated --model ... --trajectory <path> --log-dir <dir>` with the board's own
    placeholders for the model, base URL and key variable (`--base-url`, `--api-key-env`).
-   For the Harness Leaderboard that is `community/<id>/manifest.json` with `wire_api` set to
-   `openai-chat-reasoning-content`.
 5. **Run the board's own validator** on what you wrote.
 6. **Dry run.** Start the run command with the board's placeholder values and check that they reach the request bytes
    unchanged (model id, base URL, the key read from the named variable, effort, limits).

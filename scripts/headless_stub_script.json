@@ -1,0 +1,4 @@
+[
+  {"tool_calls": [{"name": "bash", "arguments": {"command": "echo hi"}}]},
+  {"text": "stub answer"}
+]

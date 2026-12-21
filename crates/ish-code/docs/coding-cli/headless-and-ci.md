@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Headless Execution and JSON Output
 
-Run a non-interactive task in CI or on a benchmark runner with `ish code run`. A headless run never prompts: every
+Run a non-interactive task in CI or from any runner that drives a CLI agent with `ish code run`. A headless run never prompts: every
 tool runs automatically, the task text is passed to the model exactly as written (no `@path` expansion), and the
 agent makes no network call except to the model.
 

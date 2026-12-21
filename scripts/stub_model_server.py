@@ -2,8 +2,12 @@
 """Scripted OpenAI-compatible stub model for release smoke checks (standard library only).
 
 Serves Chat Completions at POST /v1/chat/completions (also /chat/completions), streaming and
-non-streaming. Every request gets one assistant message whose text is STUB_TEXT, no tool calls,
-finish reason "stop", and usage counts. GET /health and GET /v1/models answer for readiness checks.
+non-streaming. By default every request gets one assistant message whose text is STUB_TEXT, no tool
+calls, finish reason "stop", and usage counts. With --script FILE (a JSON list of replies, each
+{"text": "...", "tool_calls": [{"name": "bash", "arguments": {"command": "echo hi"}}]}) the reply
+is chosen by how many assistant messages the request already holds (the last reply repeats), so a
+scripted conversation needs no server state; a reply with tool_calls ends with finish reason
+"tool_calls". GET /health and GET /v1/models answer for readiness checks.
 It reads no credentials and logs only the method, path and status. SIGTERM and SIGINT stop it cleanly.
 
     python3 scripts/stub_model_server.py --host 127.0.0.1 --port 8089
@@ -21,6 +25,38 @@ STUB_TEXT = "stub answer"
 STUB_MODEL = "stub-model"
 CHAT_PATHS = ("/v1/chat/completions", "/chat/completions")
 MODEL_PATHS = ("/v1/models", "/models")
+SCRIPT = None  # list of replies set by --script; None means the fixed STUB_TEXT reply
+
+
+def load_script(path):
+    with open(path) as handle:
+        replies = json.load(handle)
+    if not isinstance(replies, list) or not replies:
+        raise SystemExit("--script must hold a non-empty JSON list of replies")
+    for reply in replies:
+        if not isinstance(reply, dict):
+            raise SystemExit("every scripted reply must be an object")
+        for call in reply.get("tool_calls", []):
+            if not isinstance(call, dict) or not isinstance(call.get("name"), str):
+                raise SystemExit("every scripted tool call needs a name")
+    return replies
+
+
+def reply_for(request):
+    """(text, tool_calls) for this request: the scripted reply, or the fixed text."""
+    if not SCRIPT:
+        return STUB_TEXT, []
+    done = sum(1 for m in request.get("messages", []) if isinstance(m, dict) and m.get("role") == "assistant")
+    reply = SCRIPT[min(done, len(SCRIPT) - 1)]
+    calls = [
+        {
+            "id": "call_stub_%d_%d" % (done, i + 1),
+            "type": "function",
+            "function": {"name": c["name"], "arguments": json.dumps(c.get("arguments", {}))},
+        }
+        for i, c in enumerate(reply.get("tool_calls", []))
+    ]
+    return reply.get("text", ""), calls
 
 
 def _words(value):
@@ -36,12 +72,16 @@ def _words(value):
 
 def usage_for(request):
     prompt = max(1, _words(request.get("messages", [])))
-    completion = len(STUB_TEXT.split())
+    completion = max(1, len(reply_for(request)[0].split()))
     return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
 
 
 def completion_body(request, created=None):
     model = request.get("model") or STUB_MODEL
+    text, calls = reply_for(request)
+    message = {"role": "assistant", "content": text}
+    if calls:
+        message["tool_calls"] = calls
     return {
         "id": "chatcmpl-stub",
         "object": "chat.completion",
@@ -50,8 +90,8 @@ def completion_body(request, created=None):
         "choices": [
             {
                 "index": 0,
-                "message": {"role": "assistant", "content": STUB_TEXT},
-                "finish_reason": "stop",
+                "message": message,
+                "finish_reason": "tool_calls" if calls else "stop",
             }
         ],
         "usage": usage_for(request),
@@ -75,11 +115,16 @@ def stream_frames(request, created=None):
             body["usage"] = usage
         return body
 
-    frames = [
-        chunk({"role": "assistant", "content": ""}, None),
-        chunk({"content": STUB_TEXT}, None),
-        chunk({}, "stop"),
-    ]
+    text, calls = reply_for(request)
+    frames = [chunk({"role": "assistant", "content": ""}, None)]
+    if text:
+        frames.append(chunk({"content": text}, None))
+    for index, call in enumerate(calls):
+        head = {"index": index, "id": call["id"], "type": "function", "function": {"name": call["function"]["name"], "arguments": ""}}
+        frames.append(chunk({"tool_calls": [head]}, None))
+        body = {"index": index, "function": {"arguments": call["function"]["arguments"]}}
+        frames.append(chunk({"tool_calls": [body]}, None))
+    frames.append(chunk({}, "tool_calls" if calls else "stop"))
     options = request.get("stream_options")
     if isinstance(options, dict) and options.get("include_usage"):
         frames.append(chunk({}, None, usage_for(request), choices=False))
@@ -146,7 +191,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8089)
+    parser.add_argument("--script", help="JSON list of scripted replies (see the module docstring)")
     args = parser.parse_args(argv)
+    global SCRIPT
+    SCRIPT = load_script(args.script) if args.script else None
     server = make_server(args.host, args.port)
     server.daemon_threads = True
 
