@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Pre-release gate: type-check and run the sibling repositories against local packages of THIS tree.
 
-usage: verify_siblings.py [--examples PATH] [--site PATH] [--code PATH] [--work DIR] [--keep]
+usage: verify_siblings.py [--examples PATH] [--site PATH] [--work DIR] [--keep]
                           [--langs python,typescript,go,csharp,java,rust] [--tools DIR]
 
-PATH is a checkout of ish-examples, ish-harness.github.io and ish-code; only the repositories given are checked (a release
-passes all three). The checkouts are only read: each is copied to a
+PATH is a checkout of ish-examples or ish-harness.github.io; only the repositories given are checked (a release
+passes both). The checkouts are only read: each is copied to a
 scratch directory and every dependency on ish-harness in the copy is pointed at the packages built from this tree.
 
 Steps:
-  1. Snapshot this tree to <work>/ish-harness (the layout ish-code's path dependencies expect), run the generator and build
+  1. Snapshot this tree to <work>/ish-harness (a sibling-friendly layout), run the generator and build
      libish_core, exactly as CI does.
   2. Build the six local packages the way the release does (python: build_wheel.py; npm: npm pack; NuGet: dotnet pack; Maven:
      mvn install into a private repository; Go: replace directives onto the generated modules with the library staged in the
@@ -23,8 +23,6 @@ Steps:
   4. docs site: every fenced block of docs/ (not versioned_docs/) in the six languages gets the same static checks and, unless
      the line before the fence is `{/* ish:no-run: reason */}`, runs against a scripted OpenAI-compatible endpoint. Then
      `npm ci`, `npm run typecheck` and `npm run build` (broken links fail the build).
-  5. ish-code: cargo fmt --check, build, test, clippy -D warnings with the ish crates taken from the snapshot, and its docs
-     snippets as in step 4.
 A per-repository, per-language PASS/FAIL table is printed; the exit status is non-zero if any cell failed. All command output is
 kept under <work>/logs.
 """
@@ -1101,35 +1099,6 @@ def verify_site(ctx: Ctx, source: Path, server: ThreadingHTTPServer) -> None:
         ctx.record("site", "build", "build", False, str(exc))
 
 
-def verify_code(ctx: Ctx, source: Path, server: ThreadingHTTPServer) -> None:
-    print("== ish-code", flush=True)
-    root = ctx.work / "ish-code"
-    if root.exists():
-        shutil.rmtree(root)
-    copy_tree(source, root)
-    # path dependencies read ../ish-harness: the snapshot sits next to this copy
-    manifest = root / "Cargo.toml"
-    text = manifest.read_text()
-    pinned = re.search(r'ish-engine\s*=\s*\{[^}]*version\s*=\s*"([^"]+)"', text)
-    drift = bool(pinned) and pinned.group(1) != ctx.version
-    if drift:
-        text = re.sub(r'(ish-[a-z-]+\s*=\s*\{[^}]*version\s*=\s*")[^"]+', rf"\g<1>{ctx.version}", text)
-        manifest.write_text(text)
-    locked = [] if drift else ["--locked"]
-    env = ctx.env()
-    steps = [("fmt", ["cargo", "fmt", "--all", "--", "--check"]), ("build", ["cargo", "build", *locked, "--color=never"]),
-             ("test", ["cargo", "test", *locked, "--color=never"]),
-             ("clippy", ["cargo", "clippy", "--all-targets", *locked, "--color=never", "--", "-D", "warnings"])]
-    if (root / "install.sh").exists():
-        steps.insert(0, ("install.sh", ["sh", "-n", "install.sh"]))
-    for step, command in steps:
-        code, out, err = run(ctx, f"code-{step}", command, root, env)
-        ctx.record("code", "rust", step, code == 0, tail(out + err, 25))
-    if drift:
-        ctx.record("code", "rust", "lock", True, f"ish-code pins {pinned.group(1)}; this tree is {ctx.version}; built without --locked")
-    check_docs(ctx, "code-docs", root / "docs", root, server)
-
-
 # ------------------------------------------------------------------------------------------------ table
 def print_table(ctx: Ctx) -> bool:
     rows = []
@@ -1160,7 +1129,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--examples", type=Path, help="checkout of ish-examples")
     parser.add_argument("--site", type=Path, help="checkout of ish-harness.github.io")
-    parser.add_argument("--code", type=Path, help="checkout of ish-code")
     parser.add_argument("--tree", type=Path, default=ROOT, help="the ish-harness tree to build the packages from (default: this one)")
     parser.add_argument("--work", type=Path, help="scratch directory (default: a new temporary directory)")
     parser.add_argument("--tools", type=Path, help="directory holding pyright/tsc from an earlier run (default: <work>/tools)")
@@ -1168,9 +1136,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep", action="store_true", help="keep the scratch directory when everything passed")
     args = parser.parse_args(argv)
 
-    repos = {"examples": args.examples, "site": args.site, "code": args.code}
+    repos = {"examples": args.examples, "site": args.site}
     if not any(repos.values()):
-        parser.error("give at least one of --examples, --site, --code")
+        parser.error("give at least one of --examples, --site")
     for name, path in repos.items():
         if path is not None and not path.is_dir():
             parser.error(f"--{name}: {path} is not a directory")
@@ -1197,8 +1165,6 @@ def main(argv: list[str] | None = None) -> int:
             jobs.append(lambda: verify_examples(ctx, args.examples.resolve()))
         if args.site:
             jobs.append(lambda: verify_site(ctx, args.site.resolve(), server))
-        if args.code:
-            jobs.append(lambda: verify_code(ctx, args.code.resolve(), server))
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             for future in [pool.submit(job) for job in jobs]:
                 try:

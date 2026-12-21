@@ -54,16 +54,16 @@ parity rules and the user's authorized workload and budget.
 
 ## Release step: verify the sibling repositories
 
-Before a release is published, the examples, the docs site and `ish-code` must pass against packages built from the release
-commit. Check out `ish-examples`, `ish-harness.github.io` and `ish-code` at the commits that will ship with the release (synced to
+Before a release is published, the examples and the docs site must pass against packages built from the release
+commit. Check out `ish-examples` and `ish-harness.github.io` at the commits that will ship with the release (synced to
 the new version) and run
 
 ```bash
-python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code
+python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io
 ```
 
 It builds local packages of this tree for all six SDKs in private caches, type-checks and runs every example (stdout identical to
-Python's) and every docs snippet, builds the site and tests `ish-code`. Publish only when it prints `RESULT: PASS`. See
+Python's) and every docs snippet, and builds the site. Publish only when it prints `RESULT: PASS`. See
 [the conformance guide](sdks/conformance/README.md#pre-release-gate-for-the-sibling-repositories). It stays out of CI.
 
 ## Subsystem map

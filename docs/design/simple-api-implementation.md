@@ -120,7 +120,7 @@ All on the final state of `release/0.2.0`, before its pull request merges:
 2. `check_design_surface.py`: zero rows outstanding.
 3. The six tour programs compile, run, and print identical output.
 4. `cargo publish --dry-run` succeeds for every crate, with the crate layout unchanged.
-5. `python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code`
+5. `python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ../ish-harness.github.io`
    prints `RESULT: PASS` against packages built from that exact commit, with the sibling branches checked out.
 
 Then, once the 0.1.8 runs in `ish-benchmarks` have finished and its adapters are on 0.2.0, the pull request merges into

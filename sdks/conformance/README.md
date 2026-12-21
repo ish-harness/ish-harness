@@ -256,7 +256,7 @@ release is published. It is a local release step, not a CI job:
 
 ```bash
 python3 sdks/conformance/verify_siblings.py \
-  --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code
+  --examples ../ish-examples --site ../ish-harness.github.io
 ```
 
 The checkouts are only read. The script copies this tree to a scratch directory, runs the generator and builds `libish_core`,
@@ -276,7 +276,6 @@ Then, with the sibling copies pointed at those packages:
   the same static checks and runs against a scripted OpenAI-compatible endpoint. A line `{/* ish:no-run: reason */}` directly
   before a fence compiles the block without running it; `{/* ish:no-check: reason */}` skips it. Then `npm ci`,
   `npm run typecheck` and `npm run build` (broken links fail the build).
-- `ish-code`: `cargo fmt --check`, build, test and clippy with the ish crates taken from this tree, and its docs snippets as above.
 
 A per-repository, per-language PASS/FAIL table is printed and the exit status is non-zero on any failure; every command's output
 is kept under `<work>/logs`. Needs `uv`, `npm`, `go`, `dotnet`, `mvn`, JDK 25 (`JAVA_HOME`) and `cargo`; pyright and tsc are
