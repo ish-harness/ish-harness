@@ -18,7 +18,7 @@ docs/design/simple-agent-api.md 6.7 on the names it can see:
   no acronym in capitals, no builtin or keyword as a method or parameter name (rule 11, 6.9), no role suffix on a class name;
 * parameter order (rules 4, 23): required members first, then required functions or tools, then options with
   cancellation first: no optional function ever precedes `cancellation`;
-* the public top-level namespace has exactly 54 names (the design's 53 plus ModelChunks, the chunk sink of the model-handler functions) (rule 15).
+* the public top-level namespace has exactly 56 names (the design's 53, ModelChunks, the chunk sink of the model-handler functions, and the session classes AgentSession, AgentHttpServer and SessionEventStream, less the removed AcpServer) (rule 15).
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ FORBIDDEN_VERBS = {"get_": "no get_ prefix (rule 11)", "remove_": "delete is the
                    "log_": "save is the one verb for storing a record", "record_": "save is the one verb for storing a record"}
 EXEMPT_VERB_METHODS = {("EvalRun", "record_case"), ("Metrics", "record_call"), ("Metrics", "record_error"), ("Persistence", "record_diagnostic"),
                        ("Persistence", "record_commit_latency")}
-PUBLIC_TOP_LEVEL_COUNT = 54
+PUBLIC_TOP_LEVEL_COUNT = 56
 EXTRA_TOP_LEVEL = ["Cancellation", "AgentRunResponse", "StreamEvent", "ModelConfig", "ProviderKind", "ModelChunks"]
 VALUE_TOP_LEVEL = ["Agent", "Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Model", "Trace"]
 ROLE_SUFFIXES = ("Manager", "Handler", "Helper", "Wrapper", "Factory", "Util", "Utils")

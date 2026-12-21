@@ -21,7 +21,8 @@ def tree(root: Path) -> None:
     (root / "sdks/conformance").mkdir(parents=True)
     (root / "crates/ish-core/schemas").mkdir(parents=True)
     w = lambda p, v: (root / p).write_text(v if isinstance(v, str) else json.dumps(v), encoding="utf-8")  # noqa: E731
-    w("sdks/conformance/cases.json", {"cases": [{"id": "a", "expected": {"error": True, "code": "boom"}}]})
+    w("sdks/conformance/cases.json", {"cases": [{"id": "a", "level": "sdk", "items": ["A.1"], "expected": {"error": True, "code": "boom"}}]})
+    w("sdks/conformance/release-items.json", {"items": [{"id": "A.1", "title": "reasoning"}]})
     w("crates/ish-core/schemas/error-codes.json", {"codes": {"boom": {"type": "Boom"}}})
     w("sdks/conformance/capabilities.json", {"feature_inventory": [{"id": "f", "differential_status": "covered", "cases": ["a"]}]})
     w("sdks/conformance/operation_exposure.json", {"rust_internal": {"x.internal": "internal: r"}, "exceptions": {}, "untested": {}})
@@ -55,6 +56,30 @@ class CoverageGateTests(unittest.TestCase):
 
     def test_a_complete_suite_passes(self):
         self.assertEqual(self.check(), [])
+
+    def test_every_case_declares_a_level(self):
+        problems = self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].pop("level")))
+        self.assertTrue(any("declares no level" in p for p in problems))
+        problems = self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="cli")))
+        self.assertTrue(any("declares no level" in p for p in problems))
+
+    def test_a_rust_level_case_lists_only_rust_and_is_accepted(self):
+        self.assertEqual(self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust", sdks=["rust"]))), [])
+        # negative: a rust case without the one-SDK scope, or with more SDKs, fails
+        self.assertTrue(any("must list" in p for p in self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust")))))
+        self.assertTrue(any("must list" in p for p in self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(level="rust", sdks=["rust", "go"])))))
+
+    def test_an_sdk_level_case_listing_sdks_lists_all_six(self):
+        self.assertEqual(self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(sdks=list(HOSTS)))), [])
+        self.assertTrue(any("skips" in p for p in self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(sdks=["rust"])))))
+
+    def test_every_release_item_needs_a_case_and_a_case_names_only_real_items(self):
+        problems = self.check(self.edit("sdks/conformance/release-items.json", lambda d: d["items"].append({"id": "B.9", "title": "extra"})))
+        self.assertTrue(any("release item B.9" in p and "has no case" in p for p in problems))
+        problems = self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(items=["A.1", "Z.9"])))
+        self.assertTrue(any("unknown release item 'Z.9'" in p for p in problems))
+        problems = self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].pop("items")))
+        self.assertTrue(any("release item A.1" in p for p in problems))
 
     def test_a_case_may_not_skip_a_host_sdk_or_run_in_rust_alone(self):
         self.assertTrue(any("skips" in p for p in self.check(self.edit("sdks/conformance/cases.json", lambda d: d["cases"][0].update(sdks=["rust", "go", "java"])))))

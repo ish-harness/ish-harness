@@ -6,10 +6,28 @@ use crate::data_plane::{
 use std::future::Future;
 use tokio_util::sync::CancellationToken;
 
-/// Estimate serialized message tokens; provider usage calibrates fixed prompt overhead.
-fn estimate_history_tokens(history: &[ChatMessage]) -> u64 {
-    let bytes = serde_json::to_vec(history).map_or(0, |serialized| serialized.len());
-    bytes.saturating_add(2) as u64 / 3
+use crate::batch::{call_tool_parts_with_cancellation, ToolPartsCompletion};
+use crate::compaction::CompactionError;
+use crate::model_adapter::{classify_failure, reply_meta, FailureKind, ModelSummarizer};
+use crate::replies::{ReplyDecision, ReplyFacts, ReplyState};
+use crate::stuck::{Fingerprint, StuckGuard};
+use crate::types::{StopReason, Warning};
+use crate::window::ReplyLimitDecision;
+use crate::window_runtime::WindowRuntime;
+
+fn emit_warning(
+    on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    warnings: &mut Vec<Warning>,
+    warning: Warning,
+) {
+    if let Some(callback) = on_event.as_deref_mut() {
+        callback(crate::types::StreamEvent {
+            event_type: "warning".to_string(),
+            data: serde_json::json!({"code": warning.code, "message": warning.message}),
+            ..Default::default()
+        });
+    }
+    warnings.push(warning);
 }
 
 pub(crate) struct TurnLoopRunArgs<'a> {
@@ -140,7 +158,9 @@ impl CoreRunner {
                     })?;
                 persisted_session_history.push(ChatMessage {
                     role,
-                    content,
+                    content: content
+                        .map(|text| vec![crate::types::MessagePart::text(text)])
+                        .unwrap_or_default(),
                     name,
                     tool_calls,
                     tool_call_id,
@@ -293,8 +313,8 @@ impl CoreRunner {
                     .into_iter()
                     .map(|message| {
                         Ok(crate::persistence::RunnerSessionMessage {
-                            role: message.role,
-                            content: message.content,
+                            content: Some(message.text()).filter(|text| !text.is_empty()),
+                            role: message.role.clone(),
                             tool_calls_json: message
                                 .tool_calls
                                 .as_ref()
@@ -347,6 +367,7 @@ impl CoreRunner {
             );
             let mut created_at = finished_at;
             for message in new_messages {
+                let message_text = message.text();
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map_or(created_at, |duration| duration.as_secs_f64());
@@ -365,7 +386,7 @@ impl CoreRunner {
                         .save_session_message(
                             &session_id,
                             &message.role,
-                            message.content.as_deref(),
+                            Some(message_text.as_str()).filter(|text| !text.is_empty()),
                             tool_calls_json.as_deref(),
                             message.tool_call_id.as_deref(),
                             message.name.as_deref(),
@@ -583,55 +604,100 @@ impl CoreRunner {
                 })
             });
 
-        let mut context_overhead_tokens = model_usages.last().map_or(0, |usage| {
-            usage
-                .prompt_tokens
-                .saturating_sub(estimate_history_tokens(&history))
-        });
+        let (resolved_window, resolved_reply_limit, resolved_model_limits) =
+            crate::model_adapter::resolve_limits(&self.config, &self.model.resolved_limits());
+        let mut window = WindowRuntime::with_limits(
+            &self.config,
+            resolved_window,
+            resolved_reply_limit.map(u64::from),
+            resolved_model_limits,
+        );
+        let mut warnings: Vec<Warning> = Vec::new();
+        let mut stuck_guard = StuckGuard::with_threshold(self.config.circuit_breaker_threshold);
+        let mut reply_state = ReplyState::new();
+        let mut finish_gate_used = false;
+        let mut stop_reason = StopReason::MaxTurns;
+        let summarizer = ModelSummarizer {
+            model: self.model.clone(),
+        };
+        let mut started_window = false;
+        let mut tools_bytes = 0_i64;
+        let user_prompt_for_task = history
+            .iter()
+            .rposition(|m| m.role == "user")
+            .map(|i| history[i].text())
+            .unwrap_or_default();
+        macro_rules! stop_result {
+            ($reason:expr) => {{
+                let duration_ms = accumulated_duration_ms + start.elapsed().as_secs_f64() * 1000.0;
+                let result = AgentResult {
+                    trace_id: trace_id.clone(),
+                    content: final_content.clone(),
+                    history: history.clone(),
+                    tool_calls_count: total_tool_calls,
+                    duration_ms,
+                    total_tokens: prompt_tokens.saturating_add(completion_tokens),
+                    prompt_tokens,
+                    completion_tokens,
+                    reasoning_tokens,
+                    total_cost_usd,
+                    cost_is_estimate: true,
+                    cost_estimate_complete,
+                    data: None,
+                    model_usages: model_usages.clone(),
+                    verification: verification_report(&self.config, &final_content, budget_exit),
+                    stop_reason: $reason,
+                    warnings: warnings.clone(),
+                };
+                if let Some(callback) = on_event.as_deref_mut() {
+                    callback(crate::types::StreamEvent {
+                        event_type: "done".to_string(),
+                        data: serde_json::to_value(&result)
+                            .unwrap_or_else(|_| serde_json::json!({"content": result.content})),
+                        ..Default::default()
+                    });
+                }
+                return Ok(result);
+            }};
+        }
+        macro_rules! cancelled_result {
+            () => {
+                stop_result!(StopReason::Cancelled)
+            };
+        }
         for turn in next_turn..self.config.max_turns {
             if cancellation
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled)
             {
-                return Err(CoreRunnerError::Other(
-                    "StreamCancelled: execution cancelled".to_string(),
-                ));
+                cancelled_result!();
             }
-            let context_limit = self.config.context_window_tokens;
-            let context_threshold = context_limit.map(|limit| {
-                let reply_reserve = self
-                    .config
-                    .context_max_output_tokens
-                    .unwrap_or(limit / 5)
-                    .min(limit);
-                let safety_reserve = (limit / 10).max(1);
-                limit
-                    .saturating_sub(reply_reserve.saturating_add(safety_reserve))
-                    .max(1)
-            });
-            let context_compaction_due = context_threshold.is_some_and(|threshold| {
-                estimate_history_tokens(&history).saturating_add(context_overhead_tokens)
-                    >= threshold as u64
-            });
-            let (compacted_history, context_archive) = compact_and_tombstone_messages_recoverable(
-                history,
-                self.config.context_compaction || context_compaction_due,
-                if context_compaction_due {
-                    4
-                } else {
-                    self.config.compaction_turn_threshold
-                },
-                self.config.tombstone_observations,
-                self.config.tombstone_threshold,
-            );
-            history = compacted_history;
-            let mut request_history_tokens = estimate_history_tokens(&history);
-            if let Some(archive) = context_archive {
-                let key = format!("context_archive_{}", archive.archive_id);
-                let serialized = serde_json::to_string(&archive.messages).map_err(|e| {
-                    format!("ContextArchiveError: failed to serialize archive: {e}")
-                })?;
-                source_data.insert(key, serialized);
+            if !started_window {
+                started_window = true;
+                window.set_tools_bytes(tools_bytes);
+                for warning in window.start(&history, &user_prompt_for_task) {
+                    emit_warning(&mut on_event, &mut warnings, warning);
+                }
+            }
+            // Compaction on the window trigger (A.8): the history is replaced
+            // by one new prefix; nothing is pruned between compactions.
+            if window.due(&history) {
+                let (new_history, archive) = self
+                    .compact_history(
+                        &mut window,
+                        std::mem::take(&mut history),
+                        &summarizer,
+                        None,
+                        false,
+                        &mut model_usages,
+                        &mut on_event,
+                        &mut warnings,
+                    )
+                    .await?;
+                history = new_history;
+                if let Some((key, serialized)) = archive {
+                    source_data.insert(key, serialized);
+                }
             }
             if let Some(runtime) = checkpoint_runtime.as_mut() {
                 runtime.state.history = history.clone();
@@ -680,6 +746,8 @@ impl CoreRunner {
                             .and_then(serde_json::Value::as_str),
                     )
             });
+            tools_bytes = serde_json::to_string(&tool_schemas).map_or(0, |s| s.len() as i64);
+            window.set_tools_bytes(tools_bytes);
             let mut model_lifecycle = self.config.lifecycle_observer.as_ref().map(|_| {
                 let mut context = crate::interceptors::LifecycleContext::new(
                     trace_id.clone(),
@@ -706,80 +774,230 @@ impl CoreRunner {
                     serde_json::from_value::<Vec<ChatMessage>>(value.clone()).ok()
                 }) {
                     history = messages;
-                    request_history_tokens = estimate_history_tokens(&history);
-                    if context_threshold.is_some_and(|threshold| {
-                        request_history_tokens.saturating_add(context_overhead_tokens)
-                            >= threshold as u64
-                    }) {
-                        return Err(CoreRunnerError::Other(
-                            "lifecycle before_model messages exceed the configured context budget"
-                                .into(),
-                        ));
-                    }
                 }
             }
             let buffer_guarded_tokens = !self.config.guardrails.output.is_empty();
-            let mut guarded_tokens = Vec::new();
-            let model_result = if let Some(callback) = on_event.as_deref_mut() {
-                let lifecycle_observer = self.config.lifecycle_observer.clone();
-                let lifecycle_context = model_lifecycle.clone();
-                let mut emit_token = |chunk: String| {
-                    if let (Some(observer), Some(context)) =
-                        (lifecycle_observer.as_ref(), lifecycle_context.as_ref())
-                    {
-                        // Chunks are best-effort notifications. A host observer
-                        // must not be able to suppress model output or fail a run.
-                        let _ = observer.dispatch_chunk(context, &chunk);
+            let mut guarded_tokens: Vec<String> = Vec::new();
+            // The last allowed turn tells the model to stop using tools and
+            // summarise its work (A.11); no tool is run from its reply.
+            let final_turn = self.config.max_turns != usize::MAX
+                && self.config.max_turns >= 2
+                && turn + 1 == self.config.max_turns;
+            let mut overflow_recoveries = 0usize;
+            let mut guard_iterations = 0usize;
+            let model_result = loop {
+                guard_iterations += 1;
+                if guard_iterations > 64 {
+                    return Err(CoreRunnerError::ContextOverflow(
+                        "the request still does not fit the context window after compaction".into(),
+                    ));
+                }
+                // A.4: the reply limit of this request, from the window and the
+                // current count. When the room is too small, compact first.
+                if self.config.compaction {
+                    match window.reply_limit(&history) {
+                        ReplyLimitDecision::CompactFirst => {
+                            let (new_history, archive) = self
+                                .compact_history(
+                                    &mut window,
+                                    std::mem::take(&mut history),
+                                    &summarizer,
+                                    None,
+                                    false,
+                                    &mut model_usages,
+                                    &mut on_event,
+                                    &mut warnings,
+                                )
+                                .await?;
+                            history = new_history;
+                            if let Some((key, serialized)) = archive {
+                                source_data.insert(key, serialized);
+                            }
+                            continue;
+                        }
+                        ReplyLimitDecision::DropRecentTurns => {
+                            if !window.drop_oldest_kept_turn(&mut history) {
+                                return Err(CoreRunnerError::ContextOverflow(
+                                    "no room is left for a reply after compaction, even with no recent turns kept"
+                                        .into(),
+                                ));
+                            }
+                            continue;
+                        }
+                        ReplyLimitDecision::Send(_limit) => {}
                     }
-                    if buffer_guarded_tokens {
-                        guarded_tokens.push(chunk);
-                    } else {
-                        callback(crate::types::StreamEvent {
-                            event_type: "token".to_string(),
-                            data: serde_json::json!(chunk),
-                            ..Default::default()
-                        });
+                }
+                guarded_tokens.clear();
+                let request_history: std::borrow::Cow<'_, [ChatMessage]> = if final_turn {
+                    let mut copy = history.clone();
+                    match copy.last_mut() {
+                        Some(last) if last.role == "tool" => {
+                            last.content.push(crate::types::MessagePart::text(format!(
+                                "\n\n{}",
+                                crate::replies::TURN_CAP_PROMPT
+                            )));
+                        }
+                        _ => copy.push(ChatMessage::user(crate::replies::TURN_CAP_PROMPT)),
                     }
+                    std::borrow::Cow::Owned(copy)
+                } else {
+                    std::borrow::Cow::Borrowed(history.as_slice())
                 };
-                let model_future = self
-                    .model
-                    .generate_stream_with_tools_and_schema_model_error(
-                        &history,
+                let options = crate::model_adapter::turn_options(&window.request_values(&history));
+                let result = {
+                    let lifecycle_observer = self.config.lifecycle_observer.clone();
+                    let lifecycle_context = model_lifecycle.clone();
+                    let mut callback = on_event.as_deref_mut();
+                    let mut handle = |event: crate::models::ModelEvent| match event {
+                        crate::models::ModelEvent::Text { text, .. } => {
+                            if let (true, Some(observer), Some(context)) = (
+                                callback.is_some(),
+                                lifecycle_observer.as_ref(),
+                                lifecycle_context.as_ref(),
+                            ) {
+                                // Chunks are best-effort notifications. A host observer
+                                // must not be able to suppress model output or fail a run.
+                                let _ = observer.dispatch_chunk(context, &text);
+                            }
+                            if buffer_guarded_tokens {
+                                guarded_tokens.push(text);
+                            } else if let Some(callback) = callback.as_deref_mut() {
+                                callback(crate::types::StreamEvent {
+                                    event_type: "token".to_string(),
+                                    data: serde_json::json!(text),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                        crate::models::ModelEvent::Reasoning { text, .. } => {
+                            if let Some(callback) = callback.as_deref_mut() {
+                                callback(crate::types::StreamEvent {
+                                    event_type: "reasoning".to_string(),
+                                    data: serde_json::json!(text),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                        crate::models::ModelEvent::Retry {
+                            attempt,
+                            reason,
+                            status,
+                            delay_ms,
+                        } => {
+                            // The failed attempt's text is not the reply.
+                            guarded_tokens.clear();
+                            if let Some(callback) = callback.as_deref_mut() {
+                                callback(crate::types::StreamEvent {
+                                    event_type: "stream_retry".to_string(),
+                                    data: serde_json::json!({
+                                        "attempt": attempt,
+                                        "reason": reason,
+                                        "status": status,
+                                        "delay_ms": delay_ms,
+                                    }),
+                                    ..Default::default()
+                                });
+                            }
+                        }
+                        // Provider warnings are also in the reply; they are
+                        // recorded once, from there.
+                        crate::models::ModelEvent::Warning(_) => {}
+                    };
+                    let model_future = self.model.call(
+                        &request_history,
                         &tool_schemas,
                         self.config.structured_output_schema.as_ref(),
-                        &mut emit_token,
+                        &options,
+                        &mut handle,
                     );
-                if let Some(cancellation) = cancellation.as_ref() {
-                    tokio::select! {
-                        biased;
-                        _ = cancellation.cancelled() => {
-                            return Err(CoreRunnerError::Other("StreamCancelled: execution cancelled".to_string()));
+                    if let Some(cancellation) = cancellation.as_ref() {
+                        tokio::select! {
+                            biased;
+                            _ = cancellation.cancelled() => None,
+                            response = model_future => Some(response),
                         }
-                        response = model_future => response,
+                    } else {
+                        Some(model_future.await)
                     }
-                } else {
-                    model_future.await
-                }
-            } else {
-                let model_future = self.model.generate_with_tools_and_schema_model_error(
-                    &history,
-                    &tool_schemas,
-                    self.config.structured_output_schema.as_ref(),
-                );
-                if let Some(cancellation) = cancellation.as_ref() {
-                    tokio::select! {
-                        biased;
-                        _ = cancellation.cancelled() => {
-                            return Err(CoreRunnerError::Other("StreamCancelled: execution cancelled".to_string()));
+                };
+                drop(request_history);
+                let Some(result) = result else {
+                    cancelled_result!();
+                };
+                // Recovery (A.4, A.8). A context overflow: compact and retry once;
+                // if the request still overflows, a deterministic compaction and one
+                // more retry; a further overflow ends the run. A room too small for a
+                // reply: compact first (after a compaction, drop recent turns).
+                if let Err(error) = &result {
+                    let kind = classify_failure(error);
+                    if self.config.compaction
+                        && window.layout.is_some()
+                        && kind == FailureKind::RoomTooSmall
+                    {
+                        if window.request_kind() == crate::window::RequestKind::AfterCompaction {
+                            if !window.drop_oldest_kept_turn(&mut history) {
+                                return Err(CoreRunnerError::ContextOverflow(
+                                    "no room is left for a reply after compaction, even with no recent turns kept"
+                                        .into(),
+                                ));
+                            }
+                        } else {
+                            let (new_history, archive) = self
+                                .compact_history(
+                                    &mut window,
+                                    std::mem::take(&mut history),
+                                    &summarizer,
+                                    None,
+                                    false,
+                                    &mut model_usages,
+                                    &mut on_event,
+                                    &mut warnings,
+                                )
+                                .await?;
+                            history = new_history;
+                            if let Some((key, serialized)) = archive {
+                                source_data.insert(key, serialized);
+                            }
                         }
-                        response = model_future => response,
+                        continue;
                     }
-                } else {
-                    model_future.await
+                    if self.config.compaction
+                        && window.layout.is_some()
+                        && kind == FailureKind::ContextOverflow
+                    {
+                        if overflow_recoveries >= 2 {
+                            return Err(CoreRunnerError::ContextOverflow(format!(
+                                "the request does not fit the context window after compaction: {error}"
+                            )));
+                        }
+                        let failed_count = window.count(&history).tokens;
+                        let (new_history, archive) = self
+                            .compact_history(
+                                &mut window,
+                                std::mem::take(&mut history),
+                                &summarizer,
+                                Some(failed_count),
+                                overflow_recoveries == 1,
+                                &mut model_usages,
+                                &mut on_event,
+                                &mut warnings,
+                            )
+                            .await?;
+                        history = new_history;
+                        if let Some((key, serialized)) = archive {
+                            source_data.insert(key, serialized);
+                        }
+                        overflow_recoveries += 1;
+                        continue;
+                    }
+                    if kind == FailureKind::ContextOverflow || kind == FailureKind::RoomTooSmall {
+                        return Err(CoreRunnerError::ContextOverflow(error.to_string()));
+                    }
                 }
+                break result;
             };
-            let mut resp = match model_result {
-                Ok(response) => response,
+            let reply = match model_result {
+                Ok(reply) => reply,
                 Err(error) => {
                     if let (Some(observer), Some(context)) = (
                         self.config.lifecycle_observer.as_ref(),
@@ -794,9 +1012,57 @@ impl CoreRunner {
                             )
                             .await;
                     }
+                    if classify_failure(&error) == FailureKind::LengthError {
+                        stop_result!(StopReason::LengthError);
+                    }
                     return Err(CoreRunnerError::ModelFailure(error));
                 }
             };
+            let reasoning_parts = crate::model_adapter::reasoning_parts(&reply);
+            let reply_meta = reply_meta(&reply);
+            let text_call_error = reply.text_call_error.clone();
+            let malformed_calls: Vec<ToolCall> = reply
+                .malformed_tool_calls
+                .iter()
+                .map(crate::model_adapter::malformed_as_call)
+                .collect();
+            // Failed attempts of the call were billed too: their tokens are
+            // part of the run's totals.
+            for attempt in &reply.failed_attempts {
+                prompt_tokens = prompt_tokens.saturating_add(attempt.prompt_tokens);
+                completion_tokens = completion_tokens.saturating_add(attempt.completion_tokens);
+                reasoning_tokens = reasoning_tokens.saturating_add(attempt.reasoning_tokens);
+                // A billed retry is billed: priced with the run's rates. When
+                // only the provider layer knows the rates, the cost of the
+                // attempt is unknown and the total is marked incomplete.
+                let rates_set = self.config.prompt_cost_per_million_tokens != 0.0
+                    || self.config.completion_cost_per_million_tokens != 0.0;
+                // The provider-side price of the attempt comes first.
+                let priced = if attempt.estimated_cost_usd.is_some() {
+                    attempt.estimated_cost_usd
+                } else if reply.response.estimated_cost_usd.is_some() && !rates_set {
+                    None
+                } else {
+                    self.config_cost(
+                        attempt.prompt_tokens,
+                        attempt.cached_prompt_tokens,
+                        attempt.cache_write_tokens,
+                        attempt.completion_tokens,
+                    )
+                };
+                match priced {
+                    Some(cost) if cost.is_finite() && cost >= 0.0 => total_cost_usd += cost,
+                    _ => cost_estimate_complete = false,
+                }
+            }
+            for warning in &reply.warnings {
+                emit_warning(
+                    &mut on_event,
+                    &mut warnings,
+                    Warning::new(warning.code.clone(), warning.message.clone()),
+                );
+            }
+            let mut resp = reply.response;
             if let (Some(observer), Some(context)) = (
                 self.config.lifecycle_observer.as_ref(),
                 model_lifecycle.as_mut(),
@@ -828,8 +1094,8 @@ impl CoreRunner {
             // malformed/extreme values so accounting cannot panic in debug
             // builds or wrap and bypass configured budgets in release builds.
             prompt_tokens = prompt_tokens.saturating_add(resp.prompt_tokens);
-            if context_limit.is_some() {
-                context_overhead_tokens = resp.prompt_tokens.saturating_sub(request_history_tokens);
+            if let Some(warning) = window.observe(&history, resp.prompt_tokens) {
+                emit_warning(&mut on_event, &mut warnings, warning);
             }
             completion_tokens = completion_tokens.saturating_add(resp.completion_tokens);
             reasoning_tokens = reasoning_tokens.saturating_add(resp.reasoning_tokens);
@@ -923,6 +1189,19 @@ impl CoreRunner {
                 estimated_cost_usd: turn_cost_usd,
                 cost_rate_provenance,
             });
+            if let Some(callback) = on_event.as_deref_mut() {
+                let last = model_usages.last();
+                callback(crate::types::StreamEvent {
+                    event_type: "usage".to_string(),
+                    data: serde_json::json!({
+                        "prompt_tokens": resp.prompt_tokens,
+                        "completion_tokens": resp.completion_tokens,
+                        "cached_tokens": resp.cached_prompt_tokens,
+                        "cost_usd": last.and_then(|usage| usage.estimated_cost_usd),
+                    }),
+                    ..Default::default()
+                });
+            }
             let current_tokens = prompt_tokens.saturating_add(completion_tokens);
             let current_cost = total_cost_usd;
             let budget_reason = self
@@ -969,6 +1248,42 @@ impl CoreRunner {
                 }
             }
 
+            if final_turn {
+                // The last allowed turn: the reply is the answer.
+                resp.tool_calls.clear();
+            } else {
+                // A call whose arguments did not parse is answered with a
+                // resend message like any other call.
+                if reply_meta.finish == crate::replies::Finish::Stop {
+                    resp.tool_calls.extend(malformed_calls);
+                }
+                let facts = ReplyFacts {
+                    content: resp.content.as_deref(),
+                    tool_calls: &resp.tool_calls,
+                    has_reasoning: reply_meta.has_reasoning,
+                    reasoning: &reasoning_parts,
+                    finish: reply_meta.finish,
+                    text_call_problem: text_call_error,
+                };
+                match reply_state.decide(&facts) {
+                    ReplyDecision::Nudge { assistant, user } => {
+                        history.push(assistant);
+                        history.push(user);
+                        continue;
+                    }
+                    ReplyDecision::Final { text, stop } if stop != StopReason::EndTurn => {
+                        final_content = text;
+                        history.push(crate::replies::assistant_message(
+                            &reasoning_parts,
+                            &final_content,
+                        ));
+                        stop_reason = stop;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+
             if resp.tool_calls.is_empty() {
                 if !budget_exit {
                     if let Some(schema) = self.config.structured_output_schema.as_ref() {
@@ -989,7 +1304,8 @@ impl CoreRunner {
                             structured_output_retries += 1;
                             let schema_json = serde_json::to_string_pretty(schema)
                                 .unwrap_or_else(|_| schema.to_string());
-                            history.push(ChatMessage::assistant(content));
+                            history
+                                .push(crate::replies::assistant_message(&reasoning_parts, content));
                             history.push(ChatMessage::user(format!(
                                 "Your previous response did not match the required JSON schema. Return only corrected JSON.\nValidation errors:\n- {}\nRequired JSON schema:\n{}",
                                 validation.join("\n- "),
@@ -1020,8 +1336,25 @@ impl CoreRunner {
                     }
                 }
 
+                if self.config.finish_gate && !finish_gate_used && !budget_exit && !final_turn {
+                    // A.10: one follow-up asking to check every stated requirement.
+                    finish_gate_used = true;
+                    history.push(ChatMessage::assistant(
+                        resp.content.clone().unwrap_or_default(),
+                    ));
+                    history.push(ChatMessage::user(crate::replies::FINISH_GATE_PROMPT));
+                    continue;
+                }
+                stop_reason = if final_turn {
+                    StopReason::MaxTurns
+                } else {
+                    StopReason::EndTurn
+                };
                 final_content = resp.content.unwrap_or_default();
-                history.push(ChatMessage::assistant(final_content.clone()));
+                history.push(crate::replies::assistant_message(
+                    &reasoning_parts,
+                    &final_content,
+                ));
                 if let Some(runtime) = checkpoint_runtime.as_mut() {
                     runtime.state.history = history.clone();
                     runtime.state.source_data = source_data.clone();
@@ -1059,6 +1392,8 @@ impl CoreRunner {
                             &final_content,
                             budget_exit,
                         ),
+                        stop_reason,
+                        warnings: warnings.clone(),
                     };
                     runtime.state.completed_result = Some(result);
                     runtime
@@ -1068,11 +1403,29 @@ impl CoreRunner {
                 break;
             }
 
+            // The reasoning goes back in the assistant message exactly as it
+            // came. A call whose arguments did not parse is stored with empty
+            // arguments (providers need an object) and answered below.
+            let mut assistant_parts = reasoning_parts.clone();
+            if let Some(text) = resp.content.as_deref().filter(|t| !t.is_empty()) {
+                assistant_parts.push(crate::types::MessagePart::text(text));
+            }
             history.push(ChatMessage {
                 role: "assistant".to_string(),
-                content: resp.content,
+                content: assistant_parts,
                 name: None,
-                tool_calls: Some(resp.tool_calls.clone()),
+                tool_calls: Some(
+                    resp.tool_calls
+                        .iter()
+                        .map(|call| {
+                            let mut call = call.clone();
+                            if !call.arguments.is_object() {
+                                call.arguments = serde_json::json!({});
+                            }
+                            call
+                        })
+                        .collect(),
+                ),
                 tool_call_id: None,
             });
 
@@ -1108,19 +1461,31 @@ impl CoreRunner {
 
             let mut sequential_tool_calls = resp.tool_calls;
             let mut executed_in_parallel = false;
-            if let Some(prepared) = self.prepare_read_only_batch(&sequential_tool_calls)? {
-                self.execute_read_only_batch(
-                    prepared,
-                    &trace_id,
-                    crate::runner::batch::ReadOnlyBatchContext {
-                        history: &mut history,
-                        source_data: &mut source_data,
-                        total_tool_calls: &mut total_tool_calls,
-                        on_event: &mut on_event,
-                        cancellation: cancellation.as_ref(),
-                    },
-                )
-                .await?;
+            if let Some(prepared) = self.prepare_batch(&sequential_tool_calls)? {
+                let batch_result = self
+                    .execute_read_only_batch(
+                        prepared,
+                        &trace_id,
+                        crate::runner::batch::ReadOnlyBatchContext {
+                            history: &mut history,
+                            source_data: &mut source_data,
+                            total_tool_calls: &mut total_tool_calls,
+                            on_event: &mut on_event,
+                            cancellation: cancellation.as_ref(),
+                            stuck: self
+                                .config
+                                .enable_circuit_breaker
+                                .then_some(&mut stuck_guard),
+                        },
+                    )
+                    .await;
+                match batch_result {
+                    Ok(()) => {}
+                    Err(error) if error.starts_with("StreamCancelled:") => {
+                        cancelled_result!();
+                    }
+                    Err(error) => return Err(CoreRunnerError::Other(error)),
+                }
                 sequential_tool_calls.clear();
                 executed_in_parallel = true;
             }
@@ -1128,6 +1493,23 @@ impl CoreRunner {
             let mut direct_result: Option<String> = None;
             for tc in sequential_tool_calls {
                 total_tool_calls += 1;
+                // Unknown tools, malformed arguments and bad arguments are
+                // answered in the call's tool result (A.2); argument-name
+                // variants are rewritten to the schema's own names.
+                let tc = match self.precheck_call(&tc) {
+                    crate::runner::batch::Precheck::Reject(message) => {
+                        history.push(ChatMessage::tool(message, tc.id, Some(tc.name)));
+                        continue;
+                    }
+                    crate::runner::batch::Precheck::Ready { arguments, .. } => {
+                        ToolCall { arguments, ..tc }
+                    }
+                    crate::runner::batch::Precheck::Defer => tc,
+                };
+                let fingerprint_args = tc.arguments.clone();
+                let mut image_parts: Vec<crate::types::MessagePart> = Vec::new();
+                let mut raw_output = crate::runner::batch::RawOutput::default();
+                let call_scope = crate::subagents::CallScope::new(tc.id.clone());
 
                 // Canonical tool identity resolution and anti-spoofing verification
                 let is_context_archive_call =
@@ -1411,9 +1793,7 @@ impl CoreRunner {
                             .as_ref()
                             .is_some_and(CancellationToken::is_cancelled) =>
                     {
-                        return Err(CoreRunnerError::Other(
-                            "StreamCancelled: execution cancelled".to_string(),
-                        ));
+                        cancelled_result!();
                     }
                     result => result?,
                 };
@@ -1544,28 +1924,6 @@ impl CoreRunner {
                     )
                     .map_err(CoreRunnerError::GuardrailViolation)?;
 
-                if self.config.enable_circuit_breaker {
-                    let sig = serde_json::to_string(&args).unwrap_or_default();
-                    call_sig_history.push((canonical_target_tool.clone(), sig));
-                    let threshold = self.config.circuit_breaker_threshold.max(1);
-                    let n = call_sig_history.len();
-                    if n >= threshold
-                        && call_sig_history[n - threshold..]
-                            .iter()
-                            .all(|call| *call == call_sig_history[n - 1])
-                    {
-                        history.push(ChatMessage::tool(
-                            format!(
-                                "[Circuit Breaker] Trip: repeated tool call to '{}' {} times.",
-                                canonical_target_tool, threshold
-                            ),
-                            tc.id.clone(),
-                            Some(canonical_target_tool.clone()),
-                        ));
-                        continue;
-                    }
-                }
-
                 let is_unfoldable = target_tool_instance.is_unfoldable();
                 let mut array_keys = Vec::new();
                 if is_unfoldable {
@@ -1657,23 +2015,24 @@ impl CoreRunner {
                         .await
                         .map_err(CoreRunnerError::Other)?;
                     }
-                    let error = CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
-                        reason: format!(
-                            "Action '{}' requires manual approval",
-                            canonical_target_tool
-                        ),
-                        snapshot_id,
-                        action: serde_json::json!({
-                            "name": canonical_target_tool,
-                            "arguments": args,
-                            "id": tc.id
-                        }),
-                        paused_state: serde_json::json!({
-                            "history": history,
-                            "source_data": source_data,
-                            "inherited_source_data": inherited_source_data,
-                        }),
-                    });
+                    let error =
+                        CoreRunnerError::ApprovalRequired(Box::new(ApprovalRequiredDetails {
+                            reason: format!(
+                                "Action '{}' requires manual approval",
+                                canonical_target_tool
+                            ),
+                            snapshot_id,
+                            action: serde_json::json!({
+                                "name": canonical_target_tool,
+                                "arguments": args,
+                                "id": tc.id
+                            }),
+                            paused_state: serde_json::json!({
+                                "history": history,
+                                "source_data": source_data,
+                                "inherited_source_data": inherited_source_data,
+                            }),
+                        }));
                     return Err(error);
                 }
 
@@ -1796,9 +2155,7 @@ impl CoreRunner {
                                 for _ in 0..adapter_invocations {
                                     let _ = target_tool_instance.finish_tool_output(false).await;
                                 }
-                                return Err(CoreRunnerError::Other(
-                                    "StreamCancelled: execution cancelled".to_string(),
-                                ));
+                                cancelled_result!();
                             }
                         };
                         match child_res.map_err(ToolCallError::strip_recoverable) {
@@ -1849,22 +2206,35 @@ impl CoreRunner {
                             .map_err(ToolCallError::from_legacy)
                     } else {
                         adapter_invocations = 1;
-                        match call_tool_with_cancellation(
-                            target_tool_instance.clone(),
-                            args,
-                            Some(&source_data),
-                            cancellation.as_ref(),
-                            Some(&trace_id),
-                            Some(&run_span_id),
-                        )
-                        .await
+                        match crate::subagents::CURRENT_CALL
+                            .scope(
+                                call_scope.clone(),
+                                call_tool_parts_with_cancellation(
+                                    target_tool_instance.clone(),
+                                    args,
+                                    Some(&source_data),
+                                    cancellation.as_ref(),
+                                    Some(&trace_id),
+                                    Some(&run_span_id),
+                                ),
+                            )
+                            .await
                         {
-                            ToolCallCompletion::Completed(result) => result,
-                            ToolCallCompletion::Cancelled => {
+                            ToolPartsCompletion::Completed(result) => result.map(|output| {
+                                raw_output.path = output.raw_output_path.clone();
+                                let (text, images) = crate::runner::batch::split_tool_parts(
+                                    output.parts,
+                                    &ish_models::images::ImagePolicy::new(
+                                        true,
+                                        self.model.resolved_limits().image_limits,
+                                    ),
+                                );
+                                image_parts = images;
+                                text
+                            }),
+                            ToolPartsCompletion::Cancelled => {
                                 let _ = target_tool_instance.finish_tool_output(false).await;
-                                return Err(CoreRunnerError::Other(
-                                    "StreamCancelled: execution cancelled".to_string(),
-                                ));
+                                cancelled_result!();
                             }
                         }
                     };
@@ -2033,53 +2403,50 @@ impl CoreRunner {
                     source_data.insert(tc.name.clone(), masked_obs.clone());
                 }
 
-                let offloaded_obs = self
-                    .config
-                    .context_offload
-                    .as_ref()
-                    .and_then(|policy| {
-                        ish_data_plane::protocols::offload_large_output(
-                            &masked_obs,
-                            policy.max_bytes,
-                            &policy.offload_dir,
-                            &canonical_target_tool,
-                            &tc.id,
-                            policy.preview_chars,
-                        )
-                    })
-                    .unwrap_or(masked_obs);
-
-                let final_obs = if self.config.auto_virtualize && can_store_register {
-                    match virtualize_tool_output(
-                        &offloaded_obs,
-                        true,
-                        self.config.virtualize_threshold,
-                        self.config.blob_table.as_ref(),
-                    ) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            format!("Virtualization Error: {}", e)
-                        }
+                let mut final_obs = masked_obs;
+                if self.config.enable_circuit_breaker {
+                    if let Some(nudge) = stuck_guard.record(Fingerprint::new(
+                        &canonical_target_tool,
+                        &fingerprint_args,
+                        &final_obs,
+                    )) {
+                        final_obs.push_str("\n\n");
+                        final_obs.push_str(nudge);
                     }
-                } else {
-                    offloaded_obs
-                };
+                }
 
+                if let Some(callback) = on_event.as_deref_mut() {
+                    for event in call_scope.subagent_events() {
+                        callback(event);
+                    }
+                }
                 if let Some(callback) = on_event.as_deref_mut() {
                     callback(crate::types::StreamEvent {
                         event_type: "tool_end".to_string(),
-                        data: serde_json::json!({"name": canonical_target_tool, "result": final_obs, "id": tc.id}),
+                        data: crate::runner::batch::tool_end_data(
+                            &canonical_target_tool,
+                            &final_obs,
+                            &tc.id,
+                            &raw_output,
+                        ),
                         ..Default::default()
                     });
                 }
 
-                history.push(ChatMessage::tool(final_obs, tc.id, Some(tc.name)));
+                if image_parts.is_empty() {
+                    history.push(ChatMessage::tool(final_obs, tc.id, Some(tc.name)));
+                } else {
+                    let mut parts = vec![crate::types::MessagePart::text(final_obs)];
+                    parts.extend(image_parts);
+                    history.push(ChatMessage::tool_parts(parts, tc.id, Some(tc.name)));
+                }
                 if single_direct_tool_call && target_tool_instance.return_direct() {
-                    direct_result = direct_raw_result
-                        .or_else(|| history.last().and_then(|message| message.content.clone()));
+                    direct_result =
+                        direct_raw_result.or_else(|| history.last().map(|message| message.text()));
                 }
             }
             if let Some(content) = direct_result {
+                stop_reason = StopReason::EndTurn;
                 final_content = content;
                 history.push(ChatMessage::assistant(final_content.clone()));
                 if let Some(runtime) = checkpoint_runtime.as_mut() {
@@ -2114,6 +2481,8 @@ impl CoreRunner {
                             &final_content,
                             budget_exit,
                         ),
+                        stop_reason,
+                        warnings: warnings.clone(),
                     });
                     runtime
                         .save(crate::persistence::RunnerCheckpointStatus::Ready)
@@ -2165,6 +2534,8 @@ impl CoreRunner {
             data: None,
             model_usages,
             verification,
+            stop_reason,
+            warnings: warnings.clone(),
         };
         if let Some(runtime) = checkpoint_runtime.as_mut() {
             runtime.state.history = result.history.clone();
@@ -2197,6 +2568,100 @@ impl CoreRunner {
     }
 }
 
+impl CoreRunner {
+    /// One compaction (A.8): the summary call(s) with the run's own model, the
+    /// ledger rebuilt for the new prefix, and the events that say so. Returns
+    /// the new history and the archive to store under its `source_data` key.
+    #[allow(clippy::too_many_arguments)]
+    async fn compact_history(
+        &self,
+        window: &mut WindowRuntime,
+        history: Vec<ChatMessage>,
+        summarizer: &ModelSummarizer,
+        failed_count: Option<i64>,
+        deterministic_only: bool,
+        model_usages: &mut Vec<ModelUsage>,
+        on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<(Vec<ChatMessage>, Option<(String, String)>), CoreRunnerError> {
+        let before = history.len();
+        let (new_history, outcome, new_warnings) = window
+            .compact(history, summarizer, failed_count, deterministic_only)
+            .await
+            .map_err(|error| match error {
+                CompactionError::ContextOverflow(message) => {
+                    CoreRunnerError::ContextOverflow(message)
+                }
+                CompactionError::Model(message) => CoreRunnerError::Other(message),
+            })?;
+        for usage in outcome.usages.iter().cloned() {
+            model_usages.push(usage);
+        }
+        for warning in new_warnings {
+            emit_warning(on_event, warnings, warning);
+        }
+        if let Some(callback) = on_event.as_deref_mut() {
+            callback(crate::types::StreamEvent {
+                event_type: "compaction".to_string(),
+                data: serde_json::json!({
+                    "kind": match outcome.kind {
+                        crate::compaction::CompactionKind::Summary => "summary",
+                        crate::compaction::CompactionKind::Chunked => "chunked",
+                        crate::compaction::CompactionKind::Deterministic => "deterministic",
+                    },
+                    "messages_before": before,
+                    "messages_after": new_history.len(),
+                    "removed_messages": outcome.removed_messages,
+                    "kept_messages": outcome.kept_messages,
+                    "summary_calls": outcome.summary_calls,
+                    "archive": outcome.archive.as_ref().map(|(key, _)| key),
+                    "summary": window
+                        .layout
+                        .and_then(|layout| new_history.get(layout.task_index + 1))
+                        .map(|message| message.text()),
+                }),
+                ..Default::default()
+            });
+        }
+        Ok((new_history, outcome.archive))
+    }
+}
+
+impl CoreRunner {
+    /// Cost of a request at the run's configured per-million-token rates;
+    /// `None` when a cache rate is missing for cache tokens that were billed.
+    fn config_cost(
+        &self,
+        prompt: u64,
+        cached: u64,
+        cache_write: u64,
+        completion: u64,
+    ) -> Option<f64> {
+        let cached_cost = if cached == 0 {
+            Some(0.0)
+        } else {
+            self.config
+                .cached_prompt_cost_per_million_tokens
+                .map(|rate| cached as f64 * rate)
+        }?;
+        let write_cost = if cache_write == 0 {
+            Some(0.0)
+        } else {
+            self.config
+                .cache_write_cost_per_million_tokens
+                .map(|rate| cache_write as f64 * rate)
+        }?;
+        let base = prompt.saturating_sub(cached.saturating_add(cache_write));
+        Some(
+            (base as f64 * self.config.prompt_cost_per_million_tokens
+                + cached_cost
+                + write_cost
+                + completion as f64 * self.config.completion_cost_per_million_tokens)
+                / 1_000_000.0,
+        )
+    }
+}
+
 pub fn messages_after_persisted_session_prefix(
     history: &[ChatMessage],
     persisted_session_history: &[ChatMessage],
@@ -2222,9 +2687,10 @@ pub fn messages_after_persisted_session_prefix(
     // The current prompt anchors this invocation's transcript. Use the final
     // matching user turn so repeated prompts and repeated assistant answers do
     // not get mistaken for old persisted messages after history compaction.
-    if let Some(current_turn_start) = messages.iter().rposition(|message| {
-        message.role == "user" && message.content.as_deref() == Some(user_prompt)
-    }) {
+    if let Some(current_turn_start) = messages
+        .iter()
+        .rposition(|message| message.role == "user" && message.text() == user_prompt)
+    {
         return caller_messages
             .into_iter()
             .chain(messages.into_iter().skip(current_turn_start))
@@ -2246,9 +2712,9 @@ pub fn messages_after_persisted_session_prefix(
         .filter(|message| !persisted_prefix.contains(message))
         .collect();
     if !user_prompt.is_empty()
-        && !new_messages.iter().any(|message| {
-            message.role == "user" && message.content.as_deref() == Some(user_prompt)
-        })
+        && !new_messages
+            .iter()
+            .any(|message| message.role == "user" && message.text() == user_prompt)
     {
         new_messages.insert(0, ChatMessage::user(user_prompt));
     }

@@ -427,6 +427,76 @@ func (s *AgentStream) CloseAsync() *Future[struct{{}}] {{
 
 '''
 
+    def event_streams_go(self) -> str:
+        """The pull streams other than the agent's own (a session's event stream): `Next`, `NextAsync`, `Events` and `Close`, read from the description."""
+        out = []
+        for c in self.public_classes():
+            if c["kind"] != "stream" or c["name"] == "AgentStream":
+                continue
+            out.append(self.event_stream_go(c))
+        return "".join(out)
+
+    def event_stream_go(self, c: dict) -> str:
+        n = c["name"]
+        m = next(x for x in c["methods"] if x["name"] == "next")
+        op, request, response = m["call"]["op"], m["request"], m["response"]
+        field = next(f for f in self.T[response]["fields"] if f["key"] == m["result"]["field"])
+        event_name = self.go_field(field["name"])
+        event_ty, _ = self.field_ty(self.T[response], field)
+        pointer = event_ty.startswith("*")
+        item = self.qualify(event_ty.lstrip("*"))
+        stream_key = self.fname(request, m["call"]["handle_field"])
+        by_pointer = self.field_ty(self.T[request], self.struct_field(request, m["call"]["handle_field"]))[0].startswith("*")
+        sval = "core.Ptr(id)" if by_pointer else "id"
+        tail = f"\n\treturn response.{event_name}, nil\n" if pointer else f"\n\treturn &response.{event_name}, nil\n"
+        nxt = f"\tif response.{event_name} == nil {{\n\t\ts.ended.Store(true)\n\t\treturn nil, nil\n\t}}" + tail
+        return f'''
+{doc(c["doc"])}type {n} struct {{
+	stream *core.HandleCell
+	ended  atomic.Bool
+}}
+
+// Next takes the next event; nil at the end (`{op}`): the stream ended, its session closed or the stream was closed.
+func (s *{n}) Next() (*{item}, error) {{
+	id, err := s.stream.ID()
+	if err != nil {{
+		return nil, err
+	}}
+	response, err := core.Call[types.{response}]("{op}", types.{request}{{{stream_key}: {sval}}})
+	if err != nil {{
+		s.ended.Store(true)
+		return nil, err
+	}}
+{nxt}}}
+
+// NextAsync is the async form of Next.
+func (s *{n}) NextAsync() *Future[*{item}] {{
+	return core.Spawn(s.Next)
+}}
+
+// Events is the events of the stream, in order, until its end or its first error.
+func (s *{n}) Events() iter.Seq[{item}] {{
+	return func(yield func({item}) bool) {{
+		for !s.ended.Load() {{
+			if !core.Pulled(s.Next, yield) {{
+				return
+			}}
+		}}
+	}}
+}}
+
+// Close releases the stream (`handle.close`); a pull waiting on it ends. Idempotent.
+func (s *{n}) Close() error {{
+	return s.stream.Close()
+}}
+
+// CloseAsync is the async form of Close.
+func (s *{n}) CloseAsync() *Future[struct{{}}] {{
+	return core.Spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, s.Close() }})
+}}
+
+'''
+
     def agent_file_go(self) -> str:
         head = BANNER + f'''
 package ish
@@ -447,4 +517,4 @@ var _ json.RawMessage
 var _ atomic.Bool
 
 '''
-        return head + self.agent_value_go() + self.stream_go()
+        return head + self.agent_value_go() + self.stream_go() + self.event_streams_go()

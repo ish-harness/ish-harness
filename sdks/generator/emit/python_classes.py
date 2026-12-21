@@ -115,8 +115,15 @@ class ClassesMixin:
         if r["kind"] == "bare":
             return [f"return {expr}.{ident(self.member(resp, r['field'])['name'])}"]
         if r["kind"] == "object":
-            return [f"return adopt_object({r['class']}, filled_member({expr}, {self.member(resp, r['handle_field'])['key']!r}))"]
+            if self.d["classes"][r["class"]]["kind"] == "stream":  # a pull stream over the handle id Rust answered (the pull side only)
+                return [f"return {r['class']}._start({self.handle_of(resp, r['handle_field'], expr)})"]
+            return [f"answer = {expr}", f"return adopt_object({r['class']}, {self.handle_of(resp, r['handle_field'], 'answer')}, answer)"]
         return [f"return {call}"]
+
+    def handle_of(self, resp: str, key: str, expr: str) -> str:
+        """The handle id of an answer: a member the SDK fills is read as Rust sent it, a member the answer shows is read by its name."""
+        member = self.member(resp, key)
+        return f"filled_member({expr}, {member['key']!r})" if member.get("render") == "filled" else f"{expr}.{ident(member['name'])}"
 
     def is_host_operation(self, m: dict) -> bool:
         """An operation that keeps a function on its object (`Graph.add_node`) or serves the functions stored on its object (`Graph.validate`)."""
@@ -180,29 +187,36 @@ class ClassesMixin:
         field = ident(self.member(creator["response"], p["field"])["name"])
         text = self.pty(p["type"], "types.")
         text = f"{text} | None" if p.get("optional") and not text.endswith("| None") else text
-        return (f"    @property\n    def {ident(p['name'])}(self) -> {text}:\n        \"\"\"The `{p['field']}` Rust answered when it created the handle.\"\"\"\n"
+        return (f"    def {ident(p['name'])}(self) -> {text}:\n        \"\"\"The `{p['field']}` Rust answered when it created the handle.\"\"\"\n"
                 f"        return created_response(self).{field}\n")
 
     # ---- classes ----
     def class_init(self, c: dict) -> str:
-        """`Cls(positional, **options)`: the value is its members; Rust is not called (rule 19)."""
+        """`Cls(positional, **options)`: a handle class keeps its members and runs its creator at once (construction can fail with Rust's error);
+        a value class is its members and Rust is not called."""
         members = c.get("members", [])
         positional = [m for m in members if m.get("positional")]
         creator = c.get("creator") or {}
         request = creator.get("request") or next((m["request"] for m in c["methods"] if m["call"]["kind"] == "self_request"), None)
         params = ["self"] + [f"{ident(m['name'])}: {self.ann(m)}" + ("" if m["required"] else " = None") for m in positional]
         options = [m for m in members if not m.get("positional") and not (m.get("host") and m["host"]["kind"] != "function")]
+        eager = self.eager(c)
         if options and not request:
             loose = [f"{ident(m['name'])}: {self.ann(m, True)} = None" for m in options]
             given = [f'{json.dumps(m["name"])}: {ident(m["name"])}' for m in members if not m.get("host")]
-            return f"    def __init__({', '.join(params + loose)}) -> None:\n        self._members: dict[str, Any] = {{{', '.join(given)}}}\n"
+            return f"    def __init__({', '.join(params + loose)}) -> None:\n        self._members: dict[str, Any] = {{{', '.join(given)}}}\n{eager}"
         if options and request:
             params += (["/"] if len(params) > 1 else []) + [f"**options: Unpack[types.{self.options_name(request, [m['name'] for m in members if not m.get('positional')])}]"]
         given = [f'{json.dumps(m["name"])}: {ident(m["name"])}' for m in positional] + (["**options"] if options and request else [])
         # `**options` is already this call's own dict: the members of a value are the keywords it was given, as they are.
         built, typed = ("options", "Any") if given == ["**options"] else ("{" + ", ".join(given) + "}", "dict[str, Any]")
         store = "        self._functions: dict[str, Any] = {}\n" if any(p.get("stored") or p.get("registers") for m in c["methods"] for p in m["params"]) else ""
-        return f"    def __init__({', '.join(params)}) -> None:\n        self._members: {typed} = {built}\n{store}"
+        return f"    def __init__({', '.join(params)}) -> None:\n        self._members: {typed} = {built}\n{store}{eager}"
+
+    def eager(self, c: dict) -> str:
+        """The creator runs in the constructor of a handle a caller builds (`constructible`); a handle a call returns is adopted, never constructed."""
+        creator = c.get("creator") or {}
+        return "        self._open()\n" if c["kind"] == "handle" and c.get("constructible") and creator.get("kind") in ("operation", "entry") else ""
 
     def open_method(self, c: dict) -> str:
         creator = c["creator"]
@@ -264,6 +278,7 @@ class ClassesMixin:
         classes = self.facade_classes()
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
+                "from .streams import " + ", ".join(sorted(c["name"] for c in self.d["classes"].values() if c["kind"] == "stream")) + "\n"
                 "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
@@ -310,6 +325,23 @@ class ClassesMixin:
             out.append(self.agent_methods(c))
         return "".join(out)
 
+    def session_bodies(self, m: dict) -> tuple[str, str]:
+        """The bodies of an Agent method that sends the agent's own members with its parameters and options (`session.*`): the agent wire goes
+        under `members_key`, the parameters flat, each option under its wire parent when it has one."""
+        call, r = m["call"], m["result"]
+        flat = [f'({json.dumps(p["key"])}, {ident(p["name"])})' for p in m["params"] if p["kind"] == "member"]
+        nested: dict[str, list[str]] = {}
+        for o in m["options"]["members"]:
+            row = f'({json.dumps(o["key"])}, options.get({json.dumps(o["name"])}))'
+            (nested.setdefault(o["wire_parent"], []) if o.get("wire_parent") else flat).append(row)
+        parents = "{" + ", ".join(f"{json.dumps(k)}: [{', '.join(v)}]" for k, v in nested.items()) + "}"
+        options = "options" if m["options"]["members"] else "{}"
+        args = f'self, {call["op"]!r}, {call["members_key"]!r}, [{", ".join(flat)}], {parents}, types.{m["response"]}, {options}, {tuple(m["options"]["names"])!r}'
+        if r["kind"] == "ack":
+            return f"        agent_operation({args})\n", f"        await in_thread(agent_operation, {args})\n"
+        take = f'        return adopt_object({r["class"]}, {self.handle_of(m["response"], r["handle_field"], "answer")}, answer)\n'
+        return f"        answer = agent_operation({args})\n{take}", f"        answer = await in_thread(agent_operation, {args})\n{take}"
+
     def agent_methods(self, c: dict) -> str:
         out = []
         for m in c["methods"]:
@@ -318,11 +350,15 @@ class ClassesMixin:
             cancel = ["*", "cancellation: Cancellation | None = None"] if m["options"]["host"] else []
             kwargs = [f"**overrides: Unpack[types.{self.options_name(m['request'], m['options']['names'])}]"] if m["options"]["members"] else []
             slash = ["/"] if first else []
+            if m["call"]["kind"] == "self_request" and name != "validate":
+                kwargs = [f"**options: Unpack[types.{self.options_name(m['request'], m['options']['names'])}]"] if m["options"]["members"] else []
             sig = ", ".join(["self"] + first + slash + cancel + kwargs)
             ret = self.return_ty(m)
             doc = m.get("doc") or f"Calls `{name}`."
             if name == "validate":
                 body, abody = "        validate_agent(self, _FIELDS)\n", "        await in_thread(validate_agent, self, _FIELDS)\n"
+            elif m["call"]["kind"] == "self_request":
+                body, abody = self.session_bodies(m)
             else:
                 fn = {"run": "run_agent", "stream": "stream_agent"}[name]
                 extra = ", AgentStream" if name == "stream" else ""
@@ -336,7 +372,7 @@ class ClassesMixin:
         order = [n for n in ("Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Agent") if n in self.d["classes"]]
         fields = pprint.pformat(self.d["runtime"]["agent"]["members"], width=150, sort_dicts=False)
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import TYPE_CHECKING, Any, Callable, ClassVar\n\n"
-                "from . import types\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
+                "from . import types\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .facades import {self.facade_names()}\n    from .types import AgentRunResponse, ModelConfig\n\n"
                 f"_FIELDS: list[dict[str, Any]] = {fields}\n")
         return head + "".join(self.value_py(self.d["classes"][n]) for n in order)

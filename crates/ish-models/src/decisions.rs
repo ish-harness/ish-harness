@@ -70,7 +70,8 @@ pub struct DecisionsClient {
     pub timeout: Duration,
     pub retry_attempts: u32,
     pub max_tokens: u32,
-    pub temperature: f64,
+    /// Sent only when the caller sets one, on every provider path.
+    pub temperature: Option<f64>,
     pub anthropic_version: String,
     pub extra_headers: HeaderMap,
     pub client: Client,
@@ -110,7 +111,7 @@ impl DecisionsClient {
             timeout: Duration::from_secs(60),
             retry_attempts: 3,
             max_tokens: 1024,
-            temperature: 0.0,
+            temperature: None,
             anthropic_version: "2023-06-01".to_string(),
             extra_headers: HeaderMap::new(),
             client: shared_http_client(),
@@ -172,11 +173,14 @@ impl DecisionsClient {
             })
             .collect();
 
-        let req_body = json!({
+        let mut req_body = json!({
             "model": self.model,
             "input": input,
             "questions": questions_json
         });
+        if let Some(temperature) = self.temperature {
+            req_body["temperature"] = json!(temperature);
+        }
 
         let url = format!("{}/decisions", self.base_url.trim_end_matches('/'));
         let mut headers = HeaderMap::new();
@@ -295,10 +299,13 @@ impl DecisionsClient {
             properties.insert(name.to_string(), schema);
             question_prompt.push(format!("{name}: {description}"));
         }
-        let req_body = json!({
+        let mut req_body = json!({
             "contents": [{"role":"user","parts":[{"text":format!("Evaluate the evidence and answer each named question. Return only JSON matching the schema.\nEvidence:\n{input}\nQuestions:\n{}", question_prompt.join("\n"))}]}],
             "generationConfig": {"responseMimeType":"application/json", "responseSchema":{"type":"OBJECT", "properties":properties, "required":questions.iter().map(DecisionQuestion::name).collect::<Vec<_>>()}}
         });
+        if let Some(temperature) = self.temperature {
+            req_body["generationConfig"]["temperature"] = json!(temperature);
+        }
 
         let url = format!(
             "{}/models/{}:generateContent",
@@ -411,11 +418,14 @@ impl DecisionsClient {
             }
         }
 
-        let req_body = json!({
+        let mut req_body = json!({
             "model": self.model,
             "state": input,
             "questions": questions_map
         });
+        if let Some(temperature) = self.temperature {
+            req_body["temperature"] = json!(temperature);
+        }
 
         let url = format!("{}/systemone", self.base_url.trim_end_matches('/'));
         let mut headers = HeaderMap::new();
@@ -686,10 +696,9 @@ impl DecisionsClient {
             }
         });
 
-        let req_body = json!({
+        let mut req_body = json!({
             "model": self.model,
             "max_tokens": self.max_tokens,
-            "temperature": self.temperature,
             "tools": [tool_definition],
             "tool_choice": {"type": "tool", "name": "submit_decisions"},
             "messages": [
@@ -699,6 +708,9 @@ impl DecisionsClient {
                 }
             ]
         });
+        if let Some(temperature) = self.temperature {
+            req_body["temperature"] = json!(temperature);
+        }
 
         let url = format!("{}/messages", self.base_url.trim_end_matches('/'));
         let mut headers = HeaderMap::new();
@@ -971,7 +983,7 @@ pub async fn decide_from_args_async(args: &Value) -> Result<Value, String> {
                 .as_f64()
                 .filter(|v| v.is_finite())
                 .ok_or("ModelConfigurationError: temperature must be finite")?;
-            client.temperature = temp;
+            client.temperature = Some(temp);
         }
     }
     match args.get("anthropic_version") {

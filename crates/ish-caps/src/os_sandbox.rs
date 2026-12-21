@@ -339,6 +339,22 @@ pub struct LocalSandbox {
     pub root_dir: PathBuf,
     /// Settings for commands this sandbox runs without per-call values (`sandbox.create` fields).
     pub command_defaults: SandboxCommandDefaults,
+    /// The host's statement that ish runs inside a container or VM that exists for this task
+    /// (B.0). Defaults to false. When true the shell inherits the process environment (minus
+    /// ish's credentials) and ish's file tools may use absolute paths outside the workspace.
+    pub isolated: bool,
+    /// Folder holding the full output of every tool result too large to inline (B.2).
+    pub output_dir: PathBuf,
+    /// Names of variables ish reads secrets from, besides the standard provider key variables;
+    /// they and every variable sharing a value with them are kept out of the shell (B.1).
+    pub secret_env_vars: Vec<String>,
+    /// Launches `bash` tool calls. `None`: the job supervisor, created at the first call (its
+    /// own fallback is process-group-only control).
+    pub shell_launcher: Option<std::sync::Arc<dyn crate::shell::ShellLauncher>>,
+    default_launcher:
+        std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::jobs::SupervisorLauncher>>>,
+    /// Path of the full-output file of the latest `bash` call (for the `tool_end` event).
+    pub last_output_path: std::sync::Arc<parking_lot::Mutex<Option<PathBuf>>>,
 }
 
 /// Timeout, in seconds, of a sandbox command run without an explicit or per-sandbox timeout.
@@ -436,6 +452,69 @@ impl LocalSandbox {
         Self {
             root_dir: canon,
             command_defaults: SandboxCommandDefaults::default(),
+            isolated: false,
+            output_dir: std::env::temp_dir()
+                .join("ish-tool-output")
+                .join(uuid::Uuid::new_v4().simple().to_string()),
+            secret_env_vars: Vec::new(),
+            shell_launcher: None,
+            default_launcher: Default::default(),
+            last_output_path: Default::default(),
+        }
+    }
+
+    /// Declare whether ish runs inside a container or VM that exists for this task (B.0).
+    pub fn with_isolated(mut self, isolated: bool) -> Self {
+        self.isolated = isolated;
+        self
+    }
+
+    /// Store full tool outputs in `dir` (created when first used).
+    pub fn with_output_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.output_dir = dir.into();
+        self
+    }
+
+    /// Name more variables ish reads secrets from; the shell never sees them (B.1).
+    pub fn with_secret_env_vars(mut self, names: Vec<String>) -> Self {
+        self.secret_env_vars = names;
+        self
+    }
+
+    /// Run `bash` tool calls through `launcher` instead of the process-group default.
+    pub fn with_shell_launcher(
+        mut self,
+        launcher: std::sync::Arc<dyn crate::shell::ShellLauncher>,
+    ) -> Self {
+        self.shell_launcher = Some(launcher);
+        self
+    }
+
+    /// The launcher `bash` calls use: the one set with `with_shell_launcher`, else the job
+    /// supervisor over `<output_dir>/jobs`, built once and shared by clones of this sandbox.
+    pub fn launcher(&self) -> std::sync::Arc<dyn crate::shell::ShellLauncher> {
+        if let Some(launcher) = &self.shell_launcher {
+            return launcher.clone();
+        }
+        self.default_launcher
+            .get_or_init(|| {
+                std::sync::Arc::new(crate::jobs::SupervisorLauncher::new(
+                    crate::jobs::JobsConfig::new(self.output_dir.join("jobs"), self.isolated),
+                ))
+            })
+            .clone()
+    }
+
+    /// The default supervisor's job controller (`jobs()`, `end_job`, `close_session`, events);
+    /// `None` when a custom launcher was set.
+    pub fn job_controller(&self) -> Option<crate::jobs::JobController> {
+        match &self.shell_launcher {
+            Some(_) => None,
+            None => {
+                let launcher = self.launcher();
+                drop(launcher);
+                self.default_launcher.get().map(|l| l.controller())
+            }
         }
     }
 
@@ -513,6 +592,19 @@ impl LocalSandbox {
     }
 
     pub fn resolve(&self, rel: &str) -> Result<PathBuf, String> {
+        let resolved = self.resolve_unchecked(rel);
+        if ish_data_plane::paths::strip_canonical_prefix(&resolved, &self.root_dir).is_none() {
+            return Err(format!(
+                "Access denied: '{}' outside '{}'.",
+                rel,
+                self.root_dir.display()
+            ));
+        }
+        Ok(resolved)
+    }
+
+    /// The absolute path `rel` names (symlinks and `..` resolved), wherever it lies.
+    pub(crate) fn resolve_unchecked(&self, rel: &str) -> PathBuf {
         let rel_path = Path::new(rel);
         let joined = if rel_path.is_absolute() {
             rel_path.to_path_buf()
@@ -550,15 +642,7 @@ impl LocalSandbox {
             }
             base
         };
-
-        if ish_data_plane::paths::strip_canonical_prefix(&resolved, &self.root_dir).is_none() {
-            return Err(format!(
-                "Access denied: '{}' outside '{}'.",
-                rel,
-                self.root_dir.display()
-            ));
-        }
-        Ok(resolved)
+        resolved
     }
 
     fn rooted_path(&self, rel: &str) -> Result<PathBuf, String> {
@@ -1180,7 +1264,7 @@ fn shell_command(_command: &str) -> tokio::process::Command {
 }
 
 #[cfg(unix)]
-fn configure_process_limits(
+pub(crate) fn configure_process_limits(
     process: &mut std::process::Command,
     limits: ProcessLimits,
 ) -> Result<(), String> {
@@ -1227,7 +1311,7 @@ fn configure_process_limits(
 }
 
 #[cfg(not(unix))]
-fn configure_process_limits(
+pub(crate) fn configure_process_limits(
     _process: &mut std::process::Command,
     limits: ProcessLimits,
 ) -> Result<(), String> {

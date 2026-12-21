@@ -296,16 +296,22 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 	// Rust makes the policy and the masker, then drives check, sanitize and unmask through the DataPolicy class
 	// (with and without a host engine): so does Go.
 	target := "summarize"
-	policy := &ish.DataPolicy{
+	policy, err := ish.NewDataPolicy(ish.DataPolicyOptions{
 		Rules:       []types.RegisterAccessRule{{AgentPattern: "worker", SourceToolPattern: "fetch", TargetToolPattern: &target, Mode: "deny"}},
 		DefaultMode: new("allow"), MaskSecrets: true,
+	})
+	if err != nil {
+		return nil, err
 	}
 	policyHandle, err := policy.DataPolicyHandle()
 	if err != nil {
 		return nil, err
 	}
 	defer policy.Close()
-	maskerObject := &ish.SecretMasker{}
+	maskerObject, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer maskerObject.Close()
 	masker, err := maskerObject.SecretMaskerHandle()
 	if err != nil {

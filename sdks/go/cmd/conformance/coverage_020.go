@@ -22,8 +22,11 @@ func runOptionsCoverage(_ *IshClient, tc map[string]any) (map[string]any, error)
 	defer os.RemoveAll(dir)
 	seen := []string{}
 	calls := []string{}
-	makeAgent := func(name string, record bool) (ish.Agent, *ish.Persistence) {
-		p := &ish.Persistence{Path: filepath.Join(dir, name+".db")}
+	makeAgent := func(name string, record bool) (ish.Agent, *ish.Persistence, error) {
+		p, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(dir, name+".db")})
+		if err != nil {
+			return ish.Agent{}, nil, err
+		}
 		a := ish.Agent{Name: new("assistant"), Persistence: p,
 			Tools: []ish.Tool{{Name: "echo", Description: "Execute an approved action.", Parameters: "value: string", RequiresApproval: true,
 				Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
@@ -41,11 +44,7 @@ func runOptionsCoverage(_ *IshClient, tc map[string]any) (map[string]any, error)
 						answered = true
 					}
 					if m.Role != "system" && m.Role != "tool" && len(seen) == 0 {
-						content := ""
-						if m.Content != nil {
-							content = *m.Content
-						}
-						messages = append(messages, m.Role+":"+content)
+						messages = append(messages, m.Role+":"+messageText(m))
 					}
 				}
 				if record && len(seen) == 0 {
@@ -57,16 +56,22 @@ func runOptionsCoverage(_ *IshClient, tc map[string]any) (map[string]any, error)
 				return types.ModelResponse{ToolCalls: new([]types.ToolCall{{ID: "call-1", Name: "echo", Arguments: map[string]any{"value": "approved"}}})}, nil
 			},
 		}
-		return a, p
+		return a, p, nil
 	}
-	a, p := makeAgent("first", true)
+	a, p, err := makeAgent("first", true)
+	if err != nil {
+		return nil, err
+	}
 	defer p.Close()
 	options.ResumeCheckpoint = false
 	result, err := a.RunWith(simplePrompt(tc), options)
 	if err != nil {
 		return nil, err
 	}
-	b, q := makeAgent("second", false)
+	b, q, err := makeAgent("second", false)
+	if err != nil {
+		return nil, err
+	}
 	defer q.Close()
 	options.ResumeCheckpoint = true
 	_, resumeErr := b.RunWith(simplePrompt(tc), options)
@@ -76,9 +81,12 @@ func runOptionsCoverage(_ *IshClient, tc map[string]any) (map[string]any, error)
 
 func fleetCoverage(_ *IshClient, tc map[string]any) (map[string]any, error) {
 	run := func(async bool) (map[string]any, error) {
-		fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+		fleet, err := ish.NewFleet([]ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
 			return "Notes on " + asString(args["prompt"]), nil
-		}}}}
+		}}}, ish.FleetOptions{})
+		if err != nil {
+			return nil, err
+		}
 		defer fleet.Close()
 		if async {
 			if _, err := fleet.LaunchAsync("researcher", simplePrompt(tc)).Wait(); err != nil {
@@ -133,7 +141,10 @@ func wasiBytesCoverage(_ *IshClient, tc map[string]any) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	sandbox := &ish.Sandbox{}
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer sandbox.Close()
 	profile := any(map[string]any{"required_isolation": "runtime", "limits": map[string]any{"wall_time_ms": 1000, "memory_bytes": 131072, "output_bytes": 64}})
 	result, err := sandbox.RunWasiModuleWith(module, types.SandboxWasmExecuteRequest{Profile: &profile, FuelLimit: new(100000)})
@@ -250,10 +261,14 @@ func agentRunHostOverrides(_ *IshClient, tc map[string]any) (map[string]any, err
 
 // fleetRegisteredOrder: a Fleet registers its subagents in the caller's order: the names Rust keeps, read after one more is registered.
 func fleetRegisteredOrder(client *IshClient, _ map[string]any) (map[string]any, error) {
-	fleet := &ish.Fleet{}
+	subagents := []ish.Subagent{}
 	for _, name := range []string{"zeta", "alpha", "mid"} {
-		fleet.Subagents = append(fleet.Subagents, ish.Subagent{Name: name, Description: "The " + name + " subagent.",
+		subagents = append(subagents, ish.Subagent{Name: name, Description: "The " + name + " subagent.",
 			Function: func(map[string]any, *ish.Cancellation) (any, error) { return "done", nil }})
+	}
+	fleet, err := ish.NewFleet(subagents, ish.FleetOptions{})
+	if err != nil {
+		return nil, err
 	}
 	defer fleet.Close()
 	handle, err := fleet.FleetHandle()

@@ -1,0 +1,402 @@
+//! Starting one per-call supervisor: runtime folder and socket, readiness pipe, executable source.
+
+use super::embedded;
+#[cfg(unix)]
+use super::embedded::Candidate;
+use super::*;
+#[cfg(unix)]
+use std::process::Command;
+use std::process::Stdio;
+
+pub(super) struct Launched {
+    pub endpoint: String,
+    pub pid: u32,
+}
+
+pub(super) enum LaunchError {
+    /// The supervisor cannot be made executable here: shell calls use process-group control.
+    Unavailable(String),
+    Fatal(JobError),
+}
+
+#[cfg(unix)]
+fn uid() -> u32 {
+    unsafe { libc::getuid() }
+}
+
+/// `$XDG_RUNTIME_DIR/ish/` or `/tmp/ish-<uid>/`, mode 0700; the long-path case uses `/tmp/ish-<uid>/`.
+#[cfg(unix)]
+pub(super) fn runtime_dir(configured: Option<&Path>, key: &str) -> Result<PathBuf, JobError> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    let tmp = PathBuf::from(format!("/tmp/ish-{}", uid()));
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(p) = configured {
+        candidates.push(p.to_path_buf());
+    }
+    if let Some(x) = std::env::var_os("XDG_RUNTIME_DIR") {
+        candidates.push(PathBuf::from(x).join("ish"));
+    }
+    candidates.push(tmp);
+    let mut last = String::new();
+    for dir in candidates {
+        // The socket path must fit sun_path (104 bytes on macOS, 108 on Linux).
+        if dir.join(key).as_os_str().len() > 100 {
+            continue;
+        }
+        let made = std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir);
+        if let Err(e) = made {
+            last = e.to_string();
+            continue;
+        }
+        match std::fs::metadata(&dir) {
+            Ok(m) if m.uid() == uid() => {
+                let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+                return Ok(dir);
+            }
+            Ok(_) => last = format!("{} is not owned by this user", dir.display()),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(JobError::Launch(format!(
+        "no usable runtime folder for the supervisor socket: {last}"
+    )))
+}
+
+#[cfg(unix)]
+pub(super) fn start(
+    cfg: &JobsConfig,
+    req: &CallRequest,
+    key: &str,
+    bglog: &Path,
+    rotate: u64,
+) -> Result<Launched, LaunchError> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::process::CommandExt;
+
+    let dir = runtime_dir(cfg.runtime_dir.as_deref(), key).map_err(LaunchError::Fatal)?;
+    let socket = dir.join(key);
+    let endpoint = socket.to_string_lossy().into_owned();
+
+    let mut args: Vec<std::ffi::OsString> = vec![
+        "--id".into(),
+        key.into(),
+        "--socket".into(),
+        endpoint.clone().into(),
+        "--out".into(),
+        req.output_path.clone().into_os_string(),
+        "--bglog".into(),
+        bglog.as_os_str().to_owned(),
+        "--rotate-bytes".into(),
+        rotate.to_string().into(),
+        "--term-grace-ms".into(),
+        req.term_grace.as_millis().to_string().into(),
+        "--call-command".into(),
+        req.command.clone().into(),
+    ];
+    if let Some(c) = req.cpu_seconds.filter(|c| *c > 0) {
+        args.push("--rlimit-cpu".into());
+        args.push(c.to_string().into());
+    }
+    if let Some(m) = req.memory_bytes.filter(|m| *m > 0) {
+        args.push("--rlimit-as".into());
+        args.push(m.to_string().into());
+    }
+    if req.strict_limits {
+        args.push("--rlimit-strict".into());
+    }
+    if let Some(t) = req.timeout {
+        args.push("--timeout-ms".into());
+        args.push((t.as_millis().max(1) as u64).to_string().into());
+    }
+    args.push("--cwd".into());
+    args.push(req.cwd.clone().into_os_string());
+
+    // Candidates, in order.
+    let mut candidates: Vec<Candidate> = Vec::new();
+    if let Some(p) = &cfg.supervisor_override {
+        candidates.push(Candidate::Override(p.clone()));
+    } else if !embedded::available() || cfg.test_hooks.supervisor_unavailable {
+        return Err(LaunchError::Unavailable(
+            "no supervisor binary is embedded in this build".into(),
+        ));
+    } else {
+        #[cfg(target_os = "linux")]
+        if !cfg.test_hooks.no_memfd {
+            if let Ok(fd) = embedded::memfd() {
+                candidates.push(Candidate::Memfd(fd));
+            }
+        }
+        match embedded::cache_file(cfg.cache_dir.as_deref()) {
+            Ok(p) => candidates.push(Candidate::File(p)),
+            Err(_) if !candidates.is_empty() => {}
+            Err(e) => {
+                return Err(LaunchError::Unavailable(format!(
+                    "could not write the supervisor to the cache folder: {e}"
+                )))
+            }
+        }
+    }
+
+    let mut last_err = String::new();
+    for cand in candidates {
+        // Readiness pipe: the supervisor writes a byte once its socket listens, before it starts bash.
+        let mut fds = [0 as libc::c_int; 2];
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(LaunchError::Fatal(JobError::Launch(
+                std::io::Error::last_os_error().to_string(),
+            )));
+        }
+        unsafe { libc::fcntl(fds[0], libc::F_SETFD, libc::FD_CLOEXEC) };
+        let (rd, wr) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+
+        let mut full_args = args.clone();
+        full_args.push("--ready-fd".into());
+        full_args.push(wr.as_raw_fd().to_string().into());
+        full_args.push("--".into());
+        full_args.push(req.shell.clone().into_os_string());
+        full_args.extend(req.shell_args.iter().cloned());
+
+        let mut cmd;
+        let mut is_override = false;
+        match &cand {
+            Candidate::Override(p) => {
+                is_override = true;
+                if !p.is_file() || !is_executable(p) {
+                    return Err(LaunchError::Fatal(JobError::Config(format!(
+                        "ISH_JOB_SUPERVISOR={} is missing or not executable",
+                        p.display()
+                    ))));
+                }
+                cmd = Command::new(p);
+            }
+            Candidate::File(p) => {
+                if cfg.test_hooks.supervisor_unexecutable {
+                    return Err(LaunchError::Unavailable(
+                        "supervisor file is not executable (test hook)".into(),
+                    ));
+                }
+                cmd = Command::new(p);
+            }
+            #[cfg(target_os = "linux")]
+            Candidate::Memfd(_) => cmd = Command::new("ish-job-supervisor"),
+        }
+        cmd.args(&full_args)
+            .env_clear()
+            .envs(req.env.iter().map(|(k, v)| (k, v)));
+        for (k, v) in &cfg.test_hooks.supervisor_env {
+            cmd.env(k, v);
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // The readiness descriptor survives exec in the supervisor only.
+        let wfd = wr.as_raw_fd();
+        #[cfg(target_os = "linux")]
+        let memfd_raw = if let Candidate::Memfd(fd) = &cand {
+            Some(fd.as_raw_fd())
+        } else {
+            None
+        };
+        #[cfg(target_os = "linux")]
+        let (argv_c, argv_ptrs) = {
+            let mut cs: Vec<std::ffi::CString> =
+                vec![std::ffi::CString::new("ish-job-supervisor").unwrap()];
+            for a in &full_args {
+                use std::os::unix::ffi::OsStrExt;
+                cs.push(std::ffi::CString::new(a.as_bytes().to_vec()).unwrap_or_default());
+            }
+            let mut ptrs: Vec<usize> = cs.iter().map(|c| c.as_ptr() as usize).collect();
+            ptrs.push(0);
+            (cs, ptrs)
+        };
+        unsafe {
+            cmd.pre_exec(move || {
+                libc::fcntl(wfd, libc::F_SETFD, 0);
+                #[cfg(target_os = "linux")]
+                if let Some(fd) = memfd_raw {
+                    extern "C" {
+                        static environ: *const *const libc::c_char;
+                    }
+                    libc::fexecve(
+                        fd,
+                        argv_ptrs.as_ptr() as *const *const libc::c_char,
+                        environ,
+                    );
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let spawned = cmd.spawn();
+        drop(cmd);
+        #[cfg(target_os = "linux")]
+        drop(argv_c);
+        drop(wr);
+        let mut child = match spawned {
+            Ok(c) => c,
+            Err(e) => {
+                last_err = format!("{e}");
+                if is_override {
+                    return Err(LaunchError::Fatal(JobError::Config(format!(
+                        "ISH_JOB_SUPERVISOR could not be started: {e}"
+                    ))));
+                }
+                continue;
+            }
+        };
+        let pid = child.id();
+        // Wait for readiness (up to 10 s). EOF without the byte means the supervisor failed to start.
+        let mut ready = false;
+        {
+            let mut pfd = libc::pollfd {
+                fd: rd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let n = unsafe { libc::poll(&mut pfd, 1, 10_000) };
+            if n > 0 {
+                let mut b = [0u8; 1];
+                let r = unsafe { libc::read(rd.as_raw_fd(), b.as_mut_ptr().cast(), 1) };
+                ready = r == 1 && b[0] == b'R';
+            }
+        }
+        // Reap the supervisor when it ends; after an ish restart it belongs to init.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        if ready {
+            return Ok(Launched { endpoint, pid });
+        }
+        last_err = "the supervisor did not become ready".into();
+        if is_override {
+            return Err(LaunchError::Fatal(JobError::Config(last_err)));
+        }
+    }
+    // Nothing could be executed. EACCES-like failures are the documented fallback case.
+    Err(LaunchError::Unavailable(last_err))
+}
+
+#[cfg(unix)]
+fn is_executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p)
+        .map(|m| m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+
+// ───────────────────────────────── Windows ─────────────────────────────────
+
+#[cfg(windows)]
+pub(super) fn start(
+    cfg: &JobsConfig,
+    req: &CallRequest,
+    key: &str,
+    bglog: &Path,
+    rotate: u64,
+) -> Result<Launched, LaunchError> {
+    use std::ffi::c_void;
+    use std::os::windows::process::CommandExt;
+    type Handle = *mut c_void;
+    #[repr(C)]
+    struct Sa {
+        len: u32,
+        desc: *mut c_void,
+        inherit: i32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreatePipe(r: *mut Handle, w: *mut Handle, a: *mut Sa, size: u32) -> i32;
+        fn SetHandleInformation(h: Handle, mask: u32, flags: u32) -> i32;
+        fn ReadFile(h: Handle, buf: *mut u8, n: u32, read: *mut u32, ov: *mut c_void) -> i32;
+        fn CloseHandle(h: Handle) -> i32;
+    }
+    let exe = if let Some(p) = &cfg.supervisor_override {
+        if !p.is_file() {
+            return Err(LaunchError::Fatal(JobError::Config(format!(
+                "ISH_JOB_SUPERVISOR={} is missing",
+                p.display()
+            ))));
+        }
+        p.clone()
+    } else {
+        if !embedded::available() || cfg.test_hooks.supervisor_unavailable {
+            return Err(LaunchError::Unavailable(
+                "no supervisor binary is embedded in this build".into(),
+            ));
+        }
+        embedded::cache_file(cfg.cache_dir.as_deref())
+            .map_err(|e| LaunchError::Unavailable(e.to_string()))?
+    };
+    let endpoint = format!(r"\\.\pipe\ish-{key}-{}", std::process::id());
+    let (mut rd, mut wr): (Handle, Handle) = (std::ptr::null_mut(), std::ptr::null_mut());
+    let mut sa = Sa {
+        len: std::mem::size_of::<Sa>() as u32,
+        desc: std::ptr::null_mut(),
+        inherit: 1,
+    };
+    unsafe {
+        if CreatePipe(&mut rd, &mut wr, &mut sa, 0) == 0 {
+            return Err(LaunchError::Fatal(JobError::Launch(
+                std::io::Error::last_os_error().to_string(),
+            )));
+        }
+        SetHandleInformation(rd, 1, 0); // the read end is not inherited
+    }
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args([
+        "--id",
+        key,
+        "--socket",
+        &endpoint,
+        "--ready-fd",
+        &(wr as usize).to_string(),
+    ]);
+    cmd.arg("--out")
+        .arg(&req.output_path)
+        .arg("--bglog")
+        .arg(bglog);
+    cmd.args([
+        "--rotate-bytes",
+        &rotate.to_string(),
+        "--term-grace-ms",
+        &req.term_grace.as_millis().to_string(),
+    ]);
+    cmd.arg("--call-command").arg(&req.command);
+    if let Some(t) = req.timeout {
+        cmd.args(["--timeout-ms", &(t.as_millis().max(1) as u64).to_string()]);
+    }
+    cmd.arg("--cwd").arg(&req.cwd);
+    cmd.arg("--").arg(&req.shell).args(&req.shell_args);
+    cmd.env_clear().envs(req.env.iter().map(|(k, v)| (k, v)));
+    for (k, v) in &cfg.test_hooks.supervisor_env {
+        cmd.env(k, v);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000); // DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| LaunchError::Unavailable(format!("could not start the supervisor: {e}")))?;
+    unsafe { CloseHandle(wr) };
+    let pid = child.id();
+    let mut b = [0u8; 1];
+    let mut n = 0u32;
+    let ok = unsafe { ReadFile(rd, b.as_mut_ptr(), 1, &mut n, std::ptr::null_mut()) } != 0
+        && n == 1
+        && b[0] == b'R';
+    unsafe { CloseHandle(rd) };
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    if ok {
+        Ok(Launched { endpoint, pid })
+    } else {
+        Err(LaunchError::Unavailable(
+            "the supervisor did not become ready".into(),
+        ))
+    }
+}

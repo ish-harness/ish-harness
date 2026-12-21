@@ -26,11 +26,6 @@ pub fn filled_forms(
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;
             forms(&value)
         }
-        "AcpCreateResponse" => {
-            let value: ish_harness::types::AcpCreateResponse =
-                serde_json::from_value(sample).map_err(|error| error.to_string())?;
-            forms(&value)
-        }
         "AgentsMdCreateResponse" => {
             let value: ish_harness::types::AgentsMdCreateResponse =
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;
@@ -223,6 +218,21 @@ pub fn filled_forms(
         }
         "SecurityMaskerCreateResponse" => {
             let value: ish_harness::types::SecurityMaskerCreateResponse =
+                serde_json::from_value(sample).map_err(|error| error.to_string())?;
+            forms(&value)
+        }
+        "SessionLoadResponse" => {
+            let value: ish_harness::types::SessionLoadResponse =
+                serde_json::from_value(sample).map_err(|error| error.to_string())?;
+            forms(&value)
+        }
+        "SessionServeHttpResponse" => {
+            let value: ish_harness::types::SessionServeHttpResponse =
+                serde_json::from_value(sample).map_err(|error| error.to_string())?;
+            forms(&value)
+        }
+        "SessionStartResponse" => {
+            let value: ish_harness::types::SessionStartResponse =
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;
             forms(&value)
         }

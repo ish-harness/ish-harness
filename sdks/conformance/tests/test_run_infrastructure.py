@@ -79,9 +79,25 @@ def test_a_without_server_library_older_than_the_main_one_is_rebuilt(tmp_path, m
     monkeypatch.delenv("ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY", raising=False)
     assert run.case_library({"id": "x", "library": "without_server"}) == cached
     assert built and "--no-default-features" in built[0]
+    assert built[0][built[0].index("--features") + 1] == "wasm,native-tls"  # no `server`, but the TLS stack of a default build
     built.clear()
     assert run.case_library({"id": "x", "library": "without_server"}) == cached  # negative: now newer than the main library, kept
     assert built == []
+
+
+def test_the_without_server_runner_keeps_the_tls_feature(monkeypatch, tmp_path):
+    builds = []
+    monkeypatch.setattr(run, "_tool_run", lambda args, **kwargs: builds.append(args))
+    monkeypatch.setattr(run, "RUST_RUNNER_TARGET_DIR", tmp_path / "runner-target")
+    monkeypatch.setattr(run.shutil, "copy2", lambda source, target: None)
+    monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: None)
+    run.rust_runner_without_server()
+    assert builds and "--no-default-features" in builds[0]
+    assert builds[0][builds[0].index("--features") + 1] == "wasm,native-tls"
+    # the runner's own default features carry the TLS stack (the default build), and its manifest forwards it to both crates
+    manifest = (Path(run.HERE) / "rust" / "Cargo.toml").read_text(encoding="utf-8")
+    assert 'default = ["server", "wasm", "native-tls"]' in manifest
+    assert 'native-tls = ["ish-harness/native-tls", "ish-core/native-tls"]' in manifest
 
 
 def test_the_rust_runner_builds_in_a_target_directory_of_its_own(monkeypatch):

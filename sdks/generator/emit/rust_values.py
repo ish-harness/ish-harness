@@ -121,4 +121,4 @@ class ValuesMixin:
         c = self.d["classes"]["Agent"]
         head = (BANNER + "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::classes::*;\nuse crate::errors::Error;\nuse crate::handlers::*;\nuse crate::runtime::*;\nuse crate::types::*;\nuse crate::values::*;\nuse crate::wire::*;\nuse serde::{Deserialize, Serialize};\nuse serde_json::Map;\n"
                 "use std::collections::{BTreeMap, HashMap};\nuse std::sync::{Arc, Mutex};\n\n")
-        return head + self.agent_support() + self.agent_class_rs() + self.agent_stream_rs()
+        return head + self.agent_support() + self.agent_class_rs() + self.agent_stream_rs() + self.session_events_rs()

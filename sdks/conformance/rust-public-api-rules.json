@@ -19,6 +19,7 @@
     "rust-module-path": {
       "crates": [
         "ish_caps",
+        "ish_code",
         "ish_context",
         "ish_core",
         "ish_data_plane",
@@ -38,6 +39,7 @@
     "native-constant": {
       "crates": [
         "ish_caps",
+        "ish_code",
         "ish_context",
         "ish_core",
         "ish_data_plane",
@@ -124,6 +126,26 @@
         "errors.rs"
       ],
       "text": "An error class the host SDKs raise about their own native binding: loading the native library, the call envelope and the JSON codec (api.json errors.host: NativeLibrary, NativeCall, Codec). The Rust crate calls the core in process, so Rust never raises them and no cross-SDK conformance case can trigger them; the class exists in the crate so the error catalogue is the same in all six SDKs. Verified against api.json: the error class must be listed under errors.host."
+    },
+    "coding-agent-application": {
+      "crates": [
+        "ish_code"
+      ],
+      "kinds": [
+        "module",
+        "use",
+        "function",
+        "struct",
+        "struct_field",
+        "trait",
+        "enum",
+        "variant",
+        "constant",
+        "type_alias",
+        "assoc_const",
+        "static"
+      ],
+      "text": "ish-code is the native coding-agent application (the library behind `ish code`: its CLI, settings and configuration files, headless runner, trajectory export and ACP front end). It composes the same Rust crates the SDKs reach through operations (sessions, the coding tools, the model call) and has no counterpart in the described API; conformance asserts the behaviour it builds on through the session and agent cases, and the application itself through its own tests."
     }
   },
   "native": [
@@ -137,6 +159,21 @@
     },
     {
       "crate": "ish_caps",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_code",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_code",
       "kinds": [
         "constant"
       ],
@@ -851,7 +888,7 @@
       "source": "protocols.rs",
       "link": {
         "kind": "operation_group",
-        "id": "a2a.|acp.|agui.|eval."
+        "id": "a2a.|agui.|eval."
       }
     },
     {
@@ -917,6 +954,272 @@
         "kind": "error",
         "id": "IshError"
       }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "session/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "http_api/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "acp/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "sse/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "counting.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "model_adapter.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "presets.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "replies.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "schedule.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "stuck.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "tool_args.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "window.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "window_runtime.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "call.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "effort.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "images.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "limits.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "provider.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "reply_limit.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "textcalls.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "wire.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "events.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "acp/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "canonical_json.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_core",
+      "source": "session_http.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_server",
+      "source": "sessions.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "coding_tools.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "file_tools.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "shell.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "output_cap.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "jobs/",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_code",
+      "kinds": [
+        "module",
+        "use",
+        "function",
+        "struct",
+        "struct_field",
+        "trait",
+        "enum",
+        "variant",
+        "constant",
+        "type_alias",
+        "assoc_const",
+        "static"
+      ],
+      "reason": "coding-agent-application"
     }
   ],
   "type_links": {

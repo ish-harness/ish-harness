@@ -9,53 +9,69 @@ import TabItem from '@theme/TabItem';
 
 # Headless Execution and JSON Output
 
-Run a non-interactive task in CI with `ish-code run`. This example uses every
-option that `run` accepts:
+Run a non-interactive task in CI or on a benchmark runner with `ish code run`. A headless run never prompts: every
+tool runs automatically, the task text is passed to the model exactly as written (no `@path` expansion), and the
+agent makes no network call except to the model.
 
 ```bash
 export OPENAI_API_KEY="..."
-ish-code run \
+ish code run \
   --task-file ./task.md \
   --workspace ./workspace \
   --model gpt-4o-mini \
   --mode auto \
-  --output-format json \
-  --subagents \
-  --planner \
-  --max-turns 25 \
-  --db ./ish-run.sqlite
+  --output-format json
 ```
+
+`--task-file -` reads the task from standard input.
 
 ## Options
 
-| Option | Default | Notes |
-| --- | --- | --- |
-| `"<prompt>"` or `--task-file PATH` | none | Use one, not both. `--task-file -` reads standard input. |
-| `--workspace`, `-w` | current directory | Root for the workspace tools. |
-| `--model` | `ISH_MODEL`, `OPENAI_MODEL`, `AZURE_AI_MODEL`, then `gpt-4o-mini` | Any OpenAI-compatible model name. |
-| `--mode` | `auto` | `auto`, `ask` or `readonly`. |
-| `--output-format` | `text` | `json` prints the serialized `AgentResult`. |
-| `--subagents` / `--no-subagents` | on | Child-agent delegation. |
-| `--planner` / `--no-planner` | on | Structured plan tool. |
-| `--max-turns` | `25` | Turn limit for the run. |
-| `--db` | none | SQLite persistence file for the run. |
+Every setting has a flag and an `ISH_*` variable of the same meaning; the flag wins.
 
-## Modes in CI
+| Flag | Variable | Default | Notes |
+| --- | --- | --- | --- |
+| `--model` | `ISH_MODEL` | `OPENAI_MODEL`, `AZURE_AI_MODEL`, then `gpt-4o-mini` | Passed as given: no `openai:`, `anthropic:` or `gemini:` prefix is stripped. |
+| `--base-url` | `ISH_BASE_URL` | the provider's endpoint | |
+| `--api-key-env` | `ISH_API_KEY_ENV` | the provider's usual variable | The *name* of the variable holding the key; the key itself is never a flag. |
+| `--provider-api` | `ISH_PROVIDER_API` | `chat-completions` | `chat-completions`, `responses`, `anthropic` or `gemini`. |
+| `--effort` | `ISH_EFFORT` | none (no effort field sent) | Any string on Chat Completions and Responses; on Anthropic and Gemini only the accepted values, otherwise exit status 2 before any request. |
+| `--context-window` | `ISH_CONTEXT_WINDOW` | built-in table, else unknown | Unknown means no window trigger (overflow recovery only). |
+| `--max-output-tokens` | `ISH_MAX_OUTPUT_TOKENS` | built-in table, else unknown | Unknown sends no `max_tokens` (Anthropic requires one: 8,192). |
+| `--images` | `ISH_IMAGES` | built-in table, else `off` | `on` or `off`. |
+| `--config-dir` | `ISH_CONFIG_DIR` | a fresh folder | Nothing is read from `$HOME`. |
+| `--trajectory` | `ISH_TRAJECTORY` | none; `/logs/agent/trajectory.json` when isolated | ATIF trajectory, rewritten atomically after every step. |
+| `--log-dir` | `ISH_LOG_DIR` | none; `/logs/agent` when isolated | Logs go to files here, never through `tee`. |
+| `--isolated` | | off | The host's statement that the run is inside a container. Checked: refused unless `/.dockerenv`, `/run/.containerenv` or a docker, containerd, kubepods or podman cgroup path exists; `--isolated=force` skips the check for VMs. |
+| `"<prompt>"` or `--task-file PATH` | | none | Use one, not both. |
+| `--workspace`, `-w` | | current directory | Root for the workspace tools. |
+| `--mode` | | `auto` | `auto` or `readonly` (`ask` needs a terminal and is refused). |
+| `--output-format` | | `text` | `json` prints one line, the JSON result. |
+| `--max-turns` | | none | The last allowed turn tells the model to summarise. |
+| `--planner`, `--subagents`, `--skills`, `--context-tools` | | off | Extra tools; the default request carries only `bash`, `read`, `edit` and `write`. |
+
+`ish code settings --format json` takes the same flags and variables and prints what the run would do: preset, prompt
+and its hash, tools, every default with its value, the wire API, network use and trajectory format, each entry with a
+`file:line` reference into this repository.
+
+## Result and exit status
+
+With `--output-format json`, standard output holds one line, the JSON result (`answer`, `stop_reason`, `turns`,
+`usage`), and nothing else. With the default text format the answer streams to standard output and the same line is
+written to `<log dir>/result.json`, or, when there is no log dir, is the last line on standard error.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | The run finished, whatever the stop reason (`end_turn`, `empty_final`, `max_turns`, `length_error`, `refusal`). |
+| 2 | Bad configuration or usage. |
+| 3 | Provider failure after retries. |
+| 4 | `context_overflow`. |
+| 130 | Interrupted by a signal. |
+
+## Modes
 
 - `auto` allows writes and host-shell execution without asking. Use a disposable workspace.
-- `ask` declines gated operations in a headless run, because no reviewer can answer.
-- `readonly` does not mount mutation or process tools.
-
-## Provider settings
-
-- `OPENAI_BASE_URL` selects another OpenAI-compatible endpoint.
-- The CLI reads the key from `OPENAI_API_KEY` or `AZURE_AI_API_KEY`.
-
-## JSON output
-
-`--output-format json` writes one machine-readable JSON payload to stdout for
-CI logs and later steps. It includes `"budget_exceeded"` errors when a budget
-limit is reached. Diagnostics go to stderr, and failures exit nonzero.
+- `readonly` mounts `read`, `grep` and `glob` only.
 
 ## Programmatic headless runs across SDKs
 

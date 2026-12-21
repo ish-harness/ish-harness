@@ -142,10 +142,12 @@ jobs:
               'ish-c-abi-macos-arm64',
               'ish-c-abi-windows-x86_64',
               'ish-typescript-npm-tarball',
+              'ish-tarball-linux-x86_64',
+              'ish-tarball-linux-aarch64',
             ];
             const missing = required.filter(name => !names.has(name));
             if (missing.length) throw new Error(`CI run ${runId} is missing artifacts: ${missing.join(', ')}`);
-            core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all 9 release inputs.`);
+            core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all 11 release inputs.`);
 
       - uses: actions/setup-python@v7
         with:
@@ -182,6 +184,16 @@ jobs:
         with:
           name: ish-typescript-npm-tarball
           path: dist/prepared/npm
+          run-id: ${{ needs.guard.outputs.ci_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+
+      - name: Download the tested static ish tarballs from CI
+        uses: actions/download-artifact@v7
+        with:
+          pattern: ish-tarball-*
+          path: dist/prepared/ish
+          merge-multiple: true
           run-id: ${{ needs.guard.outputs.ci_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ github.token }}
@@ -258,6 +270,8 @@ jobs:
 
       - name: Assemble and verify the Java bundle from CI native libraries
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
         run: |
           set -euo pipefail
           copy_runtime() {
@@ -278,10 +292,11 @@ jobs:
 
           mvn -B -f sdks/java/pom.xml -DskipTests package
           python3 - <<'PY'
+          import os
           from pathlib import Path
           from zipfile import ZipFile
 
-          jars = list(Path("sdks/java/target").glob("ish-harness-0.2.0.jar"))
+          jars = list(Path("sdks/java/target").glob(f"ish-harness-{os.environ['RELEASE_VERSION']}.jar"))
           if len(jars) != 1:
               raise SystemExit(f"Expected one Java SDK jar, found {jars}")
           expected = {
@@ -297,10 +312,10 @@ jobs:
           print(f"Verified all {len(expected)} Rust runtime assets in {jars[0]}")
           PY
           mkdir -p dist/prepared/java
-          cp sdks/java/target/ish-harness-0.2.0.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.2.0-sources.jar dist/prepared/java/
-          cp sdks/java/target/ish-harness-0.2.0-javadoc.jar dist/prepared/java/
-          cp sdks/java/pom.xml dist/prepared/java/ish-harness-0.2.0.pom
+          cp "sdks/java/target/ish-harness-${RELEASE_VERSION}.jar" dist/prepared/java/
+          cp "sdks/java/target/ish-harness-${RELEASE_VERSION}-sources.jar" dist/prepared/java/
+          cp "sdks/java/target/ish-harness-${RELEASE_VERSION}-javadoc.jar" dist/prepared/java/
+          cp sdks/java/pom.xml "dist/prepared/java/ish-harness-${RELEASE_VERSION}.pom"
 
       - name: Stage the Go platform module libraries from CI native libraries
         shell: bash
@@ -331,6 +346,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.version.outputs.release_version }}
         run: |
           python3 - <<'PY'
+          import hashlib
           import json
           import os
           import tarfile
@@ -356,6 +372,23 @@ jobs:
               raise SystemExit(f"Expected the one NuGet package Ish.Harness, found: {nuget}")
           if len([name for name in java if name.endswith(".jar")]) != 3 or not any(name.endswith(".pom") for name in java):
               raise SystemExit(f"Unexpected Maven artifact set: {java}")
+          release_version = os.environ["RELEASE_VERSION"]
+          ish_dir = root / "ish"
+          ish_names = sorted(p.name for p in ish_dir.iterdir())
+          expected_ish = sorted(
+              f"ish-{release_version}-{triple}.tar.gz{suffix}"
+              for triple in ("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl")
+              for suffix in ("", ".sha256")
+          )
+          if ish_names != expected_ish:
+              raise SystemExit(f"Unexpected static ish tarball set: {ish_names}, expected {expected_ish}")
+          for name in ish_names:
+              if not name.endswith(".sha256"):
+                  continue
+              listed, _, listed_name = (ish_dir / name).read_text().strip().partition("  ")
+              digest = hashlib.sha256((ish_dir / name[: -len(".sha256")]).read_bytes()).hexdigest()
+              if listed_name != name[: -len(".sha256")] or listed != digest:
+                  raise SystemExit(f"sha256 of {name[: -len('.sha256')]} does not match its published checksum file")
           if len(npm) != 1:
               raise SystemExit(f"Expected one tested npm tarball, found: {npm}")
           with tarfile.open(root / "npm" / npm[0], "r:gz") as archive:
@@ -371,9 +404,10 @@ jobs:
               "nuget": nuget,
               "maven": java,
               "npm": npm,
+              "ish_tarballs": ish_names,
               "go_native": go_native,
           }, indent=2) + "\n")
-          print("Prepared PyPI, NuGet, Maven, and npm package sets from tested CI artifacts.")
+          print("Prepared PyPI, NuGet, Maven, npm and static ish tarball sets from tested CI artifacts.")
           PY
 
       - uses: actions/upload-artifact@v6
@@ -412,6 +446,8 @@ jobs:
       - name: Generate the SDK sources (not committed)
         run: python3 sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v7
         with:
@@ -815,3 +851,68 @@ jobs:
           done
           # The platform modules are tagged beside the module that requires them: all new tags go out in one atomic push.
           if (( ${#pending[@]} )); then git push --atomic origin "${pending[@]}"; fi
+
+  publish-release:
+    name: Create the version tag and GitHub release
+    needs: [approve, prepare, publish-crates]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+      SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Validate manifest and the tested tarballs
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          manifest = json.loads(Path('dist/prepared/release-manifest.json').read_text())
+          if manifest.get('version') != os.environ['RELEASE_VERSION'] or manifest.get('git_sha') != os.environ['SOURCE_SHA']:
+              raise SystemExit('Release does not match the approved release manifest')
+          # An exact, non-prerelease version: no suffix of any kind.
+          if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', os.environ['RELEASE_VERSION']):
+              raise SystemExit(f"{os.environ['RELEASE_VERSION']} is not an exact release version")
+          if len(manifest.get('ish_tarballs', [])) != 4:
+              raise SystemExit('The manifest does not list the four static ish tarball files')
+          PY
+          (cd dist/prepared/ish && sha256sum -c ./*.sha256)
+      - name: Create the tag if absent and the GitHub release from the tested artifacts
+        run: |
+          set -euo pipefail
+          tag="v${RELEASE_VERSION}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A rerun: the published assets must be the tested ones.
+            mkdir -p dist/existing
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir dist/existing --pattern '*.sha256' --clobber
+            for f in dist/prepared/ish/*.sha256; do
+              cmp "$f" "dist/existing/$(basename "$f")"
+            done
+            echo "Release $tag already carries the tested artifacts."
+            exit 0
+          fi
+          if tagged="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.sha 2>/dev/null)"; then
+            # The tag exists: it must resolve to the approved source commit.
+            kind="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.type)"
+            if [[ "$kind" == "tag" ]]; then
+              tagged="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${tagged}" --jq .object.sha)"
+            fi
+            if [[ "$tagged" != "$SOURCE_SHA" ]]; then
+              echo "$tag points to $tagged, not the approved source $SOURCE_SHA." >&2
+              exit 1
+            fi
+          fi
+          # --target creates the tag at the approved commit when it does not exist yet.
+          gh release create "$tag" dist/prepared/ish/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" \
+            --title "ish ${RELEASE_VERSION}" \
+            --generate-notes \
+            --latest

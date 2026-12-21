@@ -14,7 +14,7 @@ dotnet add package Ish.Harness
 
 ## Quick start
 
-There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; Rust creates the handle on first use. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
+There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members. A handle class (`Context`, `Sandbox`, `Memory`, ...) is created when you construct it: its constructor runs Rust's creator, throws `IshException` when Rust refuses the configuration, and `Close()` can be called any number of times (a later call fails with `handle_closed`). This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```csharp
 using System.Text.Json.Nodes;

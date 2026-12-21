@@ -75,6 +75,9 @@ const types.ConditionOperatorNe ConditionOperator = "ne"
 const types.ConditionOperatorNot ConditionOperator = "not"
 const types.ConditionOperatorNotIn ConditionOperator = "not_in"
 const types.ConditionOperatorStartsWith ConditionOperator = "starts_with"
+const types.ConfigValueTypeBool ConfigValueType = "bool"
+const types.ConfigValueTypeEnum ConfigValueType = "enum"
+const types.ConfigValueTypeString ConfigValueType = "string"
 const types.ConnectionModeClose ConnectionMode = "close"
 const types.ConnectionModeKeepAlive ConnectionMode = "keep-alive"
 const types.ContextToolNameGrepContext ContextToolName = "grep_context"
@@ -82,6 +85,27 @@ const types.ContextToolNameListContext ContextToolName = "list_context"
 const types.ContextToolNameReadContext ContextToolName = "read_context"
 const types.ContextToolNameReadContextSlice ContextToolName = "read_context_slice"
 const types.ContextToolNameWriteContext ContextToolName = "write_context"
+const types.CoreEventKindAvailableCommands CoreEventKind = "available_commands"
+const types.CoreEventKindBackgroundJobEnded CoreEventKind = "background_job_ended"
+const types.CoreEventKindBackgroundJobStarted CoreEventKind = "background_job_started"
+const types.CoreEventKindCompaction CoreEventKind = "compaction"
+const types.CoreEventKindConfigChanged CoreEventKind = "config_changed"
+const types.CoreEventKindError CoreEventKind = "error"
+const types.CoreEventKindModeChanged CoreEventKind = "mode_changed"
+const types.CoreEventKindPermissionRequested CoreEventKind = "permission_requested"
+const types.CoreEventKindPermissionResolved CoreEventKind = "permission_resolved"
+const types.CoreEventKindPlan CoreEventKind = "plan"
+const types.CoreEventKindSessionClosed CoreEventKind = "session_closed"
+const types.CoreEventKindStreamRetry CoreEventKind = "stream_retry"
+const types.CoreEventKindThought CoreEventKind = "thought"
+const types.CoreEventKindToken CoreEventKind = "token"
+const types.CoreEventKindToolEnd CoreEventKind = "tool_end"
+const types.CoreEventKindToolStart CoreEventKind = "tool_start"
+const types.CoreEventKindToolUpdate CoreEventKind = "tool_update"
+const types.CoreEventKindTurnEnd CoreEventKind = "turn_end"
+const types.CoreEventKindTurnStart CoreEventKind = "turn_start"
+const types.CoreEventKindUsage CoreEventKind = "usage"
+const types.CoreEventKindWarning CoreEventKind = "warning"
 const types.CryptoBackendAarch64Crypto CryptoBackend = "aarch64-crypto"
 const types.CryptoBackendAppleCommoncrypto CryptoBackend = "apple-commoncrypto"
 const types.CryptoBackendSoftwareScalar CryptoBackend = "software-scalar"
@@ -102,7 +126,6 @@ const types.GuardrailErrorTypeSecurityPolicy GuardrailErrorType = "security_poli
 const types.GuardrailStageToolInput GuardrailStage = "tool_input"
 const types.GuardrailStageToolOutput GuardrailStage = "tool_output"
 const types.HandlerOperationA2aMessageSend HandlerOperation = "a2a.message.send"
-const types.HandlerOperationAcpServeRpc HandlerOperation = "acp.serve_rpc"
 const types.HandlerOperationDataPolicyEngineCheck HandlerOperation = "data_policy.engine.check"
 const types.HandlerOperationDataPolicyEngineSanitize HandlerOperation = "data_policy.engine.sanitize"
 const types.HandlerOperationDataPolicyEngineUnmask HandlerOperation = "data_policy.engine.unmask"
@@ -139,6 +162,9 @@ const types.HostSubjectWorkflowStepStore HostSubject = "workflow_step_store"
 const types.JobActionCancel JobAction = "cancel"
 const types.JobActionLaunch JobAction = "launch"
 const types.JobActionRespond JobAction = "respond"
+const types.JobStateExited JobState = "exited"
+const types.JobStateOrphaned JobState = "orphaned"
+const types.JobStateRunning JobState = "running"
 const types.JobStatusCancelled JobStatus = "cancelled"
 const types.JobStatusCompleted JobStatus = "completed"
 const types.JobStatusFailed JobStatus = "failed"
@@ -146,6 +172,10 @@ const types.JobStatusInterrupted JobStatus = "interrupted"
 const types.JobStatusNotFound JobStatus = "not_found"
 const types.JobStatusRunning JobStatus = "running"
 const types.JobStatusUnknown JobStatus = "unknown"
+const types.JobTrackingJobObject JobTracking = "job_object"
+const types.JobTrackingProcessGroup JobTracking = "process_group"
+const types.JobTrackingSession JobTracking = "session"
+const types.JobTrackingSubreaper JobTracking = "subreaper"
 const types.LifecycleEventAfterModel LifecycleEvent = "after_model"
 const types.LifecycleEventAfterTool LifecycleEvent = "after_tool"
 const types.LifecycleEventBeforeModel LifecycleEvent = "before_model"
@@ -171,8 +201,11 @@ const types.McpTransportActionListResources McpTransportAction = "list_resources
 const types.McpTransportActionListTools McpTransportAction = "list_tools"
 const types.McpTransportActionReadResource McpTransportAction = "read_resource"
 const types.McpTransportActionRequest McpTransportAction = "request"
+const types.McpTransportHttp McpTransport = "http"
 const types.McpTransportKindHttp McpTransportKind = "http"
 const types.McpTransportKindStdio McpTransportKind = "stdio"
+const types.McpTransportSse McpTransport = "sse"
+const types.McpTransportStdio McpTransport = "stdio"
 const types.MessageClassBestEffortTelemetry MessageClass = "best_effort_telemetry"
 const types.MessageClassDurableMailboxMessages MessageClass = "durable_mailbox_messages"
 const types.MessageClassOrdinaryNotifications MessageClass = "ordinary_notifications"
@@ -209,6 +242,10 @@ const types.OverflowPolicyReject OverflowPolicy = "reject"
 const types.ParameterKindNamed ParameterKind = "named"
 const types.ParameterKindPositional ParameterKind = "positional"
 const types.ParameterKindVariadic ParameterKind = "variadic"
+const types.PermissionOptionIdAllowAlways PermissionOptionId = "allow_always"
+const types.PermissionOptionIdAllowOnce PermissionOptionId = "allow_once"
+const types.PermissionOptionIdRejectAlways PermissionOptionId = "reject_always"
+const types.PermissionOptionIdRejectOnce PermissionOptionId = "reject_once"
 const types.PersistenceHookEndTrace PersistenceHook = "end_trace"
 const types.PersistenceHookGetSessionHistory PersistenceHook = "get_session_history"
 const types.PersistenceHookLogSpan PersistenceHook = "log_span"
@@ -268,6 +305,9 @@ const types.ServerHandlerEvents ServerHandler = "events"
 const types.ServerHandlerOnApprovalRequired ServerHandler = "on_approval_required"
 const types.ServerHandlerRun ServerHandler = "run"
 const types.ServerHandlerStream ServerHandler = "stream"
+const types.SessionModeAsk SessionMode = "ask"
+const types.SessionModeAuto SessionMode = "auto"
+const types.SessionModeReadonly SessionMode = "readonly"
 const types.SideEffectActionCompleted SideEffectAction = "completed"
 const types.SideEffectActionExecute SideEffectAction = "execute"
 const types.SideEffectActionLookup SideEffectAction = "lookup"
@@ -293,6 +333,12 @@ const types.StepDecisionExecute StepDecision = "execute"
 const types.StepDecisionPendingApproval StepDecision = "pending_approval"
 const types.StepDecisionReplay StepDecision = "replay"
 const types.StepDecisionUnresolved StepDecision = "unresolved"
+const types.StopReasonCancelled StopReason = "cancelled"
+const types.StopReasonEmptyFinal StopReason = "empty_final"
+const types.StopReasonEndTurn StopReason = "end_turn"
+const types.StopReasonLengthError StopReason = "length_error"
+const types.StopReasonMaxTurns StopReason = "max_turns"
+const types.StopReasonRefusal StopReason = "refusal"
 const types.StorageAdapterMethodClaimWorkflowStep StorageAdapterMethod = "claim_workflow_step"
 const types.StorageAdapterMethodGetStepResult StorageAdapterMethod = "get_step_result"
 const types.StorageAdapterMethodSaveStepResult StorageAdapterMethod = "save_step_result"
@@ -366,7 +412,7 @@ field errors.AmbiguityDetails.Resolution *string `json:"resolution,omitzero"`
 field errors.AmbiguityDetails.Sources []any `json:"sources,omitzero"`
 field errors.AmbiguityError.Details *AmbiguityDetails
 field errors.ApprovalRequiredDetails.Action *types.ToolInvocation `json:"action,omitzero"`
-field errors.ApprovalRequiredDetails.History []any `json:"history,omitzero"`
+field errors.ApprovalRequiredDetails.History *[]types.ChatMessage `json:"history,omitzero"`
 field errors.ApprovalRequiredDetails.InheritedSourceData map[string]any `json:"inherited_source_data,omitzero"`
 field errors.ApprovalRequiredDetails.Kind *string `json:"kind,omitzero"`
 field errors.ApprovalRequiredDetails.Reason string `json:"reason"`
@@ -376,6 +422,8 @@ field errors.ApprovalRequiredDetails.State any `json:"state,omitzero"`
 field errors.ApprovalRequiredDetails.StepName *string `json:"step_name,omitzero"`
 field errors.ApprovalRequiredError.Details *ApprovalRequiredDetails
 field errors.AsyncHandlerInSyncCallError.Details map[string]any
+field errors.AuthRequiredDetails.Variables []any `json:"variables,omitzero"`
+field errors.AuthRequiredError.Details *AuthRequiredDetails
 field errors.BlobNotFoundError.Details map[string]any
 field errors.BudgetExceededDetails.Kind *string `json:"kind,omitzero"`
 field errors.BudgetExceededDetails.Reason string `json:"reason"`
@@ -395,6 +443,9 @@ field errors.CircularDelegationError.Details *CircularDelegationDetails
 field errors.CodecError.Details map[string]any
 field errors.ContextKeyNotFoundDetails.Message *string `json:"message,omitzero"`
 field errors.ContextKeyNotFoundError.Details *ContextKeyNotFoundDetails
+field errors.ContextOverflowDetails.Kind *string `json:"kind,omitzero"`
+field errors.ContextOverflowDetails.Message string `json:"message"`
+field errors.ContextOverflowError.Details *ContextOverflowDetails
 field errors.CostConfigurationDetails.Kind *string `json:"kind,omitzero"`
 field errors.CostConfigurationDetails.Message string `json:"message"`
 field errors.CostConfigurationError.Details *CostConfigurationDetails
@@ -428,13 +479,22 @@ field errors.HandlerTimeoutError.Details map[string]any
 field errors.HostCallbackFailedDetails.Message *string `json:"message,omitzero"`
 field errors.HostCallbackFailedError.Details *HostCallbackFailedDetails
 field errors.HostCallbackNotRegisteredError.Details map[string]any
+field errors.InterruptedDetails.Event map[string]any `json:"event,omitzero"`
+field errors.InterruptedDetails.StopReason *string `json:"stop_reason,omitzero"`
+field errors.InterruptedError.Details *InterruptedDetails
 field errors.InvalidArgumentError.Details map[string]any
 field errors.InvalidDelegationDetails.Chain []any `json:"chain"`
 field errors.InvalidDelegationDetails.Depth int64 `json:"depth"`
 field errors.InvalidDelegationDetails.MaxDepth int64 `json:"max_depth"`
 field errors.InvalidDelegationError.Details *InvalidDelegationDetails
+field errors.InvalidOptionValueDetails.AllowedValues []any `json:"allowed_values,omitzero"`
+field errors.InvalidOptionValueDetails.Key *string `json:"key,omitzero"`
+field errors.InvalidOptionValueError.Details *InvalidOptionValueDetails
+field errors.InvalidRequestError.Details map[string]any
 field errors.InvalidTypeDetails.Message *string `json:"message,omitzero"`
 field errors.InvalidTypeError.Details *InvalidTypeDetails
+field errors.JobNotFoundDetails.JobID *string `json:"job_id,omitzero"`
+field errors.JobNotFoundError.Details *JobNotFoundDetails
 field errors.LifecycleHookFailedDetails.Kind *string `json:"kind,omitzero"`
 field errors.LifecycleHookFailedDetails.Message *string `json:"message,omitzero"`
 field errors.LifecycleHookFailedError.Details *LifecycleHookFailedDetails
@@ -478,6 +538,7 @@ field errors.SecurityPolicyDetails.Marker *string `json:"marker,omitzero"`
 field errors.SecurityPolicyDetails.Message *string `json:"message,omitzero"`
 field errors.SecurityPolicyDetails.TargetTool string `json:"target_tool"`
 field errors.SecurityPolicyError.Details *SecurityPolicyDetails
+field errors.SessionNotFoundError.Details map[string]any
 field errors.SessionPersistenceDetails.Kind *string `json:"kind,omitzero"`
 field errors.SessionPersistenceDetails.Message string `json:"message"`
 field errors.SessionPersistenceError.Details *SessionPersistenceDetails
@@ -504,24 +565,29 @@ field errors.TraceDetails.Message string `json:"message"`
 field errors.TraceError.Details *TraceDetails
 field errors.UnclassifiedError.Details map[string]any
 field errors.UnimplementedError.Details map[string]any
+field errors.UnknownOptionDetails.Options []any `json:"options,omitzero"`
+field errors.UnknownOptionError.Details *UnknownOptionDetails
+field errors.UnknownPermissionOptionDetails.Options []any `json:"options,omitzero"`
+field errors.UnknownPermissionOptionDetails.RequestID *string `json:"request_id,omitzero"`
+field errors.UnknownPermissionOptionError.Details *UnknownPermissionOptionDetails
 field ish.A2aRouter.MaxBytes *int `json:"max_bytes,omitzero"`
 field ish.A2aRouter.MaxMessages *int `json:"max_messages,omitzero"`
+field ish.A2aRouterOptions.MaxBytes *int `json:"max_bytes,omitzero"`
+field ish.A2aRouterOptions.MaxMessages *int `json:"max_messages,omitzero"`
 field ish.Agent.ArtifactBarrier bool `json:"artifact_barrier,omitzero"`
 field ish.Agent.AsyncModelHandler func(types.HostModelRequest, *ModelChunks) (types.ModelResponse, error) `json:"-"`
-field ish.Agent.AutoVirtualize bool `json:"auto_virtualize,omitzero"`
 field ish.Agent.BlobTable *BlobTable `json:"-"`
 field ish.Agent.CacheWriteCostPerMillionTokens *float64 `json:"cache_write_cost_per_million_tokens,omitzero"`
 field ish.Agent.CachedPromptCostPerMillionTokens *float64 `json:"cached_prompt_cost_per_million_tokens,omitzero"`
 field ish.Agent.CatalogFormat string `json:"catalog_format,omitzero"`
 field ish.Agent.CircuitBreakerThreshold *int `json:"circuit_breaker_threshold,omitzero"`
-field ish.Agent.CompactionTurnThreshold *int `json:"compaction_turn_threshold,omitzero"`
+field ish.Agent.Compaction *bool `json:"compaction,omitzero"`
+field ish.Agent.CompactionCeiling *int `json:"compaction_ceiling,omitzero"`
 field ish.Agent.CompletionCostPerMillionTokens *float64 `json:"completion_cost_per_million_tokens,omitzero"`
 field ish.Agent.Context *Context `json:"-"`
-field ish.Agent.ContextCompaction bool `json:"context_compaction,omitzero"`
 field ish.Agent.ContextDefaultKey string `json:"context_default_key,omitzero"`
 field ish.Agent.ContextHostEntries []any `json:"context_host_entries,omitzero"`
 field ish.Agent.ContextKeys []string `json:"context_keys,omitzero"`
-field ish.Agent.ContextOffload any `json:"context_offload,omitzero"`
 field ish.Agent.ContextProjections []types.ContextBinding `json:"context_projections,omitzero"`
 field ish.Agent.ContextPrompt string `json:"context_prompt,omitzero"`
 field ish.Agent.ContextStorageDir string `json:"context_storage_dir,omitzero"`
@@ -532,10 +598,11 @@ field ish.Agent.DataPlanePolicy any `json:"data_plane_policy,omitzero"`
 field ish.Agent.DataPolicy *DataPolicy `json:"-"`
 field ish.Agent.Delegation any `json:"delegation,omitzero"`
 field ish.Agent.DraftModelHandler func(types.HostModelRequest, *ModelChunks) (types.ModelResponse, error) `json:"-"`
-field ish.Agent.EnableCircuitBreaker bool `json:"enable_circuit_breaker,omitzero"`
+field ish.Agent.EnableCircuitBreaker *bool `json:"enable_circuit_breaker,omitzero"`
 field ish.Agent.EventBus *EventBus `json:"-"`
 field ish.Agent.ExecutionFingerprint *string `json:"execution_fingerprint,omitzero"`
 field ish.Agent.ExpectedArtifacts []string `json:"expected_artifacts,omitzero"`
+field ish.Agent.FinishGate bool `json:"finish_gate,omitzero"`
 field ish.Agent.Guardrails types.GuardrailSet `json:"guardrails,omitzero"`
 field ish.Agent.HostWarnings []string `json:"host_warnings,omitzero"`
 field ish.Agent.InheritedSourceData map[string]string `json:"inherited_source_data,omitzero"`
@@ -589,16 +656,16 @@ field ish.Agent.StructuredOutputSchema any `json:"structured_output_schema,omitz
 field ish.Agent.SubagentDefinitions []types.SubagentDefinition `json:"subagents,omitzero"`
 field ish.Agent.Subagents []Subagent `json:"-"`
 field ish.Agent.Timeout *float64 `json:"timeout,omitzero"`
-field ish.Agent.TombstoneObservations bool `json:"tombstone_observations,omitzero"`
-field ish.Agent.TombstoneThreshold *int `json:"tombstone_threshold,omitzero"`
 field ish.Agent.ToolErrors *types.ToolErrorPolicy `json:"tool_errors,omitzero"`
+field ish.Agent.ToolToggles types.ToolToggles `json:"tool_toggles,omitzero"`
 field ish.Agent.Tools []Tool `json:"-"`
-field ish.Agent.VirtualizeThreshold *int `json:"virtualize_threshold,omitzero"`
 field ish.Agent.Web bool `json:"web,omitzero"`
 field ish.Agent.WorkerID *int `json:"worker_id,omitzero"`
 field ish.Agent.Workflows []Tool `json:"-"`
 field ish.AgentsMd.FilePath string `json:"file_path,omitzero"`
 field ish.AgentsMd.Path string `json:"path,omitzero"`
+field ish.AgentsMdOptions.FilePath string `json:"file_path,omitzero"`
+field ish.AgentsMdOptions.Path string `json:"path,omitzero"`
 field ish.AguiEvent.Data any `json:"data,omitzero"`
 field ish.AguiEvent.EventType *types.AguiEventType `json:"event_type,omitzero"`
 field ish.AguiEvent.Timestamp *float64 `json:"timestamp,omitzero"`
@@ -607,8 +674,13 @@ field ish.ApprovalSession.ExpectedRevision *int `json:"expected_revision,omitzer
 field ish.ApprovalSession.Feedback string `json:"feedback,omitzero"`
 field ish.ApprovalSession.Persistence *Persistence `json:"-"`
 field ish.ApprovalSession.SnapshotID string `json:"snapshot_id"`
+field ish.ApprovalSessionOptions.Approved *bool `json:"approved,omitzero"`
+field ish.ApprovalSessionOptions.ExpectedRevision *int `json:"expected_revision,omitzero"`
+field ish.ApprovalSessionOptions.Feedback string `json:"feedback,omitzero"`
 field ish.BlobTable.CacheCapacityBytes *int `json:"cache_capacity_bytes,omitzero"`
 field ish.BlobTable.Directory string `json:"directory,omitzero"`
+field ish.BlobTableOptions.CacheCapacityBytes *int `json:"cache_capacity_bytes,omitzero"`
+field ish.BlobTableOptions.Directory string `json:"directory,omitzero"`
 field ish.Context.BlackboardOnly bool `json:"blackboard_only,omitzero"`
 field ish.Context.DocumentFullReadChars *int `json:"document_full_read_chars,omitzero"`
 field ish.Context.DocumentMaxOutputChars *int `json:"document_max_output_chars,omitzero"`
@@ -616,6 +688,13 @@ field ish.Context.DocumentMaxReadLines *int `json:"document_max_read_lines,omitz
 field ish.Context.Namespace *string `json:"namespace,omitzero"`
 field ish.Context.Persistence *Persistence `json:"-"`
 field ish.Context.StorageDir string `json:"storage_dir,omitzero"`
+field ish.ContextOptions.BlackboardOnly bool `json:"blackboard_only,omitzero"`
+field ish.ContextOptions.DocumentFullReadChars *int `json:"document_full_read_chars,omitzero"`
+field ish.ContextOptions.DocumentMaxOutputChars *int `json:"document_max_output_chars,omitzero"`
+field ish.ContextOptions.DocumentMaxReadLines *int `json:"document_max_read_lines,omitzero"`
+field ish.ContextOptions.Namespace *string `json:"namespace,omitzero"`
+field ish.ContextOptions.Persistence *Persistence `json:"-"`
+field ish.ContextOptions.StorageDir string `json:"storage_dir,omitzero"`
 field ish.ControlPlaneServer.AdminApiKey string `json:"admin_api_key,omitzero"`
 field ish.ControlPlaneServer.BlobDir string `json:"blob_dir,omitzero"`
 field ish.ControlPlaneServer.CorsOrigin string `json:"cors_origin,omitzero"`
@@ -629,30 +708,65 @@ field ish.ControlPlaneServer.ProviderApiKeys map[string]string `json:"provider_a
 field ish.ControlPlaneServer.RateLimitEnabled bool `json:"rate_limit_enabled,omitzero"`
 field ish.ControlPlaneServer.UiDir string `json:"ui_dir,omitzero"`
 field ish.ControlPlaneServer.Workspace string `json:"workspace,omitzero"`
+field ish.ControlPlaneServerOptions.AdminApiKey string `json:"admin_api_key,omitzero"`
+field ish.ControlPlaneServerOptions.BlobDir string `json:"blob_dir,omitzero"`
+field ish.ControlPlaneServerOptions.CorsOrigin string `json:"cors_origin,omitzero"`
+field ish.ControlPlaneServerOptions.DatabasePath *string `json:"database_path,omitzero"`
+field ish.ControlPlaneServerOptions.DecisionsRateLimit *int `json:"decisions_rate_limit,omitzero"`
+field ish.ControlPlaneServerOptions.DefaultRateLimit *int `json:"default_rate_limit,omitzero"`
+field ish.ControlPlaneServerOptions.Host *string `json:"host,omitzero"`
+field ish.ControlPlaneServerOptions.MaxBodyBytes *int `json:"max_body_bytes,omitzero"`
+field ish.ControlPlaneServerOptions.Port int `json:"port,omitzero"`
+field ish.ControlPlaneServerOptions.ProviderApiKeys map[string]string `json:"provider_api_keys,omitzero"`
+field ish.ControlPlaneServerOptions.RateLimitEnabled bool `json:"rate_limit_enabled,omitzero"`
+field ish.ControlPlaneServerOptions.UiDir string `json:"ui_dir,omitzero"`
+field ish.ControlPlaneServerOptions.Workspace string `json:"workspace,omitzero"`
 field ish.CycleDetector.MaxRepeatedCalls *int `json:"max_repeated_calls,omitzero"`
 field ish.CycleDetector.WindowSize *int `json:"window_size,omitzero"`
+field ish.CycleDetectorOptions.MaxRepeatedCalls *int `json:"max_repeated_calls,omitzero"`
+field ish.CycleDetectorOptions.WindowSize *int `json:"window_size,omitzero"`
 field ish.DataPolicy.CustomPatterns [][]string `json:"custom_patterns,omitzero"`
 field ish.DataPolicy.DefaultMode *string `json:"default_mode,omitzero"`
 field ish.DataPolicy.MaskPii bool `json:"mask_pii,omitzero"`
 field ish.DataPolicy.MaskSecrets bool `json:"mask_secrets,omitzero"`
 field ish.DataPolicy.Rules []types.RegisterAccessRule `json:"rules,omitzero"`
+field ish.DataPolicyOptions.CustomPatterns [][]string `json:"custom_patterns,omitzero"`
+field ish.DataPolicyOptions.DefaultMode *string `json:"default_mode,omitzero"`
+field ish.DataPolicyOptions.MaskPii bool `json:"mask_pii,omitzero"`
+field ish.DataPolicyOptions.MaskSecrets bool `json:"mask_secrets,omitzero"`
+field ish.DataPolicyOptions.Rules []types.RegisterAccessRule `json:"rules,omitzero"`
 field ish.DocumentIndex.FormatHint string `json:"format_hint,omitzero"`
 field ish.DocumentIndex.FullReadChars *int `json:"full_read_chars,omitzero"`
 field ish.DocumentIndex.MaxOutputChars *int `json:"max_output_chars,omitzero"`
 field ish.DocumentIndex.MaxReadLines *int `json:"max_read_lines,omitzero"`
 field ish.DocumentIndex.Source string `json:"source"`
+field ish.DocumentIndexOptions.FormatHint string `json:"format_hint,omitzero"`
+field ish.DocumentIndexOptions.FullReadChars *int `json:"full_read_chars,omitzero"`
+field ish.DocumentIndexOptions.MaxOutputChars *int `json:"max_output_chars,omitzero"`
+field ish.DocumentIndexOptions.MaxReadLines *int `json:"max_read_lines,omitzero"`
 field ish.EventBus.DiagnosticCapacity *int `json:"diagnostic_capacity,omitzero"`
 field ish.EventBus.Grammar string `json:"grammar,omitzero"`
 field ish.EventBus.SubscriptionBuffer *int `json:"subscription_buffer,omitzero"`
+field ish.EventBusOptions.DiagnosticCapacity *int `json:"diagnostic_capacity,omitzero"`
+field ish.EventBusOptions.Grammar string `json:"grammar,omitzero"`
+field ish.EventBusOptions.SubscriptionBuffer *int `json:"subscription_buffer,omitzero"`
 field ish.Fleet.DbPath string `json:"db_path,omitzero"`
 field ish.Fleet.MaxConcurrency *int `json:"max_concurrency,omitzero"`
 field ish.Fleet.SqliteSynchronous string `json:"sqlite_synchronous,omitzero"`
 field ish.Fleet.Subagents []Subagent `json:"-"`
+field ish.FleetOptions.DbPath string `json:"db_path,omitzero"`
+field ish.FleetOptions.MaxConcurrency *int `json:"max_concurrency,omitzero"`
+field ish.FleetOptions.SqliteSynchronous string `json:"sqlite_synchronous,omitzero"`
 field ish.Graph.CompensateOnFailure bool `json:"compensate_on_failure,omitzero"`
 field ish.Graph.Entry *string `json:"entry,omitzero"`
 field ish.Graph.MaxSteps *int `json:"max_steps,omitzero"`
+field ish.GraphOptions.CompensateOnFailure bool `json:"compensate_on_failure,omitzero"`
+field ish.GraphOptions.Entry *string `json:"entry,omitzero"`
+field ish.GraphOptions.MaxSteps *int `json:"max_steps,omitzero"`
 field ish.Guardrail.BlockedKeywords []string `json:"blocked_keywords,omitzero"`
 field ish.Guardrail.DeniedCommands []string `json:"denied_commands,omitzero"`
+field ish.GuardrailOptions.BlockedKeywords []string `json:"blocked_keywords,omitzero"`
+field ish.GuardrailOptions.DeniedCommands []string `json:"denied_commands,omitzero"`
 field ish.HttpServer.AllowPrivateWebhooks *bool `json:"allow_private_webhooks,omitzero"`
 field ish.HttpServer.AuthToken string `json:"auth_token,omitzero"`
 field ish.HttpServer.HandlerTimeoutMs *int `json:"handler_timeout_ms,omitzero"`
@@ -667,6 +781,19 @@ field ish.HttpServer.Tools []Tool `json:"-"`
 field ish.HttpServer.WebhookMaxRedirects *int `json:"webhook_max_redirects,omitzero"`
 field ish.HttpServer.WebhookTimeoutSeconds *float64 `json:"webhook_timeout_seconds,omitzero"`
 field ish.HttpServer.WebhookURL string `json:"webhook_url,omitzero"`
+field ish.HttpServerOptionsInit.AllowPrivateWebhooks *bool `json:"allow_private_webhooks,omitzero"`
+field ish.HttpServerOptionsInit.AuthToken string `json:"auth_token,omitzero"`
+field ish.HttpServerOptionsInit.HandlerTimeoutMs *int `json:"handler_timeout_ms,omitzero"`
+field ish.HttpServerOptionsInit.Host string `json:"host,omitzero"`
+field ish.HttpServerOptionsInit.KeepaliveSeconds *float64 `json:"keepalive_seconds,omitzero"`
+field ish.HttpServerOptionsInit.MaxBodyBytes *int `json:"max_body_bytes,omitzero"`
+field ish.HttpServerOptionsInit.Port *int `json:"port,omitzero"`
+field ish.HttpServerOptionsInit.PublicBaseURL string `json:"public_base_url,omitzero"`
+field ish.HttpServerOptionsInit.RequestTimeoutSeconds *float64 `json:"request_timeout_seconds,omitzero"`
+field ish.HttpServerOptionsInit.StreamEvents *bool `json:"stream_events,omitzero"`
+field ish.HttpServerOptionsInit.WebhookMaxRedirects *int `json:"webhook_max_redirects,omitzero"`
+field ish.HttpServerOptionsInit.WebhookTimeoutSeconds *float64 `json:"webhook_timeout_seconds,omitzero"`
+field ish.HttpServerOptionsInit.WebhookURL string `json:"webhook_url,omitzero"`
 field ish.Mailbox.MaxMessageBytes *int `json:"max_message_bytes,omitzero"`
 field ish.Mailbox.MaxQueueBytes *int `json:"max_queue_bytes,omitzero"`
 field ish.Mailbox.MaxQueueMessages *int `json:"max_queue_messages,omitzero"`
@@ -675,6 +802,14 @@ field ish.Mailbox.OverflowPolicy *types.OverflowPolicy `json:"overflow_policy,om
 field ish.Mailbox.Path *string `json:"path,omitzero"`
 field ish.Mailbox.SqliteSynchronous string `json:"sqlite_synchronous,omitzero"`
 field ish.Mailbox.TenantID string `json:"tenant_id,omitzero"`
+field ish.MailboxOptions.MaxMessageBytes *int `json:"max_message_bytes,omitzero"`
+field ish.MailboxOptions.MaxQueueBytes *int `json:"max_queue_bytes,omitzero"`
+field ish.MailboxOptions.MaxQueueMessages *int `json:"max_queue_messages,omitzero"`
+field ish.MailboxOptions.MaxTenantBacklogBytes *int `json:"max_tenant_backlog_bytes,omitzero"`
+field ish.MailboxOptions.OverflowPolicy *types.OverflowPolicy `json:"overflow_policy,omitzero"`
+field ish.MailboxOptions.Path *string `json:"path,omitzero"`
+field ish.MailboxOptions.SqliteSynchronous string `json:"sqlite_synchronous,omitzero"`
+field ish.MailboxOptions.TenantID string `json:"tenant_id,omitzero"`
 field ish.McpClient.ClientName string `json:"client_name,omitzero"`
 field ish.McpClient.ClientVersion string `json:"client_version,omitzero"`
 field ish.McpClient.Command *string `json:"command,omitzero"`
@@ -684,19 +819,36 @@ field ish.McpClient.Headers map[string]string `json:"headers,omitzero"`
 field ish.McpClient.MaxCatalogPages *int `json:"max_catalog_pages,omitzero"`
 field ish.McpClient.Timeout *float64 `json:"timeout,omitzero"`
 field ish.McpClient.URL *string `json:"url,omitzero"`
+field ish.McpClientOptions.ClientName string `json:"client_name,omitzero"`
+field ish.McpClientOptions.ClientVersion string `json:"client_version,omitzero"`
+field ish.McpClientOptions.Command *string `json:"command,omitzero"`
+field ish.McpClientOptions.Cwd string `json:"cwd,omitzero"`
+field ish.McpClientOptions.Env map[string]string `json:"env,omitzero"`
+field ish.McpClientOptions.Headers map[string]string `json:"headers,omitzero"`
+field ish.McpClientOptions.MaxCatalogPages *int `json:"max_catalog_pages,omitzero"`
+field ish.McpClientOptions.Timeout *float64 `json:"timeout,omitzero"`
+field ish.McpClientOptions.URL *string `json:"url,omitzero"`
 field ish.McpServer.CatalogPageSize *int `json:"catalog_page_size,omitzero"`
 field ish.McpServer.Instructions string `json:"instructions,omitzero"`
 field ish.McpServer.ServerName string `json:"server_name,omitzero"`
 field ish.McpServer.ServerVersion string `json:"server_version,omitzero"`
+field ish.McpServerOptions.CatalogPageSize *int `json:"catalog_page_size,omitzero"`
+field ish.McpServerOptions.Instructions string `json:"instructions,omitzero"`
+field ish.McpServerOptions.ServerName string `json:"server_name,omitzero"`
+field ish.McpServerOptions.ServerVersion string `json:"server_version,omitzero"`
 field ish.Memory.DefaultScope *string `json:"default_scope,omitzero"`
 field ish.Memory.Namespace *string `json:"namespace,omitzero"`
 field ish.Memory.Persistence *Persistence `json:"-"`
+field ish.MemoryOptions.DefaultScope *string `json:"default_scope,omitzero"`
+field ish.MemoryOptions.Namespace *string `json:"namespace,omitzero"`
+field ish.MemoryOptions.Persistence *Persistence `json:"-"`
 field ish.Model.Messages []types.ChatMessage `json:"messages,omitzero"`
 field ish.Model.Model string `json:"model"`
 field ish.Model.ModelConfig any `json:"model_config,omitzero"`
 field ish.Model.Timeout *float64 `json:"timeout,omitzero"`
 field ish.Model.Tools []any `json:"tools,omitzero"`
 field ish.ObjectTable.CapacityBytes *int `json:"capacity_bytes,omitzero"`
+field ish.ObjectTableOptions.CapacityBytes *int `json:"capacity_bytes,omitzero"`
 field ish.OtelExporter.ApiKey string `json:"api_key,omitzero"`
 field ish.OtelExporter.Disabled bool `json:"disabled,omitzero"`
 field ish.OtelExporter.Endpoint string `json:"endpoint,omitzero"`
@@ -708,8 +860,21 @@ field ish.OtelExporter.Preset string `json:"preset,omitzero"`
 field ish.OtelExporter.SecretKey string `json:"secret_key,omitzero"`
 field ish.OtelExporter.ServiceName string `json:"service_name,omitzero"`
 field ish.OtelExporter.TraceExportData string `json:"trace_export_data,omitzero"`
+field ish.OtelExporterOptions.ApiKey string `json:"api_key,omitzero"`
+field ish.OtelExporterOptions.Disabled bool `json:"disabled,omitzero"`
+field ish.OtelExporterOptions.Endpoint string `json:"endpoint,omitzero"`
+field ish.OtelExporterOptions.ExportTimeoutMs *float64 `json:"export_timeout_ms,omitzero"`
+field ish.OtelExporterOptions.ExportToMemory bool `json:"export_to_memory,omitzero"`
+field ish.OtelExporterOptions.Genai bool `json:"genai,omitzero"`
+field ish.OtelExporterOptions.Headers map[string]string `json:"headers,omitzero"`
+field ish.OtelExporterOptions.Preset string `json:"preset,omitzero"`
+field ish.OtelExporterOptions.SecretKey string `json:"secret_key,omitzero"`
+field ish.OtelExporterOptions.ServiceName string `json:"service_name,omitzero"`
+field ish.OtelExporterOptions.TraceExportData string `json:"trace_export_data,omitzero"`
 field ish.Permissions.DefaultMode *string `json:"default_mode,omitzero"`
 field ish.Permissions.Rules []types.PermissionRule `json:"rules,omitzero"`
+field ish.PermissionsOptions.DefaultMode *string `json:"default_mode,omitzero"`
+field ish.PermissionsOptions.Rules []types.PermissionRule `json:"rules,omitzero"`
 field ish.Persistence.Capacity *int `json:"capacity,omitzero"`
 field ish.Persistence.ConnectorMethods []types.StorageMethod `json:"connector_methods,omitzero"`
 field ish.Persistence.Mode *types.WalMode `json:"mode,omitzero"`
@@ -721,23 +886,54 @@ field ish.Persistence.SqliteSynchronous string `json:"sqlite_synchronous,omitzer
 field ish.Persistence.Storage func(types.StorageRequest) (any, error) `json:"-"`
 field ish.Persistence.StorageClose func() error `json:"-"`
 field ish.Persistence.WorkflowAdapter bool `json:"workflow_adapter,omitzero"`
+field ish.PersistenceOptions.Capacity *int `json:"capacity,omitzero"`
+field ish.PersistenceOptions.ConnectorMethods []types.StorageMethod `json:"connector_methods,omitzero"`
+field ish.PersistenceOptions.Mode *types.WalMode `json:"mode,omitzero"`
+field ish.PersistenceOptions.OverflowPolicy *types.WalOverflowPolicy `json:"overflow_policy,omitzero"`
+field ish.PersistenceOptions.Path string `json:"path,omitzero"`
+field ish.PersistenceOptions.ScanMode bool `json:"scan_mode,omitzero"`
+field ish.PersistenceOptions.SqliteBusyTimeoutMs *int `json:"sqlite_busy_timeout_ms,omitzero"`
+field ish.PersistenceOptions.SqliteSynchronous string `json:"sqlite_synchronous,omitzero"`
+field ish.PersistenceOptions.Storage func(types.StorageRequest) (any, error) `json:"-"`
+field ish.PersistenceOptions.StorageClose func() error `json:"-"`
+field ish.PersistenceOptions.WorkflowAdapter bool `json:"workflow_adapter,omitzero"`
 field ish.RemoteAgent.ApiKey string `json:"api_key,omitzero"`
 field ish.RemoteAgent.Timeout *float64 `json:"timeout,omitzero"`
 field ish.RemoteAgent.URL *string `json:"url,omitzero"`
 field ish.Sandbox.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
+field ish.Sandbox.Isolated bool `json:"isolated,omitzero"`
 field ish.Sandbox.KernelIsolation bool `json:"kernel_isolation,omitzero"`
 field ish.Sandbox.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
 field ish.Sandbox.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
 field ish.Sandbox.Network bool `json:"network,omitzero"`
 field ish.Sandbox.ProcessSandbox bool `json:"process_sandbox,omitzero"`
+field ish.Sandbox.ReadOnly bool `json:"read_only,omitzero"`
 field ish.Sandbox.RootDir *string `json:"root_dir,omitzero"`
+field ish.Sandbox.SecretEnvVars []string `json:"secret_env_vars,omitzero"`
 field ish.Sandbox.StrictCpu *bool `json:"strict_cpu,omitzero"`
 field ish.Sandbox.StrictMemory *bool `json:"strict_memory,omitzero"`
+field ish.SandboxOptions.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
+field ish.SandboxOptions.Isolated bool `json:"isolated,omitzero"`
+field ish.SandboxOptions.KernelIsolation bool `json:"kernel_isolation,omitzero"`
+field ish.SandboxOptions.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
+field ish.SandboxOptions.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
+field ish.SandboxOptions.Network bool `json:"network,omitzero"`
+field ish.SandboxOptions.ProcessSandbox bool `json:"process_sandbox,omitzero"`
+field ish.SandboxOptions.ReadOnly bool `json:"read_only,omitzero"`
+field ish.SandboxOptions.RootDir *string `json:"root_dir,omitzero"`
+field ish.SandboxOptions.SecretEnvVars []string `json:"secret_env_vars,omitzero"`
+field ish.SandboxOptions.StrictCpu *bool `json:"strict_cpu,omitzero"`
+field ish.SandboxOptions.StrictMemory *bool `json:"strict_memory,omitzero"`
 field ish.Scratchpad.NodeID string `json:"node_id,omitzero"`
+field ish.ScratchpadOptions.NodeID string `json:"node_id,omitzero"`
 field ish.SecretMasker.DefaultTtlSecs *float64 `json:"default_ttl_secs,omitzero"`
 field ish.SecretMasker.KnownSecrets []string `json:"known_secrets,omitzero"`
 field ish.SecretMasker.SessionID string `json:"session_id,omitzero"`
 field ish.SecretMasker.TenantID *string `json:"tenant_id,omitzero"`
+field ish.SecretMaskerOptions.DefaultTtlSecs *float64 `json:"default_ttl_secs,omitzero"`
+field ish.SecretMaskerOptions.KnownSecrets []string `json:"known_secrets,omitzero"`
+field ish.SecretMaskerOptions.SessionID string `json:"session_id,omitzero"`
+field ish.SecretMaskerOptions.TenantID *string `json:"tenant_id,omitzero"`
 field ish.SideEffect.Persistence *Persistence `json:"-"`
 field ish.Workflow.Capacity *int `json:"capacity,omitzero"`
 field ish.Workflow.Mode *types.WalMode `json:"mode,omitzero"`
@@ -746,6 +942,12 @@ field ish.Workflow.Path string `json:"path,omitzero"`
 field ish.Workflow.SqliteBusyTimeoutMs *int `json:"sqlite_busy_timeout_ms,omitzero"`
 field ish.Workflow.SqliteSynchronous string `json:"sqlite_synchronous,omitzero"`
 field ish.Workflow.WorkflowID string `json:"workflow_id"`
+field ish.WorkflowOptions.Capacity *int `json:"capacity,omitzero"`
+field ish.WorkflowOptions.Mode *types.WalMode `json:"mode,omitzero"`
+field ish.WorkflowOptions.OverflowPolicy *types.WalOverflowPolicy `json:"overflow_policy,omitzero"`
+field ish.WorkflowOptions.Path string `json:"path,omitzero"`
+field ish.WorkflowOptions.SqliteBusyTimeoutMs *int `json:"sqlite_busy_timeout_ms,omitzero"`
+field ish.WorkflowOptions.SqliteSynchronous string `json:"sqlite_synchronous,omitzero"`
 field types.A2aClearResponse.Cleared bool `json:"cleared"`
 field types.A2aCreateRequest.MaxBytes *int `json:"max_bytes,omitzero"`
 field types.A2aCreateRequest.MaxMessages *int `json:"max_messages,omitzero"`
@@ -813,31 +1015,6 @@ field types.AbiValidation.SchemaAvailable bool `json:"schema_available"`
 field types.AbiValidation.Valid bool `json:"valid"`
 field types.AbiVersion.Major int `json:"major"`
 field types.AbiVersion.Minor int `json:"minor"`
-field types.AcpCompleteTurnRequest.Error any `json:"error,omitzero"`
-field types.AcpCompleteTurnRequest.ID any `json:"id,omitzero"`
-field types.AcpCompleteTurnRequest.Request string `json:"request,omitzero"`
-field types.AcpCompleteTurnRequest.Response any `json:"response"`
-field types.AcpCompleteTurnRequest.SessionID string `json:"session_id,omitzero"`
-field types.AcpCompleteTurnResponse.Error *AcpError `json:"error,omitzero"`
-field types.AcpCompleteTurnResponse.ID any `json:"id"`
-field types.AcpCompleteTurnResponse.Jsonrpc string `json:"jsonrpc"`
-field types.AcpCompleteTurnResponse.Result *AcpTurnResult `json:"result,omitzero"`
-field types.AcpError.Code int `json:"code"`
-field types.AcpError.Data *any `json:"data,omitzero"`
-field types.AcpError.Message string `json:"message"`
-field types.AcpHandleRpcRequest.Request string `json:"request"`
-field types.AcpHandleRpcResponse.ID any `json:"id"`
-field types.AcpHandleRpcResponse.NeedsAgentPrompt bool `json:"needs_agent_prompt"`
-field types.AcpHandleRpcResponse.Prompt string `json:"prompt"`
-field types.AcpHandleRpcResponse.Response any `json:"response"`
-field types.AcpHandleRpcResponse.SessionID *string `json:"session_id,omitzero"`
-field types.AcpServeRpcRequest.Cancellation *core.Cancellation `json:"-"`
-field types.AcpServeRpcRequest.Request string `json:"request"`
-field types.AcpServeRpcResponse.Response any `json:"response"`
-field types.AcpSessionStatusRequest.SessionID string `json:"session_id"`
-field types.AcpSessionStatusResponse.Status *string `json:"status,omitzero"`
-field types.AcpTurnResult.Response *any `json:"response,omitzero"`
-field types.AcpTurnResult.SessionID *string `json:"sessionId,omitzero"`
 field types.ActionResult.Content string `json:"content"`
 field types.ActionResult.ID string `json:"id"`
 field types.AgentHostRunnerPrepareRequest.ArtifactBarrier bool `json:"artifact_barrier,omitzero"`
@@ -887,7 +1064,6 @@ field types.AgentResumePlanResponse.TraceID string `json:"trace_id"`
 field types.AgentRunRequest.ApprovedActions []ToolInvocation `json:"approved_actions,omitzero"`
 field types.AgentRunRequest.ArtifactBarrier bool `json:"artifact_barrier,omitzero"`
 field types.AgentRunRequest.AsyncModelHandler func(HostModelRequest, *ModelChunks) (ModelResponse, error) `json:"-"`
-field types.AgentRunRequest.AutoVirtualize bool `json:"auto_virtualize,omitzero"`
 field types.AgentRunRequest.BlobTable core.BlobTable `json:"-"`
 field types.AgentRunRequest.CacheWriteCostPerMillionTokens *float64 `json:"cache_write_cost_per_million_tokens,omitzero"`
 field types.AgentRunRequest.CachedPromptCostPerMillionTokens *float64 `json:"cached_prompt_cost_per_million_tokens,omitzero"`
@@ -895,14 +1071,13 @@ field types.AgentRunRequest.Cancellation *core.Cancellation `json:"-"`
 field types.AgentRunRequest.CatalogFormat string `json:"catalog_format,omitzero"`
 field types.AgentRunRequest.CheckpointRunID *string `json:"checkpoint_run_id,omitzero"`
 field types.AgentRunRequest.CircuitBreakerThreshold *int `json:"circuit_breaker_threshold,omitzero"`
-field types.AgentRunRequest.CompactionTurnThreshold *int `json:"compaction_turn_threshold,omitzero"`
+field types.AgentRunRequest.Compaction *bool `json:"compaction,omitzero"`
+field types.AgentRunRequest.CompactionCeiling *int `json:"compaction_ceiling,omitzero"`
 field types.AgentRunRequest.CompletionCostPerMillionTokens *float64 `json:"completion_cost_per_million_tokens,omitzero"`
 field types.AgentRunRequest.Context core.Context `json:"-"`
-field types.AgentRunRequest.ContextCompaction bool `json:"context_compaction,omitzero"`
 field types.AgentRunRequest.ContextDefaultKey string `json:"context_default_key,omitzero"`
 field types.AgentRunRequest.ContextHostEntries []any `json:"context_host_entries,omitzero"`
 field types.AgentRunRequest.ContextKeys []string `json:"context_keys,omitzero"`
-field types.AgentRunRequest.ContextOffload any `json:"context_offload,omitzero"`
 field types.AgentRunRequest.ContextProjections []ContextBinding `json:"context_projections,omitzero"`
 field types.AgentRunRequest.ContextPrompt string `json:"context_prompt,omitzero"`
 field types.AgentRunRequest.ContextStorageDir string `json:"context_storage_dir,omitzero"`
@@ -913,11 +1088,12 @@ field types.AgentRunRequest.DataPlanePolicy any `json:"data_plane_policy,omitzer
 field types.AgentRunRequest.DataPolicy core.DataPolicy `json:"-"`
 field types.AgentRunRequest.Delegation any `json:"delegation,omitzero"`
 field types.AgentRunRequest.DraftModelHandler func(HostModelRequest, *ModelChunks) (ModelResponse, error) `json:"-"`
-field types.AgentRunRequest.EnableCircuitBreaker bool `json:"enable_circuit_breaker,omitzero"`
+field types.AgentRunRequest.EnableCircuitBreaker *bool `json:"enable_circuit_breaker,omitzero"`
 field types.AgentRunRequest.EventBus core.EventBus `json:"-"`
 field types.AgentRunRequest.ExecutionFingerprint *string `json:"execution_fingerprint,omitzero"`
 field types.AgentRunRequest.ExpectedArtifacts []string `json:"expected_artifacts,omitzero"`
 field types.AgentRunRequest.Extra map[string]any `json:"-"`
+field types.AgentRunRequest.FinishGate bool `json:"finish_gate,omitzero"`
 field types.AgentRunRequest.Guardrails GuardrailSet `json:"guardrails,omitzero"`
 field types.AgentRunRequest.History []ChatMessage `json:"history,omitzero"`
 field types.AgentRunRequest.HostWarnings []string `json:"host_warnings,omitzero"`
@@ -974,17 +1150,16 @@ field types.AgentRunRequest.StructuredOutputSchema any `json:"structured_output_
 field types.AgentRunRequest.SubagentDefinitions []SubagentDefinition `json:"subagents,omitzero"`
 field types.AgentRunRequest.Subagents []Subagent `json:"-"`
 field types.AgentRunRequest.Timeout *float64 `json:"timeout,omitzero"`
-field types.AgentRunRequest.TombstoneObservations bool `json:"tombstone_observations,omitzero"`
-field types.AgentRunRequest.TombstoneThreshold *int `json:"tombstone_threshold,omitzero"`
 field types.AgentRunRequest.ToolErrors *ToolErrorPolicy `json:"tool_errors,omitzero"`
+field types.AgentRunRequest.ToolToggles ToolToggles `json:"tool_toggles,omitzero"`
 field types.AgentRunRequest.Tools []Tool `json:"-"`
 field types.AgentRunRequest.TraceContext TraceContext `json:"trace_context,omitzero"`
 field types.AgentRunRequest.TraceID string `json:"trace_id,omitzero"`
 field types.AgentRunRequest.UserPrompt string `json:"user_prompt,omitzero"`
-field types.AgentRunRequest.VirtualizeThreshold *int `json:"virtualize_threshold,omitzero"`
 field types.AgentRunRequest.Web bool `json:"web,omitzero"`
 field types.AgentRunRequest.WorkerID *int `json:"worker_id,omitzero"`
 field types.AgentRunRequest.Workflows []Tool `json:"-"`
+field types.AgentRunResponse.BackgroundJobs []Job `json:"background_jobs"`
 field types.AgentRunResponse.CompletionTokens int `json:"completion_tokens"`
 field types.AgentRunResponse.Content string `json:"content"`
 field types.AgentRunResponse.CostEstimateComplete bool `json:"cost_estimate_complete"`
@@ -995,12 +1170,16 @@ field types.AgentRunResponse.History []ChatMessage `json:"history"`
 field types.AgentRunResponse.ModelUsages *[]ModelUsage `json:"model_usages,omitzero"`
 field types.AgentRunResponse.PromptTokens int `json:"prompt_tokens"`
 field types.AgentRunResponse.ReasoningTokens int `json:"reasoning_tokens"`
+field types.AgentRunResponse.StopReason StopReason `json:"stop_reason"`
 field types.AgentRunResponse.ToolCallsCount int `json:"tool_calls_count"`
 field types.AgentRunResponse.TotalCostUsd float64 `json:"total_cost_usd"`
 field types.AgentRunResponse.TotalTokens int `json:"total_tokens"`
 field types.AgentRunResponse.TraceID string `json:"trace_id"`
 field types.AgentRunResponse.Verification RunVerification `json:"verification"`
-field types.AgentRunResponse.Warnings *[]string `json:"warnings,omitzero"`
+field types.AgentRunResponse.Warnings []Warning `json:"warnings"`
+field types.AgentSessionOptions.Cwd string `json:"cwd,omitzero"`
+field types.AgentSessionOptions.McpServers []McpServerSpec `json:"mcp_servers,omitzero"`
+field types.AgentSessionOptions.Mode *SessionMode `json:"mode,omitzero"`
 field types.AgentStreamAdvanceRequest.Demanded bool `json:"demanded,omitzero"`
 field types.AgentStreamAdvanceRequest.Stream string `json:"stream"`
 field types.AgentStreamAdvanceResponse.Event *StreamEvent `json:"event,omitzero"`
@@ -1016,6 +1195,7 @@ field types.AgentStreamEventRequest.Stream string `json:"stream"`
 field types.AgentStreamEventResponse.Event StreamEvent `json:"event"`
 field types.AgentStreamOpenResponse.Stream string `json:"stream"`
 field types.AgentStreamResultRequest.Stream string `json:"stream"`
+field types.AgentStreamResultResponse.BackgroundJobs []Job `json:"background_jobs"`
 field types.AgentStreamResultResponse.CompletionTokens int `json:"completion_tokens"`
 field types.AgentStreamResultResponse.Content string `json:"content"`
 field types.AgentStreamResultResponse.CostEstimateComplete bool `json:"cost_estimate_complete"`
@@ -1026,12 +1206,13 @@ field types.AgentStreamResultResponse.History []ChatMessage `json:"history"`
 field types.AgentStreamResultResponse.ModelUsages *[]ModelUsage `json:"model_usages,omitzero"`
 field types.AgentStreamResultResponse.PromptTokens int `json:"prompt_tokens"`
 field types.AgentStreamResultResponse.ReasoningTokens int `json:"reasoning_tokens"`
+field types.AgentStreamResultResponse.StopReason StopReason `json:"stop_reason"`
 field types.AgentStreamResultResponse.ToolCallsCount int `json:"tool_calls_count"`
 field types.AgentStreamResultResponse.TotalCostUsd float64 `json:"total_cost_usd"`
 field types.AgentStreamResultResponse.TotalTokens int `json:"total_tokens"`
 field types.AgentStreamResultResponse.TraceID string `json:"trace_id"`
 field types.AgentStreamResultResponse.Verification RunVerification `json:"verification"`
-field types.AgentStreamResultResponse.Warnings *[]string `json:"warnings,omitzero"`
+field types.AgentStreamResultResponse.Warnings []Warning `json:"warnings"`
 field types.AgentSubagentRequireExecutorRequest.Agent bool `json:"agent"`
 field types.AgentSubagentRequireExecutorRequest.Execute bool `json:"execute"`
 field types.AgentSubagentRequireExecutorResponse.Agent bool `json:"agent"`
@@ -1367,7 +1548,7 @@ field types.CaseOutcome.Passed bool `json:"passed"`
 field types.CaseOutcome.Result EvalResult `json:"result"`
 field types.CaseResult.ID string `json:"id"`
 field types.CaseResult.Result EvalResult `json:"result"`
-field types.ChatMessage.Content *string `json:"content,omitzero"`
+field types.ChatMessage.Content *[]ContentPart `json:"content,omitzero"`
 field types.ChatMessage.Name *string `json:"name,omitzero"`
 field types.ChatMessage.Role string `json:"role"`
 field types.ChatMessage.ToolCallID *string `json:"tool_call_id,omitzero"`
@@ -1384,6 +1565,12 @@ field types.ConditionalBranch.To string `json:"to"`
 field types.ConditionalBranch.When Condition `json:"when"`
 field types.ConditionalEdges.Branches []ConditionalBranch `json:"branches"`
 field types.ConditionalEdges.Default string `json:"default"`
+field types.ConfigOption.AllowedValues *[]any `json:"allowed_values,omitzero"`
+field types.ConfigOption.Description *string `json:"description,omitzero"`
+field types.ConfigOption.Key string `json:"key"`
+field types.ConfigOption.Name string `json:"name"`
+field types.ConfigOption.Value any `json:"value"`
+field types.ConfigOption.ValueType ConfigValueType `json:"value_type"`
 field types.ContextAgentToolsRequest.AgentName string `json:"agent_name,omitzero"`
 field types.ContextAgentToolsRequest.BlackboardOnly bool `json:"blackboard_only,omitzero"`
 field types.ContextAgentToolsRequest.DefaultKey string `json:"default_key,omitzero"`
@@ -1578,6 +1765,14 @@ field types.ControlPlaneStatus.UptimeSeconds float64 `json:"uptime_seconds"`
 field types.ControlPlaneStopRequest.TimeoutMs *int `json:"timeout_ms,omitzero"`
 field types.ControlPlaneStopResult.Drained bool `json:"drained"`
 field types.ControlPlaneStopResult.Stopped bool `json:"stopped"`
+field types.CoreEvent.ChildSequence *int `json:"child_sequence,omitzero"`
+field types.CoreEvent.EventID string `json:"event_id"`
+field types.CoreEvent.Kind CoreEventKind `json:"kind"`
+field types.CoreEvent.ParentToolCallID *string `json:"parent_tool_call_id,omitzero"`
+field types.CoreEvent.Payload map[string]any `json:"payload"`
+field types.CoreEvent.Sequence int `json:"sequence"`
+field types.CoreEvent.SessionID string `json:"session_id"`
+field types.CoreEvent.TimeMs int `json:"time_ms"`
 field types.CostRateProvenance.ExpiresAtUnix float64 `json:"expires_at_unix"`
 field types.CostRateProvenance.Extra map[string]any `json:"-"`
 field types.CostRateProvenance.Revision string `json:"revision"`
@@ -2127,6 +2322,8 @@ field types.ExecutionClaim.WorkflowID string `json:"workflow_id"`
 field types.ExecutorSupport.AcceptsContext bool `json:"accepts_context,omitzero"`
 field types.ExecutorSupport.Agent bool `json:"agent"`
 field types.ExecutorSupport.Execute bool `json:"execute"`
+field types.FileEdit.NewString string `json:"new_string"`
+field types.FileEdit.OldString string `json:"old_string"`
 field types.FleetSubagentRequest.JobID string `json:"job_id"`
 field types.FleetSubagentRequest.Prompt string `json:"prompt"`
 field types.FunctionSignature.Doc string `json:"doc,omitzero"`
@@ -2303,6 +2500,22 @@ field types.IdGenerateResponse.ID string `json:"id"`
 field types.IdentifiedToolInvocation.Arguments any `json:"arguments"`
 field types.IdentifiedToolInvocation.ID string `json:"id"`
 field types.IdentifiedToolInvocation.Name string `json:"name"`
+field types.ImagePart.Data string `json:"data"`
+field types.ImagePart.MediaType string `json:"media_type"`
+field types.ImagePart.Type string `json:"type"`
+field types.Job.CallID string `json:"call_id"`
+field types.Job.Command string `json:"command"`
+field types.Job.ExitCode *int `json:"exit_code,omitzero"`
+field types.Job.ID string `json:"id"`
+field types.Job.LogPath *string `json:"log_path,omitzero"`
+field types.Job.Pgid *int `json:"pgid,omitzero"`
+field types.Job.Pid int `json:"pid"`
+field types.Job.RunID *string `json:"run_id,omitzero"`
+field types.Job.Signal *int `json:"signal,omitzero"`
+field types.Job.StartedAt int `json:"started_at"`
+field types.Job.State JobState `json:"state"`
+field types.Job.Tracking JobTracking `json:"tracking"`
+field types.Job.Unattributed bool `json:"unattributed"`
 field types.JsonlCase.Input string `json:"input"`
 field types.LifecycleContext.DurationMs *float64 `json:"duration_ms,omitzero"`
 field types.LifecycleContext.EndedAtUnixMs *int `json:"ended_at_unix_ms,omitzero"`
@@ -2443,6 +2656,13 @@ field types.McpServerRegisterResponse.Handler string `json:"handler"`
 field types.McpServerServeStdioRequest.Cancellation *core.Cancellation `json:"-"`
 field types.McpServerServeStdioRequest.MaxLineBytes *int `json:"max_line_bytes,omitzero"`
 field types.McpServerServeStdioResponse.Messages int `json:"messages"`
+field types.McpServerSpec.Args []string `json:"args,omitzero"`
+field types.McpServerSpec.Command string `json:"command,omitzero"`
+field types.McpServerSpec.Env []NameValue `json:"env,omitzero"`
+field types.McpServerSpec.Headers []NameValue `json:"headers,omitzero"`
+field types.McpServerSpec.Name string `json:"name"`
+field types.McpServerSpec.Transport McpTransport `json:"transport"`
+field types.McpServerSpec.URL string `json:"url,omitzero"`
 field types.McpToolError.Kind any `json:"kind"`
 field types.McpToolError.Message string `json:"message"`
 field types.McpTransportAgentToolsRequest.Cancellation *core.Cancellation `json:"-"`
@@ -2549,8 +2769,12 @@ field types.ModelConfig.CostRateProvenance *CostRateProvenance `json:"cost_rate_
 field types.ModelConfig.Extra map[string]any `json:"-"`
 field types.ModelConfig.ExtraBody *any `json:"extra_body,omitzero"`
 field types.ModelConfig.ExtraHeaders *any `json:"extra_headers,omitzero"`
+field types.ModelConfig.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
+field types.ModelConfig.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
+field types.ModelConfig.Images *bool `json:"images,omitzero"`
 field types.ModelConfig.MaxOutputTokens *int `json:"max_output_tokens,omitzero"`
 field types.ModelConfig.Name *string `json:"name,omitzero"`
+field types.ModelConfig.PreserveThinking *bool `json:"preserve_thinking,omitzero"`
 field types.ModelConfig.PromptCostPerMillionTokens *float64 `json:"prompt_cost_per_million_tokens,omitzero"`
 field types.ModelConfig.Provider *ProviderKind `json:"provider,omitzero"`
 field types.ModelConfig.Providers *[]ModelProvider `json:"providers,omitzero"`
@@ -2572,8 +2796,12 @@ field types.ModelConfigRequest.CompletionCostPerMillionTokens *float64 `json:"co
 field types.ModelConfigRequest.ConnectTimeout *float64 `json:"connect_timeout,omitzero"`
 field types.ModelConfigRequest.ExtraBody any `json:"extra_body,omitzero"`
 field types.ModelConfigRequest.ExtraHeaders any `json:"extra_headers,omitzero"`
+field types.ModelConfigRequest.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
+field types.ModelConfigRequest.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
+field types.ModelConfigRequest.Images *bool `json:"images,omitzero"`
 field types.ModelConfigRequest.MaxOutputTokens *int `json:"max_output_tokens,omitzero"`
 field types.ModelConfigRequest.Model *string `json:"model,omitzero"`
+field types.ModelConfigRequest.PreserveThinking *bool `json:"preserve_thinking,omitzero"`
 field types.ModelConfigRequest.PromptCostPerMillionTokens *float64 `json:"prompt_cost_per_million_tokens,omitzero"`
 field types.ModelConfigRequest.Provider *ModelProviderKind `json:"provider,omitzero"`
 field types.ModelConfigRequest.ReasoningEffort string `json:"reasoning_effort,omitzero"`
@@ -2591,14 +2819,18 @@ field types.ModelDecideRequest.ApiKey string `json:"api_key,omitzero"`
 field types.ModelDecideRequest.BaseURL string `json:"base_url,omitzero"`
 field types.ModelDecideRequest.ConnectTimeout *float64 `json:"connect_timeout,omitzero"`
 field types.ModelDecideRequest.ExtraHeaders any `json:"extra_headers,omitzero"`
+field types.ModelDecideRequest.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
+field types.ModelDecideRequest.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
+field types.ModelDecideRequest.Images *bool `json:"images,omitzero"`
 field types.ModelDecideRequest.MaxTokens *int `json:"max_tokens,omitzero"`
 field types.ModelDecideRequest.Model *string `json:"model,omitzero"`
+field types.ModelDecideRequest.PreserveThinking *bool `json:"preserve_thinking,omitzero"`
 field types.ModelDecideRequest.Provider *string `json:"provider,omitzero"`
 field types.ModelDecideRequest.Questions []DecisionQuestion `json:"questions"`
 field types.ModelDecideRequest.RetryAttempts *int `json:"retry_attempts,omitzero"`
 field types.ModelDecideRequest.RetryBackoffBase *float64 `json:"retry_backoff_base,omitzero"`
 field types.ModelDecideRequest.RetryBackoffMax *float64 `json:"retry_backoff_max,omitzero"`
-field types.ModelDecideRequest.Temperature float64 `json:"temperature,omitzero"`
+field types.ModelDecideRequest.Temperature *float64 `json:"temperature,omitzero"`
 field types.ModelDecideRequest.Text string `json:"text"`
 field types.ModelDecideRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.ModelDecideResponse.Answers []DecisionAnswer `json:"answers"`
@@ -2631,7 +2863,11 @@ field types.ModelProvider.BaseURL *string `json:"base_url,omitzero"`
 field types.ModelProvider.CompletionCostPerMillionTokens *float64 `json:"completion_cost_per_million_tokens,omitzero"`
 field types.ModelProvider.ConnectTimeout *float64 `json:"connect_timeout,omitzero"`
 field types.ModelProvider.Extra map[string]any `json:"-"`
+field types.ModelProvider.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
+field types.ModelProvider.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
+field types.ModelProvider.Images *bool `json:"images,omitzero"`
 field types.ModelProvider.Model string `json:"model"`
+field types.ModelProvider.PreserveThinking *bool `json:"preserve_thinking,omitzero"`
 field types.ModelProvider.PromptCostPerMillionTokens *float64 `json:"prompt_cost_per_million_tokens,omitzero"`
 field types.ModelProvider.Provider *ProviderKind `json:"provider,omitzero"`
 field types.ModelProvider.RetryAttempts *int `json:"retry_attempts,omitzero"`
@@ -2648,8 +2884,12 @@ field types.ModelProviderNormalizeRequest.CachedPromptCostPerMillionTokens *floa
 field types.ModelProviderNormalizeRequest.CompletionCostPerMillionTokens *float64 `json:"completion_cost_per_million_tokens,omitzero"`
 field types.ModelProviderNormalizeRequest.ConnectTimeout *float64 `json:"connect_timeout,omitzero"`
 field types.ModelProviderNormalizeRequest.DeferRuntimeValidation bool `json:"defer_runtime_validation,omitzero"`
+field types.ModelProviderNormalizeRequest.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
+field types.ModelProviderNormalizeRequest.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
+field types.ModelProviderNormalizeRequest.Images *bool `json:"images,omitzero"`
 field types.ModelProviderNormalizeRequest.MaxOutputTokens *int `json:"max_output_tokens,omitzero"`
 field types.ModelProviderNormalizeRequest.Model string `json:"model,omitzero"`
+field types.ModelProviderNormalizeRequest.PreserveThinking *bool `json:"preserve_thinking,omitzero"`
 field types.ModelProviderNormalizeRequest.PromptCostPerMillionTokens *float64 `json:"prompt_cost_per_million_tokens,omitzero"`
 field types.ModelProviderNormalizeRequest.Provider string `json:"provider"`
 field types.ModelProviderNormalizeRequest.RetryAttempts *int `json:"retry_attempts,omitzero"`
@@ -2667,8 +2907,12 @@ field types.ModelProviderNormalizeResponse.CachedPromptCostPerMillionTokens *flo
 field types.ModelProviderNormalizeResponse.CompletionCostPerMillionTokens *float64 `json:"completion_cost_per_million_tokens,omitzero"`
 field types.ModelProviderNormalizeResponse.ConnectTimeout *float64 `json:"connect_timeout,omitzero"`
 field types.ModelProviderNormalizeResponse.DeferRuntimeValidation *bool `json:"defer_runtime_validation,omitzero"`
+field types.ModelProviderNormalizeResponse.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
+field types.ModelProviderNormalizeResponse.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
+field types.ModelProviderNormalizeResponse.Images *bool `json:"images,omitzero"`
 field types.ModelProviderNormalizeResponse.MaxOutputTokens *int `json:"max_output_tokens,omitzero"`
 field types.ModelProviderNormalizeResponse.Model string `json:"model"`
+field types.ModelProviderNormalizeResponse.PreserveThinking *bool `json:"preserve_thinking,omitzero"`
 field types.ModelProviderNormalizeResponse.PromptCostPerMillionTokens *float64 `json:"prompt_cost_per_million_tokens,omitzero"`
 field types.ModelProviderNormalizeResponse.Provider *string `json:"provider,omitzero"`
 field types.ModelProviderNormalizeResponse.RetryAttempts *int `json:"retry_attempts,omitzero"`
@@ -2695,10 +2939,19 @@ field types.ModelResponse.Provider *string `json:"provider,omitzero"`
 field types.ModelResponse.ReasoningTokens *int `json:"reasoning_tokens,omitzero"`
 field types.ModelResponse.ToolCalls *[]ToolCall `json:"tool_calls,omitzero"`
 field types.ModelResponse.TotalTokens *int `json:"total_tokens,omitzero"`
-field types.ModelSupportsTemperatureRequest.Model string `json:"model"`
-field types.ModelSupportsTemperatureResponse.Supported bool `json:"supported"`
+field types.ModelUsage.CacheWriteTokens *int `json:"cache_write_tokens,omitzero"`
+field types.ModelUsage.CachedPromptTokens *int `json:"cached_prompt_tokens,omitzero"`
+field types.ModelUsage.CompletionTokens int `json:"completion_tokens"`
 field types.ModelUsage.CostRateProvenance *CostRateProvenance `json:"cost_rate_provenance,omitzero"`
 field types.ModelUsage.EstimatedCostUsd *float64 `json:"estimated_cost_usd,omitzero"`
+field types.ModelUsage.LatencyMs *float64 `json:"latency_ms,omitzero"`
+field types.ModelUsage.Model *string `json:"model,omitzero"`
+field types.ModelUsage.PromptTokens int `json:"prompt_tokens"`
+field types.ModelUsage.Provider *string `json:"provider,omitzero"`
+field types.ModelUsage.ReasoningTokens *int `json:"reasoning_tokens,omitzero"`
+field types.ModelUsage.TotalTokens int `json:"total_tokens"`
+field types.NameValue.Name string `json:"name"`
+field types.NameValue.Value string `json:"value"`
 field types.OpenAiFunction.Description *string `json:"description,omitzero"`
 field types.OpenAiFunction.Name string `json:"name"`
 field types.OpenAiFunction.Parameters *any `json:"parameters,omitzero"`
@@ -3081,6 +3334,11 @@ field types.QualityCheck.Limit float64 `json:"limit"`
 field types.QualityCheck.Name string `json:"name"`
 field types.QualityCheck.Observed float64 `json:"observed"`
 field types.QualityCheck.Passed bool `json:"passed"`
+field types.ReasoningPart.Encrypted *string `json:"encrypted,omitzero"`
+field types.ReasoningPart.ProviderData *any `json:"provider_data,omitzero"`
+field types.ReasoningPart.Signature *string `json:"signature,omitzero"`
+field types.ReasoningPart.Text *string `json:"text,omitzero"`
+field types.ReasoningPart.Type string `json:"type"`
 field types.RegisterAccessRule.AgentPattern string `json:"agent_pattern"`
 field types.RegisterAccessRule.Mode string `json:"mode"`
 field types.RegisterAccessRule.SourceToolPattern string `json:"source_tool_pattern"`
@@ -3157,13 +3415,20 @@ field types.SandboxAssessResponse.Backend *string `json:"backend,omitzero"`
 field types.SandboxAssessResponse.IsolationLevel string `json:"isolation_level"`
 field types.SandboxAssessResponse.Profile any `json:"profile"`
 field types.SandboxAssessResponse.Unsupported []string `json:"unsupported"`
+field types.SandboxBashRequest.Command string `json:"command"`
+field types.SandboxBashRequest.Cwd string `json:"cwd,omitzero"`
+field types.SandboxBashRequest.Timeout *float64 `json:"timeout,omitzero"`
+field types.SandboxBashResponse.Output string `json:"output"`
 field types.SandboxCreateRequest.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
+field types.SandboxCreateRequest.Isolated bool `json:"isolated,omitzero"`
 field types.SandboxCreateRequest.KernelIsolation bool `json:"kernel_isolation,omitzero"`
 field types.SandboxCreateRequest.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
 field types.SandboxCreateRequest.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
 field types.SandboxCreateRequest.Network bool `json:"network,omitzero"`
 field types.SandboxCreateRequest.ProcessSandbox bool `json:"process_sandbox,omitzero"`
+field types.SandboxCreateRequest.ReadOnly bool `json:"read_only,omitzero"`
 field types.SandboxCreateRequest.RootDir *string `json:"root_dir,omitzero"`
+field types.SandboxCreateRequest.SecretEnvVars []string `json:"secret_env_vars,omitzero"`
 field types.SandboxCreateRequest.StrictCpu *bool `json:"strict_cpu,omitzero"`
 field types.SandboxCreateRequest.StrictMemory *bool `json:"strict_memory,omitzero"`
 field types.SandboxCreateResponse.DefaultTimeout float64 `json:"default_timeout"`
@@ -3178,6 +3443,9 @@ field types.SandboxEditFileRequest.Path string `json:"path"`
 field types.SandboxEditFileRequest.Replacement string `json:"replacement,omitzero"`
 field types.SandboxEditFileRequest.Target string `json:"target"`
 field types.SandboxEditFileResponse.Output string `json:"output"`
+field types.SandboxEditRequest.Edits []FileEdit `json:"edits"`
+field types.SandboxEditRequest.Path string `json:"path"`
+field types.SandboxEditResponse.Output string `json:"output"`
 field types.SandboxEvalExpressionRequest.Code string `json:"code"`
 field types.SandboxEvalExpressionResponse.Output string `json:"output"`
 field types.SandboxExecuteRequest.Cancellation *core.Cancellation `json:"-"`
@@ -3196,7 +3464,7 @@ field types.SandboxGlobRequest.Pattern *string `json:"pattern,omitzero"`
 field types.SandboxGlobResponse.Output string `json:"output"`
 field types.SandboxGrepRequest.CaseSensitive *bool `json:"case_sensitive,omitzero"`
 field types.SandboxGrepRequest.Path *string `json:"path,omitzero"`
-field types.SandboxGrepRequest.Query string `json:"query"`
+field types.SandboxGrepRequest.Pattern string `json:"pattern"`
 field types.SandboxGrepResponse.Output string `json:"output"`
 field types.SandboxLsRequest.Path *string `json:"path,omitzero"`
 field types.SandboxLsResponse.Output string `json:"output"`
@@ -3237,9 +3505,15 @@ field types.SandboxReadFileRequest.Limit *int `json:"limit,omitzero"`
 field types.SandboxReadFileRequest.Offset *int `json:"offset,omitzero"`
 field types.SandboxReadFileRequest.Path string `json:"path"`
 field types.SandboxReadFileResponse.Output string `json:"output"`
+field types.SandboxReadRequest.ByteOffset int `json:"byte_offset,omitzero"`
+field types.SandboxReadRequest.Limit *int `json:"limit,omitzero"`
+field types.SandboxReadRequest.Offset *int `json:"offset,omitzero"`
+field types.SandboxReadRequest.Path string `json:"path"`
+field types.SandboxReadResponse.Output string `json:"output"`
 field types.SandboxResolveRequest.Path string `json:"path"`
 field types.SandboxResolveResponse.Path string `json:"path"`
 field types.SandboxToolsRequest.Tool string `json:"tool,omitzero"`
+field types.SandboxToolsRequest.ToolToggles ToolToggles `json:"tool_toggles,omitzero"`
 field types.SandboxToolsResponse.Tools []OperationToolDescriptor `json:"tools"`
 field types.SandboxWasmExecuteRequest.Args []string `json:"args,omitzero"`
 field types.SandboxWasmExecuteRequest.Env map[string]string `json:"env,omitzero"`
@@ -3255,6 +3529,9 @@ field types.SandboxWasmExecuteResponse.TimedOut bool `json:"timed_out"`
 field types.SandboxWriteFileRequest.Content string `json:"content"`
 field types.SandboxWriteFileRequest.Path string `json:"path"`
 field types.SandboxWriteFileResponse.Output string `json:"output"`
+field types.SandboxWriteRequest.Content string `json:"content"`
+field types.SandboxWriteRequest.Path string `json:"path"`
+field types.SandboxWriteResponse.Output string `json:"output"`
 field types.SchemaMinifyRequest.Schema any `json:"schema"`
 field types.SchemaMinifyResponse.Schema any `json:"schema"`
 field types.SchemaProviderNormalizeRequest.Extra map[string]any `json:"-"`
@@ -3443,6 +3720,48 @@ field types.ServerValidateRequestRequest.TransferEncoding string `json:"transfer
 field types.ServerValidateRequestResponse.Allowed bool `json:"allowed"`
 field types.ServerValidateRequestResponse.Error *string `json:"error,omitzero"`
 field types.ServerValidateRequestResponse.Status int `json:"status"`
+field types.SessionAnswerPermissionRequest.OptionID PermissionOptionId `json:"option_id"`
+field types.SessionAnswerPermissionRequest.RequestID string `json:"request_id"`
+field types.SessionConfigResponse.Options []ConfigOption `json:"options"`
+field types.SessionEndJobRequest.JobID string `json:"job_id"`
+field types.SessionEndJobResponse.ExitCode *int `json:"exit_code,omitzero"`
+field types.SessionEndJobResponse.JobID string `json:"job_id"`
+field types.SessionEndJobResponse.Signal *string `json:"signal,omitzero"`
+field types.SessionEventsAdvanceRequest.Stream string `json:"stream"`
+field types.SessionEventsAdvanceResponse.Event *CoreEvent `json:"event,omitzero"`
+field types.SessionEventsRequest.AfterSequence *int `json:"after_sequence,omitzero"`
+field types.SessionEventsResponse.Stream string `json:"stream"`
+field types.SessionHttpAddressResponse.Host string `json:"host"`
+field types.SessionHttpAddressResponse.Port int `json:"port"`
+field types.SessionHttpAddressResponse.URL string `json:"url"`
+field types.SessionHttpServerOptions.AuthToken string `json:"auth_token,omitzero"`
+field types.SessionHttpServerOptions.Host string `json:"host,omitzero"`
+field types.SessionHttpServerOptions.KeepaliveSeconds *float64 `json:"keepalive_seconds,omitzero"`
+field types.SessionHttpServerOptions.MaxBodyBytes *int `json:"max_body_bytes,omitzero"`
+field types.SessionHttpServerOptions.Port *int `json:"port,omitzero"`
+field types.SessionHttpServerOptions.RequestTimeoutSeconds *float64 `json:"request_timeout_seconds,omitzero"`
+field types.SessionJobsResponse.Jobs []Job `json:"jobs"`
+field types.SessionLoadRequest.McpServers *[]McpServerSpec `json:"mcp_servers,omitzero"`
+field types.SessionLoadRequest.SessionID string `json:"session_id"`
+field types.SessionLoadResponse.LastSequence int `json:"last_sequence"`
+field types.SessionLoadResponse.SessionID string `json:"session_id"`
+field types.SessionPromptPartsRequest.Parts []ContentPart `json:"parts"`
+field types.SessionPromptPartsResponse.Stream string `json:"stream"`
+field types.SessionPromptRequest.Text string `json:"text"`
+field types.SessionPromptResponse.Stream string `json:"stream"`
+field types.SessionServeAcpRequest.AuthEnvNames []string `json:"auth_env_names,omitzero"`
+field types.SessionServeHttpRequest.Options SessionHttpServerOptions `json:"options,omitzero"`
+field types.SessionServeHttpResponse.Host string `json:"host"`
+field types.SessionServeHttpResponse.Port int `json:"port"`
+field types.SessionServeHttpResponse.URL string `json:"url"`
+field types.SessionSetConfigRequest.Key string `json:"key"`
+field types.SessionSetConfigRequest.Value any `json:"value"`
+field types.SessionSetConfigResponse.Option ConfigOption `json:"option"`
+field types.SessionSetModeRequest.Mode SessionMode `json:"mode"`
+field types.SessionSetModeResponse.Mode SessionMode `json:"mode"`
+field types.SessionStartRequest.Options AgentSessionOptions `json:"options,omitzero"`
+field types.SessionStartResponse.LastSequence int `json:"last_sequence"`
+field types.SessionStartResponse.SessionID string `json:"session_id"`
 field types.SideEffectIntent.Arguments any `json:"arguments"`
 field types.SideEffectIntent.CapabilityTier *SideEffectCapabilityTier `json:"capability_tier,omitzero"`
 field types.SideEffectIntent.CreatedAt *float64 `json:"created_at,omitzero"`
@@ -3725,6 +4044,8 @@ field types.TagGroup.CaseIds []string `json:"case_ids"`
 field types.TagGroup.Tag string `json:"tag"`
 field types.TelemetryTags.EventClass string `json:"event_class"`
 field types.TelemetryTags.Status string `json:"status"`
+field types.TextPart.Text string `json:"text"`
+field types.TextPart.Type string `json:"type"`
 field types.Tool.ArgumentsField string `json:"arguments_field,omitzero"`
 field types.Tool.BasePayload any `json:"base_payload,omitzero"`
 field types.Tool.Description string `json:"description"`
@@ -3794,6 +4115,15 @@ field types.ToolSchemaFromSignatureRequest.ParametersSchema any `json:"parameter
 field types.ToolSchemaFromSignatureResponse.Description *string `json:"description,omitzero"`
 field types.ToolSchemaFromSignatureResponse.Name *string `json:"name,omitzero"`
 field types.ToolSchemaFromSignatureResponse.ParametersSchema *any `json:"parameters_schema,omitzero"`
+field types.ToolToggles.Context *bool `json:"context,omitzero"`
+field types.ToolToggles.Delete *bool `json:"delete,omitzero"`
+field types.ToolToggles.EvalCode *bool `json:"eval_code,omitzero"`
+field types.ToolToggles.Glob *bool `json:"glob,omitzero"`
+field types.ToolToggles.Grep *bool `json:"grep,omitzero"`
+field types.ToolToggles.Ls *bool `json:"ls,omitzero"`
+field types.ToolToggles.Planner *bool `json:"planner,omitzero"`
+field types.ToolToggles.Skills *bool `json:"skills,omitzero"`
+field types.ToolToggles.Subagents *bool `json:"subagents,omitzero"`
 field types.TraceContext.Traceparent string `json:"traceparent"`
 field types.TraceContext.Tracestate *string `json:"tracestate,omitzero"`
 field types.TraceContextChildRequest.ChildSpanID *string `json:"child_span_id,omitzero"`
@@ -3832,6 +4162,8 @@ field types.TransactionalSideEffectRunRequest.IntentID string `json:"intent_id"`
 field types.TransactionalSideEffectRunRequest.StatusLookup func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.TransactionalSideEffectRunRequest.StepID string `json:"step_id"`
 field types.TransactionalSideEffectRunRequest.ToolName string `json:"tool_name"`
+field types.Warning.Code string `json:"code"`
+field types.Warning.Message string `json:"message"`
 field types.WebFetchPageRequest.AllowPrivateHosts bool `json:"allow_private_hosts,omitzero"`
 field types.WebFetchPageRequest.MaxChars *int `json:"max_chars,omitzero"`
 field types.WebFetchPageRequest.MaxRedirects *int `json:"max_redirects,omitzero"`
@@ -4023,6 +4355,14 @@ func errors.(*AsyncHandlerInSyncCallError) MarshalJSON() ([]byte, error)
 func errors.(*AsyncHandlerInSyncCallError) Message() string
 func errors.(*AsyncHandlerInSyncCallError) Type() string
 func errors.(*AsyncHandlerInSyncCallError) Unwrap() error
+func errors.(*AuthRequiredError) As(target any) bool
+func errors.(*AuthRequiredError) Cause() error
+func errors.(*AuthRequiredError) Code() *string
+func errors.(*AuthRequiredError) Error() string
+func errors.(*AuthRequiredError) MarshalJSON() ([]byte, error)
+func errors.(*AuthRequiredError) Message() string
+func errors.(*AuthRequiredError) Type() string
+func errors.(*AuthRequiredError) Unwrap() error
 func errors.(*BlobNotFoundError) As(target any) bool
 func errors.(*BlobNotFoundError) Cause() error
 func errors.(*BlobNotFoundError) Code() *string
@@ -4079,6 +4419,14 @@ func errors.(*ContextKeyNotFoundError) MarshalJSON() ([]byte, error)
 func errors.(*ContextKeyNotFoundError) Message() string
 func errors.(*ContextKeyNotFoundError) Type() string
 func errors.(*ContextKeyNotFoundError) Unwrap() error
+func errors.(*ContextOverflowError) As(target any) bool
+func errors.(*ContextOverflowError) Cause() error
+func errors.(*ContextOverflowError) Code() *string
+func errors.(*ContextOverflowError) Error() string
+func errors.(*ContextOverflowError) MarshalJSON() ([]byte, error)
+func errors.(*ContextOverflowError) Message() string
+func errors.(*ContextOverflowError) Type() string
+func errors.(*ContextOverflowError) Unwrap() error
 func errors.(*CostConfigurationError) As(target any) bool
 func errors.(*CostConfigurationError) Cause() error
 func errors.(*CostConfigurationError) Code() *string
@@ -4174,6 +4522,14 @@ func errors.(*HostCallbackNotRegisteredError) MarshalJSON() ([]byte, error)
 func errors.(*HostCallbackNotRegisteredError) Message() string
 func errors.(*HostCallbackNotRegisteredError) Type() string
 func errors.(*HostCallbackNotRegisteredError) Unwrap() error
+func errors.(*InterruptedError) As(target any) bool
+func errors.(*InterruptedError) Cause() error
+func errors.(*InterruptedError) Code() *string
+func errors.(*InterruptedError) Error() string
+func errors.(*InterruptedError) MarshalJSON() ([]byte, error)
+func errors.(*InterruptedError) Message() string
+func errors.(*InterruptedError) Type() string
+func errors.(*InterruptedError) Unwrap() error
 func errors.(*InvalidArgumentError) As(target any) bool
 func errors.(*InvalidArgumentError) Cause() error
 func errors.(*InvalidArgumentError) Code() *string
@@ -4190,6 +4546,22 @@ func errors.(*InvalidDelegationError) MarshalJSON() ([]byte, error)
 func errors.(*InvalidDelegationError) Message() string
 func errors.(*InvalidDelegationError) Type() string
 func errors.(*InvalidDelegationError) Unwrap() error
+func errors.(*InvalidOptionValueError) As(target any) bool
+func errors.(*InvalidOptionValueError) Cause() error
+func errors.(*InvalidOptionValueError) Code() *string
+func errors.(*InvalidOptionValueError) Error() string
+func errors.(*InvalidOptionValueError) MarshalJSON() ([]byte, error)
+func errors.(*InvalidOptionValueError) Message() string
+func errors.(*InvalidOptionValueError) Type() string
+func errors.(*InvalidOptionValueError) Unwrap() error
+func errors.(*InvalidRequestError) As(target any) bool
+func errors.(*InvalidRequestError) Cause() error
+func errors.(*InvalidRequestError) Code() *string
+func errors.(*InvalidRequestError) Error() string
+func errors.(*InvalidRequestError) MarshalJSON() ([]byte, error)
+func errors.(*InvalidRequestError) Message() string
+func errors.(*InvalidRequestError) Type() string
+func errors.(*InvalidRequestError) Unwrap() error
 func errors.(*InvalidTypeError) As(target any) bool
 func errors.(*InvalidTypeError) Cause() error
 func errors.(*InvalidTypeError) Code() *string
@@ -4198,6 +4570,14 @@ func errors.(*InvalidTypeError) MarshalJSON() ([]byte, error)
 func errors.(*InvalidTypeError) Message() string
 func errors.(*InvalidTypeError) Type() string
 func errors.(*InvalidTypeError) Unwrap() error
+func errors.(*JobNotFoundError) As(target any) bool
+func errors.(*JobNotFoundError) Cause() error
+func errors.(*JobNotFoundError) Code() *string
+func errors.(*JobNotFoundError) Error() string
+func errors.(*JobNotFoundError) MarshalJSON() ([]byte, error)
+func errors.(*JobNotFoundError) Message() string
+func errors.(*JobNotFoundError) Type() string
+func errors.(*JobNotFoundError) Unwrap() error
 func errors.(*LifecycleHookFailedError) As(target any) bool
 func errors.(*LifecycleHookFailedError) Cause() error
 func errors.(*LifecycleHookFailedError) Code() *string
@@ -4302,6 +4682,14 @@ func errors.(*SecurityPolicyError) MarshalJSON() ([]byte, error)
 func errors.(*SecurityPolicyError) Message() string
 func errors.(*SecurityPolicyError) Type() string
 func errors.(*SecurityPolicyError) Unwrap() error
+func errors.(*SessionNotFoundError) As(target any) bool
+func errors.(*SessionNotFoundError) Cause() error
+func errors.(*SessionNotFoundError) Code() *string
+func errors.(*SessionNotFoundError) Error() string
+func errors.(*SessionNotFoundError) MarshalJSON() ([]byte, error)
+func errors.(*SessionNotFoundError) Message() string
+func errors.(*SessionNotFoundError) Type() string
+func errors.(*SessionNotFoundError) Unwrap() error
 func errors.(*SessionPersistenceError) As(target any) bool
 func errors.(*SessionPersistenceError) Cause() error
 func errors.(*SessionPersistenceError) Code() *string
@@ -4398,9 +4786,26 @@ func errors.(*UnimplementedError) MarshalJSON() ([]byte, error)
 func errors.(*UnimplementedError) Message() string
 func errors.(*UnimplementedError) Type() string
 func errors.(*UnimplementedError) Unwrap() error
+func errors.(*UnknownOptionError) As(target any) bool
+func errors.(*UnknownOptionError) Cause() error
+func errors.(*UnknownOptionError) Code() *string
+func errors.(*UnknownOptionError) Error() string
+func errors.(*UnknownOptionError) MarshalJSON() ([]byte, error)
+func errors.(*UnknownOptionError) Message() string
+func errors.(*UnknownOptionError) Type() string
+func errors.(*UnknownOptionError) Unwrap() error
+func errors.(*UnknownPermissionOptionError) As(target any) bool
+func errors.(*UnknownPermissionOptionError) Cause() error
+func errors.(*UnknownPermissionOptionError) Code() *string
+func errors.(*UnknownPermissionOptionError) Error() string
+func errors.(*UnknownPermissionOptionError) MarshalJSON() ([]byte, error)
+func errors.(*UnknownPermissionOptionError) Message() string
+func errors.(*UnknownPermissionOptionError) Type() string
+func errors.(*UnknownPermissionOptionError) Unwrap() error
 func errors.NewAmbiguityError(message string, details AmbiguityDetails) *AmbiguityError
 func errors.NewApprovalRequiredError(message string, details ApprovalRequiredDetails) *ApprovalRequiredError
 func errors.NewAsyncHandlerInSyncCallError(message string) *AsyncHandlerInSyncCallError
+func errors.NewAuthRequiredError(message string, details AuthRequiredDetails) *AuthRequiredError
 func errors.NewBlobNotFoundError(message string) *BlobNotFoundError
 func errors.NewBudgetExceededError(message string, details BudgetExceededDetails) *BudgetExceededError
 func errors.NewCancelledError(message string) *CancelledError
@@ -4408,6 +4813,7 @@ func errors.NewCheckpointError(message string, details CheckpointDetails) *Check
 func errors.NewCircularDelegationError(message string, details CircularDelegationDetails) *CircularDelegationError
 func errors.NewCodecError(message string) *CodecError
 func errors.NewContextKeyNotFoundError(message string, details ContextKeyNotFoundDetails) *ContextKeyNotFoundError
+func errors.NewContextOverflowError(message string, details ContextOverflowDetails) *ContextOverflowError
 func errors.NewCostConfigurationError(message string, details CostConfigurationDetails) *CostConfigurationError
 func errors.NewDataPlanePolicyError(message string, details DataPlanePolicyDetails) *DataPlanePolicyError
 func errors.NewDataPlanePolicyViolationError(message string, details DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError
@@ -4420,9 +4826,13 @@ func errors.NewHandleClosedError(message string) *HandleClosedError
 func errors.NewHandlerTimeoutError(message string) *HandlerTimeoutError
 func errors.NewHostCallbackFailedError(message string, details HostCallbackFailedDetails) *HostCallbackFailedError
 func errors.NewHostCallbackNotRegisteredError(message string) *HostCallbackNotRegisteredError
+func errors.NewInterruptedError(message string, details InterruptedDetails) *InterruptedError
 func errors.NewInvalidArgumentError(message string) *InvalidArgumentError
 func errors.NewInvalidDelegationError(message string, details InvalidDelegationDetails) *InvalidDelegationError
+func errors.NewInvalidOptionValueError(message string, details InvalidOptionValueDetails) *InvalidOptionValueError
+func errors.NewInvalidRequestError(message string) *InvalidRequestError
 func errors.NewInvalidTypeError(message string, details InvalidTypeDetails) *InvalidTypeError
+func errors.NewJobNotFoundError(message string, details JobNotFoundDetails) *JobNotFoundError
 func errors.NewLifecycleHookFailedError(message string, details LifecycleHookFailedDetails) *LifecycleHookFailedError
 func errors.NewManualReconciliationRequiredError(message string) *ManualReconciliationRequiredError
 func errors.NewMcpCatalogError(message string) *McpCatalogError
@@ -4436,6 +4846,7 @@ func errors.NewRecursionDepthExceededError(message string, details RecursionDept
 func errors.NewRevisionConflictError(message string) *RevisionConflictError
 func errors.NewRunnerClosedError(message string) *RunnerClosedError
 func errors.NewSecurityPolicyError(message string, details SecurityPolicyDetails) *SecurityPolicyError
+func errors.NewSessionNotFoundError(message string) *SessionNotFoundError
 func errors.NewSessionPersistenceError(message string, details SessionPersistenceDetails) *SessionPersistenceError
 func errors.NewStatusLookupNotProvidedError(message string) *StatusLookupNotProvidedError
 func errors.NewStreamClosedError(message string) *StreamClosedError
@@ -4448,6 +4859,8 @@ func errors.NewToolExecutionError(message string, details ToolExecutionDetails) 
 func errors.NewTraceError(message string, details TraceDetails) *TraceError
 func errors.NewUnclassifiedError(message string) *UnclassifiedError
 func errors.NewUnimplementedError(message string) *UnimplementedError
+func errors.NewUnknownOptionError(message string, details UnknownOptionDetails) *UnknownOptionError
+func errors.NewUnknownPermissionOptionError(message string, details UnknownPermissionOptionDetails) *UnknownPermissionOptionError
 func ish.(*A2aRouter) A2aRouterHandle() (string, error)
 func ish.(*A2aRouter) Clear() (result bool, err error)
 func ish.(*A2aRouter) ClearAsync() *Future[bool]
@@ -4471,19 +4884,37 @@ func ish.(*A2aRouter) Stats() (result types.A2aStatsResponse, err error)
 func ish.(*A2aRouter) StatsAsync() *Future[types.A2aStatsResponse]
 func ish.(*A2aRouter) UnregisterEndpoint(name string) (result bool, err error)
 func ish.(*A2aRouter) UnregisterEndpointAsync(name string) *Future[bool]
-func ish.(*AcpServer) AcpServerHandle() (string, error)
-func ish.(*AcpServer) Close() error
-func ish.(*AcpServer) CloseAsync() *Future[struct{}]
-func ish.(*AcpServer) CompleteTurn(response any) (result types.AcpCompleteTurnResponse, err error)
-func ish.(*AcpServer) CompleteTurnAsync(response any) *Future[types.AcpCompleteTurnResponse]
-func ish.(*AcpServer) CompleteTurnWith(response any, options types.AcpCompleteTurnRequest) (result types.AcpCompleteTurnResponse, err error)
-func ish.(*AcpServer) CompleteTurnWithAsync(response any, options types.AcpCompleteTurnRequest) *Future[types.AcpCompleteTurnResponse]
-func ish.(*AcpServer) ServeRpc(request string, tools []types.Tool) (result any, err error)
-func ish.(*AcpServer) ServeRpcAsync(request string, tools []types.Tool) *Future[any]
-func ish.(*AcpServer) ServeRpcWith(request string, tools []types.Tool, options types.AcpServeRpcRequest) (result any, err error)
-func ish.(*AcpServer) ServeRpcWithAsync(request string, tools []types.Tool, options types.AcpServeRpcRequest) *Future[any]
-func ish.(*AcpServer) SessionStatus(sessionID string) (result *string, err error)
-func ish.(*AcpServer) SessionStatusAsync(sessionID string) *Future[*string]
+func ish.(*AgentHttpServer) Address() (result types.SessionHttpAddressResponse, err error)
+func ish.(*AgentHttpServer) AddressAsync() *Future[types.SessionHttpAddressResponse]
+func ish.(*AgentHttpServer) AgentHttpServerHandle() (string, error)
+func ish.(*AgentHttpServer) Close() error
+func ish.(*AgentHttpServer) CloseAsync() *Future[struct{}]
+func ish.(*AgentSession) AgentSessionHandle() (string, error)
+func ish.(*AgentSession) AnswerPermission(requestID string, optionID types.PermissionOptionId) (err error)
+func ish.(*AgentSession) AnswerPermissionAsync(requestID string, optionID types.PermissionOptionId) *Future[struct{}]
+func ish.(*AgentSession) Cancel() (err error)
+func ish.(*AgentSession) CancelAsync() *Future[struct{}]
+func ish.(*AgentSession) Close() error
+func ish.(*AgentSession) CloseAsync() *Future[struct{}]
+func ish.(*AgentSession) Config() (result []types.ConfigOption, err error)
+func ish.(*AgentSession) ConfigAsync() *Future[[]types.ConfigOption]
+func ish.(*AgentSession) EndJob(jobID string) (result types.SessionEndJobResponse, err error)
+func ish.(*AgentSession) EndJobAsync(jobID string) *Future[types.SessionEndJobResponse]
+func ish.(*AgentSession) Events() (result *SessionEventStream, err error)
+func ish.(*AgentSession) EventsAsync() *Future[*SessionEventStream]
+func ish.(*AgentSession) EventsWith(options types.SessionEventsRequest) (result *SessionEventStream, err error)
+func ish.(*AgentSession) EventsWithAsync(options types.SessionEventsRequest) *Future[*SessionEventStream]
+func ish.(*AgentSession) ID() (string, error)
+func ish.(*AgentSession) Jobs() (result []types.Job, err error)
+func ish.(*AgentSession) JobsAsync() *Future[[]types.Job]
+func ish.(*AgentSession) Prompt(text string) (result *AgentStream, err error)
+func ish.(*AgentSession) PromptAsync(text string) *Future[*AgentStream]
+func ish.(*AgentSession) PromptParts(parts []types.ContentPart) (result *AgentStream, err error)
+func ish.(*AgentSession) PromptPartsAsync(parts []types.ContentPart) *Future[*AgentStream]
+func ish.(*AgentSession) SetConfig(key string, value any) (result types.ConfigOption, err error)
+func ish.(*AgentSession) SetConfigAsync(key string, value any) *Future[types.ConfigOption]
+func ish.(*AgentSession) SetMode(mode types.SessionMode) (result types.SessionMode, err error)
+func ish.(*AgentSession) SetModeAsync(mode types.SessionMode) *Future[types.SessionMode]
 func ish.(*AgentStream) Close() error
 func ish.(*AgentStream) CloseAsync() *Future[struct{}]
 func ish.(*AgentStream) Demand(n int) (types.AgentStreamDemandResponse, error)
@@ -5084,10 +5515,10 @@ func ish.(*Sandbox) Glob() (result string, err error)
 func ish.(*Sandbox) GlobAsync() *Future[string]
 func ish.(*Sandbox) GlobWith(options types.SandboxGlobRequest) (result string, err error)
 func ish.(*Sandbox) GlobWithAsync(options types.SandboxGlobRequest) *Future[string]
-func ish.(*Sandbox) Grep(query string) (result string, err error)
-func ish.(*Sandbox) GrepAsync(query string) *Future[string]
-func ish.(*Sandbox) GrepWith(query string, options types.SandboxGrepRequest) (result string, err error)
-func ish.(*Sandbox) GrepWithAsync(query string, options types.SandboxGrepRequest) *Future[string]
+func ish.(*Sandbox) Grep(pattern string) (result string, err error)
+func ish.(*Sandbox) GrepAsync(pattern string) *Future[string]
+func ish.(*Sandbox) GrepWith(pattern string, options types.SandboxGrepRequest) (result string, err error)
+func ish.(*Sandbox) GrepWithAsync(pattern string, options types.SandboxGrepRequest) *Future[string]
 func ish.(*Sandbox) KernelIsolationBackend() (*string, error)
 func ish.(*Sandbox) List() (result string, err error)
 func ish.(*Sandbox) ListAsync() *Future[string]
@@ -5165,6 +5596,11 @@ func ish.(*SecretMasker) UnmaskText(text string) (result string, err error)
 func ish.(*SecretMasker) UnmaskTextAsync(text string) *Future[string]
 func ish.(*SecretMasker) UnmaskTextWith(text string, options types.SecurityMaskerUnmaskRequest) (result string, err error)
 func ish.(*SecretMasker) UnmaskTextWithAsync(text string, options types.SecurityMaskerUnmaskRequest) *Future[string]
+func ish.(*SessionEventStream) Close() error
+func ish.(*SessionEventStream) CloseAsync() *Future[struct{}]
+func ish.(*SessionEventStream) Events() iter.Seq[types.CoreEvent]
+func ish.(*SessionEventStream) Next() (*types.CoreEvent, error)
+func ish.(*SessionEventStream) NextAsync() *Future[*types.CoreEvent]
 func ish.(*SideEffect) Execute(intentID string, stepID string, toolName string, capabilityTier types.SideEffectCapabilityTier, function func(map[string]any, *core.Cancellation) (any, error)) (result any, err error)
 func ish.(*SideEffect) ExecuteAsync(intentID string, stepID string, toolName string, capabilityTier types.SideEffectCapabilityTier, function func(map[string]any, *core.Cancellation) (any, error)) *Future[any]
 func ish.(*SideEffect) ExecuteWith(intentID string, stepID string, toolName string, capabilityTier types.SideEffectCapabilityTier, function func(map[string]any, *core.Cancellation) (any, error), options types.TransactionalSideEffectRunRequest) (result any, err error)
@@ -5247,10 +5683,26 @@ func ish.(*Workflow) StepKeyWithAsync(stepName string, options types.WorkflowSte
 func ish.(*Workflow) Steps() (result types.PersistenceWorkflowStepsResponse, err error)
 func ish.(*Workflow) StepsAsync() *Future[types.PersistenceWorkflowStepsResponse]
 func ish.(*Workflow) WorkflowHandle() (string, error)
+func ish.(Agent) LoadSession(sessionID string) (result *AgentSession, err error)
+func ish.(Agent) LoadSessionAsync(sessionID string) *Future[*AgentSession]
+func ish.(Agent) LoadSessionWith(sessionID string, options types.SessionLoadRequest) (result *AgentSession, err error)
+func ish.(Agent) LoadSessionWithAsync(sessionID string, options types.SessionLoadRequest) *Future[*AgentSession]
 func ish.(Agent) Run(prompt string) (result types.AgentRunResponse, err error)
 func ish.(Agent) RunAsync(prompt string) *Future[types.AgentRunResponse]
 func ish.(Agent) RunWith(prompt string, options types.AgentRunRequest) (result types.AgentRunResponse, err error)
 func ish.(Agent) RunWithAsync(prompt string, options types.AgentRunRequest) *Future[types.AgentRunResponse]
+func ish.(Agent) ServeAcp() (err error)
+func ish.(Agent) ServeAcpAsync() *Future[struct{}]
+func ish.(Agent) ServeAcpWith(options types.SessionServeAcpRequest) (err error)
+func ish.(Agent) ServeAcpWithAsync(options types.SessionServeAcpRequest) *Future[struct{}]
+func ish.(Agent) ServeHttp() (result *AgentHttpServer, err error)
+func ish.(Agent) ServeHttpAsync() *Future[*AgentHttpServer]
+func ish.(Agent) ServeHttpWith(options types.SessionHttpServerOptions) (result *AgentHttpServer, err error)
+func ish.(Agent) ServeHttpWithAsync(options types.SessionHttpServerOptions) *Future[*AgentHttpServer]
+func ish.(Agent) StartSession() (result *AgentSession, err error)
+func ish.(Agent) StartSessionAsync() *Future[*AgentSession]
+func ish.(Agent) StartSessionWith(options types.AgentSessionOptions) (result *AgentSession, err error)
+func ish.(Agent) StartSessionWithAsync(options types.AgentSessionOptions) *Future[*AgentSession]
 func ish.(Agent) Stream(prompt string) (result *AgentStream, err error)
 func ish.(Agent) StreamAsync(prompt string) *Future[*AgentStream]
 func ish.(Agent) StreamWith(prompt string, options types.AgentRunRequest) (result *AgentStream, err error)
@@ -5361,7 +5813,37 @@ func ish.(Web) FetchPage(url string) (result string, err error)
 func ish.(Web) FetchPageAsync(url string) *Future[string]
 func ish.(Web) FetchPageWith(url string, options types.WebFetchPageRequest) (result string, err error)
 func ish.(Web) FetchPageWithAsync(url string, options types.WebFetchPageRequest) *Future[string]
+func ish.NewA2aRouter(opts A2aRouterOptions) (*A2aRouter, error)
+func ish.NewAgentsMd(opts AgentsMdOptions) (*AgentsMd, error)
+func ish.NewAguiStream() (*AguiStream, error)
+func ish.NewApprovalSession(persistence *Persistence, snapshotID string, opts ApprovalSessionOptions) (*ApprovalSession, error)
+func ish.NewBlobTable(opts BlobTableOptions) (*BlobTable, error)
 func ish.NewCancellation() *Cancellation
+func ish.NewContext(opts ContextOptions) (*Context, error)
+func ish.NewControlPlaneServer(opts ControlPlaneServerOptions) (*ControlPlaneServer, error)
+func ish.NewCycleDetector(opts CycleDetectorOptions) (*CycleDetector, error)
+func ish.NewDataPolicy(opts DataPolicyOptions) (*DataPolicy, error)
+func ish.NewDocumentIndex(source string, opts DocumentIndexOptions) (*DocumentIndex, error)
+func ish.NewEventBus(opts EventBusOptions) (*EventBus, error)
+func ish.NewFleet(subagents []Subagent, opts FleetOptions) (*Fleet, error)
+func ish.NewGraph(opts GraphOptions) (*Graph, error)
+func ish.NewGuardrail(opts GuardrailOptions) (*Guardrail, error)
+func ish.NewHttpServer(tools []Tool, opts HttpServerOptionsInit) (*HttpServer, error)
+func ish.NewMailbox(opts MailboxOptions) (*Mailbox, error)
+func ish.NewMcpClient(opts McpClientOptions) (*McpClient, error)
+func ish.NewMcpServer(opts McpServerOptions) (*McpServer, error)
+func ish.NewMemory(opts MemoryOptions) (*Memory, error)
+func ish.NewMetrics() (*Metrics, error)
+func ish.NewObjectTable(opts ObjectTableOptions) (*ObjectTable, error)
+func ish.NewOtelExporter(opts OtelExporterOptions) (*OtelExporter, error)
+func ish.NewPermissions(opts PermissionsOptions) (*Permissions, error)
+func ish.NewPersistence(opts PersistenceOptions) (*Persistence, error)
+func ish.NewPlan() (*Plan, error)
+func ish.NewSandbox(opts SandboxOptions) (*Sandbox, error)
+func ish.NewScratchpad(opts ScratchpadOptions) (*Scratchpad, error)
+func ish.NewSecretMasker(opts SecretMaskerOptions) (*SecretMasker, error)
+func ish.NewSkills() (*Skills, error)
+func ish.NewWorkflow(workflowID string, opts WorkflowOptions) (*Workflow, error)
 func ops.A2aClear(request any) (types.A2aClearResponse, error)
 func ops.A2aCreate(request any) (types.A2aCreateResponse, error)
 func ops.A2aEndpointRegister(request any) (types.A2aEndpointRegisterResponse, error)
@@ -5374,10 +5856,6 @@ func ops.A2aMessageRoute(request any) (types.A2aMessageRouteResponse, error)
 func ops.A2aStats(request any) (types.A2aStatsResponse, error)
 func ops.AbiSchema(request any) (types.AbiSchemaResponse, error)
 func ops.AbiValidate(request any) (types.AbiValidation, error)
-func ops.AcpCompleteTurn(request any) (types.AcpCompleteTurnResponse, error)
-func ops.AcpCreate(request any) (types.AcpCreateResponse, error)
-func ops.AcpHandleRpc(request any) (types.AcpHandleRpcResponse, error)
-func ops.AcpSessionStatus(request any) (types.AcpSessionStatusResponse, error)
 func ops.AgentHostRunnerPrepare(request any) (types.AgentHostRunnerPrepareResponse, error)
 func ops.AgentOptionsValidate(request any) (types.AgentOptionsValidateResponse, error)
 func ops.AgentRequestCompose(request any) (types.AgentRequestComposeResponse, error)
@@ -5639,7 +6117,6 @@ func ops.ModelDecide(request any) (types.ModelDecideResponse, error)
 func ops.ModelGenerate(request any) (types.ModelGenerateResponse, error)
 func ops.ModelProviderNormalize(request any) (types.ModelProviderNormalizeResponse, error)
 func ops.ModelProviderResolve(request any) (types.ModelProviderResolveResponse, error)
-func ops.ModelSupportsTemperature(request any) (types.ModelSupportsTemperatureResponse, error)
 func ops.OtelBuildSpan(request any) (types.OtelBuildSpanResponse, error)
 func ops.OtelExporterCreate(request any) (types.OtelExporterCreateResponse, error)
 func ops.OtelExporterDescribe(request any) (types.OtelExporterDescribeResponse, error)
@@ -5714,8 +6191,10 @@ func ops.RunnerRegistersSet(request any) (types.RunnerRegistersSetResponse, erro
 func ops.RunnerTranscriptAfterPersistedPrefix(request any) (types.RunnerTranscriptAfterPersistedPrefixResponse, error)
 func ops.RunnerTranscriptNewRunMessages(request any) (types.RunnerTranscriptNewRunMessagesResponse, error)
 func ops.SandboxAssess(request any) (types.SandboxAssessResponse, error)
+func ops.SandboxBash(request any) (types.SandboxBashResponse, error)
 func ops.SandboxCreate(request any) (types.SandboxCreateResponse, error)
 func ops.SandboxDelete(request any) (types.SandboxDeleteResponse, error)
+func ops.SandboxEdit(request any) (types.SandboxEditResponse, error)
 func ops.SandboxEditFile(request any) (types.SandboxEditFileResponse, error)
 func ops.SandboxEvalExpression(request any) (types.SandboxEvalExpressionResponse, error)
 func ops.SandboxExecute(request any) (types.SandboxExecuteResponse, error)
@@ -5725,10 +6204,12 @@ func ops.SandboxLs(request any) (types.SandboxLsResponse, error)
 func ops.SandboxProcessExecute(request any) (types.ProcessExecution, error)
 func ops.SandboxProcessFormat(request any) (types.SandboxProcessFormatResponse, error)
 func ops.SandboxProcessOptions(request any) (types.SandboxProcessOptionsResponse, error)
+func ops.SandboxRead(request any) (types.SandboxReadResponse, error)
 func ops.SandboxReadFile(request any) (types.SandboxReadFileResponse, error)
 func ops.SandboxResolve(request any) (types.SandboxResolveResponse, error)
 func ops.SandboxTools(request any) (types.SandboxToolsResponse, error)
 func ops.SandboxWasmExecute(request any) (types.SandboxWasmExecuteResponse, error)
+func ops.SandboxWrite(request any) (types.SandboxWriteResponse, error)
 func ops.SandboxWriteFile(request any) (types.SandboxWriteFileResponse, error)
 func ops.SchemaMinify(request any) (types.SchemaMinifyResponse, error)
 func ops.SchemaProviderNormalize(request any) (types.SchemaProviderNormalizeResponse, error)
@@ -5763,6 +6244,22 @@ func ops.ServerStreamPlan(request any) (types.ServerStreamPlanResponse, error)
 func ops.ServerStreamRecord(request any) (types.ServerStreamRecordResponse, error)
 func ops.ServerValidateBind(request any) (types.ServerValidateBindResponse, error)
 func ops.ServerValidateRequest(request any) (types.ServerValidateRequestResponse, error)
+func ops.SessionAnswerPermission(request any) (types.SessionAnswerPermissionResponse, error)
+func ops.SessionCancel(request any) (types.SessionCancelResponse, error)
+func ops.SessionConfig(request any) (types.SessionConfigResponse, error)
+func ops.SessionEndJob(request any) (types.SessionEndJobResponse, error)
+func ops.SessionEvents(request any) (types.SessionEventsResponse, error)
+func ops.SessionEventsAdvance(request any) (types.SessionEventsAdvanceResponse, error)
+func ops.SessionHttpAddress(request any) (types.SessionHttpAddressResponse, error)
+func ops.SessionJobs(request any) (types.SessionJobsResponse, error)
+func ops.SessionLoad(request any) (types.SessionLoadResponse, error)
+func ops.SessionPrompt(request any) (types.SessionPromptResponse, error)
+func ops.SessionPromptParts(request any) (types.SessionPromptPartsResponse, error)
+func ops.SessionServeAcp(request any) (types.SessionServeAcpResponse, error)
+func ops.SessionServeHttp(request any) (types.SessionServeHttpResponse, error)
+func ops.SessionSetConfig(request any) (types.SessionSetConfigResponse, error)
+func ops.SessionSetMode(request any) (types.SessionSetModeResponse, error)
+func ops.SessionStart(request any) (types.SessionStartResponse, error)
 func ops.SkillsActivate(request any) (types.SkillActivation, error)
 func ops.SkillsActivateStateless(request any) (types.SkillsActivateStatelessResponse, error)
 func ops.SkillsActivationFormat(request any) (types.SkillsActivationFormatResponse, error)
@@ -5848,18 +6345,13 @@ func types.(*A2aMessageSendResponse) UnmarshalJSON(raw []byte) error
 func types.(*AbiSchemaRequest) UnmarshalJSON(raw []byte) error
 func types.(*AbiSchemaResponse) UnmarshalJSON(raw []byte) error
 func types.(*AbiValidateRequest) UnmarshalJSON(raw []byte) error
-func types.(*AcpCompleteTurnRequest) UnmarshalJSON(raw []byte) error
-func types.(*AcpCompleteTurnResponse) UnmarshalJSON(raw []byte) error
-func types.(*AcpError) UnmarshalJSON(raw []byte) error
-func types.(*AcpHandleRpcResponse) UnmarshalJSON(raw []byte) error
-func types.(*AcpSessionStatusResponse) UnmarshalJSON(raw []byte) error
-func types.(*AcpTurnResult) UnmarshalJSON(raw []byte) error
 func types.(*AgentHostRunnerPrepareRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentOptionsValidateResponse) UnmarshalJSON(raw []byte) error
 func types.(*AgentRequestComposeRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentResumePlanRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentRunRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentRunResponse) UnmarshalJSON(raw []byte) error
+func types.(*AgentSessionOptions) UnmarshalJSON(raw []byte) error
 func types.(*AgentStreamAdvanceRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentStreamAdvanceResponse) UnmarshalJSON(raw []byte) error
 func types.(*AgentStreamCloseRequest) UnmarshalJSON(raw []byte) error
@@ -5946,6 +6438,7 @@ func types.(*ConditionAny) UnmarshalJSON(raw []byte) error
 func types.(*ConditionCompare) UnmarshalJSON(raw []byte) error
 func types.(*ConditionNot) UnmarshalJSON(raw []byte) error
 func types.(*ConditionalBranch) UnmarshalJSON(raw []byte) error
+func types.(*ConfigOption) UnmarshalJSON(raw []byte) error
 func types.(*ContextAgentToolsRequest) UnmarshalJSON(raw []byte) error
 func types.(*ContextAppendRequest) UnmarshalJSON(raw []byte) error
 func types.(*ContextBlackboardActionRequest) UnmarshalJSON(raw []byte) error
@@ -5984,6 +6477,7 @@ func types.(*ContextToolActionRequest) UnmarshalJSON(raw []byte) error
 func types.(*ControlPlaneStartRequest) UnmarshalJSON(raw []byte) error
 func types.(*ControlPlaneStartResult) UnmarshalJSON(raw []byte) error
 func types.(*ControlPlaneStopRequest) UnmarshalJSON(raw []byte) error
+func types.(*CoreEvent) UnmarshalJSON(raw []byte) error
 func types.(*CostRateProvenance) UnmarshalJSON(raw []byte) error
 func types.(*CryptoInfoRequest) UnmarshalJSON(raw []byte) error
 func types.(*CryptoSha256Request) UnmarshalJSON(raw []byte) error
@@ -6128,6 +6622,7 @@ func types.(*HttpServerOptions) UnmarshalJSON(raw []byte) error
 func types.(*HttpServerStartResponse) UnmarshalJSON(raw []byte) error
 func types.(*HttpServerStopRequest) UnmarshalJSON(raw []byte) error
 func types.(*IdGenerateRequest) UnmarshalJSON(raw []byte) error
+func types.(*Job) UnmarshalJSON(raw []byte) error
 func types.(*JsonlCase) UnmarshalJSON(raw []byte) error
 func types.(*LifecycleContext) UnmarshalJSON(raw []byte) error
 func types.(*LifecycleObserver) UnmarshalJSON(raw []byte) error
@@ -6155,6 +6650,7 @@ func types.(*McpServerErrorRequest) UnmarshalJSON(raw []byte) error
 func types.(*McpServerErrorResponse) UnmarshalJSON(raw []byte) error
 func types.(*McpServerHandleResponse) UnmarshalJSON(raw []byte) error
 func types.(*McpServerServeStdioRequest) UnmarshalJSON(raw []byte) error
+func types.(*McpServerSpec) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportCallRequest) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportCallResponse) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportCallToolRequest) UnmarshalJSON(raw []byte) error
@@ -6258,6 +6754,7 @@ func types.(*PlanStepUpdate) UnmarshalJSON(raw []byte) error
 func types.(*PolicyDecision) UnmarshalJSON(raw []byte) error
 func types.(*ProcessExecution) UnmarshalJSON(raw []byte) error
 func types.(*PromptAssembleRequest) UnmarshalJSON(raw []byte) error
+func types.(*ReasoningPart) UnmarshalJSON(raw []byte) error
 func types.(*RegisterAccessRule) UnmarshalJSON(raw []byte) error
 func types.(*RemoteAgentRunRequest) UnmarshalJSON(raw []byte) error
 func types.(*RunAssignment) UnmarshalJSON(raw []byte) error
@@ -6276,6 +6773,7 @@ func types.(*RunnerRegistersSetRequest) UnmarshalJSON(raw []byte) error
 func types.(*RunnerTranscriptAfterPersistedPrefixRequest) UnmarshalJSON(raw []byte) error
 func types.(*RunnerTranscriptNewRunMessagesRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxAssessResponse) UnmarshalJSON(raw []byte) error
+func types.(*SandboxBashRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxCreateRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxCreateResponse) UnmarshalJSON(raw []byte) error
 func types.(*SandboxDeleteRequest) UnmarshalJSON(raw []byte) error
@@ -6290,6 +6788,7 @@ func types.(*SandboxProcessFormatResponse) UnmarshalJSON(raw []byte) error
 func types.(*SandboxProcessOptionsRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxProcessOptionsResponse) UnmarshalJSON(raw []byte) error
 func types.(*SandboxReadFileRequest) UnmarshalJSON(raw []byte) error
+func types.(*SandboxReadRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxToolsRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxWasmExecuteRequest) UnmarshalJSON(raw []byte) error
 func types.(*SandboxWasmExecuteResponse) UnmarshalJSON(raw []byte) error
@@ -6335,6 +6834,15 @@ func types.(*ServerValidateBindRequest) UnmarshalJSON(raw []byte) error
 func types.(*ServerValidateBindResponse) UnmarshalJSON(raw []byte) error
 func types.(*ServerValidateRequestRequest) UnmarshalJSON(raw []byte) error
 func types.(*ServerValidateRequestResponse) UnmarshalJSON(raw []byte) error
+func types.(*SessionEndJobResponse) UnmarshalJSON(raw []byte) error
+func types.(*SessionEventsAdvanceResponse) UnmarshalJSON(raw []byte) error
+func types.(*SessionEventsRequest) UnmarshalJSON(raw []byte) error
+func types.(*SessionHttpServerOptions) UnmarshalJSON(raw []byte) error
+func types.(*SessionLoadRequest) UnmarshalJSON(raw []byte) error
+func types.(*SessionPromptPartsRequest) UnmarshalJSON(raw []byte) error
+func types.(*SessionServeAcpRequest) UnmarshalJSON(raw []byte) error
+func types.(*SessionServeHttpRequest) UnmarshalJSON(raw []byte) error
+func types.(*SessionStartRequest) UnmarshalJSON(raw []byte) error
 func types.(*SideEffectIntent) UnmarshalJSON(raw []byte) error
 func types.(*SignatureParameter) UnmarshalJSON(raw []byte) error
 func types.(*Skill) UnmarshalJSON(raw []byte) error
@@ -6394,6 +6902,7 @@ func types.(*ToolOperationResultResponse) UnmarshalJSON(raw []byte) error
 func types.(*ToolParameters) UnmarshalJSON(raw []byte) error
 func types.(*ToolSchemaFromSignatureRequest) UnmarshalJSON(raw []byte) error
 func types.(*ToolSchemaFromSignatureResponse) UnmarshalJSON(raw []byte) error
+func types.(*ToolToggles) UnmarshalJSON(raw []byte) error
 func types.(*TraceContext) UnmarshalJSON(raw []byte) error
 func types.(*TraceContextChildRequest) UnmarshalJSON(raw []byte) error
 func types.(*TraceContextChildResponse) UnmarshalJSON(raw []byte) error
@@ -6443,8 +6952,6 @@ func types.(A2aMessageRouteRequest) MarshalJSON() ([]byte, error)
 func types.(A2aMessageRouteResponse) MarshalJSON() ([]byte, error)
 func types.(AbiSchemaRequest) MarshalJSON() ([]byte, error)
 func types.(AbiSchemaResponse) MarshalJSON() ([]byte, error)
-func types.(AcpError) MarshalJSON() ([]byte, error)
-func types.(AcpTurnResult) MarshalJSON() ([]byte, error)
 func types.(AgentRunRequest) MarshalJSON() ([]byte, error)
 func types.(AgentRunResponse) MarshalJSON() ([]byte, error)
 func types.(AgentStreamResultResponse) MarshalJSON() ([]byte, error)
@@ -6643,6 +7150,8 @@ type errors.AmbiguityError struct
 type errors.ApprovalRequiredDetails struct
 type errors.ApprovalRequiredError struct
 type errors.AsyncHandlerInSyncCallError struct
+type errors.AuthRequiredDetails struct
+type errors.AuthRequiredError struct
 type errors.BlobNotFoundError struct
 type errors.BudgetExceededDetails struct
 type errors.BudgetExceededError struct
@@ -6654,6 +7163,8 @@ type errors.CircularDelegationError struct
 type errors.CodecError struct
 type errors.ContextKeyNotFoundDetails struct
 type errors.ContextKeyNotFoundError struct
+type errors.ContextOverflowDetails struct
+type errors.ContextOverflowError struct
 type errors.CostConfigurationDetails struct
 type errors.CostConfigurationError struct
 type errors.DataPlanePolicyDetails struct
@@ -6673,11 +7184,18 @@ type errors.HandlerTimeoutError struct
 type errors.HostCallbackFailedDetails struct
 type errors.HostCallbackFailedError struct
 type errors.HostCallbackNotRegisteredError struct
+type errors.InterruptedDetails struct
+type errors.InterruptedError struct
 type errors.InvalidArgumentError struct
 type errors.InvalidDelegationDetails struct
 type errors.InvalidDelegationError struct
+type errors.InvalidOptionValueDetails struct
+type errors.InvalidOptionValueError struct
+type errors.InvalidRequestError struct
 type errors.InvalidTypeDetails struct
 type errors.InvalidTypeError struct
+type errors.JobNotFoundDetails struct
+type errors.JobNotFoundError struct
 type errors.LifecycleHookFailedDetails struct
 type errors.LifecycleHookFailedError struct
 type errors.ManualReconciliationRequiredError struct
@@ -6700,6 +7218,7 @@ type errors.RevisionConflictError struct
 type errors.RunnerClosedError struct
 type errors.SecurityPolicyDetails struct
 type errors.SecurityPolicyError struct
+type errors.SessionNotFoundError struct
 type errors.SessionPersistenceDetails struct
 type errors.SessionPersistenceError struct
 type errors.StatusLookupNotProvidedError struct
@@ -6717,53 +7236,85 @@ type errors.TraceDetails struct
 type errors.TraceError struct
 type errors.UnclassifiedError struct
 type errors.UnimplementedError struct
+type errors.UnknownOptionDetails struct
+type errors.UnknownOptionError struct
+type errors.UnknownPermissionOptionDetails struct
+type errors.UnknownPermissionOptionError struct
 type ish.A2aRouter struct
-type ish.AcpServer struct
+type ish.A2aRouterOptions struct
 type ish.Agent struct
+type ish.AgentHttpServer struct
 type ish.AgentRunResponse = types.AgentRunResponse
+type ish.AgentSession struct
 type ish.AgentStream struct
 type ish.AgentsMd struct
+type ish.AgentsMdOptions struct
 type ish.AguiEvent struct
 type ish.AguiStream struct
 type ish.ApprovalSession struct
+type ish.ApprovalSessionOptions struct
 type ish.BlobTable struct
+type ish.BlobTableOptions struct
 type ish.Cancellation = core.Cancellation
 type ish.Context struct
+type ish.ContextOptions struct
 type ish.ControlPlaneServer struct
+type ish.ControlPlaneServerOptions struct
 type ish.CycleDetector struct
+type ish.CycleDetectorOptions struct
 type ish.DataPolicy struct
+type ish.DataPolicyOptions struct
 type ish.DocumentIndex struct
+type ish.DocumentIndexOptions struct
 type ish.EvalRun struct
 type ish.EventBus struct
+type ish.EventBusOptions struct
 type ish.Fleet struct
+type ish.FleetOptions struct
 type ish.Future[T any] = core.Future[T]
 type ish.Graph struct
+type ish.GraphOptions struct
 type ish.Guardrail struct
+type ish.GuardrailOptions struct
 type ish.HttpServer struct
+type ish.HttpServerOptionsInit struct
 type ish.Mailbox struct
+type ish.MailboxOptions struct
 type ish.McpClient struct
+type ish.McpClientOptions struct
 type ish.McpServer struct
+type ish.McpServerOptions struct
 type ish.Memory struct
+type ish.MemoryOptions struct
 type ish.Metrics struct
 type ish.Model struct
 type ish.ModelChunks = types.ModelChunks
 type ish.ModelConfig = types.ModelConfig
 type ish.ObjectTable struct
+type ish.ObjectTableOptions struct
 type ish.OtelExporter struct
+type ish.OtelExporterOptions struct
 type ish.Permissions struct
+type ish.PermissionsOptions struct
 type ish.Persistence struct
+type ish.PersistenceOptions struct
 type ish.Plan struct
 type ish.ProviderKind = types.ProviderKind
 type ish.RemoteAgent struct
 type ish.Sandbox struct
+type ish.SandboxOptions struct
 type ish.Scratchpad struct
+type ish.ScratchpadOptions struct
 type ish.SecretMasker struct
+type ish.SecretMaskerOptions struct
+type ish.SessionEventStream struct
 type ish.SideEffect struct
 type ish.Skills struct
 type ish.StreamEvent = types.StreamEvent
 type ish.Subagent = types.Subagent
 type ish.Tool = types.Tool
 type ish.Workflow struct
+type ish.WorkflowOptions struct
 type types.A2aClearRequest struct
 type types.A2aClearResponse struct
 type types.A2aCreateRequest struct
@@ -6794,18 +7345,6 @@ type types.AbiSchemaResponse struct
 type types.AbiValidateRequest struct
 type types.AbiValidation struct
 type types.AbiVersion struct
-type types.AcpCompleteTurnRequest struct
-type types.AcpCompleteTurnResponse struct
-type types.AcpCreateRequest struct
-type types.AcpCreateResponse struct
-type types.AcpError struct
-type types.AcpHandleRpcRequest struct
-type types.AcpHandleRpcResponse struct
-type types.AcpServeRpcRequest struct
-type types.AcpServeRpcResponse struct
-type types.AcpSessionStatusRequest struct
-type types.AcpSessionStatusResponse struct
-type types.AcpTurnResult struct
 type types.ActionResult struct
 type types.AgentHostRunnerPrepareRequest struct
 type types.AgentHostRunnerPrepareResponse struct
@@ -6819,6 +7358,7 @@ type types.AgentResumePlanRequest struct
 type types.AgentResumePlanResponse struct
 type types.AgentRunRequest struct
 type types.AgentRunResponse struct
+type types.AgentSessionOptions struct
 type types.AgentStreamAdvanceRequest struct
 type types.AgentStreamAdvanceResponse struct
 type types.AgentStreamCloseRequest struct
@@ -6991,7 +7531,10 @@ type types.ConditionOperator string
 type types.ConditionUnary struct
 type types.ConditionalBranch struct
 type types.ConditionalEdges struct
+type types.ConfigOption struct
+type types.ConfigValueType string
 type types.ConnectionMode string
+type types.ContentPart interface
 type types.ContextAgentToolsRequest struct
 type types.ContextAgentToolsResponse struct
 type types.ContextAppendRequest struct
@@ -7072,6 +7615,8 @@ type types.ControlPlaneStatus struct
 type types.ControlPlaneStatusRequest struct
 type types.ControlPlaneStopRequest struct
 type types.ControlPlaneStopResult struct
+type types.CoreEvent struct
+type types.CoreEventKind string
 type types.CostRateProvenance struct
 type types.CryptoBackend string
 type types.CryptoInfoRequest struct
@@ -7277,6 +7822,7 @@ type types.EventsUnsubscribeRequest struct
 type types.EventsUnsubscribeResponse struct
 type types.ExecutionClaim struct
 type types.ExecutorSupport struct
+type types.FileEdit struct
 type types.FleetSubagentRequest struct
 type types.FunctionSignature struct
 type types.GraphNode struct
@@ -7339,8 +7885,12 @@ type types.HttpServerStopResponse struct
 type types.IdGenerateRequest struct
 type types.IdGenerateResponse struct
 type types.IdentifiedToolInvocation struct
+type types.ImagePart struct
+type types.Job struct
 type types.JobAction string
+type types.JobState string
 type types.JobStatus string
+type types.JobTracking string
 type types.JsonlCase struct
 type types.LifecycleContext struct
 type types.LifecycleEvent string
@@ -7389,7 +7939,9 @@ type types.McpServerRegisterRequest struct
 type types.McpServerRegisterResponse struct
 type types.McpServerServeStdioRequest struct
 type types.McpServerServeStdioResponse struct
+type types.McpServerSpec struct
 type types.McpToolError struct
+type types.McpTransport string
 type types.McpTransportAction string
 type types.McpTransportAgentToolsRequest struct
 type types.McpTransportAgentToolsResponse struct
@@ -7470,9 +8022,8 @@ type types.ModelProviderNormalizeResponse struct
 type types.ModelProviderResolveRequest struct
 type types.ModelProviderResolveResponse struct
 type types.ModelResponse struct
-type types.ModelSupportsTemperatureRequest struct
-type types.ModelSupportsTemperatureResponse struct
 type types.ModelUsage struct
+type types.NameValue struct
 type types.NodeKind string
 type types.ObservedEntityType string
 type types.ObservedEvent string
@@ -7510,6 +8061,7 @@ type types.OutputExtractStructuredJsonResponse struct
 type types.OverflowPolicy string
 type types.ParameterKind string
 type types.PendingAction struct
+type types.PermissionOptionId string
 type types.PermissionRule struct
 type types.PermissionsCheckFileToolRequest struct
 type types.PermissionsCheckFileToolResponse struct
@@ -7623,6 +8175,7 @@ type types.ProviderKind string
 type types.QualityCase struct
 type types.QualityCheck struct
 type types.QuestionType string
+type types.ReasoningPart struct
 type types.ReconcileResolution string
 type types.RegisterAccessRule struct
 type types.RegisterScope string
@@ -7669,12 +8222,16 @@ type types.SafetyCheck struct
 type types.SafetyKind string
 type types.SandboxAssessRequest struct
 type types.SandboxAssessResponse struct
+type types.SandboxBashRequest struct
+type types.SandboxBashResponse struct
 type types.SandboxCreateRequest struct
 type types.SandboxCreateResponse struct
 type types.SandboxDeleteRequest struct
 type types.SandboxDeleteResponse struct
 type types.SandboxEditFileRequest struct
 type types.SandboxEditFileResponse struct
+type types.SandboxEditRequest struct
+type types.SandboxEditResponse struct
 type types.SandboxEvalExpressionRequest struct
 type types.SandboxEvalExpressionResponse struct
 type types.SandboxExecuteRequest struct
@@ -7692,6 +8249,8 @@ type types.SandboxProcessOptionsRequest struct
 type types.SandboxProcessOptionsResponse struct
 type types.SandboxReadFileRequest struct
 type types.SandboxReadFileResponse struct
+type types.SandboxReadRequest struct
+type types.SandboxReadResponse struct
 type types.SandboxResolveRequest struct
 type types.SandboxResolveResponse struct
 type types.SandboxToolsRequest struct
@@ -7700,6 +8259,8 @@ type types.SandboxWasmExecuteRequest struct
 type types.SandboxWasmExecuteResponse struct
 type types.SandboxWriteFileRequest struct
 type types.SandboxWriteFileResponse struct
+type types.SandboxWriteRequest struct
+type types.SandboxWriteResponse struct
 type types.SchemaMinifyRequest struct
 type types.SchemaMinifyResponse struct
 type types.SchemaProviderNormalizeRequest struct
@@ -7765,6 +8326,40 @@ type types.ServerValidateBindRequest struct
 type types.ServerValidateBindResponse struct
 type types.ServerValidateRequestRequest struct
 type types.ServerValidateRequestResponse struct
+type types.SessionAnswerPermissionRequest struct
+type types.SessionAnswerPermissionResponse struct
+type types.SessionCancelRequest struct
+type types.SessionCancelResponse struct
+type types.SessionConfigRequest struct
+type types.SessionConfigResponse struct
+type types.SessionEndJobRequest struct
+type types.SessionEndJobResponse struct
+type types.SessionEventsAdvanceRequest struct
+type types.SessionEventsAdvanceResponse struct
+type types.SessionEventsRequest struct
+type types.SessionEventsResponse struct
+type types.SessionHttpAddressRequest struct
+type types.SessionHttpAddressResponse struct
+type types.SessionHttpServerOptions struct
+type types.SessionJobsRequest struct
+type types.SessionJobsResponse struct
+type types.SessionLoadRequest struct
+type types.SessionLoadResponse struct
+type types.SessionMode string
+type types.SessionPromptPartsRequest struct
+type types.SessionPromptPartsResponse struct
+type types.SessionPromptRequest struct
+type types.SessionPromptResponse struct
+type types.SessionServeAcpRequest struct
+type types.SessionServeAcpResponse struct
+type types.SessionServeHttpRequest struct
+type types.SessionServeHttpResponse struct
+type types.SessionSetConfigRequest struct
+type types.SessionSetConfigResponse struct
+type types.SessionSetModeRequest struct
+type types.SessionSetModeResponse struct
+type types.SessionStartRequest struct
+type types.SessionStartResponse struct
 type types.SideEffectAction string
 type types.SideEffectCapabilityTier string
 type types.SideEffectIntent struct
@@ -7829,6 +8424,7 @@ type types.StatisticsPercentilesResponse struct
 type types.StepDecision string
 type types.StepRecord struct
 type types.StepResultRecord struct
+type types.StopReason string
 type types.StorageAdapterMethod string
 type types.StorageCallbackPlanRequest struct
 type types.StorageCallbackPlanResponse struct
@@ -7879,6 +8475,7 @@ type types.TagGroup struct
 type types.TelemetryAction string
 type types.TelemetryTags struct
 type types.TerminalStatus string
+type types.TextPart struct
 type types.Tool struct
 type types.ToolAcceptsSecretPathRequest struct
 type types.ToolAcceptsSecretPathResponse struct
@@ -7899,6 +8496,7 @@ type types.ToolOperationResultResponse struct
 type types.ToolParameters struct
 type types.ToolSchemaFromSignatureRequest struct
 type types.ToolSchemaFromSignatureResponse struct
+type types.ToolToggles struct
 type types.TopicGrammar string
 type types.TraceContext struct
 type types.TraceContextChildRequest struct
@@ -7919,6 +8517,7 @@ type types.UnfoldStrategy string
 type types.VerificationStatus string
 type types.WalMode string
 type types.WalOverflowPolicy string
+type types.Warning struct
 type types.WebFetchPageRequest struct
 type types.WebFetchPageResponse struct
 type types.WebToolsRequest struct

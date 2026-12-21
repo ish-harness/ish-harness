@@ -302,11 +302,11 @@ pub fn compact_and_tombstone_messages_recoverable(
         archive = compacted.archive;
         if let Some(archived) = &archive {
             let key = format!("context_archive_{}", archived.archive_id);
-            if let Some(anchor) = msgs.get_mut(2).and_then(|message| message.content.as_mut()) {
-                *anchor = format!(
+            if let Some(message) = msgs.get_mut(2) {
+                message.content = vec![crate::types::MessagePart::text(format!(
                     "### [Dual-Horizon Context Compaction Digest]\n{} messages are archived under `$SOURCE_DATA:{key}`. To restore them, call `ish_read_context_archive` with `archive_id` set to `$SOURCE_DATA:{key}` and request pages with `offset` as needed.",
                     archived.messages.len()
-                );
+                ))];
             }
         }
     }
@@ -318,7 +318,8 @@ pub fn compact_and_tombstone_messages_recoverable(
             .collect();
         if tool_indices.len() > 1 {
             for &i in &tool_indices[..tool_indices.len() - 1] {
-                let content_ref = msgs[i].content.as_deref().unwrap_or("");
+                let content_text = msgs[i].text();
+                let content_ref = content_text.as_str();
                 // Do not tombstone already virtualized handles -- they are already O(1) compact envelopes.
                 // Silently replacing them would remove the usable reference structure.
                 if content_ref.contains("$DATA:") || content_ref.contains("$BLOB:") {
@@ -327,10 +328,10 @@ pub fn compact_and_tombstone_messages_recoverable(
                 let len = content_ref.chars().count();
                 if len > tombstone_threshold {
                     let tname = msgs[i].name.as_deref().unwrap_or("tool");
-                    msgs[i].content = Some(format!(
+                    msgs[i].content = vec![crate::types::MessagePart::text(format!(
                         "[Output of tool '{}' ({} chars) retained in storage -> $SOURCE_DATA:{}]",
                         tname, len, tname
-                    ));
+                    ))];
                 }
             }
         }

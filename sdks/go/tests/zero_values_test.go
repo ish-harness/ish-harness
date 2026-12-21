@@ -12,23 +12,23 @@ import (
 func TestZeroValuesNeverPanic(t *testing.T) {
 	load(t)
 	t.Run("closed class", func(t *testing.T) {
-		scratch := &ish.Scratchpad{}
-		if _, err := scratch.ScratchpadHandle(); err != nil {
+		scratch, err := ish.NewScratchpad(ish.ScratchpadOptions{})
+		if err != nil {
 			t.Fatal(err)
 		}
 		_ = scratch.Close()
-		_, err := scratch.Entries()
+		_, err = scratch.Entries()
 		if code := codeOf(t, err); code != "handle_closed" {
 			t.Fatalf("code = %s (%v)", code, err)
 		}
 	})
 	t.Run("closed class opening an object", func(t *testing.T) {
-		persistence := &ish.Persistence{}
-		if _, err := persistence.PersistenceHandle(); err != nil {
+		persistence, err := ish.NewPersistence(ish.PersistenceOptions{})
+		if err != nil {
 			t.Fatal(err)
 		}
 		_ = persistence.Close()
-		_, err := ish.Agent{Persistence: persistence, ModelHandler: answer("done")}.Run("x")
+		_, err = ish.Agent{Persistence: persistence, ModelHandler: answer("done")}.Run("x")
 		if code := codeOf(t, err); code != "handle_closed" {
 			t.Fatalf("code = %s (%v)", code, err)
 		}
@@ -44,12 +44,12 @@ func TestZeroValuesNeverPanic(t *testing.T) {
 		}
 	})
 	t.Run("durable workflow run step", func(t *testing.T) {
-		workflow := &ish.Workflow{WorkflowID: "w"}
-		if _, err := workflow.WorkflowHandle(); err != nil {
+		workflow, err := ish.NewWorkflow("w", ish.WorkflowOptions{})
+		if err != nil {
 			t.Fatal(err)
 		}
 		_ = workflow.Close()
-		_, err := workflow.RunStep("s", "k", func(map[string]any, *ish.Cancellation) (any, error) { return nil, nil })
+		_, err = workflow.RunStep("s", "k", func(map[string]any, *ish.Cancellation) (any, error) { return nil, nil })
 		if code := codeOf(t, err); code != "handle_closed" {
 			t.Fatalf("code = %s (%v)", code, err)
 		}

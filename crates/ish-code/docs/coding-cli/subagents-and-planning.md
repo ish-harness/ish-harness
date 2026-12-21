@@ -14,11 +14,11 @@ and tracks multi-step progress in a structured plan.
 
 ## CLI child agents and planning
 
-In `ish-code`, subagents and planning are on by default (`--subagents`,
+In `ish code`, subagents and planning are on by default (`--subagents`,
 `--planner`). Use `/plan` in the REPL to see the plan:
 
 ```bash
-ish-code code --workspace . --subagents --planner
+ish code --workspace . --subagents --planner
 ```
 
 For a simpler single-agent loop, turn either off with `--no-subagents` or

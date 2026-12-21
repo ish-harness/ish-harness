@@ -17,14 +17,16 @@ include = ["src/*.rs", "tests/*.rs", "README.md", "LICENSE"]
 
 [features]
 # The features of ish-core the SDK forwards; a build without `server` reports `feature_disabled` for control_plane.*.
-default = ["server", "wasm"]
+default = ["server", "wasm", "native-tls"]
 server = ["ish-core/server"]
 wasm = ["ish-core/wasm"]
+# The TLS stack ish-core uses for HTTPS calls.
+native-tls = ["ish-core/native-tls"]
 # Internal access for the conformance runner (a class object's handle, an object over a handle). Never a default feature: not part of the API.
 conformance-internals = []
 
 [dependencies]
-ish-core = { version = "0.2.0", path = "../ish-core", default-features = false }
+ish-core = { version = "0.2.1", path = "../ish-core", default-features = false }
 tokio.workspace = true
 tokio-util.workspace = true
 serde.workspace = true

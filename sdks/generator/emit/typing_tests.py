@@ -265,6 +265,19 @@ def typescript(emitter, description: dict) -> tuple[str, str]:
             f"  return values{n}.includes(value);\n}}\n\n"
             f"export const requests{n}: ish.{build[0][0]}[] = [{', '.join(f'build{n}(ish.{n}.{c})' for c, _ in names)}];\n\n")
         cases.append(f"  [{literal(n)}, values{n}, requests{n}, build{n}, make{n}, read{n}, known{n}],\n")
+    # A list-typed error detail (x-ish-list) is a list of its struct, and a creator-response property of a handle is a method.
+    listed = [(cls, member, spec["x-ish-type"]) for cls, v in description["errors"]["classes"].items()
+              for member, spec in v["details"].items() if spec.get("x-ish-list") and spec.get("x-ish-type")]
+    if listed:
+        out.append('\nimport type * as errorCore from "../src/error-core.js";\n\n')
+        for cls, member, struct in listed:
+            out.append(f"export const {cls}{member.title().replace('_', '')}: (details: errorCore.{cls}Details) => ish.{struct}[] | undefined = (details) => details.{prop(member)};\n")
+    methods = [(n, p["name"], p["type"]) for n, c in description["classes"].items()
+               if c["kind"] == "handle" and c["constructible"] and not c["internal"] and c.get("creator", {}).get("kind") in ("operation", "entry") for p in c.get("properties", [])]
+    if methods:
+        out.append('\nimport * as classes from "../src/classes.js";\n\n')
+        for n, name, _ in methods:
+            out.append(f"export const {n}{name.title().replace('_', '')}: (object: classes.{n}) => unknown = (object) => object.{prop(name)}();\n")
     out.append("// Each constant goes through build and read as its own type; the table keeps the four functions of a type together.\n"
                "export const cases = [\n" + "".join(cases) + "] as const;\n")
     tsconfig = json.dumps({"extends": "../tsconfig.json",
@@ -371,7 +384,28 @@ def go(emitter, description: dict) -> str:
             f"\t\t\tif !typingKnown{n}(constant.value) || typingKnown{n}({e}(\"no such value\")) {{\n\t\t\t\tt.Fatalf(\"%s: %s is not known\", {literal(n)}, constant.text)\n\t\t\t}}\n"
             f"\t\t}}\n\t}})\n")
     out.append("func TestEveryEnumConstantIsAValueOfItsMemberType(t *testing.T) {\n" + "".join(tests) + "}\n")
+    # A list-typed error detail (x-ish-list) is a list of its struct, and a creator-response property of a handle is a method returning (value, error).
+    from go_errors import detail_type
+    from go_util import pascal_words
+
+    shapes = []
+    for cls, v in description["errors"]["classes"].items():
+        for member, spec in v["details"].items():
+            if spec.get("x-ish-list") and spec.get("x-ish-type"):
+                ty = detail_type(spec, member in set(v.get("required", [])))
+                shapes.append(f"var _ func(isherrors.{cls}Details) {ty} = func(details isherrors.{cls}Details) {ty} {{ return details.{pascal_words(member)} }}\n")
+                used.add("types")
+    for n, c in description["classes"].items():
+        if c["kind"] == "handle" and c["constructible"] and not c["internal"] and c.get("creator", {}).get("kind") == "operation":
+            for p in c.get("properties", []):
+                response = c["creator"]["response"]
+                field = emitter.struct_field(response, p["field"])
+                ty = emitter.qualify(emitter.field_ty(description["types"][response], field)[0])
+                shapes.append(f"var _ func(*ish.{n}) ({ty}, error) = (*ish.{n}).{pascal_words(p['name'])}\n")
+                used.add("types")
+    out.append("\n// Compile-time shapes: a list-typed error detail is a list of its struct; a handle's creator-response property is a method.\n" + "".join(shapes))
     imports = "".join(f'\t"github.com/ish-harness/ish-harness/sdks/go/{path}"\n' for package, path in (("inner", "internal/inner"), ("types", "ish/types")) if package in used)
+    imports += '\t"github.com/ish-harness/ish-harness/sdks/go/ish"\n\tisherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"\n'
     head = (f"// {BANNER}\n\npackage tests\n\n"
             f'import (\n\t"encoding/json"\n\t"strings"\n\t"testing"\n\n{imports})\n\n'
             "// Every open-enum constant is a value of its own member type, in a request and in a response.\n\n")

@@ -1,12 +1,24 @@
 use super::*;
+use crate::types::MessagePart;
 use tokio_util::sync::CancellationToken;
 
-#[derive(Clone)]
-pub(crate) struct PreparedReadOnlyToolCall {
-    pub(crate) call: ToolCall,
-    pub(crate) canonical_name: String,
-    pub(crate) tool: Arc<dyn ToolBackend>,
-    pub(crate) arguments: serde_json::Value,
+/// One call of a reply, checked before anything runs.
+pub(crate) enum PreparedCall {
+    /// Run the tool with these (normalised) arguments.
+    Run {
+        call: ToolCall,
+        canonical_name: String,
+        tool: Arc<dyn ToolBackend>,
+        arguments: serde_json::Value,
+    },
+    /// An unknown tool or bad arguments: the model gets this text as the
+    /// call's result and nothing runs.
+    Reject { call: ToolCall, message: String },
+}
+
+pub(crate) struct PreparedBatch {
+    pub(crate) calls: Vec<PreparedCall>,
+    pub(crate) classes: Vec<crate::schedule::CallClass>,
 }
 
 pub(crate) enum ToolCallCompletion {
@@ -14,15 +26,21 @@ pub(crate) enum ToolCallCompletion {
     Cancelled,
 }
 
+/// A tool call's completion with the result as typed parts (images stay).
+pub(crate) enum ToolPartsCompletion {
+    Completed(Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError>),
+    Cancelled,
+}
+
 fn read_only_batching_disabled(config: &RunnerConfig) -> bool {
-    config.enable_circuit_breaker
-        || config.secret_masker.is_some()
+    config.secret_masker.is_some()
         || config.data_plane_policy.is_some()
         || config.data_plane_access_control.is_some()
         || config.async_data_plane_access_control.is_some()
         || config.lifecycle_observer.is_some()
 }
 
+/// The text of a tool result (its text parts).
 pub(crate) async fn call_tool_with_cancellation(
     tool: Arc<dyn ToolBackend>,
     arguments: serde_json::Value,
@@ -31,17 +49,46 @@ pub(crate) async fn call_tool_with_cancellation(
     trace_id: Option<&str>,
     parent_span_id: Option<&str>,
 ) -> ToolCallCompletion {
+    match call_tool_parts_with_cancellation(
+        tool,
+        arguments,
+        source_data,
+        cancellation,
+        trace_id,
+        parent_span_id,
+    )
+    .await
+    {
+        ToolPartsCompletion::Cancelled => ToolCallCompletion::Cancelled,
+        ToolPartsCompletion::Completed(result) => ToolCallCompletion::Completed(
+            result.map(|output| crate::types::parts_text(&output.parts)),
+        ),
+    }
+}
+
+fn text_parts(text: String) -> ish_data_plane::tool_backend::ToolOutput {
+    ish_data_plane::tool_backend::ToolOutput::text(text)
+}
+
+pub(crate) async fn call_tool_parts_with_cancellation(
+    tool: Arc<dyn ToolBackend>,
+    arguments: serde_json::Value,
+    source_data: Option<&HashMap<String, String>>,
+    cancellation: Option<&CancellationToken>,
+    trace_id: Option<&str>,
+    parent_span_id: Option<&str>,
+) -> ToolPartsCompletion {
     if cancellation.is_some_and(CancellationToken::is_cancelled) {
-        return ToolCallCompletion::Cancelled;
+        return ToolPartsCompletion::Cancelled;
     }
     if tool.uses_staged_invocation() {
         let invocation = match tool.prepare_invocation(arguments).await {
             Ok(invocation) => invocation,
-            Err(error) => return ToolCallCompletion::Completed(Err(error)),
+            Err(error) => return ToolPartsCompletion::Completed(Err(error)),
         };
         if cancellation.is_some_and(CancellationToken::is_cancelled) {
             tool.discard_invocation(&invocation).await;
-            return ToolCallCompletion::Cancelled;
+            return ToolPartsCompletion::Cancelled;
         }
         let call = async {
             if let Err(error) = tool.normalize_invocation(&invocation).await {
@@ -77,22 +124,22 @@ pub(crate) async fn call_tool_with_cancellation(
                     biased;
                     _ = cancellation.cancelled() => {
                         tool.discard_invocation(&invocation).await;
-                        ToolCallCompletion::Cancelled
+                        ToolPartsCompletion::Cancelled
                     }
-                    result = call => ToolCallCompletion::Completed(result),
+                    result = call => ToolPartsCompletion::Completed(result.map(text_parts)),
                 };
             }
         }
         let result = call.await;
         if cancellation.is_some_and(CancellationToken::is_cancelled) {
             tool.discard_invocation(&invocation).await;
-            ToolCallCompletion::Cancelled
+            ToolPartsCompletion::Cancelled
         } else {
-            ToolCallCompletion::Completed(result)
+            ToolPartsCompletion::Completed(result.map(text_parts))
         }
     } else {
         let call = async {
-            tool.call_with_runtime_context(
+            tool.call_parts(
                 arguments,
                 ToolCallContext {
                     source_data,
@@ -107,81 +154,180 @@ pub(crate) async fn call_tool_with_cancellation(
             if let Some(cancellation) = cancellation {
                 tokio::select! {
                     biased;
-                    _ = cancellation.cancelled() => ToolCallCompletion::Cancelled,
-                    result = call => ToolCallCompletion::Completed(result),
+                    _ = cancellation.cancelled() => ToolPartsCompletion::Cancelled,
+                    result = call => ToolPartsCompletion::Completed(result),
                 }
             } else {
-                ToolCallCompletion::Completed(call.await)
+                ToolPartsCompletion::Completed(call.await)
             }
         } else {
             let result = call.await;
             if cancellation.is_some_and(CancellationToken::is_cancelled) {
-                ToolCallCompletion::Cancelled
+                ToolPartsCompletion::Cancelled
             } else {
-                ToolCallCompletion::Completed(result)
+                ToolPartsCompletion::Completed(result)
             }
         }
     }
 }
 
+/// Result of checking one model-written call against the tools mounted.
+pub(crate) enum Precheck {
+    Ready {
+        canonical_name: String,
+        tool: Arc<dyn ToolBackend>,
+        arguments: serde_json::Value,
+    },
+    Reject(String),
+    /// Not one of the model-visible tools (the context archive reader):
+    /// leave it to the ordered path.
+    Defer,
+}
+
 impl CoreRunner {
-    pub(crate) fn prepare_read_only_batch(
+    /// Names of the tools the model can call, sorted.
+    pub(crate) fn model_tool_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .tools
+            .values()
+            .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+            .map(|tool| tool.name().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Resolve the tool, accept the argument-name variants models emit,
+    /// and check the arguments against the tool's schema (plan A.2).
+    pub(crate) fn precheck_call(&self, call: &ToolCall) -> Precheck {
+        if call.name.eq_ignore_ascii_case(CONTEXT_ARCHIVE_TOOL_NAME)
+            && !self
+                .tools
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case(CONTEXT_ARCHIVE_TOOL_NAME))
+        {
+            return Precheck::Defer;
+        }
+        let tool = self
+            .tools
+            .get(&call.name)
+            .filter(|tool| tool.available_to_model())
+            .cloned()
+            .or_else(|| {
+                self.tools
+                    .iter()
+                    .find(|(name, tool)| {
+                        name.eq_ignore_ascii_case(&call.name) && tool.available_to_model()
+                    })
+                    .map(|(_, tool)| tool.clone())
+            });
+        let Some(tool) = tool else {
+            return Precheck::Reject(crate::tool_args::unknown_tool_message(
+                &call.name,
+                &self.model_tool_names(),
+            ));
+        };
+        let schema = tool.schema_json();
+        if !call.arguments.is_object() {
+            let raw = match &call.arguments {
+                serde_json::Value::String(raw) => raw.clone(),
+                other => other.to_string(),
+            };
+            return Precheck::Reject(crate::tool_args::malformed_json_message(
+                &call.name,
+                &raw,
+                schema.as_ref(),
+            ));
+        }
+        let mut arguments = call.arguments.clone();
+        if let Some(schema) = schema.as_ref() {
+            arguments = crate::tool_args::normalize_arguments(schema, arguments);
+            let checked = if tool.is_unfoldable() {
+                crate::tool_args::unfolded_arguments(schema, &arguments)
+            } else {
+                vec![arguments.clone()]
+            };
+            for variant in &checked {
+                if let Err(message) =
+                    crate::tool_args::validate_arguments(&call.name, schema, variant)
+                {
+                    return Precheck::Reject(message);
+                }
+            }
+        }
+        Precheck::Ready {
+            canonical_name: tool.name().to_string(),
+            tool,
+            arguments,
+        }
+    }
+
+    /// Check every call of a reply and plan their concurrent execution
+    /// (plan A.6). `None` when the reply must go through the ordered path.
+    pub(crate) fn prepare_batch(
         &self,
         calls: &[ToolCall],
-    ) -> Result<Option<Vec<PreparedReadOnlyToolCall>>, String> {
+    ) -> Result<Option<PreparedBatch>, String> {
+        use crate::schedule::CallClass;
         if calls.len() < 2 || read_only_batching_disabled(&self.config) {
             return Ok(None);
         }
-
         let mut prepared = Vec::with_capacity(calls.len());
-        let mut seen_tool_names = std::collections::HashSet::with_capacity(calls.len());
+        let mut classes = Vec::with_capacity(calls.len());
         for call in calls {
-            let tool = self.tools.get(&call.name).cloned().or_else(|| {
-                self.tools
-                    .iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case(&call.name))
-                    .map(|(_, tool)| tool.clone())
-            });
-            let Some(tool) = tool else {
-                return Ok(None);
-            };
-            let canonical_name = tool.name().to_string();
-            if !seen_tool_names.insert(canonical_name.to_ascii_lowercase()) {
-                // Results are committed to source_data under the tool name.
-                // Keep repeated calls ordered so later calls observe earlier
-                // results and deterministic same-key updates.
-                return Ok(None);
+            match self.precheck_call(call) {
+                Precheck::Defer => return Ok(None),
+                Precheck::Reject(message) => {
+                    classes.push(CallClass::Free);
+                    prepared.push(PreparedCall::Reject {
+                        call: call.clone(),
+                        message,
+                    });
+                }
+                Precheck::Ready {
+                    canonical_name,
+                    tool,
+                    arguments,
+                } => {
+                    if tool.raw_handles()
+                        || tool.is_unfoldable()
+                        || tool.requires_approval()?
+                        || tool.return_direct()
+                    {
+                        return Ok(None);
+                    }
+                    let serialized = serde_json::to_string(&arguments).unwrap_or_default();
+                    // Handle and secret resolution must remain in the existing
+                    // ordered path, where the full data-plane policy applies.
+                    if serialized.contains('$') || serialized.contains("[SECRET:") {
+                        return Ok(None);
+                    }
+                    self.config.guardrails.check("tool_input", &serialized)?;
+                    let path = arguments
+                        .get("path")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string);
+                    classes.push(match (tool.parallel_safe(), path) {
+                        (true, Some(path)) => CallClass::Path {
+                            path,
+                            mutates: tool.mutates(),
+                        },
+                        (true, None) if tool.read_only() => CallClass::Free,
+                        _ => CallClass::Exclusive,
+                    });
+                    prepared.push(PreparedCall::Run {
+                        call: call.clone(),
+                        canonical_name,
+                        tool,
+                        arguments,
+                    });
+                }
             }
-            if !tool.read_only()
-                || !tool.parallel_safe()
-                || tool.raw_handles()
-                || tool.is_unfoldable()
-            {
-                return Ok(None);
-            }
-            if tool.requires_approval()? {
-                return Ok(None);
-            }
-            if !call.arguments.is_object() {
-                // Route invalid calls through the serial dispatcher, which
-                // captures the typed error for the native API.
-                return Ok(None);
-            }
-            let serialized = serde_json::to_string(&call.arguments).unwrap_or_default();
-            // Handle and secret resolution must remain in the existing ordered
-            // path, where the full data-plane policy is applied per call.
-            if serialized.contains('$') || serialized.contains("[SECRET:") {
-                return Ok(None);
-            }
-            self.config.guardrails.check("tool_input", &serialized)?;
-            prepared.push(PreparedReadOnlyToolCall {
-                call: call.clone(),
-                canonical_name,
-                tool,
-                arguments: call.arguments.clone(),
-            });
         }
-        Ok(Some(prepared))
+        Ok(Some(PreparedBatch {
+            calls: prepared,
+            classes,
+        }))
     }
 }
 
@@ -191,38 +337,145 @@ pub(crate) struct ReadOnlyBatchContext<'a, 'b> {
     pub total_tool_calls: &'a mut usize,
     pub on_event: &'a mut Option<&'b mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     pub cancellation: Option<&'a CancellationToken>,
+    pub stuck: Option<&'a mut crate::stuck::StuckGuard>,
+}
+
+/// Split a tool result into its text and its prepared images. An image that
+/// cannot be decoded is a tool error (the text says so); a good one is stored
+/// as the bytes that will be sent.
+pub(crate) fn split_tool_parts(
+    parts: Vec<MessagePart>,
+    policy: &ish_models::images::ImagePolicy,
+) -> (String, Vec<MessagePart>) {
+    let mut text = crate::types::parts_text(&parts);
+    let mut images = Vec::new();
+    for part in parts {
+        if let MessagePart::Image { media_type, data } = part {
+            match ish_models::images::prepare_image(&media_type, &data, policy) {
+                Ok((media_type, data)) => images.push(MessagePart::Image { media_type, data }),
+                Err(error) => {
+                    if !text.is_empty() {
+                        text.push('\n');
+                    }
+                    text.push_str(&error);
+                    return (text, Vec::new());
+                }
+            }
+        }
+    }
+    (text, images)
+}
+
+/// The `tool_end` event data: the result the model sees, and for a tool that kept the full output
+/// in a file, that file and its contents (the uncapped result).
+pub(crate) fn tool_end_data(
+    name: &str,
+    result: &str,
+    id: &str,
+    output: &RawOutput,
+) -> serde_json::Value {
+    let mut data = serde_json::json!({"name": name, "result": result, "id": id});
+    if let Some(path) = &output.path {
+        data["raw_output_path"] = serde_json::json!(path.to_string_lossy());
+        if let Ok(full) = std::fs::read_to_string(path) {
+            data["full_result"] = serde_json::json!(full);
+        }
+    }
+    data
+}
+
+/// What a tool left on disk next to its result text (from `ToolOutput`).
+#[derive(Default)]
+pub(crate) struct RawOutput {
+    pub(crate) path: Option<std::path::PathBuf>,
+}
+
+enum Executed {
+    Called(Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError>),
+    Rejected,
 }
 
 impl CoreRunner {
     pub(crate) async fn execute_read_only_batch(
         &self,
-        prepared: Vec<PreparedReadOnlyToolCall>,
+        batch: PreparedBatch,
         trace_id: &str,
-        ctx: ReadOnlyBatchContext<'_, '_>,
+        mut ctx: ReadOnlyBatchContext<'_, '_>,
     ) -> Result<(), String> {
-        for item in &prepared {
-            if let Some(callback) = ctx.on_event.as_deref_mut() {
-                callback(crate::types::StreamEvent {
-                    event_type: "tool_start".to_string(),
-                    data: serde_json::json!({
-                        "name": item.call.name,
-                        "arguments": item.call.arguments,
-                        "id": item.call.id,
-                        "history": ctx.history,
-                    }),
-                    ..Default::default()
-                });
+        let PreparedBatch { calls, classes } = batch;
+        let image_policy =
+            ish_models::images::ImagePolicy::new(true, self.model.resolved_limits().image_limits);
+        for item in &calls {
+            if let PreparedCall::Run {
+                call, arguments, ..
+            } = item
+            {
+                if let Some(callback) = ctx.on_event.as_deref_mut() {
+                    callback(crate::types::StreamEvent {
+                        event_type: "tool_start".to_string(),
+                        data: serde_json::json!({
+                            "name": call.name,
+                            "arguments": arguments,
+                            "id": call.id,
+                            "history": ctx.history,
+                        }),
+                        ..Default::default()
+                    });
+                }
             }
         }
 
-        let cleanup_tools = prepared
+        let cleanup_tools = calls
             .iter()
-            .map(|item| item.tool.clone())
+            .filter_map(|item| match item {
+                PreparedCall::Run { tool, .. } => Some(tool.clone()),
+                PreparedCall::Reject { .. } => None,
+            })
             .collect::<Vec<_>>();
-        let calls = futures::future::join_all(
-            prepared
-                .iter()
-                .map(|item| item.tool.call_classified(item.arguments.clone())),
+        let scopes: Vec<Option<crate::subagents::CallScope>> = calls
+            .iter()
+            .map(|item| match item {
+                PreparedCall::Run { call, .. } => {
+                    Some(crate::subagents::CallScope::new(call.id.clone()))
+                }
+                PreparedCall::Reject { .. } => None,
+            })
+            .collect();
+        let scheduled = crate::schedule::run_scheduled(
+            &classes,
+            |_| {},
+            |_, _| {},
+            |index| {
+                let call = &calls[index];
+                let work = match call {
+                    PreparedCall::Run {
+                        tool, arguments, ..
+                    } => Some((tool.clone(), arguments.clone())),
+                    PreparedCall::Reject { .. } => None,
+                };
+                let scope = scopes[index].clone();
+                async move {
+                    match (work, scope) {
+                        (Some((tool, arguments)), Some(scope)) => Executed::Called(
+                            crate::subagents::CURRENT_CALL
+                                .scope(scope, async move {
+                                    tool.call_parts(
+                                        arguments,
+                                        ToolCallContext {
+                                            source_data: None,
+                                            cancellation: None,
+                                            trace_id: None,
+                                            parent_span_id: None,
+                                        },
+                                    )
+                                    .await
+                                })
+                                .await,
+                        ),
+                        _ => Executed::Rejected,
+                    }
+                }
+            },
         );
         let results = if let Some(cancellation) = ctx.cancellation {
             tokio::select! {
@@ -233,52 +486,60 @@ impl CoreRunner {
                     }
                     return Err("StreamCancelled: execution cancelled".to_string());
                 }
-                results = calls => results,
+                results = scheduled => results,
             }
         } else {
-            calls.await
+            scheduled.await
         };
 
-        for (item_index, (item, result)) in prepared.into_iter().zip(results).enumerate() {
+        // Commit in the model's call order.
+        let mut cleaned = 0usize;
+        for (position, (item, result)) in calls.into_iter().zip(results).enumerate() {
             *ctx.total_tool_calls += 1;
+            let (call, canonical_name, tool, arguments) = match item {
+                PreparedCall::Reject { call, message } => {
+                    ctx.history
+                        .push(ChatMessage::tool(message, call.id, Some(call.name)));
+                    continue;
+                }
+                PreparedCall::Run {
+                    call,
+                    canonical_name,
+                    tool,
+                    arguments,
+                } => (call, canonical_name, tool, arguments),
+            };
+            cleaned += 1;
+            let Executed::Called(result) = result else {
+                continue;
+            };
+            let mut image_parts: Vec<MessagePart> = Vec::new();
+            let mut raw_output = RawOutput::default();
             let raw_observation = match result.map_err(ToolCallError::strip_recoverable) {
-                Ok(observation) => observation,
+                Ok(output) => {
+                    raw_output.path = output.raw_output_path.clone();
+                    let (text, images) = split_tool_parts(output.parts, &image_policy);
+                    image_parts = images;
+                    text
+                }
                 Err(ToolCallError::Fatal(error)) => {
-                    for tool in cleanup_tools.iter().skip(item_index) {
+                    for tool in cleanup_tools.iter().skip(cleaned - 1) {
                         let _ = tool.finish_tool_output(false).await;
                     }
                     return Err(error);
                 }
                 Err(ToolCallError::Recoverable(error)) => {
-                    if let Some(wal) = self.config.wal_logger.as_ref() {
-                        let wal = wal.clone();
-                        let trace_id = trace_id.to_string();
-                        let name = item.call.name.clone();
-                        let _ = run_sqlite_blocking("log tool failure", move || {
-                            wal.log_span(&trace_id, "tool", &name, "error", None, 0.0)
-                                .map_err(|error| error.to_string())
-                        })
-                        .await;
-                    }
-                    format!("Error executing tool '{}': {error}", item.call.name)
+                    self.log_tool_failure(trace_id, &call.name).await;
+                    format!("Error executing tool '{}': {error}", call.name)
                 }
                 Err(ToolCallError::RecoverableObservation(observation)) => {
-                    if let Some(wal) = self.config.wal_logger.as_ref() {
-                        let wal = wal.clone();
-                        let trace_id = trace_id.to_string();
-                        let name = item.call.name.clone();
-                        let _ = run_sqlite_blocking("log tool failure", move || {
-                            wal.log_span(&trace_id, "tool", &name, "error", None, 0.0)
-                                .map_err(|error| error.to_string())
-                        })
-                        .await;
-                    }
+                    self.log_tool_failure(trace_id, &call.name).await;
                     observation
                 }
             };
 
             let masked_observation = if let Some(masker) = self.config.secret_masker.as_ref() {
-                masker.mask_with_provenance(&raw_observation, &item.canonical_name)
+                masker.mask_with_provenance(&raw_observation, &canonical_name)
             } else {
                 raw_observation
             };
@@ -287,68 +548,74 @@ impl CoreRunner {
                 .guardrails
                 .check("tool_output", &masked_observation)
             {
-                for tool in cleanup_tools.iter().skip(item_index) {
+                for tool in cleanup_tools.iter().skip(cleaned - 1) {
                     let _ = tool.finish_tool_output(false).await;
                 }
                 return Err(error);
             }
-            if let Err(error) = item.tool.finish_tool_output(true).await {
-                for tool in cleanup_tools.iter().skip(item_index + 1) {
+            if let Err(error) = tool.finish_tool_output(true).await {
+                for tool in cleanup_tools.iter().skip(cleaned) {
                     let _ = tool.finish_tool_output(false).await;
                 }
                 return Err(error);
             }
             ctx.source_data
-                .insert(item.call.name.clone(), masked_observation.clone());
+                .insert(call.name.clone(), masked_observation.clone());
 
-            let offloaded_observation = self
-                .config
-                .context_offload
-                .as_ref()
-                .and_then(|policy| {
-                    ish_data_plane::protocols::offload_large_output(
-                        &masked_observation,
-                        policy.max_bytes,
-                        &policy.offload_dir,
-                        &item.canonical_name,
-                        &item.call.id,
-                        policy.preview_chars,
-                    )
-                })
-                .unwrap_or(masked_observation);
-            let final_observation = if self.config.auto_virtualize {
-                match virtualize_tool_output(
-                    &offloaded_observation,
-                    true,
-                    self.config.virtualize_threshold,
-                    self.config.blob_table.as_ref(),
-                ) {
-                    Ok(value) => value,
-                    Err(error) => format!("Virtualization Error: {error}"),
+            let mut final_observation = masked_observation;
+            if let Some(guard) = ctx.stuck.as_deref_mut() {
+                if let Some(nudge) = guard.record(crate::stuck::Fingerprint::new(
+                    &canonical_name,
+                    &arguments,
+                    &final_observation,
+                )) {
+                    final_observation.push_str("\n\n");
+                    final_observation.push_str(nudge);
                 }
-            } else {
-                offloaded_observation
-            };
+            }
 
+            if let (Some(callback), Some(scope)) =
+                (ctx.on_event.as_deref_mut(), scopes[position].as_ref())
+            {
+                for event in scope.subagent_events() {
+                    callback(event);
+                }
+            }
             if let Some(callback) = ctx.on_event.as_deref_mut() {
                 callback(crate::types::StreamEvent {
                     event_type: "tool_end".to_string(),
-                    data: serde_json::json!({
-                        "name": item.canonical_name,
-                        "result": final_observation,
-                        "id": item.call.id,
-                    }),
+                    data: tool_end_data(&canonical_name, &final_observation, &call.id, &raw_output),
                     ..Default::default()
                 });
             }
-            ctx.history.push(ChatMessage::tool(
-                final_observation,
-                item.call.id,
-                Some(item.call.name),
-            ));
+            if image_parts.is_empty() {
+                ctx.history.push(ChatMessage::tool(
+                    final_observation,
+                    call.id,
+                    Some(call.name),
+                ));
+            } else {
+                let mut parts = vec![MessagePart::text(final_observation)];
+                parts.extend(image_parts);
+                ctx.history
+                    .push(ChatMessage::tool_parts(parts, call.id, Some(call.name)));
+            }
         }
 
         Ok(())
+    }
+
+    async fn log_tool_failure(&self, trace_id: &str, name: &str) {
+        if let Some(wal) = self.config.wal_logger.as_ref() {
+            let wal = wal.clone();
+            let trace_id = trace_id.to_string();
+            let name = name.to_string();
+            let _ = run_sqlite_blocking("log tool failure", move || {
+                wal.log_span(&trace_id, "tool", &name, "error", None, 0.0)
+                    .map_err(|error| error.to_string())
+            })
+            .await;
+        }
     }
 }
 

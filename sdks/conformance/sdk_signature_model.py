@@ -16,7 +16,8 @@ ALLOWED below, kept small and explicit:
   java-default Java has no default parameters: a method declared with a trailing-parameter prefix overload
                (`f()` and `f(request)`) is one method whose trailing parameters are optional.
   construction a type is built by `__init__` / `constructor` / `NewX` / constructors / Rust `X::new`; a value type by the language's
-               literal syntax; a Java value class is built by mutation: its one public no-argument constructor, then `with<Member>(T)` (the getter's
+               literal syntax; a Go/Rust/Java/TypeScript eager handle by its constructor (`NewX`, `X::new`, `new X`) taking the required members then its
+               `<Type>Options` (Python and C# take the members directly); a Java value class (and a Java options class) is built by mutation: its one public no-argument constructor, then `with<Member>(T)` (the getter's
                own type) returning the class for every member; every member is nullable and read by `get<Member>()` (java_construction in
                sdk_signature_model.py verifies the constructor, the getters and the setters against each other). A `withX` of any other
                shape is not construction and stays a finding.
@@ -160,6 +161,21 @@ def strip_async_name(sdk: str, name: str) -> tuple[str, bool]:
 
 API_CLASSES = json.loads((Path(__file__).resolve().parents[1] / "generator/describe/api.json").read_text(encoding="utf-8"))["classes"]
 GO_CLASS_NAMES = set(API_CLASSES)
+_API_TYPES = json.loads((Path(__file__).resolve().parents[1] / "generator/describe/api.json").read_text(encoding="utf-8"))["types"]
+
+
+def eager_options_names() -> set[str]:
+    """The options classes of the eager handles (0.2.1): `<Type>Options` (`<Type>OptionsInit` where that is a schema type) for each handle a caller
+    constructs directly that has an optional member. Java builds each like a value class: its no-argument constructor, then `with<Member>(T)`."""
+    names = set()
+    for n, c in API_CLASSES.items():
+        if c.get("kind") == "handle" and c.get("constructible") and (c.get("creator") or {}).get("kind") in ("operation", "entry") and not c.get("internal") \
+                and any(not m.get("positional") for m in c.get("members", [])):
+            names.add(n + ("OptionsInit" if n + "Options" in _API_TYPES else "Options"))
+    return names
+
+
+JAVA_OPTION_CLASSES = eager_options_names()
 
 
 class Canon:
@@ -481,7 +497,8 @@ class Model:
             and takes the getter's own type. A getter is the field `x` of the class (it is renamed here to that field and read as optional);
             a `with` method without its getter, or a getter without its `with`, is a construction finding.
 
-        A value class is a class that declares a public `equals` (every generated one does). The declarations that are construction (the
+        A value class is a class that declares a public `equals` (every generated one does), or the options class of an eager handle
+        (`<Type>Options`, JAVA_OPTION_CLASSES: the handle's constructor takes it, the handle itself has no `with<Member>`). The declarations that are construction (the
         constructor and the `with` methods) are returned as consumed: they are not API the other SDKs have to mirror (see
         ALLOWED["construction"]). Returns (components, consumed): components is {class: {member key: canonical type}}."""
         canon = self.canon
@@ -489,7 +506,7 @@ class Model:
         for d in self.decls:
             by_path.setdefault(d.path, []).append(d)
         classes = [d for d in self.decls if d.kind == "type" and d.type_kind == "class" and d.path == ""
-                   and any(m.kind == "method" and m.name == "equals" and not m.static for m in by_path.get(d.name, []))]
+                   and (d.name in JAVA_OPTION_CLASSES or any(m.kind == "method" and m.name == "equals" and not m.static for m in by_path.get(d.name, [])))]
         components: dict[str, dict[str, str]] = {}
         consumed: set[int] = set()
         for cls in classes:

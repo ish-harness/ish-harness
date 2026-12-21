@@ -940,7 +940,10 @@ mod tests {
         .unwrap()
         .unwrap()["history"]
             .clone();
-        assert_eq!(history[0]["content"], "environment changed");
+        assert_eq!(
+            history[0]["content"],
+            json!([{"type": "text", "text": "environment changed"}])
+        );
         assert_eq!(history[1]["tool_call_id"], "call_1");
         let stale = dispatch(
             "approval.resume.save_progress",

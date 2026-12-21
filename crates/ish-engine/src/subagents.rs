@@ -368,9 +368,23 @@ impl SubagentDispatchTool {
             .filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), value.to_string())))
             .collect::<HashMap<_, _>>();
         let run_id = format!("subagent_{}", uuid::Uuid::new_v4().simple());
+        // The call that started this subagent: its events go to the parent's
+        // stream under that call, and its trajectory goes to the parent loop.
+        let scope = CURRENT_CALL.try_with(Clone::clone).ok();
+        let mut child_events: Vec<crate::types::StreamEvent> = Vec::new();
+        let mut child_sequence = 0u64;
+        let parent_call = scope.as_ref().map(|scope| scope.call_id.clone());
+        let mut on_child_event = |mut event: crate::types::StreamEvent| {
+            event.sequence = Some(child_sequence);
+            child_sequence += 1;
+            if let Some(parent_call) = parent_call.as_deref() {
+                crate::session::forward_child_event(parent_call, event.clone());
+            }
+            child_events.push(event);
+        };
         let result = child
             .runner
-            .run_with_source_data_parented_cancellable(
+            .run_with_source_data_parented_events(
                 trace_id.unwrap_or(&run_id).to_string(),
                 Some(child.instructions.clone()),
                 prompt,
@@ -378,10 +392,78 @@ impl SubagentDispatchTool {
                 cancellation.cloned(),
                 trace_id.map(str::to_string),
                 parent_span_id.map(str::to_string),
+                Some(&mut on_child_event),
             )
             .await?;
+        if let Some(scope) = scope {
+            scope.records.lock().push(SubagentRecord {
+                parent_call_id: scope.call_id.clone(),
+                name: child.name.clone(),
+                content: result.content.clone(),
+                stop_reason: result.stop_reason.as_str().to_string(),
+                history: result.history.clone(),
+                events: child_events,
+            });
+        }
+        if result.stop_reason == crate::types::StopReason::Cancelled {
+            // A cancelled child ends the parent's call too.
+            return Err("StreamCancelled: execution cancelled".to_string());
+        }
         Ok(result.content)
     }
+}
+
+tokio::task_local! {
+    /// The tool call being run, set by the loop around each call so a
+    /// dispatching tool knows which call started it.
+    pub(crate) static CURRENT_CALL: CallScope;
+}
+
+/// The call a tool runs under and where its subagents report back.
+#[derive(Clone)]
+pub(crate) struct CallScope {
+    pub(crate) call_id: String,
+    pub(crate) records: Arc<parking_lot::Mutex<Vec<SubagentRecord>>>,
+}
+
+impl CallScope {
+    pub(crate) fn new(call_id: impl Into<String>) -> Self {
+        Self {
+            call_id: call_id.into(),
+            records: Arc::default(),
+        }
+    }
+
+    /// The `subagent` events of the call's finished subagents.
+    pub(crate) fn subagent_events(&self) -> Vec<crate::types::StreamEvent> {
+        self.records
+            .lock()
+            .drain(..)
+            .map(|record| crate::types::StreamEvent {
+                event_type: "subagent".to_string(),
+                data: serde_json::json!({
+                    "parent_call_id": record.parent_call_id,
+                    "name": record.name,
+                    "content": record.content,
+                    "stop_reason": record.stop_reason,
+                    "history": record.history,
+                    "events": record.events,
+                }),
+                ..Default::default()
+            })
+            .collect()
+    }
+}
+
+/// What one finished subagent run leaves for the parent loop.
+#[derive(Debug, Clone)]
+pub(crate) struct SubagentRecord {
+    pub(crate) parent_call_id: String,
+    pub(crate) name: String,
+    pub(crate) content: String,
+    pub(crate) stop_reason: String,
+    pub(crate) history: Vec<crate::types::ChatMessage>,
+    pub(crate) events: Vec<crate::types::StreamEvent>,
 }
 
 /// Build a nested Rust-owned subagent dispatcher from the portable JSON
@@ -1457,7 +1539,7 @@ mod tests {
                 .iter()
                 .rev()
                 .find(|message| message.role == "user")
-                .and_then(|message| message.content.clone())
+                .map(|message| message.text())
                 .unwrap_or_default();
             Ok(crate::types::ModelResponse {
                 content: Some(content),

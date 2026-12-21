@@ -16,24 +16,27 @@ categories = ["api-bindings", "asynchronous", "development-tools"]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-default = ["wasm", "server"]
+default = ["wasm", "server", "native-tls"]
 wasm = ["ish-caps/wasm"]
 # The ish-server control plane behind the control_plane.* operations. Without it those operations
 # fail with the stable code `feature_disabled`.
 server = ["dep:ish-server"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): the platform library through reqwest. A build with neither
+# TLS feature is for tests that make no HTTPS calls.
+native-tls = ["reqwest/native-tls"]
 
 [dependencies]
 dunce = "1.0.5"
-ish-caps = { version = "0.2.0", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.2.0", path = "../ish-context" }
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
-ish-engine = { version = "0.2.0", path = "../ish-engine" }
-ish-eval = { version = "0.2.0", path = "../ish-eval" }
-ish-models = { version = "0.2.0", path = "../ish-models" }
-ish-server = { version = "0.2.0", path = "../ish-server", optional = true, default-features = false }
-ish-storage = { version = "0.2.0", path = "../ish-storage" }
-ish-testkit = { version = "0.2.0", path = "../ish-testkit" }
-ish-workflows = { version = "0.2.0", path = "../ish-workflows" }
+ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.1", path = "../ish-context" }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.1", path = "../ish-engine" }
+ish-eval = { version = "0.2.1", path = "../ish-eval" }
+ish-models = { version = "0.2.1", path = "../ish-models" }
+ish-server = { version = "0.2.1", path = "../ish-server", optional = true, default-features = false }
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
+ish-testkit = { version = "0.2.1", path = "../ish-testkit" }
+ish-workflows = { version = "0.2.1", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true

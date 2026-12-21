@@ -59,29 +59,61 @@ def construct(d: dict, c: dict, depth: int = 0) -> str:
 
 
 def facades_test(d: dict) -> str:
-    rows = []
+    """The class surface: every public class is exported; a value class constructs without Rust; a handle a caller constructs runs its creator in the
+    constructor (seen through the operation trace of the kernel), runs no creator at its first call, closes twice and then fails with `handle_closed`."""
+    values, handles = [], []
     for c in d["classes"].values():
         if c.get("internal") or not c.get("top_level", True):
             continue
-        if c["kind"] == "stream" or not c.get("constructible", True):
-            rows.append(f"    {c['name']!r}: None,\n")
-        elif c["kind"] == "static":
-            rows.append(f"    {c['name']!r}: None,\n")
+        creator = c.get("creator") or {}
+        if c["kind"] == "stream" or c["kind"] == "static" or not c.get("constructible", True):
+            values.append(f"    {c['name']!r}: None,\n")
+        elif c["kind"] == "handle" and creator.get("kind") in ("operation", "entry"):
+            trace = creator["op"] if creator["kind"] == "operation" else creator["completion_entry"]
+            handles.append(f"    {c['name']!r}: ({trace!r}, lambda: {construct(d, c)}),\n")
         else:
-            rows.append(f"    {c['name']!r}: lambda: {construct(d, c)},\n")
-    return (HASH_BANNER + '"""Every public class of the SDK description is exported; every constructible one is a value that has not called Rust (rule 19)."""\n\n'
-            "import inspect\n\nimport pytest\n\nimport ish\n\n"
-            "CLASSES = {\n" + "".join(rows) + "}\n\n\n"
-            '@pytest.mark.parametrize("name", list(CLASSES))\n'
-            "def test_a_class_is_exported_and_constructs_without_rust(name):\n"
-            "    cls = getattr(ish, name)\n"
-            "    assert inspect.isclass(cls)\n"
-            "    build = CLASSES[name]\n"
-            "    if build is None:\n"
+            values.append(f"    {c['name']!r}: lambda: {construct(d, c)},\n")
+    return (HASH_BANNER + '"""Every public class of the SDK description is exported; a value class constructs without Rust and a handle runs its creator in its constructor."""\n\n'
+            "import inspect\n\nimport pytest\n\nimport ish\nfrom ish import _kernel\nfrom ish.errors import HandleClosedError, IshError\n\n"
+            "VALUES = {\n" + "".join(values) + "}\n\nHANDLES = {\n" + "".join(handles) + "}\n\n\n"
+            "@pytest.mark.parametrize(\"name\", [*VALUES, *HANDLES])\n"
+            "def test_a_class_is_exported(name):\n"
+            "    assert inspect.isclass(getattr(ish, name))\n\n\n"
+            "@pytest.mark.parametrize(\"name\", [name for name, build in VALUES.items() if build is not None])\n"
+            "def test_a_value_class_constructs_without_rust(name):\n"
+            "    value = VALUES[name]()\n"
+            "    assert type(value) is getattr(ish, name)\n"
+            "    assert getattr(value, \"_cell\", None) is None, f\"{name} made a handle\"\n\n\n"
+            "@pytest.fixture\n"
+            "def trace(monkeypatch):\n"
+            "    seen: list[str] = []\n"
+            "    for function in (\"native_call\", \"open_call\", \"open_retained\"):\n"
+            "        real = getattr(_kernel, function)\n"
+            "        monkeypatch.setattr(_kernel, function, lambda operation, *rest, _real=real, **named: (seen.append(operation), _real(operation, *rest, **named))[1])\n"
+            "    return seen\n\n\n"
+            "@pytest.mark.parametrize(\"name\", list(HANDLES))\n"
+            "def test_a_handle_runs_its_creator_in_its_constructor(name, trace):\n"
+            "    creator, build = HANDLES[name]\n"
+            "    try:\n"
+            "        value = build()\n"
+            "    except IshError:\n"
+            "        # The sample members are the smallest the signature accepts: a creator that needs more (a snapshot, a command, a handler) refuses them at\n"
+            "        # construction, after it ran.\n"
+            "        assert creator in trace, f\"{name} failed before it ran {creator}\"\n"
             "        return\n"
-            "    value = build()\n"
-            "    assert type(value) is cls\n"
-            "    assert getattr(value, \"_cell\", None) is None, f\"{name} created its handle at construction\"\n")
+            "    try:\n"
+            "        assert type(value) is getattr(ish, name)\n"
+            "        assert creator in trace, f\"{name} did not run {creator} while it was constructed\"\n"
+            "        assert value._cell is not None\n"
+            "        trace.clear()\n"
+            "        value._handle()\n"
+            "        assert creator not in trace, f\"{name} ran {creator} at its first use\"\n"
+            "    finally:\n"
+            "        value.close()\n"
+            "    value.close()\n"
+            "    for _ in range(2):\n"
+            "        with pytest.raises(HandleClosedError):\n"
+            "            value._handle()\n")
 
 
 def unions_test(d: dict) -> str:
@@ -135,7 +167,42 @@ def enums_test(d: dict) -> tuple[str, str]:
     return cases_text, test
 
 
+def sample_json(d: dict, ref: dict, depth: int = 0) -> object:
+    """A smallest JSON value of a type: the required members of a struct, the first value of an enum."""
+    k = ref["k"]
+    if k in ("string", "integer", "number", "boolean", "bytes", "list", "map", "json_object", "json"):
+        return {"string": "x", "integer": 0, "number": 0.0, "boolean": False, "bytes": "", "list": [], "map": {}, "json_object": {}, "json": None}[k]
+    t = d["types"][ref["name"]]
+    if t["kind"] == "enum":
+        return t["values"][0]["value"]
+    if t["kind"] != "struct" or depth > 3:
+        return {}
+    return {f["key"]: sample_json(d, f["type"], depth + 1) for f in t["fields"] if f["required"]}
+
+
+def errors_test(d: dict) -> str:
+    """The typed error details: a member that is a list of a struct (`ApprovalRequired.details.history`) decodes to a list and encodes back unchanged."""
+    rows = []
+    for name, error in d["errors"]["classes"].items():
+        for member, spec in (error["details"] or {}).items():
+            if spec.get("x-ish-list") and spec.get("x-ish-type"):
+                sample = sample_json(d, {"k": "type", "name": spec["x-ish-type"]})
+                rows.append(f"    ({name!r}, {member!r}, {[sample]!r}),\n")
+    return (HASH_BANNER + '"""A detail member that is a list of a struct is a list of it: decoded from Rust\'s details, encoded back unchanged."""\n\n'
+            "import pytest\n\nfrom ish import errors\n\n"
+            "CASES = [\n" + "".join(rows) + "]\n\n\n"
+            '@pytest.mark.parametrize(("error", "member", "sample"), CASES)\n'
+            "def test_a_list_detail_decodes_to_a_list_and_encodes_back(error, member, sample):\n"
+            "    from ish._kernel import decode\n\n"
+            "    error_class = getattr(errors, f\"{error}Error\")\n"
+            "    details = decode(getattr(errors, f\"{error}Details\"), {member: sample})\n"
+            "    value = getattr(details, member)\n"
+            "    assert value == sample\n"
+            "    assert error_class(\"x\", details)._raw_details == {member: sample}\n")
+
+
 def render(description: dict) -> dict[str, str]:
     cases, enums = enums_test(description)
     return {"../../tests/test_generated_facades.py": facades_test(description), "../../tests/test_generated_unions.py": unions_test(description),
+            "../../tests/test_generated_errors.py": errors_test(description),
             "../../tests/typing_cases.py": cases, "../../tests/test_generated_typing.py": enums}

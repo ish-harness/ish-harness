@@ -1,6 +1,6 @@
 //! Operations that plan in Rust, call named host handlers, and complete in Rust.
 //!
-//! `mcp.server.handle`, `a2a.message.send` and `acp.serve_rpc` each used to be a loop that every
+//! `mcp.server.handle` and `a2a.message.send` each used to be a loop that every
 //! SDK wrote by hand (dispatch, look up a handler, call it, complete the result). They now live
 //! here once. The host supplies only handlers, through the [`HostCall`] trait: the C ABI entry
 //! point `ish_ffi_call_with_handlers` implements it over a tool-shaped callback
@@ -99,7 +99,6 @@ pub(crate) const HOST_OPERATIONS: &[&str] = &[
     "mcp.server.handle",
     "mcp.server.serve_stdio",
     "a2a.message.send",
-    "acp.serve_rpc",
     "data_policy.engine.check",
     "data_policy.engine.sanitize",
     "data_policy.engine.unmask",
@@ -121,7 +120,6 @@ pub(super) fn dispatch(
                 .and_then(|request| mcp_server_serve_stdio(&request, host)),
         ),
         "a2a.message.send" => Some(a2a_message_send(args, reg, host)),
-        "acp.serve_rpc" => Some(acp_serve_rpc(args, reg, host)),
         "data_policy.engine.check" => Some(data_policy_engine_check(args, reg, host)),
         "data_policy.engine.sanitize" => Some(data_policy_engine_sanitize(args, reg, host)),
         "data_policy.engine.unmask" => Some(data_policy_engine_unmask(args, reg, host)),
@@ -920,66 +918,6 @@ fn a2a_message_send(
     Ok(json!({"status": "dispatched", "result": result}))
 }
 
-fn acp_serve_rpc(
-    args: &Value,
-    reg: &UniversalHandleRegistry,
-    host: &dyn HostCall,
-) -> Result<Value, String> {
-    let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-    let request = args.get("request").and_then(Value::as_str).unwrap_or("");
-    let registered = registered_handlers(args)?;
-    let (needs_agent_prompt, response, session_id, prompt) = {
-        let manager = reg.acp_managers.get(handle).ok_or("Invalid ACP handle")?;
-        manager.handle_rpc(request)
-    };
-    if !needs_agent_prompt {
-        let response = serde_json::from_str::<Value>(&response).unwrap_or(Value::String(response));
-        return Ok(json!({"response": response}));
-    }
-    if !host.attached() {
-        return Err(
-            "acp.serve_rpc needs the host handler 'agent_prompt'; call it through ish_ffi_call_with_handlers"
-                .into(),
-        );
-    }
-    if !is_registered(&registered, "agent_prompt") {
-        return Err("no callback registered for ACP handler 'agent_prompt'".into());
-    }
-    let id = serde_json::from_str::<Value>(request)
-        .map_err(|error| format!("Invalid ACP request: {error}"))?
-        .get("id")
-        .cloned()
-        .unwrap_or(Value::Null);
-    // A failed agent turn is answered as a JSON-RPC error, so one bad prompt does
-    // not end the host's serve loop.
-    let answer = match host.call(
-        "agent_prompt",
-        &json!({"prompt": prompt, "session_id": session_id}),
-    ) {
-        Ok(answer) if answer.is_string() => answer,
-        Ok(_) => {
-            return Ok(json!({"response": crate::ffi::acp_turn_failed(
-                id,
-                json!(session_id),
-                "the agent_prompt handler must return a string",
-            )}))
-        }
-        Err(error) => {
-            // The failed turn is answered to the ACP client with the host's report (type, message,
-            // code); it names no callback.
-            let error = super::host_failure::report_of(&error);
-            return Ok(
-                json!({"response": crate::ffi::acp_turn_failed(id, json!(session_id), &error)}),
-            );
-        }
-    };
-    Ok(json!({"response": {
-        "jsonrpc": "2.0",
-        "id": id,
-        "result": {"response": answer, "sessionId": session_id},
-    }}))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1525,155 +1463,6 @@ mod tests {
         .unwrap();
         assert_eq!(full["status"], "history_full");
         assert!(host.names().is_empty());
-    }
-
-    fn acp_request(id: i64, method: &str, params: Value) -> String {
-        rpc(id, method, params).to_string()
-    }
-
-    #[test]
-    fn acp_serve_rpc_runs_the_host_turn_and_completes_it() {
-        let handle = create("acp.create");
-        let host = Mock::new(|name, args| {
-            assert_eq!(name, "agent_prompt");
-            Ok(json!(format!("echo:{}", args["prompt"].as_str().unwrap())))
-        });
-        let new_session = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": acp_request(1, "session/create", json!({}))}),
-            &host,
-        )
-        .unwrap();
-        let session_id = new_session["response"]["result"]["sessionId"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert!(host.names().is_empty(), "session/new needs no agent turn");
-
-        let turn = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": acp_request(2, "session/prompt", json!({"sessionId": session_id, "prompt": "hi"}))}),
-            &host,
-        );
-        let turn = turn.unwrap();
-        assert_eq!(host.names(), ["agent_prompt"]);
-        assert_eq!(turn["response"]["jsonrpc"], "2.0");
-        assert_eq!(turn["response"]["id"], 2);
-        assert_eq!(turn["response"]["result"]["sessionId"], session_id);
-        assert!(turn["response"]["result"]["response"]
-            .as_str()
-            .unwrap()
-            .starts_with("echo:"));
-    }
-
-    #[test]
-    fn acp_complete_turn_answers_a_failed_turn_with_a_jsonrpc_error() {
-        let ok: Value = serde_json::from_str(&ish_invoke_json(
-            "acp.complete_turn",
-            &json!({"id": 7, "response": "done", "session_id": "sess_1"}).to_string(),
-        ))
-        .unwrap();
-        assert_eq!(ok["data"]["result"]["response"], "done");
-        let failed: Value = serde_json::from_str(&ish_invoke_json(
-            "acp.complete_turn",
-            &json!({"id": 7, "response": null, "session_id": "sess_1",
-                   "error": r#"{"type":"ValueError","message":"boom","code":"invalid_argument"}"#})
-            .to_string(),
-        ))
-        .unwrap();
-        assert_eq!(failed["ok"], true, "{failed}");
-        assert_eq!(
-            failed["data"],
-            json!({"jsonrpc": "2.0", "id": 7, "error": {
-                "code": -32603,
-                "message": "Agent turn failed: boom",
-                "data": {"sessionId": "sess_1", "code": "invalid_argument"},
-            }})
-        );
-    }
-
-    #[test]
-    fn acp_serve_rpc_reports_protocol_and_handler_errors() {
-        let handle = create("acp.create");
-        let host = Mock::new(|_, _| Ok(json!("answer")));
-        let parse = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": "{not json"}),
-            &host,
-        )
-        .unwrap();
-        assert_eq!(parse["response"]["error"]["code"], -32700);
-
-        let new_session = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": acp_request(1, "session/create", json!({}))}),
-            &host,
-        )
-        .unwrap();
-        let session_id = new_session["response"]["result"]["sessionId"].clone();
-        let prompt = acp_request(
-            2,
-            "session/prompt",
-            json!({"sessionId": session_id, "prompt": "x"}),
-        );
-
-        let unregistered = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt, "registered_handlers": []}),
-            &host,
-        )
-        .unwrap_err();
-        assert!(unregistered.contains("no callback registered for ACP handler 'agent_prompt'"));
-        assert!(host.names().is_empty());
-
-        // A failed turn is a JSON-RPC error response, not an operation failure,
-        // so the host keeps serving.
-        let failing = Mock::new(|_, _| Err("agent crashed".into()));
-        let failed = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt}),
-            &failing,
-        )
-        .unwrap();
-        assert_eq!(failed["response"]["id"], 2);
-        assert_eq!(failed["response"]["error"]["code"], -32603);
-        assert_eq!(
-            failed["response"]["error"]["message"],
-            "Agent turn failed: agent crashed"
-        );
-        assert_eq!(failed["response"]["error"]["data"]["sessionId"], session_id);
-        assert!(failed["response"].get("result").is_none());
-        let wrong_type = Mock::new(|_, _| Ok(json!({"not": "a string"})));
-        assert!(run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt}),
-            &wrong_type
-        )
-        .unwrap()["response"]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("must return a string"));
-        // The same manager still serves the next prompt.
-        let next = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt}),
-            &host,
-        )
-        .unwrap();
-        assert_eq!(next["response"]["result"]["response"], "answer");
-        assert!(run(
-            "acp.serve_rpc",
-            json!({"handle": "nope", "request": prompt}),
-            &host
-        )
-        .unwrap_err()
-        .contains("Invalid ACP handle"));
-        let plain: Value = serde_json::from_str(&ish_invoke_json(
-            "acp.serve_rpc",
-            &json!({"handle": handle, "request": prompt}).to_string(),
-        ))
-        .unwrap();
-        assert_eq!(plain["ok"], false);
     }
 
     #[test]

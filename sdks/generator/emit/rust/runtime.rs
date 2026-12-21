@@ -603,7 +603,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime"))
 }
 
-/// The `handlers` bit of a blocking call (`session.blocking_call_mask` of the runtime description): Rust then serves its handlers one at a time.
+/// The `handlers` bit of a blocking call (the runtime description's blocking call mask): Rust then serves its handlers one at a time.
 pub(crate) const BLOCKING_CALL_MASK: u32 = %%BLOCKING_CALL_MASK%%;
 
 /// The mask of a call: `mask`, plus the blocking bit when the call is the blocking form (not `allow_async`).
@@ -929,92 +929,75 @@ pub(crate) fn json_args<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     decode(value)
 }
 
-enum LazyState {
-    Empty,
+enum HeldState {
     Open(String, Json),
     Closed,
 }
 
-/// The handle of a class: created by the first call that needs it, released by `close` or, as the finalizer, when the last clone is dropped.
-pub(crate) struct Lazy {
+/// The handle of an object: made when the object is constructed (the creator already ran), released by `close` or, as the finalizer, when the last clone is dropped.
+pub(crate) struct Held {
     label: Option<&'static str>,
     subject: &'static str,
     unset: bool,
-    state: Mutex<LazyState>,
+    state: Mutex<HeldState>,
 }
 
-impl Lazy {
-    /// A handle not yet created: the class's first use creates it (rule 19).
-    pub(crate) fn new(label: &'static str) -> Lazy {
-        Lazy { label: Some(label), subject: "handle", unset: false, state: Mutex::new(LazyState::Empty) }
-    }
-
+impl Held {
     /// The placeholder of a handle member nobody set (a class's `Default`): it names no object and is never used.
-    pub(crate) fn unset() -> Lazy {
-        Lazy { label: None, subject: "handle", unset: true, state: Mutex::new(LazyState::Empty) }
+    pub(crate) fn unset() -> Held {
+        Held { label: None, subject: "handle", unset: true, state: Mutex::new(HeldState::Closed) }
     }
 
     pub(crate) fn is_unset(&self) -> bool {
         self.unset
     }
 
-    /// A handle that already exists (an object a call returned).
-    pub(crate) fn existing(id: String, label: &'static str) -> Lazy {
-        Lazy { label: Some(label), subject: "handle", unset: false, state: Mutex::new(LazyState::Open(id, Json::Null)) }
+    /// A handle that exists: the id the creator answered and its response (`Json::Null` for an object a call returned).
+    pub(crate) fn open(id: String, response: Json, label: &'static str) -> Held {
+        Held { label: Some(label), subject: "handle", unset: false, state: Mutex::new(HeldState::Open(id, response)) }
     }
 
     /// A handle that already exists, worded by its own subject when closed (a stream is `stream_closed`, not `handle_closed`).
-    pub(crate) fn of_subject(id: String, subject: &'static str) -> Lazy {
-        Lazy { label: None, subject, unset: false, state: Mutex::new(LazyState::Open(id, Json::Null)) }
+    pub(crate) fn of_subject(id: String, subject: &'static str) -> Held {
+        Held { label: None, subject, unset: false, state: Mutex::new(HeldState::Open(id, Json::Null)) }
     }
 
-    fn open(&self, create: impl FnOnce() -> Result<(String, Json), Error>) -> Result<(String, Json), Error> {
-        let mut state = held(&self.state);
-        match &*state {
-            LazyState::Open(id, response) => Ok((id.clone(), response.clone())),
-            LazyState::Closed => Err(require(self.subject, "closed", self.label)),
-            LazyState::Empty => {
-                let (id, response) = create()?;
-                *state = LazyState::Open(id.clone(), response.clone());
-                Ok((id, response))
-            }
+    fn read(&self) -> Result<(String, Json), Error> {
+        match &*held(&self.state) {
+            HeldState::Open(id, response) => Ok((id.clone(), response.clone())),
+            HeldState::Closed => Err(require(self.subject, "closed", self.label)),
         }
     }
 
-    /// The handle id; `create` makes it (and answers the creator's response) the first time and is not called again.
-    pub(crate) fn id(&self, create: impl FnOnce() -> Result<(String, Json), Error>) -> Result<String, Error> {
-        self.open(create).map(|(id, _)| id)
+    /// The handle id; a closed object fails with Rust's closed error.
+    pub(crate) fn id(&self) -> Result<String, Error> {
+        self.read().map(|(id, _)| id)
     }
 
-    /// The creator's response (null for a handle that was not created here).
-    pub(crate) fn created(&self, create: impl FnOnce() -> Result<(String, Json), Error>) -> Result<Json, Error> {
-        self.open(create).map(|(_, response)| response)
+    /// The creator's response (null for an object a call returned).
+    pub(crate) fn response(&self) -> Result<Json, Error> {
+        self.read().map(|(_, response)| response)
     }
 
-    /// The handle id of an object that exists (a stream); a closed one fails with Rust's closed error.
-    pub(crate) fn current(&self) -> Result<String, Error> {
-        self.open(|| Err(require(self.subject, "closed", self.label))).map(|(id, _)| id)
-    }
-
-    /// The handle id when the handle is open (no error is made for a closed or unmade one).
+    /// The handle id when the handle is open (no error is made for a closed one).
     pub(crate) fn open_id(&self) -> Option<String> {
         match &*held(&self.state) {
-            LazyState::Open(id, _) => Some(id.clone()),
-            _ => None,
+            HeldState::Open(id, _) => Some(id.clone()),
+            HeldState::Closed => None,
         }
     }
 
-    /// Releases the handle when it exists. Idempotent; later uses fail with Rust's `handle_closed` error.
+    /// Releases the handle. Idempotent; later uses fail with Rust's `handle_closed` error.
     pub(crate) fn close(&self) -> Result<(), Error> {
         let mut state = held(&self.state);
-        match std::mem::replace(&mut *state, LazyState::Closed) {
-            LazyState::Open(id, _) => native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": id}).to_string()).map(|_| ()),
-            _ => Ok(()),
+        match std::mem::replace(&mut *state, HeldState::Closed) {
+            HeldState::Open(id, _) => native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": id}).to_string()).map(|_| ()),
+            HeldState::Closed => Ok(()),
         }
     }
 }
 
-impl Drop for Lazy {
+impl Drop for Held {
     fn drop(&mut self) {
         let _ = self.close();
     }

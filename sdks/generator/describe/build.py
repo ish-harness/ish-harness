@@ -247,6 +247,11 @@ def build() -> dict:
     for c in error_classes.values():
         for member, spec in c["details"].items():
             named = spec.get("x-ish-type")
+            listed = re.fullmatch(r"list<(\w+)>", named or "")
+            if listed:
+                # an array of structs: `x-ish-type: list<ChatMessage>` becomes the struct name plus `x-ish-list`, so every emitter writes one list of that type
+                named = spec["x-ish-type"] = listed.group(1)
+                spec["x-ish-list"] = True
             if named is not None and (named not in M.types or M.types[named]["kind"] != "struct"):
                 raise SystemExit(f"error {c['name']} details.{member}: x-ish-type {named!r} is not a struct type of the API")
     for code, t in every_code.items():
@@ -394,11 +399,20 @@ def build() -> dict:
         for f in t.get("fields", []):
             embeds(f["type"])
     handle_like = re.compile(r"^(handle|handles|registered_handlers|\w+_handle)$")
+    # The agent definition a call sends under `members_key` (Agent.start_session) is the class itself: the SDK fills it from the Agent.
+    agent_sent = {me["request"]: me["call"]["members_key"] for c in classes.values() for me in c["methods"]
+                  if me.get("request") and me["call"].get("members_key")}
     for n, t in M.types.items():
         if t["kind"] != "struct":
             continue
         for f in t["fields"]:
             k = f.get("key") or ""
+            if agent_sent.get(n) == k and k not in exposed.get(n, set()):
+                f["render"] = "filled"
+                f["filled"] = True
+                f["shown"] = False
+                f["filled_by"] = "the agent definition the class holds"
+                continue
             if handle_like.match(k) and k not in exposed.get(n, set()) and not (k == "handle" and n in embedded):
                 f["render"] = "filled"
                 f["filled"] = True

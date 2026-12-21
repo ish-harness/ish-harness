@@ -134,7 +134,7 @@ public final class CaseSetup {
           obj("user_prompt", "x", "tools", arr(obj("name", "lookup")), "registered_tools", arr()));
       ObjectNode mcpInfo;
       try {
-        McpServer mcpServer = new McpServer().withServerName("").withServerVersion("");
+        McpServer mcpServer = new McpServer(new McpServerOptions().withServerName("").withServerVersion(""));
         Object response = mcpServer.handle(
             obj("jsonrpc", "2.0", "id", 1, "method", "initialize", "params", obj("protocolVersion", "2024-11-05")),
             List.<Tool>of());
@@ -1227,7 +1227,7 @@ public final class CaseSetup {
     }
     Context context = null;
     if (c.kind.equals("portable_subagent_nested") || c.kind.equals("portable_subagent_depth")) {
-      context = new Context();
+      context = new Context(new ContextOptions());
       JsonNode initial = testCase.get("initial_source_data");
       if (initial != null && initial.isObject()) {
         for (Iterator<Map.Entry<String, JsonNode>> it = initial.fields(); it.hasNext();) {

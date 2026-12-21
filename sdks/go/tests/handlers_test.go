@@ -66,7 +66,10 @@ func twoSteps(t *testing.T) string {
 // runGraph runs the graph on a new public Workflow with the probe as the handler "probe": the async form when async is set.
 func runGraph(t *testing.T, graph string, state any, probe node, cancellation *ish.Cancellation, async bool) (types.WorkflowGraphRunResponse, error) {
 	t.Helper()
-	w := &ish.Workflow{WorkflowID: "w"}
+	w, err := ish.NewWorkflow("w", ish.WorkflowOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = w.Close() })
 	handle, err := w.WorkflowHandle()
 	if err != nil {

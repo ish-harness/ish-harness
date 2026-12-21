@@ -12,7 +12,7 @@ fn the_request_rust_receives_holds_the_argument_and_the_class_not_the_requests_o
     unsafe { std::env::set_var("ISH_ABI_TRACE_FILE", &trace) };
 
     // a positional member set on the request is replaced by the argument
-    let scratch = Scratchpad::new();
+    let scratch = Scratchpad::new(ScratchpadOptions::new()).unwrap();
     let request = ScratchpadSetRequest::new().key("from-request");
     scratch
         .set_with("from-argument", json!(1), request)

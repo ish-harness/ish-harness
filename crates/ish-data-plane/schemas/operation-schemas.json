@@ -164,9 +164,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -235,7 +239,88 @@
             "minimum": 1
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": [
         "snapshot"
@@ -315,14 +400,18 @@
             "description": "Agent-callable workflows: tool descriptors of the same shape as `tools`. Each becomes a model tool of entity type workflow (lifecycle observers see workflow events)."
           },
           "max_turns": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "maximum": 256,
-            "default": 20
+            "default": 20,
+            "description": "Most model turns; omitted keeps the Rust default (20), and null with preset `coding` means no cap. When set, the last allowed turn tells the model to stop using tools and summarise."
           },
           "preset": {
             "type": "string",
-            "description": "Shared agent configuration preset. Currently supported preset: nano."
+            "description": "Shared agent configuration preset: `coding` (lean tool set and short prompt) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default."
           },
           "sovereign": {
             "type": "boolean",
@@ -435,9 +524,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -616,61 +709,10 @@
             "description": "What a failed host tool callback does. \"report\" (the default): the model sees \"Error executing tool '<name>': <message>\" (an unfolded child counts as a failed call) and the run continues; Rust still ends the run for a fatal failure (a reported code approval_required, data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or stream_cancelled). \"raise\": every host tool failure ends the run with code host_callback_failed (a fatal code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's error as the cause.",
             "title": "ToolErrorPolicy"
           },
-          "auto_virtualize": {
-            "type": "boolean",
-            "default": false
-          },
-          "virtualize_threshold": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 600
-          },
-          "context_offload": {
-            "type": [
-              "boolean",
-              "object",
-              "null"
-            ],
-            "description": "Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.",
-            "properties": {
-              "max_bytes": {
-                "type": "integer",
-                "minimum": 0,
-                "default": 10240
-              },
-              "offload_dir": {
-                "type": "string",
-                "default": ".offload"
-              },
-              "preview_chars": {
-                "type": "integer",
-                "minimum": 0,
-                "default": 500
-              }
-            },
-            "additionalProperties": false
-          },
-          "tombstone_observations": {
-            "type": "boolean",
-            "default": false
-          },
-          "tombstone_threshold": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 150
-          },
-          "context_compaction": {
-            "type": "boolean",
-            "default": false
-          },
-          "compaction_turn_threshold": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 20
-          },
           "enable_circuit_breaker": {
             "type": "boolean",
-            "default": false
+            "default": true,
+            "description": "The stuck guard: after circuit_breaker_threshold identical tool calls in a row the model gets one nudge in the tool result; it never stops the run."
           },
           "skip_rust_deref": {
             "type": "boolean",
@@ -930,6 +972,98 @@
               "null"
             ],
             "minimum": 1
+          },
+          "compaction": {
+            "type": "boolean",
+            "default": true,
+            "description": "Compact the history when the next request would come within the margin of no longer fitting (T = W - R - M), and recover from a context-overflow error. Omitted keeps the Rust default (on)."
+          },
+          "compaction_ceiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Optional fixed ceiling K in tokens: compaction triggers at min(W - R - M, K). Omitted/null keeps the Rust default (off)."
+          },
+          "tool_toggles": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
+            "properties": {
+              "ls": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `ls` tool."
+              },
+              "eval_code": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `eval_code` tool."
+              },
+              "delete": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `delete` tool."
+              },
+              "planner": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `planner` tool."
+              },
+              "subagents": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `subagents` tool."
+              },
+              "skills": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `skills` tool."
+              },
+              "grep": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `grep` tool."
+              },
+              "glob": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `glob` tool."
+              },
+              "context": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `context` tool."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ToolToggles"
+          },
+          "finish_gate": {
+            "type": "boolean",
+            "default": false,
+            "description": "After the model's first final answer, ask once to check every stated requirement before finishing."
           },
           "skill_catalog_handle": {
             "type": [
@@ -1314,7 +1448,37 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+              },
+              "headers_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+              },
+              "idle_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+              },
+              "preserve_thinking": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+              },
+              "images": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
               },
               "retry_backoff_base": {
                 "type": [
@@ -1361,13 +1525,13 @@
                 "type": "string"
               },
               "temperature": {
-                "type": "number",
-                "default": 0.7
+                "type": "number"
               },
               "retry_attempts": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 10
+                "maximum": 10,
+                "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
               },
               "prompt_cost_per_million_tokens": {
                 "type": [
@@ -1398,7 +1562,8 @@
                 "minimum": 0
               },
               "anthropic_prompt_caching": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Anthropic cache_control breakpoints; omitted keeps the Rust default (on for Anthropic, unset elsewhere)."
               },
               "extra_headers": {
                 "type": [
@@ -1459,7 +1624,37 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                      "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+                    },
+                    "headers_timeout": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+                    },
+                    "idle_timeout": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+                    },
+                    "preserve_thinking": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+                    },
+                    "images": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
                     },
                     "retry_backoff_base": {
                       "type": [
@@ -1510,12 +1705,14 @@
                     },
                     "timeout": {
                       "type": "number",
-                      "minimum": 0
+                      "minimum": 0,
+                      "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
                     },
                     "retry_attempts": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 10
+                      "maximum": 10,
+                      "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
                     },
                     "prompt_cost_per_million_tokens": {
                       "type": [
@@ -1550,7 +1747,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Provider reasoning effort (for example low, medium, high)."
+                "description": "Provider reasoning effort. Chat Completions and Responses pass any string through; Gemini and Anthropic accept none, off, default, minimal, low, medium, high, xhigh and max, and any other value is a configuration error."
               },
               "timeout": {
                 "type": [
@@ -1558,7 +1755,7 @@
                   "null"
                 ],
                 "minimum": 0,
-                "description": "Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120."
+                "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
               },
               "store": {
                 "type": [
@@ -1701,6 +1898,85 @@
             },
             "additionalProperties": true,
             "description": "One agent tool: a host tool (name, description, parameters as the short form or schema as a full JSON Schema) the host's function serves. An entry with `operation` is a tool Rust runs itself (internal)."
+          },
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
           }
         }
       },
@@ -1720,7 +1996,10 @@
           "total_cost_usd",
           "reasoning_tokens",
           "cost_estimate_complete",
-          "verification"
+          "verification",
+          "warnings",
+          "stop_reason",
+          "background_jobs"
         ],
         "properties": {
           "trace_id": {
@@ -1739,9 +2018,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -1873,7 +2156,60 @@
             "type": "array",
             "items": {
               "type": "object",
+              "description": "One model call's usage, as the provider reported it.",
+              "required": [
+                "prompt_tokens",
+                "completion_tokens",
+                "total_tokens"
+              ],
               "properties": {
+                "prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens of the call, cached ones included."
+                },
+                "cached_prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens served from the provider's prompt cache.",
+                  "default": 0
+                },
+                "cache_write_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens written to the provider's prompt cache.",
+                  "default": 0
+                },
+                "completion_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Completion tokens of the call, reasoning tokens included."
+                },
+                "reasoning_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Completion tokens spent on reasoning, where the provider reports them separately.",
+                  "default": 0
+                },
+                "total_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Total tokens the provider reported for the call."
+                },
+                "latency_ms": {
+                  "type": "number",
+                  "minimum": 0,
+                  "default": 0,
+                  "description": "Wall-clock time of the call in milliseconds."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The provider that served the call."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model that served the call."
+                },
                 "estimated_cost_usd": {
                   "type": [
                     "number",
@@ -1914,12 +2250,217 @@
           "warnings": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "A stable code; `host` for an entry of the request's host_warnings."
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "title": "Warning"
             },
-            "description": "The request's host_warnings (an empty array when none)."
+            "description": "The run's warnings: its `warning` events, and each of the request's host_warnings entries as code `host` (an empty array when none)."
+          },
+          "stop_reason": {
+            "type": "string",
+            "enum": [
+              "end_turn",
+              "empty_final",
+              "max_turns",
+              "length_error",
+              "refusal",
+              "cancelled"
+            ],
+            "title": "StopReason",
+            "description": "Why the run ended: the model finished (end_turn), ended on an empty reply twice (empty_final), reached max_turns, was cut at the length limit (length_error), refused (refusal) or the caller cancelled (cancelled)."
+          },
+          "background_jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "call_id",
+                "pid",
+                "command",
+                "started_at",
+                "state",
+                "tracking",
+                "unattributed"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "call_id": {
+                  "type": "string",
+                  "description": "The tool call that started the job."
+                },
+                "run_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pgid": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "command": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Start time in milliseconds since the Unix epoch."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "exited",
+                    "orphaned"
+                  ],
+                  "title": "JobState"
+                },
+                "exit_code": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The exit code of an exited job; null while it runs or when the platform cannot report it."
+                },
+                "signal": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The signal ish sent, if any."
+                },
+                "tracking": {
+                  "type": "string",
+                  "enum": [
+                    "subreaper",
+                    "session",
+                    "job_object",
+                    "process_group"
+                  ],
+                  "title": "JobTracking",
+                  "description": "How the job's processes are followed: Linux supervisor `subreaper`; macOS `session`; Windows `job_object`; without a supervisor `process_group` (only processes that stay in the call's group are listed, and no job survives an ish restart as a listed job)."
+                },
+                "unattributed": {
+                  "type": "boolean"
+                },
+                "log_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "title": "Job"
+            },
+            "description": "Every background job started in the run, with its state."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": []
     },
@@ -3665,9 +4206,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -3820,7 +4365,88 @@
               "execution_error"
             ]
           }
-        ]
+        ],
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

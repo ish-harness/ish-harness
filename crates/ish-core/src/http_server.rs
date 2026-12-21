@@ -420,7 +420,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             default_approval["body"],
-            r#"{"resume_url":"https://example.test/v1/approvals/s%20a%2Fx","snapshot_id":"s a/x","status":"approval_required"}"#
+            r#"{"status":"approval_required","snapshot_id":"s a/x","resume_url":"https://example.test/v1/approvals/s%20a%2Fx"}"#
         );
         let unauthorized = response_plan_for_status(401, &json!({"error":"ignored"})).unwrap();
         assert_eq!(unauthorized["data"]["error"], "Unauthorized");
@@ -455,7 +455,7 @@ mod tests {
             "trace_id": "t", "session_id": "s", "sequence": 0, "tool_call_id": "c", "extra": 1});
         assert_eq!(
             format_stream_record("sse", None, Some("stream_event"), &event, None).unwrap(),
-            "event: tool_call\ndata: {\"data\":{\"name\":\"x\"},\"event\":\"tool_call\",\"sequence\":0,\"session_id\":\"s\",\"tool_call_id\":\"c\",\"trace_id\":\"t\"}\n\n"
+            "event: tool_call\ndata: {\"event\":\"tool_call\",\"data\":{\"name\":\"x\"},\"trace_id\":\"t\",\"session_id\":\"s\",\"sequence\":0,\"tool_call_id\":\"c\"}\n\n"
         );
         assert!(format_stream_record("sse", None, Some("stream_event"), &json!({}), None).is_err());
         assert!(format_stream_record("ndjson", None, Some("stream_event"), &event, None).is_err());
@@ -494,7 +494,7 @@ mod tests {
                 None,
             )
             .unwrap(),
-            "{\"error\":\"failed\",\"event\":\"error\"}\n"
+            "{\"event\":\"error\",\"error\":\"failed\"}\n"
         );
         assert_eq!(
             format_stream_record("sse", None, None, &json!(null), Some("keepalive")).unwrap(),

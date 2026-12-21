@@ -20,6 +20,7 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +47,9 @@ jobs:
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
+          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: actions/setup-node@v4
@@ -152,6 +156,7 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -174,6 +179,9 @@ jobs:
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
+          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: actions/setup-python@v7
@@ -199,14 +207,23 @@ jobs:
           python3 sdks/conformance/check_readme_quickstarts.py
       - name: Build and test ish-core without the server feature (control_plane.* report feature_disabled)
         run: |
-          cargo build -p ish-core --no-default-features --locked
-          cargo test -p ish-core --no-default-features --locked --lib control_plane
+          cargo build -p ish-core --no-default-features --features native-tls --locked
+          cargo test -p ish-core --no-default-features --features native-tls --locked --lib control_plane
       - name: Keep TLS and C crypto stacks out of ish-core's default build
         if: matrix.platform == 'linux-x86_64'
         shell: bash
         run: |
           if cargo tree -p ish-core -e normal --locked --prefix none | grep -E '^(rustls|tokio-rustls|aws-lc-rs|aws-lc-sys|ring) '; then
             echo "ish-core's default build must not depend on a TLS or C crypto stack" >&2
+            exit 1
+          fi
+      - name: Keep OpenSSL and native-tls out of the static ish binary
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          tree="$(cargo tree -p ish-cli --target x86_64-unknown-linux-musl --locked --prefix none)"
+          if grep -E '^(openssl-sys|native-tls) ' <<<"$tree"; then
+            echo "ish-cli on x86_64-unknown-linux-musl must not depend on openssl-sys or native-tls" >&2
             exit 1
           fi
       - name: Check Rust lints
@@ -290,6 +307,7 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -312,6 +330,9 @@ jobs:
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
+          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: astral-sh/setup-uv@v10.4.1
@@ -332,6 +353,17 @@ jobs:
         env:
           # GitHub's ARM64 cache endpoint can reject sccache startup; build with rustc directly.
           RUSTC_WRAPPER: ""
+      - name: Check the embedded job supervisor is static (no NEEDED entries)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*ish-caps-*')
+          if [[ ${#bins[@]} -eq 0 ]]; then echo "no embedded supervisor binary found" >&2; exit 1; fi
+          for bin in "${bins[@]}"; do
+            if readelf -d "$bin" | grep -q NEEDED; then echo "$bin has NEEDED entries" >&2; readelf -d "$bin" >&2; exit 1; fi
+            file "$bin" | grep -Eq 'statically linked|static-pie linked'
+          done
       - name: Build wheel (pure Python plus the bundled libish_core)
         shell: bash
         run: |
@@ -418,6 +450,7 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
     steps:
       - uses: actions/checkout@v7
@@ -428,6 +461,9 @@ jobs:
       - name: Generate the SDK sources (not committed)
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
+          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
       - uses: Swatinem/rust-cache@v2
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: msys2/setup-msys2@v2
@@ -440,6 +476,17 @@ jobs:
         shell: bash
         run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
       - run: cargo build -p ish-core --release --locked
+      - name: Check the embedded job supervisor is static (no NEEDED entries)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t bins < <(find target/release/build -name ish-job-supervisor.bin -path '*ish-caps-*')
+          if [[ ${#bins[@]} -eq 0 ]]; then echo "no embedded supervisor binary found" >&2; exit 1; fi
+          for bin in "${bins[@]}"; do
+            if readelf -d "$bin" | grep -q NEEDED; then echo "$bin has NEEDED entries" >&2; readelf -d "$bin" >&2; exit 1; fi
+            file "$bin" | grep -Eq 'statically linked|static-pie linked'
+          done
       - name: Compile C ABI client (Linux and macOS)
         if: runner.os != 'Windows'
         run: cc -std=c11 -Wall -Wextra -Werror -I sdks/c/include sdks/c/examples/c/abi_smoke.c ${{ matrix.ldflags }} -o target/release/ish_abi_smoke
@@ -573,7 +620,7 @@ jobs:
           find . -maxdepth 4 \( -name 'hs_err_pid*.log' -o -name '*.dump*' \) -print -exec head -n 80 {} +
       - name: Export Java package and POM for clean-consumer smoke test
         run: |
-          python -c "import pathlib, shutil; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness/0.2.0'; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in ('ish-harness-0.2.0.jar', 'ish-harness-0.2.0.pom')]"
+          python -c "import pathlib, shutil, tomllib; v=tomllib.loads(pathlib.Path('Cargo.toml').read_text())['workspace']['package']['version']; src=pathlib.Path.home()/'.m2/repository/io/github/ish-harness/ish-harness'/v; dst=pathlib.Path('dist/java-package'); dst.mkdir(parents=True, exist_ok=True); [shutil.copy2(src/name, dst/name) for name in (f'ish-harness-{v}.jar', f'ish-harness-{v}.pom')]"
       - uses: actions/upload-artifact@v6
         with:
           name: ish-java-package-${{ matrix.platform }}
@@ -692,6 +739,232 @@ jobs:
           name: ish-managed-sdk-packages-${{ matrix.platform }}
           path: |
             dist/nuget/*.nupkg
-            dist/java-package/ish-harness-0.2.0.jar
+            dist/java-package/ish-harness-*.jar
           if-no-files-found: error
           retention-days: 7
+
+  linux-cgroup:
+    name: Supervisor cgroup cases (delegated user scope)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: "1"
+      # The cgroup cases fail instead of reporting a skip when delegation is unavailable.
+      ISH_REQUIRE_CGROUP: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: Start the user manager (cgroup delegation)
+        run: |
+          set -euo pipefail
+          sudo loginctl enable-linger "$USER"
+          uid="$(id -u)"
+          sudo systemctl start "user@${uid}.service"
+          runtime="/run/user/${uid}"
+          for _ in $(seq 1 30); do
+            if [[ -S "$runtime/bus" ]]; then break; fi
+            sleep 1
+          done
+          if [[ ! -S "$runtime/bus" ]]; then
+            echo "The user manager did not start: $runtime/bus is missing." >&2
+            exit 1
+          fi
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+      - name: Build the ish-caps test binaries
+        run: cargo test -p ish-caps --locked --no-run
+      - name: Run the cgroup cases inside a delegated scope
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/cgroup-scope.sh" <<'SCOPE'
+          set -euo pipefail
+          cg="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
+          echo "scope cgroup: $cg"
+          if ! mkdir "$cg/ish-delegation-probe"; then
+            echo "cgroup v2 delegation is unavailable in this scope; the cgroup cases cannot run." >&2
+            exit 1
+          fi
+          rmdir "$cg/ish-delegation-probe"
+          cargo test -p ish-caps --locked cgroup -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/cgroup-tests.log"
+          SCOPE
+          systemd-run --user --scope -p Delegate=yes bash "$RUNNER_TEMP/cgroup-scope.sh"
+          # A filter that matches no test must not pass.
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/cgroup-tests.log"
+
+  ish-release-tarball:
+    name: Static ish tarball and clean-container smoke (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            file_arch: x86-64
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            file_arch: ARM aarch64
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: "1"
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: Generate the SDK sources (not committed)
+        run: python3 sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the musl C toolchain (bundled SQLite and ring)
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build the static ish binary
+        run: |
+          set -euo pipefail
+          export "CC_${TARGET//-/_}=musl-gcc"
+          cargo build -p ish-cli --release --locked --target "$TARGET"
+      - name: Package the tarball and its sha256
+        run: |
+          set -euo pipefail
+          version="$(python3 -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('Cargo.toml').read_text())['workspace']['package']['version'])")"
+          name="ish-${version}-${TARGET}"
+          echo "ISH_VERSION=$version" >> "$GITHUB_ENV"
+          echo "ISH_ARCHIVE=${name}.tar.gz" >> "$GITHUB_ENV"
+          rm -rf dist/release && mkdir -p "dist/release/stage/$name"
+          cp "target/${TARGET}/release/ish" "dist/release/stage/$name/ish"
+          strip --strip-unneeded "dist/release/stage/$name/ish"
+          cp LICENSE "dist/release/stage/$name/LICENSE"
+          cp docs/assets/ish-logo.svg "dist/release/stage/$name/ish-logo.svg"
+          tar --sort=name --owner=0 --group=0 --numeric-owner -C dist/release/stage -czf "dist/release/${name}.tar.gz" "$name"
+          (cd dist/release && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+          rm -rf dist/release/stage
+          ls -l dist/release
+      - name: Check the binary is static for this architecture
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          (cd dist/release && sha256sum -c "${ISH_ARCHIVE}.sha256")
+          tar -xzf "dist/release/${ISH_ARCHIVE}" -C "$RUNNER_TEMP/unpacked"
+          bin="$RUNNER_TEMP/unpacked/${ISH_ARCHIVE%.tar.gz}/ish"
+          file "$bin" | tee "$RUNNER_TEMP/file.txt"
+          grep -q "${{ matrix.file_arch }}" "$RUNNER_TEMP/file.txt"
+          grep -Eq 'statically linked|static-pie linked' "$RUNNER_TEMP/file.txt"
+          if readelf -d "$bin" | grep -q NEEDED; then
+            echo "ish has NEEDED entries; it is not static" >&2
+            readelf -d "$bin" >&2
+            exit 1
+          fi
+          out="$("$bin" --version)"
+          echo "$out"
+          [[ "${out##* }" == "$ISH_VERSION" ]]
+      - name: Start the stub model server and a download server
+        run: |
+          set -euo pipefail
+          python3 scripts/stub_model_server.py --host 127.0.0.1 --port 8089 > "$RUNNER_TEMP/stub.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/stub.pid"
+          python3 -m http.server 8088 --bind 127.0.0.1 --directory dist/release > "$RUNNER_TEMP/http.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/http.pid"
+          for port in 8088 8089; do
+            for _ in $(seq 1 30); do
+              if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then break; fi
+              sleep 1
+            done
+            (exec 3<>"/dev/tcp/127.0.0.1/$port")
+          done
+      - name: Install from the tarball and run in clean debian and alpine containers
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/container-smoke.sh" <<'SCRIPT'
+          set -eu
+          if command -v apt-get >/dev/null 2>&1; then
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+          else
+            apk add --no-cache curl >/dev/null
+          fi
+          cd /tmp
+          # The one-line install: download, check sha256, unpack.
+          curl -fsSLO "http://127.0.0.1:8088/$ISH_ARCHIVE" -O "http://127.0.0.1:8088/$ISH_ARCHIVE.sha256" && sha256sum -c "$ISH_ARCHIVE.sha256" && tar -xzf "$ISH_ARCHIVE" && install -m 0755 "${ISH_ARCHIVE%.tar.gz}/ish" /usr/local/bin/ish
+          out="$(ish --version)"
+          echo "$out"
+          [ "${out##* }" = "$ISH_VERSION" ]
+          out="$(ish code --version)"
+          echo "$out"
+          [ "${out##* }" = "$ISH_VERSION" ]
+          mkdir -p /work
+          echo "Reply with the word done." | ish code run --task-file - --workspace /work --model stub-model \
+            --base-url http://127.0.0.1:8089/v1 --api-key-env STUB_KEY --provider-api chat-completions \
+            --output-format json --config-dir /tmp/ish-config > /tmp/result.json
+          cat /tmp/result.json
+          grep -q "stub answer" /tmp/result.json
+          SCRIPT
+          for image in debian:stable-slim alpine:3; do
+            echo "== $image =="
+            docker run --rm --network host \
+              -e ISH_ARCHIVE -e ISH_VERSION -e STUB_KEY=stub-key \
+              -v "$RUNNER_TEMP/container-smoke.sh:/smoke.sh:ro" \
+              "$image" sh /smoke.sh
+          done
+      - name: Stop the helper servers
+        if: always()
+        run: |
+          for f in stub http; do
+            if [[ -f "$RUNNER_TEMP/$f.pid" ]]; then kill "$(cat "$RUNNER_TEMP/$f.pid")" 2>/dev/null || true; fi
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ish-tarball-${{ matrix.platform }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
+
+  harbor-stub-model:
+    name: Harbor run against the stub model
+    needs: ish-release-tarball
+    runs-on: ubuntu-latest
+    env:
+      HARBOR_VERSION: "0.30.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v7
+        with:
+          name: ish-tarball-linux-x86_64
+          path: dist/release
+      - name: Install the pinned Harbor
+        run: python3 -m pip install "harbor==${HARBOR_VERSION}"
+      - name: Start the stub model in its own container
+        run: |
+          set -euo pipefail
+          gateway="$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')"
+          echo "STUB_BASE_URL=http://${gateway}:8089/v1" >> "$GITHUB_ENV"
+          docker run -d --name ish-stub-model -p 8089:8089 \
+            -v "$PWD/scripts/stub_model_server.py:/stub_model_server.py:ro" \
+            python:3.12-slim python /stub_model_server.py --host 0.0.0.0 --port 8089
+          for _ in $(seq 1 30); do
+            if (exec 3<>/dev/tcp/127.0.0.1/8089) 2>/dev/null; then break; fi
+            sleep 1
+          done
+          (exec 3<>/dev/tcp/127.0.0.1/8089)
+      - name: Run ish code through Harbor and let Harbor read the trajectory
+        run: python3 scripts/harbor_stub_check.py --tarball-dir dist/release --base-url "$STUB_BASE_URL"
+      - name: Stop the stub model
+        if: always()
+        run: docker rm -f ish-stub-model

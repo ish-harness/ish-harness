@@ -38,7 +38,7 @@ pub extern "C" fn ish_ffi_abi_check(major: u32, minor: u32) -> *mut c_char {
         .into_raw()
 }
 
-/// Rust-side union variant selection for `Condition` and `StorageRequest`: returns the variant
+/// Rust-side union variant selection for `Condition`, `ContentPart` and `StorageRequest`: returns the variant
 /// struct name or `invalid_argument` if the JSON value does not match any variant.
 pub fn union_variant(union_name: &str, value: &Value) -> Result<&'static str, String> {
     let Some(object) = value.as_object() else {
@@ -64,6 +64,14 @@ pub fn union_variant(union_name: &str, value: &Value) -> Result<&'static str, St
                 Ok("ConditionCompare")
             }
         }
+        "ContentPart" => match object.get("type").and_then(Value::as_str) {
+            Some("text") => Ok("TextPart"),
+            Some("image") => Ok("ImagePart"),
+            Some("reasoning") => Ok("ReasoningPart"),
+            _ => Err(invalid_argument(format!(
+                "data did not match any variant of {union_name}: `type` must be text, image or reasoning"
+            ))),
+        },
         "StorageRequest" => {
             let op = object.get("op").and_then(Value::as_str).unwrap_or("");
             let (variant, required, known): (&'static str, &[&str], &[&str]) = match op {
@@ -1859,15 +1867,15 @@ unsafe fn agent_run_response(
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled)
         {
-            // Cancelled before the run started (a token already cancelled, a stream closed
-            // before its first pull): nothing runs.
-            return Err(match reported_failure() {
-                Some(message) => format!(
+            // Cancelled before the run started (a token already cancelled, a stream closed before its
+            // first pull): no model call is made and the run returns a result with stop reason
+            // `cancelled` (D.6), unless the consumer reported a failure, which ends it with that error.
+            if let Some(message) = reported_failure() {
+                return Err(format!(
                     "{}{message}",
                     super::completion::STREAM_HANDLER_FAILED_PREFIX
-                ),
-                None => super::completion::CANCELLED.to_string(),
-            });
+                ));
+            }
         }
         super::ensure_outside_tokio_runtime()?;
         // Keep Tokio's synchronous runtime entry off cgo/Go-managed threads.
@@ -3429,8 +3437,8 @@ unsafe fn open_http_server_envelope(
 
 /// Run an operation that plans in Rust, calls named host handlers, and
 /// completes in Rust. request_json is {"operation", "payload"} with operation
-/// one of mcp.server.handle, mcp.server.serve_stdio, a2a.message.send,
-/// acp.serve_rpc and data_policy.engine.{check,sanitize,unmask}; payload is the
+/// one of mcp.server.handle, mcp.server.serve_stdio, a2a.message.send
+/// and data_policy.engine.{check,sanitize,unmask}; payload is the
 /// request of the catalog operation of the same name. The tool callback
 /// receives (handler_name, args_json) and returns a JSON result (nonzero
 /// status: the result text is the handler's error). The optional payload member
@@ -5763,23 +5771,9 @@ mod c_policy_callback_tests {
                 }
                 let mut request_body = vec![0; content_length];
                 reader.read_exact(&mut request_body).unwrap();
-                let response = json!({
-                    "id": "msg_test",
-                    "type": "message",
-                    "role": "assistant",
-                    "content": [{"type": "text", "text": "Done."}],
-                    "model": "fixture",
-                    "stop_reason": "end_turn",
-                    "usage": {"input_tokens": 1, "output_tokens": 1}
-                })
-                .to_string();
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    response.len(),
-                    response
-                )
-                .unwrap();
+                stream
+                    .write_all(super::sse_fixtures::anthropic_reply("Done.", 1, 1).as_bytes())
+                    .unwrap();
             }
         });
 
@@ -6025,18 +6019,9 @@ mod c_policy_callback_tests {
                 let body: Value = serde_json::from_slice(&request[body_start..]).unwrap();
                 requests.push(body);
 
-                let response = json!({
-                    "choices": [{"message": {"role": "assistant", "content": "fixture reply"}}],
-                    "usage": {"prompt_tokens": 2, "completion_tokens": 1}
-                })
-                .to_string();
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    response.len(),
-                    response
-                )
-                .unwrap();
+                stream
+                    .write_all(super::sse_fixtures::chat_reply("fixture reply", 2, 1).as_bytes())
+                    .unwrap();
             }
             requests
         });
@@ -6316,7 +6301,6 @@ mod c_host_handler_tests {
             "tool:garbage" => (0, "not json"),
             "tool:nan" | "nan" => (0, r#"{"x":NaN}"#),
             "tool:silent" => return 1,
-            "agent_prompt" => (0, r#""agent says hi""#),
             "bob" => (0, r#"{"handled":"bob"}"#),
             "__ish_status_lookup" => (0, "null"),
             _ => (0, r#"{"executed":true}"#),
@@ -6451,7 +6435,7 @@ mod c_host_handler_tests {
     }
 
     #[test]
-    fn handler_call_serves_a2a_and_acp_through_the_c_callback() {
+    fn handler_call_serves_a2a_through_the_c_callback() {
         let state = HostState::new();
         let log = invoke("a2a.create", json!({}))["data"]["handle"]
             .as_str()
@@ -6471,26 +6455,7 @@ mod c_host_handler_tests {
             json!({"status": "dispatched", "result": {"handled": "bob"}})
         );
 
-        let acp = invoke("acp.create", json!({}))["data"]["handle"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let session = call(
-            &json!({"operation": "acp.serve_rpc", "payload": {"handle": acp,
-                "request": json!({"jsonrpc":"2.0","id":1,"method":"session/create","params":{}}).to_string()}}),
-            &state,
-        );
-        let session_id = session["data"]["response"]["result"]["sessionId"].clone();
-        let turn = call(
-            &json!({"operation": "acp.serve_rpc", "payload": {"handle": acp,
-                "request": json!({"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":session_id,"prompt":"hello"}}).to_string()}}),
-            &state,
-        );
-        assert_eq!(
-            turn["data"]["response"]["result"]["response"], "agent says hi",
-            "{turn}"
-        );
-        assert_eq!(state.names(), ["bob", "agent_prompt"]);
+        assert_eq!(state.names(), ["bob"]);
     }
 
     #[test]
@@ -6503,7 +6468,7 @@ mod c_host_handler_tests {
                 "does not take host handlers",
             ),
             (
-                json!({"operation": "acp.serve_rpc", "payload": 3}),
+                json!({"operation": "a2a.message.send", "payload": 3}),
                 "payload must be an object",
             ),
         ];

@@ -716,7 +716,7 @@ pub fn connect_store<F>(options: Value, function: F) -> Result<ish_harness::Pers
 where
     F: Fn(Value) -> Result<Value, Error> + Send + Sync + 'static,
 {
-    let mut store = ish_harness::Persistence::new();
+    let mut store = ish_harness::PersistenceOptions::new();
     if !options["mode"].is_null() {
         store = store.mode(typed::<ish_harness::types::WalMode>(
             options["mode"].clone(),
@@ -741,8 +741,10 @@ where
             options["connector_methods"].clone(),
         )?);
     }
-    let store = store
-        .storage(move |request: ish_harness::types::StorageRequest| function(to_json(&request)?));
+    let store =
+        ish_harness::Persistence::new(store.storage(
+            move |request: ish_harness::types::StorageRequest| function(to_json(&request)?),
+        ))?;
     ish_harness::conformance::handle_of_persistence(&store)?;
     Ok(store)
 }

@@ -1,5 +1,7 @@
 use super::{CostRateRequirement, ModelBackend, ModelError};
+use crate::call::{ModelCallOptions, ModelEvent, ModelReply, ResolvedLimits};
 use crate::types::{ChatMessage, ModelResponse};
+use crate::wire::WireMessage;
 use async_trait::async_trait;
 
 /// Ordered provider fallback. Each provider retains its own transport settings and retries.
@@ -17,6 +19,87 @@ impl ModelBackend for ModelCascade {
             .iter()
             .flat_map(|provider| provider.cost_rate_requirements())
             .collect()
+    }
+
+    fn resolved_limits(&self) -> ResolvedLimits {
+        self.providers
+            .first()
+            .map(|provider| provider.resolved_limits())
+            .unwrap_or_default()
+    }
+
+    async fn call(
+        &self,
+        history: &[ChatMessage],
+        tools: &[serde_json::Value],
+        schema: Option<&serde_json::Value>,
+        options: &ModelCallOptions,
+        on_event: &mut (dyn FnMut(ModelEvent) + Send),
+    ) -> Result<ModelReply, ModelError> {
+        if self.providers.is_empty() {
+            return Err(ModelError::Configuration(
+                "Model cascade requires at least one provider".into(),
+            ));
+        }
+        let mut failures = Vec::new();
+        for (index, provider) in self.providers.iter().enumerate() {
+            match provider
+                .call(history, tools, schema, options, on_event)
+                .await
+            {
+                Ok(reply) => return Ok(reply),
+                Err(error) if !error.is_terminal_for_cascade() => {
+                    failures.push(format!("provider {}: {error}", index + 1))
+                }
+                Err(error) => {
+                    return Err(ModelError::Other(format!(
+                        "Model cascade stopped at provider {}: {error}",
+                        index + 1
+                    )))
+                }
+            }
+        }
+        Err(ModelError::Other(format!(
+            "All model cascade providers failed: {}",
+            failures.join("; ")
+        )))
+    }
+
+    async fn call_messages(
+        &self,
+        messages: &[WireMessage],
+        tools: &[serde_json::Value],
+        schema: Option<&serde_json::Value>,
+        options: &ModelCallOptions,
+        on_event: &mut (dyn FnMut(ModelEvent) + Send),
+    ) -> Result<ModelReply, ModelError> {
+        if self.providers.is_empty() {
+            return Err(ModelError::Configuration(
+                "Model cascade requires at least one provider".into(),
+            ));
+        }
+        let mut failures = Vec::new();
+        for (index, provider) in self.providers.iter().enumerate() {
+            match provider
+                .call_messages(messages, tools, schema, options, on_event)
+                .await
+            {
+                Ok(reply) => return Ok(reply),
+                Err(error) if !error.is_terminal_for_cascade() => {
+                    failures.push(format!("provider {}: {error}", index + 1))
+                }
+                Err(error) => {
+                    return Err(ModelError::Other(format!(
+                        "Model cascade stopped at provider {}: {error}",
+                        index + 1
+                    )))
+                }
+            }
+        }
+        Err(ModelError::Other(format!(
+            "All model cascade providers failed: {}",
+            failures.join("; ")
+        )))
     }
 
     async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {

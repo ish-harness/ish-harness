@@ -14,8 +14,8 @@ fn a_static_call_returns_its_answer() {
 }
 
 #[test]
-fn a_class_is_a_value_and_its_handle_is_made_by_the_first_call() {
-    let scratch = Scratchpad::new();
+fn a_handle_is_made_when_it_is_constructed_and_closing_twice_is_fine() {
+    let scratch = Scratchpad::new(ScratchpadOptions::new()).unwrap();
     scratch.set("k", json!(1)).unwrap();
     assert_eq!(scratch.get("k").unwrap().value, json!(1));
     scratch.close().unwrap();
@@ -96,9 +96,16 @@ fn a_failing_host_tool_reports_its_own_message() {
         .tools([&fail])
         .model_handler(move |request, _| {
             for message in request.messages.iter().filter(|m| m.role == "tool") {
-                sink.lock()
-                    .unwrap()
-                    .push(message.content.clone().unwrap_or_default());
+                let text: String = message
+                    .content
+                    .iter()
+                    .flatten()
+                    .filter_map(|part| match part {
+                        ish_harness::types::ContentPart::TextPart(text) => Some(text.text.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                sink.lock().unwrap().push(text);
             }
             if seen.lock().unwrap().is_empty() {
                 let call: ToolCall =
@@ -161,7 +168,7 @@ fn cancellation_notifies_waiters() {
 
 #[test]
 fn a_cancelled_poll_ends_with_rusts_stream_cancelled() {
-    let bus = EventBus::new();
+    let bus = EventBus::new(EventBusOptions::new()).unwrap();
     let subscription = bus.subscribe("*").unwrap();
     let cancel = Cancellation::new();
     let trigger = cancel.clone();
@@ -237,7 +244,7 @@ fn a_member_the_class_carries_reaches_the_call_when_the_request_does_not_set_it(
 #[test]
 fn an_extra_key_is_sent_as_given_and_reaches_rusts_request() {
     use ish_harness::types::ScratchpadSetRequest;
-    let scratch = Scratchpad::new();
+    let scratch = Scratchpad::new(ScratchpadOptions::new()).unwrap();
     // `extra` is sent as a member of the request: Rust writes its keys beside the known ones and refuses a collision
     let mut request = ScratchpadSetRequest::new();
     request.extra.insert("key".into(), json!("collides"));

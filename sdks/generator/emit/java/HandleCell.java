@@ -1,52 +1,42 @@
 package io.github.ishharness;
 
-import io.github.ishharness.errors.IshError;
 import java.lang.ref.Cleaner;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Supplier;
 
-/** The handle of a class: made by Rust on the first call that needs it (the class's members are the creator's request), released by `close` or, as the finalizer, when the class is garbage collected. */
+/** The handle of a class: Rust made it when the class was constructed (the class's members are the creator's request); released by `close` or, as the finalizer, when the class is garbage collected. */
 final class HandleCell {
   private static final Cleaner CLEANER = Cleaner.create();
 
-  private final Supplier<String> creator;
   private final String label;
   private final String subject;
   private final AtomicReference<String> id = new AtomicReference<>();
   private final AtomicBoolean closed = new AtomicBoolean();
-  private boolean borrowed;
+  private final boolean borrowed;
 
-  /** A handle `creator` makes on first use. */
-  HandleCell(Supplier<String> creator, String label) {
-    this(creator, label, "handle");
-  }
-
-  /** A handle whose closed state Rust words by its own subject (a stream is `stream_closed`, not `handle_closed`). */
-  HandleCell(Supplier<String> creator, String label, String subject) {
-    this.creator = creator;
+  private HandleCell(String handle, String label, String subject, boolean borrowed) {
     this.label = label;
     this.subject = subject;
+    this.borrowed = borrowed;
+    this.id.set(handle);
+    if (!borrowed) {
+      CLEANER.register(this, new Release(id, closed));
+    }
   }
 
-  /** A cell over a handle Rust already made (the answer of the call that returns it); `close` releases it. */
+  /** A cell over a handle Rust already made (the creator's answer, or the answer of the call that returns it); `close` releases it. */
   static HandleCell of(String handle, String label) {
     return of(handle, label, "handle");
   }
 
   /** A cell over a handle another object owns: closing it or dropping it never releases the handle. */
   static HandleCell borrowed(String handle, String label) {
-    HandleCell cell = new HandleCell(() -> handle, label, "handle");
-    cell.id.set(handle);
-    cell.borrowed = true;
-    return cell;
+    return new HandleCell(handle, label, "handle", true);
   }
 
-  /** A cell over a handle Rust already made, whose closed state Rust words by `subject`. */
+  /** A cell over a handle Rust already made, whose closed state Rust words by `subject` (a stream is `stream_closed`, not `handle_closed`). */
   static HandleCell of(String handle, String label, String subject) {
-    HandleCell cell = new HandleCell(() -> handle, label, subject);
-    cell.id();
-    return cell;
+    return new HandleCell(handle, label, subject, false);
   }
 
   /** Whether the handle was closed. */
@@ -54,19 +44,10 @@ final class HandleCell {
     return closed.get();
   }
 
-  /** Whether Rust made the handle yet. */
-  boolean isCreated() {
-    return id.get() != null;
-  }
-
-  /** The handle id, made on first use; a closed handle fails with Rust's `handle_closed` error. */
-  synchronized String id() {
+  /** The handle id; a closed handle fails with Rust's `handle_closed` error. */
+  String id() {
     if (closed.get()) {
       throw Ish.require(subject, "closed", label);
-    }
-    if (id.get() == null) {
-      id.set(creator.get());
-      CLEANER.register(this, new Release(id, closed));
     }
     return id.get();
   }

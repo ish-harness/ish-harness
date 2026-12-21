@@ -169,14 +169,9 @@ internal static class Host
     {
         if (operation is "mcp.transport.close" or "events.durable_mailbox.close") operation = "handle.close";
         // The operations only a host-handler call can serve (the SDK's classes pass their handlers; with none, Rust answers its own error).
-        if (operation is "a2a.message.send" or "mcp.server.handle" or "mcp.server.serve_stdio" or "acp.serve_rpc" or "data_policy.engine.check" or "data_policy.engine.sanitize" or "data_policy.engine.unmask")
+        if (operation is "a2a.message.send" or "mcp.server.handle" or "mcp.server.serve_stdio" or "data_policy.engine.check" or "data_policy.engine.sanitize" or "data_policy.engine.unmask")
         {
-            // The case names the handlers the host serves (`registered_handlers`); the request to Rust lists them as the Rust runner's does.
-            var served = Js.At(payload, "registered_handlers") as JsonArray;
-            var table = operation == "acp.serve_rpc" && served is not null
-                ? served.ToDictionary(name => name!.GetValue<string>(), _ => ToolHandlerOf((_name, _args) => null))
-                : null;
-            return Bridge.Handlers(operation, Js.Clone(payload), table, null, cancel);
+            return Bridge.Handlers(operation, Js.Clone(payload), null, null, cancel);
         }
         if (operation == "agent.run") return RunAgent(payload, new AgentHandlers(), cancel);
         // Below the public surface the cases speak the wire: the request goes to Rust as written, and Rust's answer or refusal comes back.

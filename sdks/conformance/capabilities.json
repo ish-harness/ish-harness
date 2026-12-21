@@ -12,7 +12,7 @@
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
     "abi_version": "5.0",
-    "operation_count": 484,
+    "operation_count": 498,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -27,11 +27,6 @@
       "a2a.stats",
       "abi.schema",
       "abi.validate",
-      "acp.complete_turn",
-      "acp.create",
-      "acp.handle_rpc",
-      "acp.serve_rpc",
-      "acp.session_status",
       "agent.host_runner.prepare",
       "agent.options.validate",
       "agent.request.compose",
@@ -301,7 +296,6 @@
       "model.generate",
       "model.provider.normalize",
       "model.provider.resolve",
-      "model.supports_temperature",
       "otel.build_span",
       "otel.export_payload",
       "otel.exporter.create",
@@ -379,8 +373,10 @@
       "runner.transcript.after_persisted_prefix",
       "runner.transcript.new_run_messages",
       "sandbox.assess",
+      "sandbox.bash",
       "sandbox.create",
       "sandbox.delete",
+      "sandbox.edit",
       "sandbox.edit_file",
       "sandbox.eval_expression",
       "sandbox.execute",
@@ -390,10 +386,12 @@
       "sandbox.process.execute",
       "sandbox.process.format",
       "sandbox.process.options",
+      "sandbox.read",
       "sandbox.read_file",
       "sandbox.resolve",
       "sandbox.tools",
       "sandbox.wasm.execute",
+      "sandbox.write",
       "sandbox.write_file",
       "schema.minify",
       "schema.provider.normalize",
@@ -428,6 +426,22 @@
       "server.stream_record",
       "server.validate_bind",
       "server.validate_request",
+      "session.answer_permission",
+      "session.cancel",
+      "session.config",
+      "session.end_job",
+      "session.events",
+      "session.events.advance",
+      "session.http.address",
+      "session.jobs",
+      "session.load",
+      "session.prompt",
+      "session.prompt_parts",
+      "session.serve_acp",
+      "session.serve_http",
+      "session.set_config",
+      "session.set_mode",
+      "session.start",
       "skills.activate",
       "skills.activate_stateless",
       "skills.activation.format",
@@ -499,7 +513,7 @@
       "workflow.step_input_matches",
       "workflow.step_key"
     ],
-    "schema_count": 491
+    "schema_count": 498
   },
   "feature_inventory": [
     {
@@ -995,7 +1009,7 @@
     },
     {
       "id": "host.protocol-callback-adapters",
-      "source": "Host SDK protocol adapters translate MCP callbacks and validation failures, A2A endpoint callbacks and bounded history, ACP session callbacks, and AG-UI event delivery around the shared protocol operations.",
+      "source": "Host SDK protocol adapters translate MCP callbacks and validation failures, A2A endpoint callbacks and bounded history, and AG-UI event delivery around the shared protocol operations.",
       "differential_status": "covered",
       "cases": [
         "mcp_acp_a2a_agui_portable_adapters"
@@ -1182,11 +1196,11 @@
       ]
     },
     {
-      "id": "mcp-acp-a2a-agui",
+      "id": "mcp-a2a-agui",
       "source": "Rust implementation: crates/ish-caps/src/mcp/mod.rs, crates/ish-data-plane/src/protocols.rs, crates/ish-core/src/ffi/mcp.rs",
       "differential_status": "covered",
       "contract_ids": [
-        "protocols.mcp-acp-a2a-agui-core",
+        "protocols.mcp-a2a-agui-core",
         "protocols.a2a-limit-validation"
       ],
       "scope": "portable",
@@ -2799,15 +2813,14 @@
       "operations": []
     },
     {
-      "id": "protocols.mcp-acp-a2a-agui-core",
-      "source": "Rust MCP dispatch, ACP sessions, A2A message routing, and AG-UI event queues",
+      "id": "protocols.mcp-a2a-agui-core",
+      "source": "Rust MCP dispatch, A2A message routing, and AG-UI event queues",
       "cases": [
         "mcp_acp_a2a_agui_portable_adapters",
         "protocol_event_wire_state_boundaries"
       ],
       "observable": [
         "MCP tool listing and host callback result",
-        "ACP session creation, prompt callback, and status",
         "A2A callback result and Rust-retained message count",
         "AG-UI event type and data delivery through the host stream adapter"
       ],
@@ -3169,29 +3182,32 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 57301,
-    "public_type_count": 8179,
-    "public_member_count": 29035
+    "api_item_count": 60694,
+    "public_type_count": 8683,
+    "public_member_count": 30709
   },
   "rust_public_api_inventory": {
-    "status": "complete",
+    "status": "incomplete",
     "inventory_file": "rust-public-api-surface.json",
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
-    "package_count": 12,
-    "public_item_count": 13975,
-    "mapped_item_count": 13975,
+    "package_count": 13,
+    "public_item_count": 16044,
+    "mapped_item_count": 16044,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "b0d3967431d492553a5d68bf9d753a2a5053f1b34a7c8ed725a36e234cab7e1d",
-    "unexercised_portable_count": 0,
+    "surface_fingerprint": "e55cb0af929192f3b7dd47fb8817240af42369a9d518936aecdfd737c449bbc2",
+    "unexercised_portable_count": 2357,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 13281,
-    "rust_specific_item_count": 694,
+    "portable_item_count": 14947,
+    "rust_specific_item_count": 1097,
     "classification_by_crate": {
       "ish_caps": {
-        "rust-specific": 20,
-        "portable": 152
+        "portable": 360,
+        "rust-specific": 49
+      },
+      "ish_code": {
+        "rust-specific": 143
       },
       "ish_context": {
         "rust-specific": 15,
@@ -3199,38 +3215,38 @@
       },
       "ish_core": {
         "rust-specific": 204,
-        "portable": 180
+        "portable": 190
       },
       "ish_data_plane": {
-        "rust-specific": 85,
-        "portable": 543
+        "rust-specific": 145,
+        "portable": 735
       },
       "ish_engine": {
-        "portable": 303,
-        "rust-specific": 74
+        "portable": 774,
+        "rust-specific": 141
       },
       "ish_eval": {
         "portable": 5,
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 11192,
+        "portable": 11799,
         "rust-specific": 149
       },
       "ish_models": {
-        "rust-specific": 52,
-        "portable": 141
+        "portable": 314,
+        "rust-specific": 117
       },
       "ish_server": {
-        "rust-specific": 4,
-        "portable": 91
+        "rust-specific": 6,
+        "portable": 96
       },
       "ish_storage": {
         "rust-specific": 30,
         "portable": 331
       },
       "ish_testkit": {
-        "rust-specific": 9
+        "rust-specific": 46
       },
       "ish_workflows": {
         "rust-specific": 44,
@@ -3238,23 +3254,24 @@
       }
     },
     "portable_link_kind_counts": {
-      "class": 125,
-      "error": 580,
-      "member": 6963,
-      "namespace": 177,
-      "operation": 870,
-      "operation_group": 1977,
+      "class": 132,
+      "error": 671,
+      "member": 6987,
+      "namespace": 526,
+      "operation": 902,
+      "operation_group": 3036,
       "runtime": 8,
-      "type": 2581
+      "type": 2685
     },
     "rust_specific_reason_counts": {
+      "coding-agent-application": 123,
       "host-binding-error": 34,
       "internal-operation-type": 115,
-      "model-http-transport": 12,
-      "native-constant": 60,
+      "model-http-transport": 33,
+      "native-constant": 192,
       "platform-path-normalization": 4,
-      "rust-module-path": 460,
-      "test-support-crate": 9
+      "rust-module-path": 550,
+      "test-support-crate": 46
     }
   },
   "abi_version": "1.122",

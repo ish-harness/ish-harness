@@ -106,11 +106,21 @@ def expected(description: dict, runtime: dict, codes: dict) -> dict[str, dict]:
     # the description (a blocking and an async form each), and every read-only property.
     for name, cls in description["classes"].items():
         if cls.get("internal") or cls["kind"] == "stream":
+            if cls["kind"] == "stream" and not cls.get("internal") and name != runtime["streams"]["type"]:
+                # a second stream type (SessionEventStream): the runtime stream's rule, with its own methods
+                add(name, calls=[m["name"] for m in cls["methods"]] + ["close"], exact=False)
             continue
         calls = [m["name"] for m in cls["methods"] if not m.get("internal")]
         if cls.get("close"):
             calls.append("close")
         add(name, calls=calls, exact=False)
+        # the options of an eager handle's constructor: declared by the SDKs whose host-ergonomics row has an options type (not Python and C#)
+        if cls["kind"] == "handle" and cls.get("constructible") and (cls.get("creator") or {}).get("kind") in ("operation", "entry"):
+            optional = [m["name"] for m in cls.get("members", []) if not m.get("positional") and not m.get("host")]
+            if optional:
+                init = f"{name}Options" + ("Init" if f"{name}Options" in description["types"] else "")
+                add(init, fields=optional, exact=False)
+                types[type_key(init)]["only"] = {"typescript", "go", "rust", "java"}
         if cls.get("is_async") and cls.get("extends"):
             # AsyncTool / AsyncSubagent: Go and Rust have no second type, the base type's `IsAsync` member makes the same struct the async one
             # (docs/design simple-agent-api, tool value classes); every other SDK has the type itself.
@@ -157,6 +167,8 @@ def present(model: sm.Model) -> dict[str, dict]:
 def gaps_for(sdk: str, want: dict, have: dict, protocol: set) -> list[str]:
     gaps: list[str] = []
     for k, spec in sorted(want.items()):
+        if spec.get("only") and sdk not in spec["only"]:
+            continue
         got = have.get(k)
         if got is None and sdk in ("go", "rust") and "same_struct_as" in spec:
             base, member = spec["same_struct_as"]

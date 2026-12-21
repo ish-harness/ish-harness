@@ -1865,7 +1865,7 @@ mod tests {
         assert_eq!(archive.start_index, 2);
         assert_eq!(archive.end_index, 6);
         assert_eq!(archive.messages, original[2..6]);
-        let anchor = compacted.messages[2].content.as_deref().unwrap();
+        let anchor = compacted.messages[2].text();
         assert!(anchor.contains(&archive.archive_id));
         assert!(anchor.contains("4 messages archived"));
     }
@@ -1893,9 +1893,7 @@ mod tests {
         let compacted = compact_messages(history(8), 5, 2, 2);
         assert_eq!(compacted.len(), 5);
         assert!(compacted[2]
-            .content
-            .as_deref()
-            .unwrap()
+            .text()
             .starts_with("[Context Compaction: 4 messages archived as "));
     }
 

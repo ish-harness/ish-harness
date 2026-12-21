@@ -2,11 +2,14 @@
 pub const DEFAULT_LEASE_SECONDS: f64 = 30.0;
 
 pub mod abi;
+pub mod acp;
 pub mod approvals;
 pub mod barrier;
 pub mod blob_table;
 pub mod callback_failure;
+pub mod canonical_json;
 pub mod crypto;
+pub mod events;
 pub mod fingerprint;
 pub mod guardrails;
 pub mod host_error;

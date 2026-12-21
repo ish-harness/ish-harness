@@ -28,6 +28,7 @@ class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
         self.d = d
         self.T = copy.deepcopy(d["types"])
         self.add_host_options()
+        self.settle_agent_requests()
         self.settle_names()
         self.ops = d["operations"]
         self.recursive = self._recursive()
@@ -41,6 +42,24 @@ class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
                     f["type"] = f["wire_type"]  # the class fills it: the value holds the id
                 if f.get("key") != f["name"] and any(g is not f and g["name"] == f.get("key") for g in fields):
                     f["name_wins"] = True
+
+    def settle_agent_requests(self) -> None:
+        """The request of an agent method that sends the agent's own members (`members_key`): the SDK fills that member, and the method's
+        options that the description nests under a request member (`wire_parent`) are set flat on the request."""
+        for m in self.d["classes"]["Agent"]["methods"]:
+            call, t = m["call"], self.T.get(m["request"] or "")
+            if t is None or call["kind"] != "self_request" or not call.get("members_key"):
+                continue
+            for f in t["fields"]:
+                if f["key"] == call["members_key"]:
+                    f["render"] = "filled"
+            for o in m["options"]["members"]:
+                parent = o.get("wire_parent")
+                if parent:
+                    f = next(f for f in t["fields"] if f["key"] == parent)
+                    if f["type"]["k"] == "type":
+                        continue  # a typed options struct (SessionHttpServerOptions, AgentSessionOptions) stays the request's `options` member, as in the other SDKs
+                    f.setdefault("flat", []).append(o["key"])
 
     def add_host_options(self) -> None:
         """A request type carries the host options of the methods that take it (cancellation, optional functions): the `_with` forms read them there."""
@@ -213,6 +232,19 @@ pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + 
         attach = "".join(f"/// The {c['name']} over a handle the runner holds.\npub fn attach_{snake_words(c['name'])}(handle: impl Into<String>) -> {c['name']} {{\n    {c['name']}::opened(handle.into())\n}}\n\n"
                          f"/// The native handle of a {c['name']} (created now when it is not yet).\npub fn handle_of_{snake_words(c['name'])}(object: &{c['name']}) -> Result<String, Error> {{\n    object.handle_id()\n}}\n\n"
                          for c in self.class_list() if c["kind"] == "handle" and c["name"] not in ("Agent", "AgentStream") and c.get("handle_kind"))
+        # a class whose methods carry a required member (`Workflow.workflow_id`): a copy of the object (same handle) with that member given
+        for c in self.class_list():
+            if c["kind"] != "handle" or c["name"] == "AgentStream" or not c.get("handle_kind") or not c.get("constructible"):
+                continue
+            pos = [m for m in c.get("members", []) if m.get("positional")]
+            if not pos or any(m.get("host") or m.get("handle") for m in pos):
+                continue
+            sigs = [self.param_sig({"kind": "member", **m}) for m in pos]
+            params = ", ".join(f"{sg['name']}: {sg['sig']}" for sg in sigs)
+            sets = "".join(f"    object.{ident(m['name'])} = {self.wrap_some(c, m, sg['conv'])};\n" for m, sg in zip(pos, sigs))
+            attach += (f"/// A copy of the {c['name']} (the same handle) with its required members given.\n"
+                       f"pub fn rebind_{snake_words(c['name'])}(object: &{c['name']}, {params}) -> {c['name']} {{\n"
+                       f"    let mut object = object.clone();\n{sets}    object\n}}\n\n")
         return (BANNER + """#![allow(clippy::all, missing_docs, dead_code, unused_imports)]
 //! Internal access for the conformance runner (cargo feature `conformance-internals`; not part of the public API).
 
@@ -303,8 +335,10 @@ pub fn call(operation: &str, payload: Json) -> Option<Result<Json, Error>> {
     def lib_rs(self) -> str:
         top = [n for n in self.d["namespaces"]["top"]]
         value_names = [n for n in top if n in self.value_class_names() and n != "Agent"]
-        class_names = [n for n in top if n in self.d["classes"] and n not in value_names and n not in ("Agent", "AgentStream")]
+        class_names = [n for n in top if n in self.d["classes"] and n not in value_names and n not in ("Agent", "AgentStream", "SessionEventStream")]
         type_names = [n for n in top if n in self.T]
+        class_names += [self.options_name(self.d["classes"][n]) for n in class_names
+                        if self.is_eager(self.d["classes"][n]) and self.d["classes"][n].get("constructible") and self.optional_members(self.d["classes"][n])]
         return BANNER + f"""//! The ISH Harness Rust SDK: the typed public API over the Rust core, generated from the one SDK description
 //! (sdks/generator/describe/api.json). It calls the core's operation dispatcher in-process; there is no C ABI layer and no client.
 #![allow(clippy::all)]
@@ -327,7 +361,7 @@ mod tests;
 pub mod errors;
 pub mod types;
 
-pub use agent::{{Agent, AgentStream}};
+pub use agent::{{Agent, AgentStream, SessionEventStream}};
 pub use classes::{{{', '.join(sorted(class_names))}}};
 pub use runtime::{{Cancellation, ModelChunks}};
 pub use types::{{{', '.join(sorted(type_names))}}};

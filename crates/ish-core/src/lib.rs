@@ -16,6 +16,7 @@ pub use ish_data_plane::{
 pub use ish_engine::subagents;
 pub mod ffi;
 pub mod http_server;
+pub mod session_http;
 
 // Backward-compatible legacy module aliases
 pub mod runner {
@@ -110,7 +111,7 @@ pub use persistence::{
 };
 pub use protocols::{
     context_check_storage_path, context_check_storage_path_optional, context_create_storage_dir,
-    evaluate_case_assertions, offload_large_output, AcpSessionManager,
+    evaluate_case_assertions, offload_large_output,
 };
 pub use runner::{
     assemble_system_prompt, compact_and_tombstone_messages, dereference_json_value,

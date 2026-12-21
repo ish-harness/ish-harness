@@ -1758,15 +1758,14 @@ def _simple_first_use_error(test_case: dict) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     not_a_directory = directory / "not-a-directory"
     not_a_directory.write_text("a regular file", encoding="utf-8")
-    index = DocumentIndex("")  # the empty source: Rust's first use of it names the member
-    index_error = _simple_first_use(lambda: index.search("install"))
-    sandbox = Sandbox(root_dir=str(not_a_directory))
-    sandbox_error = _simple_first_use(lambda: sandbox.write_file("a.txt", "x"))
+    # A handle runs its creator in its constructor: Rust's refusal of a bad member surfaces at construction.
+    index_error = _simple_first_use(lambda: DocumentIndex(""))  # the empty source: Rust names the member
+    sandbox_error = _simple_first_use(lambda: Sandbox(root_dir=str(not_a_directory)))
     agent = Agent(model="openai:gpt-4o", model_config={"provider": "openai_chat", "name": "gpt-4o"})
     agent_error = _simple_first_use(agent.validate)
     return {
-        "document_index": {"constructed": True, "code": index_error["code"], "message_names": _simple_names("source", index_error)},
-        "sandbox": {"constructed": True, "code": sandbox_error["code"], "message_names": _simple_names("root_dir", sandbox_error)},
+        "document_index": {"constructed": index_error["code"] is None, "code": index_error["code"], "message_names": _simple_names("source", index_error)},
+        "sandbox": {"constructed": sandbox_error["code"] is None, "code": sandbox_error["code"], "message_names": _simple_names("root_dir", sandbox_error)},
         "agent_validate": {"code": agent_error["code"], "message_names": _simple_names("model_config", agent_error)},
     }
 

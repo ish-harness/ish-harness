@@ -1,6 +1,6 @@
-# ISH Code (`ish-code`)
+# ISH Code (`ish code`)
 
-ISH Code is the standalone Rust coding-agent CLI for **ISH (Isolated State
+ISH Code is the Rust coding-agent CLI (the `ish-code` crate, run as `ish code`) for **ISH (Isolated State
 Harness)**. It uses the general agent runtime from the
 [`ish-harness` repository](https://github.com/ish-harness/ish-harness), while keeping
 workspace discovery, coding tools, terminal approvals, and IDE stdio entry
@@ -10,39 +10,34 @@ For CLI installation and usage documentation, see the [ISH Code guide](https://i
 
 ## Install
 
-The installer builds the CLI from the public `ish-code` and `ish-harness`
-source repositories:
+The installer builds the `ish` CLI (which includes `ish code`) from the public
+`ish-harness` source repository:
 
 - Runs on macOS or Linux and needs Git and Rust 1.97 or newer.
 - Installs to `~/.local/bin` without `sudo` and leaves shell startup files alone.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-code/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-harness/main/crates/ish-code/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-ish-code --help
+ish code --help
 ```
 
 | Variable | Effect |
 | --- | --- |
 | `ISH_CODE_INSTALL_DIR` | Install directory (default `~/.local/bin`) |
-| `ISH_CODE_REF` | `ish-code` branch or tag to build (default `main`) |
 | `ISH_HARNESS_REF` | `ish-harness` branch or tag to build (default `main`) |
 
 ## Build from source
 
-`ish-code` uses path dependencies into `ish-harness`, so clone both
-repositories side by side:
-
 ```sh
 git clone https://github.com/ish-harness/ish-harness.git
-git clone https://github.com/ish-harness/ish-code.git
-cd ish-code
-cargo build --release --locked
+cd ish-harness
+cargo build --release -p ish-cli
 export OPENAI_API_KEY=...
-./target/release/ish-code code --workspace . --mode ask
-./target/release/ish-code run "Summarize this workspace" --workspace . --model gpt-4o-mini --mode readonly
-./target/release/ish-code run --task-file ./task.md --workspace . --model gpt-4o-mini --mode auto --output-format json
-cat ./task.md | ./target/release/ish-code run --task-file - --workspace . --model gpt-4o-mini --output-format json
+./target/release/ish code code --workspace . --mode ask
+./target/release/ish code run "Summarize this workspace" --workspace . --model gpt-4o-mini --mode readonly
+./target/release/ish code run --task-file ./task.md --workspace . --model gpt-4o-mini --mode auto --output-format json
+cat ./task.md | ./target/release/ish code run --task-file - --workspace . --model gpt-4o-mini --output-format json
 ```
 
 ## Commands
@@ -52,7 +47,7 @@ cat ./task.md | ./target/release/ish-code run --task-file - --workspace . --mode
 | `code` | Interactive workspace session |
 | `run` | Headless task run for shells, CI and benchmarks |
 | `eval` | Run a JSONL task set |
-| `serve-acp` | ACP JSON-RPC over stdio |
+| `serve-acp` | ACP over stdio (the engine's ACP server: modes, config options, cancel, `session/load`, permission requests in `ask` mode); sessions are stored in `<config dir>/sessions.db` |
 | `serve-mcp` | MCP stdio server |
 
 Interactive commands: `/help`, `/status`, `/clear`, `/compact`, `/undo`,
@@ -76,17 +71,20 @@ accepts. Replace the model and paths for your environment:
 
 ```sh
 export OPENAI_API_KEY="..."
-ish-code run \
+ish code run \
   --task-file ./task.md \
   --workspace ./workspace \
   --model gpt-4o-mini \
   --mode auto \
   --output-format json \
-  --subagents \
-  --planner \
-  --max-turns 25 \
+  --max-turns 100 \
   --db ./ish-run.sqlite
 ```
+
+Every setting also has an `ISH_*` variable (`ISH_MODEL`, `ISH_BASE_URL`, `ISH_API_KEY_ENV`, `ISH_PROVIDER_API`,
+`ISH_EFFORT`, `ISH_CONTEXT_WINDOW`, `ISH_MAX_OUTPUT_TOKENS`, `ISH_IMAGES`, `ISH_CONFIG_DIR`, `ISH_TRAJECTORY`,
+`ISH_LOG_DIR`); the flag wins. See the headless guide in `docs/coding-cli/headless-and-ci.md` for the result line and
+exit statuses.
 
 | Option | Default |
 | --- | --- |
@@ -94,9 +92,9 @@ ish-code run \
 | `--model` | `ISH_MODEL`, `OPENAI_MODEL`, `AZURE_AI_MODEL`, then `gpt-4o-mini` |
 | `--mode` | `auto` |
 | `--output-format` | `text` (`json` for machine-readable `AgentResult`) |
-| `--subagents` / `--no-subagents` | on |
-| `--planner` / `--no-planner` | on |
-| `--max-turns` | `25` |
+| `--subagents`, `--planner`, `--skills`, `--context-tools` | off |
+| `--max-turns` | none |
+| `--model`, `--base-url`, `--api-key-env`, `--provider-api`, `--effort`, `--context-window`, `--max-output-tokens`, `--images`, `--config-dir`, `--trajectory`, `--log-dir`, `--isolated` | see the headless guide |
 | `--db` | none; selects the SQLite persistence file |
 
 ### Permission modes

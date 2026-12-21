@@ -1,6 +1,6 @@
 // Every public symbol of the proposed ish API in one script (TypeScript).
 import {
-  A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
+  A2aRouter, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
   AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
   DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
   McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan, ProviderKind,
@@ -145,7 +145,6 @@ const router = new A2aRouter();
 router.registerEndpoint("planner");
 const planner = new Tool("planner", "Plans a trip.", "", () => "planned");
 render(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [planner]));
-render(new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]));
 render(new McpServer({ server_name: "weather" }).serveStdio([weather]));
 render(new McpClient({ command: "npx -y mcp-server-time" }).tools());
 render(new AguiEvent({ event_type: "token", data: { text: "Hi" } }).sse());

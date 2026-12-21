@@ -9,8 +9,12 @@ pub mod agent_presets;
 pub use agent::{Agent, AgentBuilder};
 pub mod async_delegation;
 pub use async_delegation::AsyncDelegationFleet;
+pub mod acp;
 pub mod approval_resume;
+pub mod http_api;
+pub mod session;
 pub mod speculative;
+pub mod sse;
 pub mod subagents;
 
 use std::collections::HashMap;
@@ -43,8 +47,19 @@ pub mod transcript;
 
 pub mod compaction;
 pub mod context_archive;
+pub mod counting;
+#[cfg(test)]
+mod loop_acceptance;
 pub mod loop_engine;
+pub mod model_adapter;
 pub mod native_agent_tools;
+pub mod presets;
+pub mod replies;
+pub mod schedule;
+pub mod stuck;
+pub mod tool_args;
+pub mod window;
+pub mod window_runtime;
 pub use native_agent_tools as agent_tools;
 pub mod resumable;
 use context_archive::{
@@ -208,6 +223,33 @@ impl CoreRunner {
         parent_trace_id: Option<String>,
         parent_span_id: Option<String>,
     ) -> Result<AgentResult, String> {
+        self.run_with_source_data_parented_events(
+            trace_id,
+            system_prompt,
+            user_prompt,
+            source_data,
+            cancellation,
+            parent_trace_id,
+            parent_span_id,
+            None,
+        )
+        .await
+    }
+
+    /// [`Self::run_with_source_data_parented_cancellable`] reporting the
+    /// nested run's events.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_with_source_data_parented_events(
+        &self,
+        trace_id: String,
+        system_prompt: Option<String>,
+        user_prompt: String,
+        source_data: HashMap<String, String>,
+        cancellation: Option<CancellationToken>,
+        parent_trace_id: Option<String>,
+        parent_span_id: Option<String>,
+        on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    ) -> Result<AgentResult, String> {
         let mut config = self.config.clone();
         config.initial_source_data = source_data.clone();
         config.inherited_source_data = source_data;
@@ -228,7 +270,7 @@ impl CoreRunner {
                 user_prompt,
                 None,
                 None,
-                None,
+                on_event,
                 cancellation,
                 None,
                 parent_span_id,

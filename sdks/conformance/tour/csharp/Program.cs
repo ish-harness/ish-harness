@@ -77,8 +77,8 @@ var page = new AsyncTool("fetch_page", "Fetch a web page.", "url: string", Fetch
 
 // ---- 2. The agent: one value; objects and strings are members ---------------------------
 var (context, memory, plan, events) = (new Context(), new Memory(), new Plan(), new EventBus());
-var sandbox = new Sandbox { RootDir = "./work" };
-var persistence = new Persistence { Path = "ish.db" };
+var sandbox = new Sandbox(rootDir: "./work");
+var persistence = new Persistence(path: "ish.db");
 
 var agent = new Agent
 {
@@ -128,7 +128,7 @@ Render(new DocumentIndex("./docs/guide.md").Search("install"));
 var pad = new Scratchpad();
 pad.Set("draft", "v1");
 Render(pad.Get("draft"));
-Render(new AgentsMd { Path = "AGENTS.md" }.Load());
+Render(new AgentsMd(path: "AGENTS.md").Load());
 
 // ---- 5. Data, security and policy -------------------------------------------------------
 var objects = new ObjectTable();
@@ -141,12 +141,12 @@ Render(masker.Mask("key is sk-live-123"));
 Render(Security.Sanitize("mail me at ann@example.com", maskPii: true));
 Render(new DataPolicy().Check("fetch_page", "send_email"));
 Render(new Permissions().Check("/etc/hosts"));
-Render(new Guardrail { DeniedCommands = ["rm -rf"] }.Check("rm -rf /"));
+Render(new Guardrail(deniedCommands: ["rm -rf"]).Check("rm -rf /"));
 Render(new CycleDetector().Record("get_weather"));
 Render(CodeEvaluator.Eval("2 + 2"));
 
 // ---- 6. Workflows, jobs and durable state -----------------------------------------------
-var graph = new Graph { Entry = "plan" };
+var graph = new Graph(entry: "plan");
 graph.AddNode("plan", PlanStep);
 graph.AddNode("book", PlanStep, requiresApproval: true);
 graph.AddEdge("plan", "book");
@@ -169,16 +169,15 @@ Render(fleet.List());
 var mailbox = new Mailbox();
 mailbox.Send("jobs", new { id = 1 });
 Render(mailbox.Pop());
-var durable = new Mailbox { Path = "./mailbox.db" };
+var durable = new Mailbox(path: "./mailbox.db");
 durable.Send("jobs", new { id = 2 });
 Render(durable.Pop());
 var router = new A2aRouter();
 router.RegisterEndpoint("planner");
 var planner = new Tool("planner", "Plans a trip.", "", (JsonObject args, Cancellation c) => (object)"planned");
 Render(router.Send(new() { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [planner]));
-Render(new AcpServer().ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [weather]));
-Render(new McpServer { ServerName = "weather" }.ServeStdio([weather]));
-Render(new McpClient { Command = "npx -y mcp-server-time" }.Tools());
+Render(new McpServer(serverName: "weather").ServeStdio([weather]));
+Render(new McpClient(command: "npx -y mcp-server-time").Tools());
 Render(new AguiEvent { EventType = "token", Data = new { text = "Hi" } }.Sse());
 Render(new AguiStream().Emit("token"));
 Render(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
@@ -186,7 +185,7 @@ Render(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 // ---- 8. Servers, evaluation and observability -------------------------------------------
 var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (JsonObject args, Cancellation c) => (object)agent.Run((string)args["prompt"]!).Content);
 Render(new HttpServer([serve]).Start());
-Render(new ControlPlaneServer { Port = 8787 }.Status());
+Render(new ControlPlaneServer(port: 8787).Status());
 Render(Evaluation.EvaluateCase(new { input = "2+2", expected_output_contains = "4" }, "4"));
 EvalRun run = Evaluation.PrepareRun([new() { Input = "2+2", ExpectedOutputContains = "4" }]);
 run.RecordCase("4");
@@ -194,7 +193,7 @@ Render(run.Finish());
 Render(Decisions.Decide("I want a refund.",
     [new() { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
 Render(new Metrics().Snapshot());
-Render(new OtelExporter { ServiceName = "demo", ExportToMemory = true }.ExportedSpans());
+Render(new OtelExporter(serviceName: "demo", exportToMemory: true).ExportedSpans());
 
 // ---- 9. Errors --------------------------------------------------------------------------
 var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) => "deleted", requiresApproval: true);

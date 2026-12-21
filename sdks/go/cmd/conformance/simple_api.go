@@ -130,7 +130,10 @@ func simpleAgentOf(testCase map[string]any, model any, calls *simpleCalls, hostM
 				tools = append(tools, simpleToolOf(asMap(entry), calls))
 			}
 		case "context":
-			held = &ish.Context{}
+			var err error
+			if held, err = ish.NewContext(ish.ContextOptions{}); err != nil {
+				return ish.Agent{}, nil, err
+			}
 			for name, item := range asMap(asMap(value)["set"]) {
 				if _, err := held.Set(name, item); err != nil {
 					return ish.Agent{}, nil, err
@@ -536,7 +539,10 @@ func simpleAgentSkillPaths(_ *IshClient, testCase map[string]any) (map[string]an
 	if err := simpleWriteSkills(testCase); err != nil {
 		return nil, err
 	}
-	skills := &ish.Skills{}
+	skills, err := ish.NewSkills()
+	if err != nil {
+		return nil, err
+	}
 	defer skills.Close()
 	if err := skills.Register("host-skill", "---\nname: host-skill\ndescription: host\n---\nbody"); err != nil {
 		return nil, err
@@ -566,12 +572,15 @@ func simpleAgentSkillPaths(_ *IshClient, testCase map[string]any) (map[string]an
 	}, nil
 }
 
-func simpleSandboxOf(testCase map[string]any) *ish.Sandbox {
-	return &ish.Sandbox{RootDir: new(simpleStorage(testCase))}
+func simpleSandboxOf(testCase map[string]any) (*ish.Sandbox, error) {
+	return ish.NewSandbox(ish.SandboxOptions{RootDir: new(simpleStorage(testCase))})
 }
 
 func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[string]any, error) {
-	sandbox := simpleSandboxOf(testCase)
+	sandbox, err := simpleSandboxOf(testCase)
+	if err != nil {
+		return nil, err
+	}
 	defer sandbox.Close()
 	_, writeErr := sandbox.WriteFile("notes.txt", "hello")
 	if writeErr != nil {
@@ -581,7 +590,10 @@ func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
-	table := &ish.ObjectTable{}
+	table, err := ish.NewObjectTable(ish.ObjectTableOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer table.Close()
 	reference, err := table.Store("large tool output")
 	if err != nil {
@@ -591,7 +603,10 @@ func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
-	masker := &ish.SecretMasker{}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer masker.Close()
 	if _, err := masker.Register("sk-live-123"); err != nil {
 		return nil, err
@@ -600,13 +615,19 @@ func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
-	sendMailbox := &ish.Mailbox{}
+	sendMailbox, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer sendMailbox.Close()
 	_, sendErr := sendMailbox.Send("jobs", map[string]any{"id": 1})
 	if sendErr != nil {
 		return nil, sendErr
 	}
-	checkPolicy := &ish.DataPolicy{}
+	checkPolicy, err := ish.NewDataPolicy(ish.DataPolicyOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer checkPolicy.Close()
 	allowed, err := checkPolicy.Check("fetch_page", "send_email")
 	if err != nil {
@@ -653,13 +674,25 @@ func simpleTypeName(value any) string {
 func simpleFacadeBareResult(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	// Every handle is closed when the case ends, as Rust's Drop and Python's reference counting do; the garbage
 	// collector's timing never decides how many handle.close requests Rust receives.
-	sandbox := simpleSandboxOf(testCase)
+	sandbox, err := simpleSandboxOf(testCase)
+	if err != nil {
+		return nil, err
+	}
 	defer sandbox.Close()
-	blobs := &ish.BlobTable{}
+	blobs, err := ish.NewBlobTable(ish.BlobTableOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer blobs.Close()
-	masker := &ish.SecretMasker{}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer masker.Close()
-	mailbox := &ish.Mailbox{}
+	mailbox, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer mailbox.Close()
 	if _, err := sandbox.WriteFile("notes.txt", "hello"); err != nil {
 		return nil, err
@@ -734,7 +767,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 		return nil, err
 	}
 	path := filepath.Join(directory, "mailbox.db")
-	memory := &ish.Mailbox{}
+	memory, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer memory.Close()
 	withoutPath, err := simpleMailboxFamily(func() error { _, err := memory.Send("jobs", map[string]any{"id": 1}); return err })
 	if err != nil {
@@ -743,7 +779,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err := memory.Close(); err != nil {
 		return nil, err
 	}
-	second := &ish.Mailbox{}
+	second, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer second.Close()
 	again, err := second.Pop()
 	if err != nil {
@@ -752,7 +791,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err := second.Close(); err != nil {
 		return nil, err
 	}
-	durable := &ish.Mailbox{Path: new(path)}
+	durable, err := ish.NewMailbox(ish.MailboxOptions{Path: new(path)})
+	if err != nil {
+		return nil, err
+	}
 	defer durable.Close()
 	withPath, err := simpleMailboxFamily(func() error { _, err := durable.Send("jobs", map[string]any{"id": 2}); return err })
 	if err != nil {
@@ -764,7 +806,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err := durable.Close(); err != nil {
 		return nil, err
 	}
-	reopened := &ish.Mailbox{Path: new(path)}
+	reopened, err := ish.NewMailbox(ish.MailboxOptions{Path: new(path)})
+	if err != nil {
+		return nil, err
+	}
 	defer reopened.Close()
 	var popped [3]*types.MailboxMessage
 	for i := range popped {
@@ -786,7 +831,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 }
 
 func simpleSideEffectIdempotency(client *IshClient, _ map[string]any) (map[string]any, error) {
-	persistence := &ish.Persistence{Mode: new(types.WalModeMemory)}
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
 	defer persistence.Close()
 	effect := &ish.SideEffect{Persistence: persistence}
 	calls := &simpleCalls{}
@@ -839,7 +887,10 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 			return map[string]any{"city": "Oslo", "days": 3}, nil
 		}
 	}
-	graph := &ish.Graph{Entry: new("plan")}
+	graph, err := ish.NewGraph(ish.GraphOptions{Entry: new("plan")})
+	if err != nil {
+		return nil, err
+	}
 	defer graph.Close()
 	for _, add := range []func() error{
 		func() error { _, err := graph.AddNode("plan", step("plan")); return err },
@@ -855,13 +906,19 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
-	tripOne := &ish.Workflow{WorkflowID: "trip-1"}
+	tripOne, err := ish.NewWorkflow("trip-1", ish.WorkflowOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer tripOne.Close()
 	response, err := tripOne.RunGraph(graph, map[string]any{"city": "Oslo"})
 	if err != nil {
 		return nil, err
 	}
-	broken := &ish.Graph{Entry: new("plan")}
+	broken, err := ish.NewGraph(ish.GraphOptions{Entry: new("plan")})
+	if err != nil {
+		return nil, err
+	}
 	defer broken.Close()
 	if _, err := broken.AddNode("plan", step("plan")); err != nil {
 		return nil, err
@@ -870,7 +927,10 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 	_, unknownErr := broken.AddEdge("plan", "missing")
 	if unknownErr == nil {
 		_, _ = broken.Validate()
-		tripTwo := &ish.Workflow{WorkflowID: "trip-2"}
+		tripTwo, err := ish.NewWorkflow("trip-2", ish.WorkflowOptions{})
+		if err != nil {
+			return nil, err
+		}
 		defer tripTwo.Close()
 		_, unknownErr = tripTwo.RunGraph(broken, map[string]any{"city": "Oslo"})
 	}
@@ -988,7 +1048,10 @@ func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[st
 	_, cancelledErr := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: cancelled})
 	var mu sync.Mutex
 	invoked := 0
-	optionPolicy := &ish.DataPolicy{}
+	optionPolicy, err := ish.NewDataPolicy(ish.DataPolicyOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer optionPolicy.Close()
 	if _, err := optionPolicy.CheckWith("fetch_page", "send_email", types.DataPolicyEngineCheckRequest{
 		Engine: func(map[string]any, *ish.Cancellation) (any, error) {
@@ -1057,17 +1120,20 @@ func simpleFirstUseError(_ *IshClient, testCase map[string]any) (map[string]any,
 	if err := os.WriteFile(notADirectory, []byte("a regular file"), 0o644); err != nil {
 		return nil, err
 	}
-	index := &ish.DocumentIndex{}
-	defer index.Close()
-	_, indexErr := index.Search("install")
-	sandbox := &ish.Sandbox{RootDir: new(notADirectory)}
-	defer sandbox.Close()
-	_, sandboxErr := sandbox.WriteFile("a.txt", "x")
+	// Handles are created at construction: a missing source and a root directory that is a file fail there, with Rust's invalid_argument.
+	index, indexErr := ish.NewDocumentIndex("", ish.DocumentIndexOptions{})
+	if indexErr == nil {
+		defer index.Close()
+	}
+	sandbox, sandboxErr := ish.NewSandbox(ish.SandboxOptions{RootDir: new(notADirectory)})
+	if sandboxErr == nil {
+		defer sandbox.Close()
+	}
 	agent := ish.Agent{Model: "openai:gpt-4o", ModelConfig: new(any(map[string]any{"provider": "openai_chat", "name": "gpt-4o"}))}
 	agentErr := agent.Validate()
 	return map[string]any{
-		"document_index": map[string]any{"constructed": true, "code": simpleCode(indexErr)["code"], "message_names": simpleNames("source", indexErr)},
-		"sandbox":        map[string]any{"constructed": true, "code": simpleCode(sandboxErr)["code"], "message_names": simpleNames("root_dir", sandboxErr)},
+		"document_index": map[string]any{"constructed": indexErr == nil, "code": simpleCode(indexErr)["code"], "message_names": simpleNames("source", indexErr)},
+		"sandbox":        map[string]any{"constructed": sandboxErr == nil, "code": simpleCode(sandboxErr)["code"], "message_names": simpleNames("root_dir", sandboxErr)},
 		"agent_validate": map[string]any{"code": simpleCode(agentErr)["code"], "message_names": simpleNames("model_config", agentErr)},
 	}, nil
 }

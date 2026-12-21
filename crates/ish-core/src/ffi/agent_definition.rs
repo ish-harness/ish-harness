@@ -164,13 +164,10 @@ agent_members! {
         guardrails: Option<Value>,
         lifecycle_observers: Option<Value>,
         // Context handling.
-        auto_virtualize: Option<Value>,
-        virtualize_threshold: Option<Value>,
-        context_offload: Option<Value>,
-        tombstone_observations: Option<Value>,
-        tombstone_threshold: Option<Value>,
-        context_compaction: Option<Value>,
-        compaction_turn_threshold: Option<Value>,
+        compaction: Option<Value>,
+        compaction_ceiling: Option<Value>,
+        finish_gate: Option<Value>,
+        tool_toggles: Option<Value>,
         context_window_tokens: Option<Value>,
         // Data handling.
         skip_rust_deref: Option<Value>,

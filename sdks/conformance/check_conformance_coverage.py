@@ -4,8 +4,14 @@
 run.py proves behaviour dynamically (every case in every SDK, Rust's own trace of what each SDK sent). This gate proves
 the suite is not hollow, from the committed files, so it can run before (and without) the long dynamic run:
 
-  1. scope        every case runs in all six SDKs (python, typescript, go, csharp, java, rust); `sdks` may never drop one
-                  and a case may not run in Rust alone;
+  1. level/scope  every case declares its `level` (`sdk` or `rust`). A `sdk` case runs in all six SDKs (python, typescript, go, csharp,
+                  java, rust): `sdks`, when it is written, lists all six. A `rust` case (an engine or tools semantic with no SDK-visible
+                  surface, or a long real-time case) lists `sdks: ["rust"]` and nothing else. A case in Rust alone that does not say
+                  `level: "rust"` is a finding, like a case that declares no level;
+  1a. rust tests  a `rust_tests` case (level `rust`) names Rust acceptance tests by package, test target and exact name; every name must be a
+                  test function of that crate and `expected.passed` lists them all (run.py runs each by its exact name and requires it to pass);
+  1b. items       every change of the release (sdks/conformance/release-items.json: the A-F items of the plan's acceptance index that are
+                  gates) is proved by at least one case, which names it in its `items` list; a case may only name items that exist;
   2. error codes  every code of crates/ish-core/schemas/error-codes.json is asserted by a case (a `code` / `*_code`
                   value inside a case's `expected`), so a message or class that drifts in one SDK fails somewhere;
   3. capabilities a feature family is `covered` only if it names cases, and every case it names exists;
@@ -29,6 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HOSTS = ("python", "typescript", "go", "csharp", "java", "rust")  # Rust is the sixth SDK (crate ish-harness)
+LEVELS = ("sdk", "rust")  # the level a case is proved at: the six SDKs through the shared core, or the Rust conformance suite alone
 
 
 def code_values(node, out: set, key: str = "") -> None:
@@ -43,6 +50,54 @@ def code_values(node, out: set, key: str = "") -> None:
         out.add(node)
 
 
+def check_rust_tests(root: Path, case: dict) -> list[str]:
+    """A `rust_tests` case names Rust acceptance tests: each must be a test function of the package it names (so a renamed or deleted
+    test fails here), the case lists them all as `expected.passed`, and every code in `expected.codes` appears as a string literal in
+    the source file of a named test."""
+    problems: list[str] = []
+    name = case["id"]
+    if case.get("level") != "rust":
+        problems.append(f"case {name} is a `rust_tests` case and must be level `rust`")
+    suites = case.get("suites")
+    if not suites:
+        return problems + [f"case {name} names no suites"]
+    listed: list[str] = []
+    files: list[Path] = []
+    for suite in suites:
+        package, target = suite.get("package"), suite.get("target")
+        base = root / "crates" / str(package)
+        if not (base / "Cargo.toml").is_file():
+            problems.append(f"case {name}: crate '{package}' does not exist")
+            continue
+        sources = [base / "tests" / f"{target}.rs"] if target else sorted((base / "src").rglob("*.rs"))
+        texts = {path: path.read_text(encoding="utf-8", errors="replace") for path in sources if path.is_file()}
+        if not texts:
+            problems.append(f"case {name}: {package}/{target} has no source")
+            continue
+        if not suite.get("tests"):
+            problems.append(f"case {name}: suite {package}/{target or 'lib'} names no tests")
+        for test in suite.get("tests", []):
+            listed.append(f"{package}/{target or 'lib'}::{test}")
+            short = test.split("::")[-1]
+            holders = [path for path, text in texts.items() if re.search(r"#\[(?:tokio::)?test[^\n]*\]\s*(?:#\[[^\n]*\]\s*)*(?:async\s+)?fn\s+" + re.escape(short) + r"\b", text)]
+            if not holders:
+                problems.append(f"case {name}: {package}/{target or 'lib'}::{test} is not a test function of the crate")
+            # A test the source compiles for one operating system only must sit in a suite that names that system, and only such a test may.
+            gated = {m.group(1) for path in holders for m in re.finditer(r'#\[cfg\(target_os = "(linux|macos|windows)"\)\]\s*(?:#\[[^\n]*\]\s*)*(?:async\s+)?fn\s+' + re.escape(short) + r"\b", texts[path])}
+            if (suite.get("os") or None) not in (next(iter(gated)) if gated else None, ) or suite.get("os") not in (None, "linux", "macos", "windows"):
+                problems.append(f"case {name}: {package}/{target or 'lib'}::{test} is compiled for {sorted(gated) or 'every system'} but its suite says os={suite.get('os')!r}")
+            files.extend(holders)
+    if len(listed) != len(set(listed)):
+        problems.append(f"case {name} lists a test twice")
+    expected = case.get("expected", {})
+    if expected.get("passed") != listed:
+        problems.append(f"case {name}: expected.passed differs from the tests of its suites")
+    for code in expected.get("codes", []):
+        if not any(f'"{code}"' in path.read_text(encoding="utf-8", errors="replace") for path in files):
+            problems.append(f"case {name}: error code '{code}' is not a string literal in the source file of any of its tests")
+    return problems
+
+
 def check(root: Path = ROOT) -> list[str]:
     conf = root / "sdks/conformance"
     problems: list[str] = []
@@ -55,8 +110,36 @@ def check(root: Path = ROOT) -> list[str]:
 
     for case in cases:  # 1
         scope = case.get("sdks")
-        if scope is not None and not set(HOSTS) <= set(scope):
-            problems.append(f"case {case['id']} skips {sorted(set(HOSTS) - set(scope))} (runs in {sorted(scope)}); every case runs in all six SDKs")
+        level = case.get("level")
+        if level not in LEVELS:
+            problems.append(f"case {case['id']} declares no level (`level` is one of {', '.join(LEVELS)}; found {level!r})")
+        elif level == "rust":
+            if scope != ["rust"]:
+                problems.append(f"case {case['id']} is level `rust` and must list `sdks: [\"rust\"]` (lists {scope!r})")
+        elif scope is not None and set(HOSTS) != set(scope):
+            problems.append(f"case {case['id']} skips {sorted(set(HOSTS) - set(scope))} (runs in {sorted(scope)}); every `sdk` case runs in all six SDKs")
+
+    for case in cases:  # 1a
+        if case.get("kind") == "rust_tests":
+            problems.extend(check_rust_tests(root, case))
+
+    release_items = root / "sdks/conformance/release-items.json"  # 1b
+    if not release_items.is_file():
+        problems.append("sdks/conformance/release-items.json is missing: the release's A-F items and the cases that prove them")
+    else:
+        items = json.loads(release_items.read_text(encoding="utf-8"))["items"]
+        item_ids = [item["id"] for item in items]
+        if len(item_ids) != len(set(item_ids)):
+            problems.append("release-items.json has duplicate item ids")
+        proved: dict = {}
+        for case in cases:
+            for item in case.get("items", []):
+                proved.setdefault(item, []).append(case["id"])
+                if item not in item_ids:
+                    problems.append(f"case {case['id']} names unknown release item '{item}'")
+        for item in items:
+            if item["id"] not in proved:
+                problems.append(f"release item {item['id']} ({item['title']}) has no case: a case names it in `items`")
 
     codes = json.loads((root / "crates/ish-core/schemas/error-codes.json").read_text(encoding="utf-8"))["codes"]  # 2
     asserted: set = set()

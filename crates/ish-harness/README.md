@@ -69,7 +69,7 @@ async fn main() -> Result<(), Error> {
 
 ## Calls, async forms and cancellation
 
-- Every class is a value built from its members with chained setters that take `impl Into<T>`: `Sandbox::new().root_dir("./work")`. Required members are positional (`Tool::new(name, description, parameters, function)`), and there is no `.into()`, `Some(...)` or `..Default::default()` in user code. Objects are cheap shared handles, taken by reference.
+- A value class (`Agent`, `Tool`, ...) is built from its members with chained setters that take `impl Into<T>`. A handle class is created when it is constructed and constructing it can fail: `Sandbox::new(SandboxOptions::new().root_dir("./work"))?`. Required members are positional (`DocumentIndex::new(source, DocumentIndexOptions::new())?`), the optional ones are the fluent `<Type>Options` that is always passed (a handle with no members is `Metrics::new()?`), and there is no `.into()`, `Some(...)` or `..Default::default()` in user code. Objects are cheap shared handles, taken by reference; `close()` is idempotent and a call after it fails with `handle_closed`.
 - Every method has a blocking form and an `_async` twin that returns a future. A call with optional members has a `_with` form that takes the request, built with the same setters (`agent.run_with(prompt, AgentRunRequest::new().cancellation(&cancellation))`).
 - Enums are open string-backed types (`ProviderKind::OPENAI_RESPONSES`): Rust validates the value. Request and response types live in `ish_harness::types` and errors in `ish_harness::errors`.
 - Stateless classes are called statically (`Security::sanitize`, `CodeEvaluator::eval`, `Evaluation::evaluate_case`, `Decisions::decide`, `Web::fetch_page`, `Trace::parse`).
@@ -100,13 +100,17 @@ fn main() -> Result<(), Error> {
 
 ```rust
 use ish_harness::errors::Error;
-use ish_harness::{Agent, Context, ControlPlaneServer, HttpServer, Memory, Persistence, Sandbox, Tool};
+use ish_harness::{
+    Agent, Context, ContextOptions, ControlPlaneServer, ControlPlaneServerOptions, HttpServer, HttpServerOptionsInit, Memory,
+    MemoryOptions, Persistence, PersistenceOptions, Sandbox, SandboxOptions, Tool,
+};
 use serde_json::json;
 
 fn main() -> Result<(), Error> {
-    let (context, memory) = (Context::new(), Memory::new());
-    let sandbox = Sandbox::new().root_dir("./work");
-    let persistence = Persistence::new().path("ish.db");
+    let persistence = Persistence::new(PersistenceOptions::new().path("ish.db"))?;
+    let context = Context::new(ContextOptions::new())?;
+    let memory = Memory::new(MemoryOptions::new())?;
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("./work"))?;
     let _agent = Agent::new().model("openai:gpt-4o").context(&context).memory(&memory).sandbox(&sandbox).persistence(&persistence);
 
     context.set("plan", json!({"steps": 3}))?;
@@ -117,8 +121,8 @@ fn main() -> Result<(), Error> {
 
     let weather = Tool::new("get_weather", "Current weather for a city.", "city: string",
         |_: serde_json::Map<String, serde_json::Value>, _: ish_harness::Cancellation| Ok("Sunny"));
-    println!("{:?}", HttpServer::new([&weather]).start()?);
-    println!("{:?}", ControlPlaneServer::new().port(8787).status()?);
+    println!("{:?}", HttpServer::new([&weather], HttpServerOptionsInit::new())?.start()?);
+    println!("{:?}", ControlPlaneServer::new(ControlPlaneServerOptions::new().port(8787))?.status()?);
     Ok(())
 }
 ```

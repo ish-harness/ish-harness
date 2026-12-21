@@ -543,3 +543,90 @@ class HostFormTests(unittest.TestCase):
         kind["typescript"].append("index: ThingKind.constructor(name: string)")  # one SDK that needs an argument is a real difference
         rows = findings_with(kind, "ThingKind")
         self.assertTrue(any(r["rule"] in ("member", "signature") and "ctor" in r["feature"] for r in rows), rows)
+
+
+class EagerConstructionTests(unittest.TestCase):
+    """0.2.1 (plan D.3): a handle is built by its constructor, which takes the required members positionally, then ONE options value: Python
+    `**options`, C# optional named parameters, TypeScript/Go/Rust/Java `<Type>Options` (declared by those four only). The handle used is the real
+    `DocumentIndex` of api.json (`source` required; format_hint, full_read_chars, max_output_chars, max_read_lines optional)."""
+
+    OPTION_FIELDS = ("format_hint", "full_read_chars", "max_output_chars", "max_read_lines")
+    GOOD = {
+        "python": ["ish.facades: class DocumentIndex(Object)",
+                   "ish.facades: def DocumentIndex.__init__(self, source: str, /, **options: Unpack[types._DocumentIndexCreateRequestOptions]) -> None"],
+        "typescript": ["index: export declare class DocumentIndex",
+                       "index: DocumentIndex.constructor(source: string, options?: DocumentIndexOptions)",
+                       "index.types: export interface DocumentIndexOptions",
+                       "index.types: DocumentIndexOptions.format_hint?: string",
+                       "index.types: DocumentIndexOptions.full_read_chars?: number | bigint",
+                       "index.types: DocumentIndexOptions.max_output_chars?: number | bigint",
+                       "index.types: DocumentIndexOptions.max_read_lines?: number | bigint"],
+        "go": ["type ish.DocumentIndex struct", "type ish.DocumentIndexOptions struct",
+               "func ish.NewDocumentIndex(source string, opts DocumentIndexOptions) (*DocumentIndex, error)",
+               'field ish.DocumentIndexOptions.FormatHint string `json:"format_hint,omitzero"`',
+               'field ish.DocumentIndexOptions.FullReadChars *int `json:"full_read_chars,omitzero"`',
+               'field ish.DocumentIndexOptions.MaxOutputChars *int `json:"max_output_chars,omitzero"`',
+               'field ish.DocumentIndexOptions.MaxReadLines *int `json:"max_read_lines,omitzero"`'],
+        "csharp": ["Classes.g: public sealed class DocumentIndex : IDisposable, IAsyncDisposable",
+                   "Classes.g/DocumentIndex: public DocumentIndex(string source, long? maxOutputChars = default, long? maxReadLines = default, "
+                   "long? fullReadChars = default, string? formatHint = default)"],
+        "java": ["DocumentIndex: public final class DocumentIndex implements AutoCloseable, HandleOwner",
+                 "DocumentIndex: public DocumentIndex(String source, DocumentIndexOptions options)",
+                 "DocumentIndexOptions: public final class DocumentIndexOptions",
+                 "DocumentIndexOptions: public DocumentIndexOptions()",
+                 "DocumentIndexOptions: public DocumentIndexOptions withFormatHint(String value)",
+                 "DocumentIndexOptions: public DocumentIndexOptions withFullReadChars(Long value)",
+                 "DocumentIndexOptions: public DocumentIndexOptions withMaxOutputChars(Long value)",
+                 "DocumentIndexOptions: public DocumentIndexOptions withMaxReadLines(Long value)",
+                 "DocumentIndexOptions: public Long getFullReadChars()", "DocumentIndexOptions: public Long getMaxOutputChars()",
+                 "DocumentIndexOptions: public Long getMaxReadLines()", "DocumentIndexOptions: public String getFormatHint()"],
+        "rust": ["struct ish.DocumentIndex", "struct ish.DocumentIndexOptions",
+                 "fn ish.DocumentIndex::new(source: impl Into<String>, opts: DocumentIndexOptions) -> Result<DocumentIndex, Error>",
+                 "fn ish.DocumentIndexOptions::new() -> DocumentIndexOptions",
+                 "field ish.DocumentIndexOptions.format_hint: String", "field ish.DocumentIndexOptions.full_read_chars: Option<i64>",
+                 "field ish.DocumentIndexOptions.max_output_chars: Option<i64>", "field ish.DocumentIndexOptions.max_read_lines: Option<i64>"],
+    }
+
+    def rows(self, **changes):
+        """The construction findings of DocumentIndex(Options) when each SDK's lines are replaced by `changes[sdk]` (a function of the good lines)."""
+        extra = {sdk: (changes[sdk](lines) if sdk in changes else lines) for sdk, lines in self.GOOD.items()}
+        return [r for r in findings_with(extra, "DocumentIndex") if r["rule"] in ("construction", "overload")]
+
+    def test_the_declared_forms_have_no_finding(self):
+        self.assertEqual(self.rows(), [])
+
+    def test_a_go_constructor_without_the_options_value_is_found(self):
+        rows = self.rows(go=lambda ls: [l.replace(", opts DocumentIndexOptions", "") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["go"] and "`opts: DocumentIndexOptions`" in r["detail"] for r in rows), rows)
+
+    def test_a_rust_constructor_that_is_not_the_one_the_design_names_is_found(self):
+        rows = self.rows(rust=lambda ls: [l.replace("source: impl Into<String>, opts", "opts") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["rust"] and "constructor must take" in r["detail"] for r in rows), rows)
+
+    def test_java_takes_the_options_class_and_its_handle_has_no_with_setter(self):
+        rows = self.rows(java=lambda ls: [l.replace(", DocumentIndexOptions options", "") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["java"] and "constructor must take" in r["detail"] for r in rows), rows)
+        rows = self.rows(java=lambda ls: [*ls, "DocumentIndex: public DocumentIndex withFormatHint(String value)"])
+        self.assertTrue(any(r["sdks"] == ["java"] and "no `with<Member>` setter" in r["detail"] for r in rows), rows)
+
+    def test_typescript_takes_an_optional_options_parameter_and_declares_the_type(self):
+        rows = self.rows(typescript=lambda ls: [l.replace("options?: DocumentIndexOptions", "options: DocumentIndexOptions") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["typescript"] and "an optional parameter" in r["detail"] for r in rows), rows)
+        rows = self.rows(typescript=lambda ls: [l for l in ls if "DocumentIndexOptions.full_read_chars" not in l])
+        self.assertTrue(any(r["sdks"] == ["typescript"] and "lacks the members ['fullreadchars']" in r["detail"] for r in rows), rows)
+        rows = self.rows(typescript=lambda ls: [l for l in ls if "DocumentIndexOptions." not in l and "interface DocumentIndexOptions" not in l])
+        self.assertTrue(any(r["sdks"] == ["typescript"] and "options type of DocumentIndex's constructor is not declared" in r["detail"] for r in rows), rows)
+
+    def test_python_and_csharp_take_the_members_directly_and_declare_no_options_type(self):
+        rows = self.rows(python=lambda ls: [l.replace("**options: Unpack[types._DocumentIndexCreateRequestOptions]", "options: dict") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["python"] and "`**options`" in r["detail"] for r in rows), rows)
+        rows = self.rows(csharp=lambda ls: [*ls, "Classes.g: public sealed record DocumentIndexOptions"])
+        self.assertTrue(any(r["sdks"] == ["csharp"] and "takes its members directly" in r["detail"] for r in rows), rows)
+        rows = self.rows(csharp=lambda ls: [l.replace("long? maxReadLines = default, ", "") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["csharp"] and "optional parameters" in r["detail"] for r in rows), rows)
+
+    def test_a_value_class_keeps_the_go_struct_literal_and_a_handle_does_not(self):
+        self.assertTrue(gate.excused("go", "agent", ("ctor", False, "new")))  # a value class: a Go struct literal
+        self.assertFalse(gate.excused("go", "documentindex", ("ctor", False, "new")))  # an eager handle: `NewDocumentIndex` is compared
+        self.assertEqual(gate.options_name("HttpServer"), "HttpServerOptionsInit")  # `HttpServerOptions` is a schema type
+        self.assertEqual(gate.options_name("Sandbox"), "SandboxOptions")

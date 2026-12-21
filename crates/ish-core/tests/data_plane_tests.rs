@@ -371,7 +371,7 @@ fn test_hardening_virtualization_followed_by_tombstoning() {
     // The virtualized observation MUST NOT be wiped out or destroyed by tombstoning
     let tool_msg = &processed[2];
     assert_eq!(
-        tool_msg.content.as_deref().unwrap(),
+        tool_msg.text().as_str(),
         virt_msg_content.as_str(),
         "Already-virtualized handles must NOT be destroyed by tombstoning"
     );

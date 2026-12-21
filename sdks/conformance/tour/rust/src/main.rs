@@ -3,12 +3,15 @@ use ish_harness::errors::Error;
 use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
                          SideEffectCapabilityTier};
 use ish_harness::{
-    A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
-    AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
-    DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
-    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
-    ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
-    Tool, Trace, Web, Workflow,
+    A2aRouter, A2aRouterOptions, Agent, AgentRunResponse, AgentStream, AgentsMd, AgentsMdOptions, AguiEvent, AguiStream,
+    ApprovalSession, ApprovalSessionOptions, AsyncSubagent, AsyncTool, BlobTable, BlobTableOptions, Cancellation, CodeEvaluator,
+    Context, ContextOptions, ControlPlaneServer, ControlPlaneServerOptions, CycleDetector, CycleDetectorOptions, DataPolicy,
+    DataPolicyOptions, Decisions, DocumentIndex, DocumentIndexOptions, EvalRun, Evaluation, EventBus, EventBusOptions, Fleet,
+    FleetOptions, Graph, GraphOptions, Guardrail, GuardrailOptions, HttpServer, HttpServerOptionsInit, Mailbox, MailboxOptions,
+    McpClient, McpClientOptions, McpServer, McpServerOptions, Memory, MemoryOptions, Metrics, Model, ModelConfig, ObjectTable,
+    ObjectTableOptions, OtelExporter, OtelExporterOptions, Permissions, PermissionsOptions, Persistence, PersistenceOptions,
+    Plan, ProviderKind, RemoteAgent, Sandbox, SandboxOptions, Scratchpad, ScratchpadOptions, SecretMasker, SecretMaskerOptions,
+    Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace, Web, Workflow, WorkflowOptions,
 };
 use serde_json::{json, Map, Value};
 
@@ -94,9 +97,9 @@ async fn main() -> Result<(), Error> {
     let page = AsyncTool::new("fetch_page", "Fetch a web page.", "url: string", fetch_page).read_only(true);
 
     // ---- 2. The agent: one value; objects and strings are members -----------------------
-    let (context, memory, plan, events) = (Context::new(), Memory::new(), Plan::new(), EventBus::new());
-    let sandbox = Sandbox::new().root_dir("./work");
-    let persistence = Persistence::new().path("ish.db");
+    let (context, memory, plan, events) = (Context::new(ContextOptions::new())?, Memory::new(MemoryOptions::new())?, Plan::new()?, EventBus::new(EventBusOptions::new())?);
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("./work"))?;
+    let persistence = Persistence::new(PersistenceOptions::new().path("ish.db"))?;
 
     let agent = Agent::new()
         .name("assistant")
@@ -137,69 +140,68 @@ async fn main() -> Result<(), Error> {
     render(plan.markdown()?);
     events.subscribe("orders.*")?;
     events.publish("orders.created", json!({"id": 1}))?;
-    let skills = Skills::new();
+    let skills = Skills::new()?;
     skills.add_search_path("./skills")?;
     render(skills.activate("data-analyst")?.content);
 
     // ---- 4. Documents and notes ---------------------------------------------------------
-    render(DocumentIndex::new("./docs/guide.md").search("install")?);
-    let pad = Scratchpad::new();
+    render(DocumentIndex::new("./docs/guide.md", DocumentIndexOptions::new())?.search("install")?);
+    let pad = Scratchpad::new(ScratchpadOptions::new())?;
     pad.set("draft", "v1")?;
     render(pad.get("draft")?);
-    render(AgentsMd::new().path("AGENTS.md").load()?);
+    render(AgentsMd::new(AgentsMdOptions::new().path("AGENTS.md"))?.load()?);
 
     // ---- 5. Data, security and policy ----------------------------------------------------
-    let objects = ObjectTable::new();
+    let objects = ObjectTable::new(ObjectTableOptions::new())?;
     render(objects.get(&objects.store("large tool output")?)?);
-    let blobs = BlobTable::new();
+    let blobs = BlobTable::new(BlobTableOptions::new())?;
     render(blobs.get(&blobs.store("report body")?.reference)?);
-    let masker = SecretMasker::new();
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
     masker.register("sk-live-123")?;
     render(masker.mask("key is sk-live-123")?);
     render(Security::sanitize_with("mail me at ann@example.com", SecuritySanitizeRequest::new().mask_pii(true))?);
-    render(DataPolicy::new().check("fetch_page", "send_email")?);
-    render(Permissions::new().check("/etc/hosts")?);
-    render(Guardrail::new().denied_commands(["rm -rf"]).check("rm -rf /")?);
-    render(CycleDetector::new().record("get_weather")?);
+    render(DataPolicy::new(DataPolicyOptions::new())?.check("fetch_page", "send_email")?);
+    render(Permissions::new(PermissionsOptions::new())?.check("/etc/hosts")?);
+    render(Guardrail::new(GuardrailOptions::new().denied_commands(["rm -rf"]))?.check("rm -rf /")?);
+    render(CycleDetector::new(CycleDetectorOptions::new())?.record("get_weather")?);
     render(CodeEvaluator::eval("2 + 2")?);
 
     // ---- 6. Workflows, jobs and durable state --------------------------------------------
-    let graph = Graph::new().entry("plan");
+    let graph = Graph::new(GraphOptions::new().entry("plan"))?;
     graph.add_node("plan", plan_step)?;
     graph.add_node_with("book", plan_step, WorkflowGraphAddNodeRequest::new().requires_approval(true))?;
     graph.add_edge("plan", "book")?;
     graph.add_edge("book", "END")?;
-    let workflow = Workflow::new("trip-1");
+    let workflow = Workflow::new("trip-1", WorkflowOptions::new())?;
     let paused = workflow.run_graph(&graph, json!({"city": "Oslo"}))?;
     render(&paused.status);
     assert!(paused.status == GraphRunStatus::PENDING_APPROVAL, "the run did not pause for approval");
     workflow.approve(paused.snapshot_id.as_deref().expect("a paused run has a snapshot_id"))?;
     persistence.save_snapshot("snapshot-1", json!({"snapshot_id": "snapshot-1", "status": "pending_approval",
         "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]}))?;
-    render(ApprovalSession::new(&persistence, "snapshot-1").inspect()?.blocked);
+    render(ApprovalSession::new(&persistence, "snapshot-1", ApprovalSessionOptions::new())?.inspect()?.blocked);
     SideEffect::new(&persistence).execute("intent-1", "step-1", "send_email",
         SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: Cancellation| Ok(json!({"sent": true})))?;
-    let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)]);
+    let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)], FleetOptions::new())?;
     render(fleet.launch("researcher", "Rust FFI")?);
     fleet.drain()?;
     render(fleet.list()?);
 
     // ---- 7. Messaging and protocols ------------------------------------------------------
-    let mailbox = Mailbox::new();
+    let mailbox = Mailbox::new(MailboxOptions::new())?;
     mailbox.send("jobs", json!({"id": 1}))?;
     render(mailbox.pop()?);
-    let durable = Mailbox::new().path("./mailbox.db");
+    let durable = Mailbox::new(MailboxOptions::new().path("./mailbox.db"))?;
     durable.send("jobs", json!({"id": 2}))?;
     render(durable.pop()?);
-    let router = A2aRouter::new();
+    let router = A2aRouter::new(A2aRouterOptions::new())?;
     router.register_endpoint("planner")?;
     let planner = Tool::new("planner", "Plans a trip.", "", |_: Args, _: Cancellation| Ok("planned"));
     render(router.send(A2aMessageInput::new().sender("me").recipient("planner").action("plan").payload(json!({})), [&planner])?);
-    render(AcpServer::new().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&weather])?);
-    render(McpServer::new().server_name("weather").serve_stdio([&weather])?);
-    render(McpClient::new().command("npx -y mcp-server-time").tools()?);
+    render(McpServer::new(McpServerOptions::new().server_name("weather"))?.serve_stdio([&weather])?);
+    render(McpClient::new(McpClientOptions::new().command("npx -y mcp-server-time"))?.tools()?);
     render(AguiEvent::new().event_type(AguiEventType::TOKEN).data(json!({"text": "Hi"})).sse()?);
-    render(AguiStream::new().emit(AguiEventType::TOKEN)?);
+    render(AguiStream::new()?.emit(AguiEventType::TOKEN)?);
     render(Trace::parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")?);
 
     // ---- 8. Servers, evaluation and observability ----------------------------------------
@@ -207,16 +209,16 @@ async fn main() -> Result<(), Error> {
     let serve = Tool::new("run", "Run the agent on a prompt.", "prompt: string", move |args: Args, _: Cancellation| {
         Ok(served.run(args["prompt"].as_str().unwrap_or_default())?.content)
     });
-    render(HttpServer::new([&serve]).start()?);
-    render(ControlPlaneServer::new().port(8787).status()?);
+    render(HttpServer::new([&serve], HttpServerOptionsInit::new())?.start()?);
+    render(ControlPlaneServer::new(ControlPlaneServerOptions::new().port(8787))?.status()?);
     render(Evaluation::evaluate_case(json!({"input": "2+2", "expected_output_contains": "4"}), "4")?);
     let run: EvalRun = Evaluation::prepare_run([EvalCase::new().input("2+2").expected_output_contains("4")])?;
     run.record_case("4")?;
     render(run.finish()?);
     let question = DecisionQuestion::new().r#type("choice").name("intent").instructions("Pick the intent.").choices(["refund", "question"]);
     render(Decisions::decide("I want a refund.", [question])?);
-    render(Metrics::new().snapshot()?);
-    render(OtelExporter::new().service_name("demo").export_to_memory(true).exported_spans()?);
+    render(Metrics::new()?.snapshot()?);
+    render(OtelExporter::new(OtelExporterOptions::new().service_name("demo").export_to_memory(true))?.exported_spans()?);
 
     // ---- 9. Errors -------------------------------------------------------------------------
     let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Args, _: Cancellation| Ok("deleted"))

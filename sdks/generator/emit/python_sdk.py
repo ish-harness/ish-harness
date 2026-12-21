@@ -52,6 +52,7 @@ class Emitter(TypesMixin, ClassesMixin):
                     if spec.get("x-ish-type"):
                         named.append(f"{json.dumps(member)}: {json.dumps(spec['x-ish-type'])}")
                     base = spec.get('x-ish-type') or (pytypes[ts[0]] if single else 'Any')
+                    base = f"list[{base}]" if spec.get("x-ish-list") else base
                     members.append(f"    {attr}: {base} | None = None\n")  # every member is optional: unset is absent, Rust refuses what it needs
                     keys.append(f"{json.dumps(attr)}: {json.dumps(member)}")
                 blocks.append(f"\n\n@dataclass(kw_only=True)\nclass {c}Details:\n    \"\"\"The details members of an {c} error.\"\"\"\n\n{''.join(members)}")
@@ -80,6 +81,7 @@ class Emitter(TypesMixin, ClassesMixin):
 from __future__ import annotations
 
 import dataclasses
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -132,9 +134,9 @@ class IshError(Exception):
         return error
 
     def _wire_detail(self, value: Any) -> Any:
-        from ._kernel import _struct_wire
+        from ._kernel import encode
 
-        return _struct_wire(value) if dataclasses.is_dataclass(value) else value
+        return json.loads(encode(value))  # a struct, a list of structs or a plain value: the one encoder writes each
 
     def _wire_details(self, details: Any) -> dict[str, Any]:
         return {self._details_keys[name]: self._wire_detail(value) for name, value in vars(details).items() if value is not None} if details is not None else {}
@@ -156,7 +158,7 @@ class IshError(Exception):
         used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "AGENT_REQUEST_COMPOSE": "agent.request.compose",
                 "AGENT_REQUEST_LAYER": "agent.request.layer", "AGENT_STREAM_OPEN": "agent.stream.open", "AGENT_STREAM_ADVANCE": "agent.stream.advance",
                 "AGENT_STREAM_DEMAND": "agent.stream.demand", "AGENT_STREAM_RESULT": "agent.stream.result", "AGENT_STREAM_CLOSE": "agent.stream.close",
-                "AGENT_OPTIONS_VALIDATE": "agent.options.validate"}
+                "AGENT_OPTIONS_VALIDATE": "agent.options.validate", "SESSION_EVENTS_ADVANCE": "session.events.advance"}
         missing = [v for v in used.values() if v not in self.ops]
         if missing:
             raise SystemExit(f"python emitter: the runtime uses operations the ABI does not have: {missing}")
@@ -204,7 +206,7 @@ class IshError(Exception):
         """Each top-level name under the module that defines it."""
         top = list(self.d["namespaces"]["top"])
         values = set(self.VALUE_CLASSES)
-        where = {"Cancellation": "_kernel", "ModelChunks": "_kernel", "AgentStream": "streams"}
+        where = {"Cancellation": "_kernel", "ModelChunks": "_kernel", **{n: "streams" for n, c in self.d["classes"].items() if c["kind"] == "stream"}}
         sources: dict[str, list[str]] = {}
         for name in top:
             module = where.get(name) or ("types" if name in self.T else "values" if name in values else "facades")

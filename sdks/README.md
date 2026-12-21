@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 5.0, with 484 operation names and 484 published request schemas.
+- **C ABI:** version 5.0, with 498 operation names and 498 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
 - **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
@@ -77,6 +77,7 @@ Large reads are progressive by default, and explicit full reads are counted in p
 
 A `Context` can accept an optional storage directory. Rust creates and canonicalizes the root, validates relative filenames against it, and performs file reads and writes through `context.file.read` and `context.file.write`.
 
+- `Context.storage_directory()` is a method in every SDK (`storageDirectory()` in TypeScript and Java, `StorageDirectory()` in Go and C#), like every other value a creating operation returns.
 - `Context.read_file(filename)` and `write_file(filename, content)` call those operations on the context's storage directory (`readFile` / `writeFile` in TypeScript and Java, `ReadFile` / `WriteFile` in Go and C#); each has an async twin.
 
 ### Context agent tools
@@ -109,23 +110,25 @@ Only portable JSON entries are durable. The `ish-server memories` CLI inspects i
 
 ### Durable stores
 
-Every SDK makes a store durable the same way: the `Persistence` object and the namespace are members of the store.
+Every SDK makes a store durable the same way: the `Persistence` object and the namespace are members of the store, given when the store is constructed (construction is eager: an invalid configuration fails there).
 
 | Language | Durable form |
 | --- | --- |
 | Python | `Context(persistence=persistence, namespace="user-42")`, and the same for `Memory` |
 | TypeScript | `new Context({ persistence, namespace: "user-42" })`, and the same for `Memory` |
-| Go | `&ish.Context{Persistence: persistence, Namespace: "user-42"}`, and the same for `Memory` |
+| Go | `ish.NewContext(ish.ContextOptions{Persistence: persistence, Namespace: new("user-42")})`, and the same for `Memory` |
 | C# | `new Context(persistence: persistence, @namespace: "user-42")`, and the same for `Memory` |
-| Java | `new Context().withPersistence(persistence).withNamespace("user-42")`, and the same for `Memory` |
-| Rust | `Context::new().persistence(&persistence).namespace("user-42")`, and the same for `Memory` |
+| Java | `new Context(new ContextOptions().withPersistence(persistence).withNamespace("user-42"))`, and the same for `Memory` |
+| Rust | `Context::new(ContextOptions::new().persistence(&persistence).namespace("user-42"))?`, and the same for `Memory` |
 
 ## Agent HTTP server
 
 Every SDK exposes the same `HttpServer`: a value over the Rust agent HTTP server, built from the tools it serves
-(`HttpServer([weather])`, `new HttpServer([weather])`, `&ish.HttpServer{Tools: []ish.Tool{weather}}`,
-`new HttpServer([weather])`, `new HttpServer(List.of(weather))`, `HttpServer::new([&weather])`) and driven with `start`,
-`address` and `stop`. Pass server settings as constructor members. Rust supplies the defaults, including host `127.0.0.1` and port 8000. There is no client to open first.
+(`HttpServer([weather])`, `new HttpServer([weather])`, `ish.NewHttpServer([]ish.Tool{weather}, ish.HttpServerOptionsInit{})`,
+`new HttpServer([weather])`, `new HttpServer(List.of(weather), new HttpServerOptionsInit())`, `HttpServer::new([&weather], HttpServerOptionsInit::new())?`) and driven with `start`,
+`address` and `stop`.
+
+Pass server settings as constructor members (the options value of Go, Rust, Java and TypeScript, the named parameters of Python and C#); the constructor creates the server and validates its settings. Rust supplies the defaults, including host `127.0.0.1` and port 8000. There is no client to open first.
 
 Rust owns the socket: it binds, accepts, reads, admits, routes, keeps connections alive, times requests out, detects
 clients that leave, frames responses and event streams, and delivers the approval webhook. The SDK only runs the
@@ -135,7 +138,7 @@ The optional `ish-server` binary is a separate Control Plane service rather than
 
 ## Shared output helpers
 
-Output offload and the prompt-cache text block are internal to the Rust agent loop in 0.2.0: neither is a public class or method in any SDK.
+Output offload and the prompt-cache text block are internal to the Rust agent loop in 0.2.1: neither is a public class or method in any SDK.
 
 ## Host-ergonomics layer (the only allowed differences)
 
@@ -151,10 +154,10 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 | Error types | `IshError` subclasses | `IshError` subclasses (of `Error`) | `Error` and one wrapper struct per class, checked with `errors.As` | `IshException` subclasses | `IshError` subclasses | `Error` with a typed class per code (`TryFrom<Error>`) | The same catalogue code, message, details and cause in every SDK |
 | Value types | `int`, `None` | `number` up to 2^53 and exact `bigint` beyond, `undefined` | `int64` / `*big.Int`, `nil` pointer | `long` / `Number`, `null` | `Long` / `BigInteger`, `null` | `i64` / `Number`, `None` | The same value and wire JSON; Rust's `JsonNumber` decides each number's kind |
 | Name spelling | `snake_case` | `camelCase` methods, wire-name members | `PascalCase` | `PascalCase` | `camelCase` methods | `snake_case` | One name per operation, member and constant; only the case convention differs |
-| Member access | attributes | properties | struct fields | properties | `getX()` accessors and `withX(...)` setters (Java has no property syntax) | `pub` fields | The same members with the same values; an unset member reads as the language's absent value and is absent on the wire |
+| Member access | attributes | properties | struct fields | properties | `getX()` accessors on value classes and options classes, and `withX(...)` setters on options classes and request values (Java has no property syntax; a handle takes its members in its constructor and has no setters) | `pub` fields | The same members with the same values; an unset member reads as the language's absent value and is absent on the wire |
 | Optional and default parameters | required members are positional and optional members are keyword (named) arguments, typed `name, /, **options: Unpack[XRequest]` with required members positional-only (for example `agent.run("And tomorrow?", history=result.history)`) | required members are positional and optional members are a trailing `options` object literal whose keys are the members of the method's request type (`agent.run("And tomorrow?", { history: result.history })`) | the `RunWith` form takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`) | generated optional named parameters, one per member (`agent.Run("And tomorrow?", history: result.History)`) | the request as the last argument, built with `with` setters (`agent.run("And tomorrow?", new AgentRunRequest().withHistory(result.getHistory()))`) | the `_with` form takes the request, built with chained setters (`agent.run_with("And tomorrow?", AgentRunRequest::new().history(&result.history))`) | The same parameters in the same order; the request type stays in `types` and is what is sent. Rust receives the same request however it was written, and an omitted member means what absent means on the wire |
 | Keyword and clash escaping | trailing `_` (`from_`) | trailing `_` on locals and parameters; members keep the wire name | trailing `_` on a parameter named like a Go keyword; members are `PascalCase` | `@` prefix on a keyword parameter; a member named like its type or an `object` member gets a trailing `_` | trailing `_` on a reserved word, kept by the accessors (`withDefault_`, `getDefault_`) | raw identifier (`r#type`); `self`, `Self`, `crate` and `super` get a trailing `_` | The wire key is never changed; only the host name is escaped |
-| Construction syntax | keyword arguments (`Sandbox(root_dir="./work")`) | an object literal with optional fields (`new Sandbox({ root_dir: "./work" })`) | struct literals of plain values with `omitzero`; a member is a pointer, written `new(12)`, only where its zero value is a meaningful value distinct from absent: a member whose schema default is not its empty value (a string such as `root_dir`, default `.`), a number or bool with no default, a string whose schema gives "" a meaning of its own (minLength >= 1, a pattern or enum that excludes it), and any member of a type Rust both receives and sends (`&ish.Sandbox{RootDir: new("./work")}`) | object initializers and named arguments (`new Sandbox(rootDir: "./work")`) | `new T().withX(...)` (`new Sandbox().withRootDir("./work")`) | generated chained setters that take `impl Into<T>`, with no `.into()`, `Some(...)` or `..Default::default()` (`Sandbox::new().root_dir("./work")`) | An unset member is absent on the wire; Rust refuses a missing required member; a required member is positional in every SDK |
+| Construction syntax (eager: a handle is created by its constructor, which runs the creating operation, so an invalid configuration fails there and the first later call carries no setup cost) | `Sandbox(root_dir="./work")`: required members positional, optional members keyword arguments | `new Sandbox({ root_dir: "./work" })`: required members positional, then an optional `<Type>Options` object literal | `ish.NewSandbox(ish.SandboxOptions{RootDir: new("./work")})` returns the handle and an error; required members come first, then one `<Type>Options` struct (always passed); a member is a pointer, written `new(12)`, only where its zero value is a meaningful value distinct from absent | `new Sandbox(rootDir: "./work")`: required members first, then optional named parameters | `new Sandbox(new SandboxOptions().withRootDir("./work"))`: required members first, then one `<Type>Options` value | `Sandbox::new(SandboxOptions::new().root_dir("./work"))?` returns `Result`; required members first, then one `<Type>Options` value with chained setters taking `impl Into<T>` | An unset member is absent on the wire; Rust refuses a missing required member and an invalid configuration at construction; a required member is positional in every SDK. `<Type>Options` is declared in TypeScript, Go, Rust and Java and not in Python or C# (`<Type>OptionsInit` where the schema already has a type of that name: `HttpServerOptionsInit`) |
 | Tool kinds | `class AsyncTool(Tool)` | `class AsyncTool extends Tool` | `ish.Tool{..., IsAsync: true}` | `sealed class AsyncTool : Tool` | `final class AsyncTool extends Tool` | `AsyncTool::new(...)` returns `Tool` | One `Tool` value whose function is blocking or asynchronous; `tool.is_async` tells them apart in every SDK; the same wire bytes and the same refusal |
 | Nullability annotations | `T \| None` | `T?` | `*T` | `T?` | nullable getters, `Optional<T>` | `Option<T>` | Identical wire behaviour |
 | Stream iteration | `for` / `async for` | `for...of` / `for await` | `Next()` / `NextAsync()` | `foreach` / `await foreach` | `Iterable` / `Flow.Publisher` | `Iterator` / `Stream` | The same pulls, events and errors |
@@ -243,10 +246,10 @@ Every SDK has the same `ControlPlaneServer`, with no client to open and an async
 | --- | --- |
 | Python | `ControlPlaneServer(port=8787)` |
 | TypeScript | `new ControlPlaneServer({ port: 8787 })` |
-| Go | `&ish.ControlPlaneServer{Port: 8787}` |
-| C# | `new ControlPlaneServer { Port = 8787 }` |
-| Java | `new ControlPlaneServer().withPort(8787)` |
-| Rust | `ControlPlaneServer::new().port(8787)` |
+| Go | `ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 8787})` (returns the server and an error) |
+| C# | `new ControlPlaneServer(port: 8787)` |
+| Java | `new ControlPlaneServer(new ControlPlaneServerOptions().withPort(8787))` |
+| Rust | `ControlPlaneServer::new(ControlPlaneServerOptions::new().port(8787))?` |
 
 `close()` releases the server in every SDK.
 
@@ -256,7 +259,7 @@ One engine runs durable workflows in every SDK:
 
 | Language | Workflow API |
 | --- | --- |
-| All six | `Workflow`, built from its `workflow_id` (`Workflow("trip-1")`): `run_step` (durable steps), `run_host_step` (host steps) and `run_graph(graph, initial_state, fallback=..., cancellation=...)`, which runs a built `Graph` whose nodes are plain functions. |
+| All six | `Workflow`, built from its `workflow_id` (`Workflow("trip-1")`; Go `ish.NewWorkflow("trip-1", ish.WorkflowOptions{})`, Rust `Workflow::new("trip-1", WorkflowOptions::new())?`, Java `new Workflow("trip-1", new WorkflowOptions())`): `run_step` (durable steps), `run_host_step` (host steps) and `run_graph(graph, initial_state, fallback=..., cancellation=...)`, which runs a built `Graph` whose nodes are plain functions. |
 
 The methods are spelled `runStep` / `runGraph` in TypeScript and Java, `RunStep` / `RunGraph` in Go and C#.
 

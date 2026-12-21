@@ -762,7 +762,7 @@ func sequenceField(value any, path string) any {
 // openSequenceFleet is an open_async_fleet step: it opens an async delegation fleet whose host
 // subagents answer "echo" ("done: <prompt>") or fail ("fail"); the later steps address it by its handle.
 func openSequenceFleet(client *IshClient, spec map[string]any) (*ish.Fleet, map[string]any, error) {
-	fleet := &ish.Fleet{}
+	subagents := []ish.Subagent{}
 	for _, name := range b_sortedKeys(asMap(spec["handlers"])) {
 		run := func(args map[string]any, _ *ish.Cancellation) (any, error) {
 			return "done: " + asString(args["prompt"]), nil
@@ -772,7 +772,11 @@ func openSequenceFleet(client *IshClient, spec map[string]any) (*ish.Fleet, map[
 				return nil, errors.New("subagent failed")
 			}
 		}
-		fleet.Subagents = append(fleet.Subagents, ish.Subagent{Name: name, Function: run})
+		subagents = append(subagents, ish.Subagent{Name: name, Function: run})
+	}
+	fleet, err := ish.NewFleet(subagents, ish.FleetOptions{})
+	if err != nil {
+		return nil, nil, err
 	}
 	handle, err := fleet.FleetHandle()
 	if err != nil {
@@ -941,7 +945,10 @@ func runCase() (_ map[string]any, closeErr error) {
 			missingTool = map[string]any{"code": errorCode(err), "error": err.Error()}
 		}
 		// An empty server name and version select the defaults.
-		mcpServer := &ish.McpServer{ServerName: "", ServerVersion: ""}
+		mcpServer, err := ish.NewMcpServer(ish.McpServerOptions{ServerName: "", ServerVersion: ""})
+		if err != nil {
+			return nil, err
+		}
 		defer mcpServer.Close()
 		mcpResponse, err := mcpServer.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
 			"params": map[string]any{"protocolVersion": "2024-11-05"}}, nil)
@@ -1117,9 +1124,11 @@ func runCase() (_ map[string]any, closeErr error) {
 		storageConnectorTest, _ := asBool(testCase["storage_connector_test"])
 		if storageConnectorTest {
 			agentTraceConnector = newConformanceStorageConnector()
-			store := connectorStore(a_storageHandler(agentTraceConnector))
+			store, err := connectorStore(a_storageHandler(agentTraceConnector))
+			if err != nil {
+				return nil, err
+			}
 			agentTraceStore = store
-			var err error
 			if agentTraceHandle, err = store.PersistenceHandle(); err != nil {
 				_ = store.Close()
 				return nil, err

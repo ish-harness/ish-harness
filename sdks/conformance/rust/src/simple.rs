@@ -12,9 +12,11 @@ use ish_harness::types::{
     SideEffectCapabilityTier, ToolCall, ToolInvocation, TraceContext, TraceParentFields, WalMode,
 };
 use ish_harness::{
-    Agent, AgentStream, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex,
-    Fleet, Graph, Mailbox, ModelChunks, ObjectTable, Persistence, Sandbox, SecretMasker, Security,
-    SideEffect, Skills, Subagent, Tool, Trace, Workflow,
+    Agent, AgentStream, AsyncTool, BlobTable, BlobTableOptions, Cancellation, Context,
+    ContextOptions, DataPolicy, DataPolicyOptions, DocumentIndex, DocumentIndexOptions, Fleet,
+    Graph, GraphOptions, Mailbox, MailboxOptions, ModelChunks, ObjectTable, ObjectTableOptions,
+    Persistence, PersistenceOptions, Sandbox, SandboxOptions, SecretMasker, SecretMaskerOptions,
+    Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow, WorkflowOptions,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -237,7 +239,7 @@ fn agent_of(
                     .collect::<Vec<_>>(),
             ),
             "context" => {
-                let context = Context::new();
+                let context = Context::new(ContextOptions::new())?;
                 for (name, item) in value["set"].as_object().cloned().unwrap_or_default() {
                     context.set(name, item)?;
                 }
@@ -512,7 +514,7 @@ fn agent_borrows_context(case: &Value) -> Result<Value, InvokeError> {
 /// through the public surface.
 fn agent_skill_paths(case: &Value) -> Result<Value, InvokeError> {
     write_skills(case)?;
-    let skills = Skills::new();
+    let skills = Skills::new()?;
     skills.register(
         "host-skill",
         "---\nname: host-skill\ndescription: host\n---\nbody",
@@ -533,25 +535,25 @@ fn agent_skill_paths(case: &Value) -> Result<Value, InvokeError> {
     }))
 }
 
-fn sandbox_of(case: &Value) -> Sandbox {
+fn sandbox_of(case: &Value) -> Result<Sandbox, Error> {
     let root = storage(case);
     if root.is_empty() {
-        Sandbox::new()
+        Sandbox::new(SandboxOptions::new())
     } else {
-        Sandbox::new().root_dir(root)
+        Sandbox::new(SandboxOptions::new().root_dir(root))
     }
 }
 
 fn facade_required_positional(case: &Value) -> Result<Value, InvokeError> {
-    let sandbox = sandbox_of(case);
+    let sandbox = sandbox_of(case)?;
     let written = sandbox.write_file("notes.txt", "hello")?;
     let read = sandbox.read_file("notes.txt")?;
-    let table = ObjectTable::new();
+    let table = ObjectTable::new(ObjectTableOptions::new())?;
     let reference = table.store("large tool output")?;
-    let masker = SecretMasker::new();
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
     masker.register("sk-live-123")?;
-    let sent = Mailbox::new().send("jobs", json!({"id": 1}))?;
-    let allowed = DataPolicy::new().check("fetch_page", "send_email")?;
+    let sent = Mailbox::new(MailboxOptions::new())?.send("jobs", json!({"id": 1}))?;
+    let allowed = DataPolicy::new(DataPolicyOptions::new())?.check("fetch_page", "send_email")?;
     let mut check = host::to_json(&allowed)?;
     if let Some(members) = check.as_object_mut() {
         members.retain(|_, member| !member.is_null());
@@ -568,9 +570,9 @@ fn facade_required_positional(case: &Value) -> Result<Value, InvokeError> {
 
 fn facade_bare_result(case: &Value) -> Result<Value, InvokeError> {
     // The type of each result is its Rust type: the single member of a response is returned as it is (String, Option<..>).
-    let sandbox = sandbox_of(case);
+    let sandbox = sandbox_of(case)?;
     sandbox.write_file("notes.txt", "hello")?;
-    let stored = host::to_json(&BlobTable::new().store("report body")?)?;
+    let stored = host::to_json(&BlobTable::new(BlobTableOptions::new())?.store("report body")?)?;
     let mut members: Vec<String> = stored
         .as_object()
         .map(|object| {
@@ -583,8 +585,9 @@ fn facade_bare_result(case: &Value) -> Result<Value, InvokeError> {
         .unwrap_or_default();
     members.sort();
     let read: String = sandbox.read_file("notes.txt")?;
-    let masked: String = SecretMasker::new().mask("abc")?;
-    let popped: Option<ish_harness::types::MailboxMessage> = Mailbox::new().pop()?;
+    let masked: String = SecretMasker::new(SecretMaskerOptions::new())?.mask("abc")?;
+    let popped: Option<ish_harness::types::MailboxMessage> =
+        Mailbox::new(MailboxOptions::new())?.pop()?;
     Ok(json!({
         "read_file": type_name(&json!(read)),
         "mask": type_name(&json!(masked)),
@@ -634,15 +637,15 @@ fn mailbox_path(case: &Value) -> Result<Value, InvokeError> {
         .join("mailbox.db")
         .to_string_lossy()
         .to_string();
-    let memory = Mailbox::new();
+    let memory = Mailbox::new(MailboxOptions::new())?;
     let without_path = mailbox_family(|| memory.send("jobs", json!({"id": 1})).map(|_| ()))?;
     memory.close()?;
-    let survived = Mailbox::new().pop()?.is_some();
-    let durable = Mailbox::new().path(path.as_str());
+    let survived = Mailbox::new(MailboxOptions::new())?.pop()?.is_some();
+    let durable = Mailbox::new(MailboxOptions::new().path(path.as_str()))?;
     let with_path = mailbox_family(|| durable.send("jobs", json!({"id": 2})).map(|_| ()))?;
     durable.send("jobs", json!({"id": 3}))?;
     durable.close()?;
-    let reopened = Mailbox::new().path(path.as_str());
+    let reopened = Mailbox::new(MailboxOptions::new().path(path.as_str()))?;
     let (first, second, third) = (reopened.pop()?, reopened.pop()?, reopened.pop()?);
     reopened.close()?;
     Ok(json!({
@@ -656,7 +659,7 @@ fn mailbox_path(case: &Value) -> Result<Value, InvokeError> {
 }
 
 fn side_effect_idempotency(_case: &Value) -> Result<Value, InvokeError> {
-    let persistence = Persistence::new().mode(WalMode::MEMORY);
+    let persistence = Persistence::new(PersistenceOptions::new().mode(WalMode::MEMORY))?;
     let effect = SideEffect::new(&persistence);
     let calls = Calls::default();
     let counting = |calls: Calls| {
@@ -702,21 +705,22 @@ fn workflow_run_graph(_case: &Value) -> Result<Value, InvokeError> {
             Ok::<Value, Error>(json!({"city": "Oslo", "days": 3}))
         }
     };
-    let graph = Graph::new().entry("plan");
+    let graph = Graph::new(GraphOptions::new().entry("plan"))?;
     graph.add_node("plan", step("plan"))?;
     graph.add_node("book", step("book"))?;
     graph.add_edge("plan", "book")?;
     graph.add_edge("book", "END")?;
     let valid = graph.validate()?.valid;
-    let response = Workflow::new("trip-1").run_graph(&graph, json!({"city": "Oslo"}))?;
-    let broken = Graph::new().entry("plan");
+    let response = Workflow::new("trip-1", WorkflowOptions::new())?
+        .run_graph(&graph, json!({"city": "Oslo"}))?;
+    let broken = Graph::new(GraphOptions::new().entry("plan"))?;
     broken.add_node("plan", step("plan"))?;
     broken.add_edge("plan", "missing")?;
     let unknown_valid = broken
         .validate()
         .map(|report| report.valid)
         .unwrap_or(false);
-    let refused = Workflow::new("trip-2")
+    let refused = Workflow::new("trip-2", WorkflowOptions::new())?
         .run_graph(&broken, json!({"city": "Oslo"}))
         .err()
         .ok_or_else(|| InvokeError::new("the call was not refused"))?;
@@ -801,7 +805,7 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
     ));
     let invoked = Arc::new(AtomicUsize::new(0));
     let seen = invoked.clone();
-    DataPolicy::new().check_with(
+    DataPolicy::new(DataPolicyOptions::new())?.check_with(
         "fetch_page",
         "send_email",
         DataPolicyEngineCheckRequest::new().engine(
@@ -858,18 +862,19 @@ fn first_use_error(case: &Value) -> Result<Value, InvokeError> {
         .map_err(|error| InvokeError::new(error.to_string()))?;
     let missing =
         |error: Option<Error>| error.ok_or_else(|| InvokeError::new("the call was not refused"));
-    // A value is built without a call to Rust; the first use of its members names the one that is wrong.
-    let index = DocumentIndex::new("");
-    let index_error = missing(first_use(index.search("install").map(|_| ())))?;
-    let sandbox = Sandbox::new().root_dir(not_a_directory.to_string_lossy().to_string());
-    let sandbox_error = missing(first_use(sandbox.write_file("a.txt", "x").map(|_| ())))?;
+    // A handle is created when it is built: the wrong member fails the construction, and the error names it.
+    let index_error = missing(DocumentIndex::new("", DocumentIndexOptions::new()).err())?;
+    let sandbox_error = missing(
+        Sandbox::new(SandboxOptions::new().root_dir(not_a_directory.to_string_lossy().to_string()))
+            .err(),
+    )?;
     let agent = Agent::new()
         .model("openai:gpt-4o")
         .model_config(json!({"provider": "openai_chat", "name": "gpt-4o"}));
     let agent_error = missing(first_use(agent.validate()))?;
     Ok(json!({
-        "document_index": {"constructed": true, "code": index_error.code(), "message_names": names("source", &index_error)},
-        "sandbox": {"constructed": true, "code": sandbox_error.code(), "message_names": names("root_dir", &sandbox_error)},
+        "document_index": {"constructed": false, "code": index_error.code(), "message_names": names("source", &index_error)},
+        "sandbox": {"constructed": false, "code": sandbox_error.code(), "message_names": names("root_dir", &sandbox_error)},
         "agent_validate": {"code": agent_error.code(), "message_names": names("model_config", &agent_error)},
     }))
 }

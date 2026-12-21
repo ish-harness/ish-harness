@@ -139,6 +139,29 @@ class CallsMixin:
         return {"Routes.java": routes}
 
     # ---- the agent stream ----
+    def pull_stream_java(self, c: dict) -> str:
+        """A pull-only stream class of the description (`kind` stream with a `next` method): iteration over the events of one advance operation and `close`; it has no result."""
+        n = c["name"]
+        nxt = next(m for m in c["methods"] if m["name"] == "next")
+        op, field = nxt["call"]["op"], nxt["call"]["handle_field"]
+        res = nxt["result"]
+        evt = self.jty(res["type"])
+        decode_event = self.dec_call(res["type"], "node")
+        return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.stream.Stream;\n\n"
+                + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`.")
+                + f"public final class {n} implements Iterable<{evt}>, AutoCloseable {{\n"
+                "  private final HandleCell stream;\n\n"
+                f"  private {n}(HandleCell stream) {{\n    this.stream = stream;\n  }}\n\n"
+                f"  /** The class over a handle Rust already made (the answer of the call that returns it). */\n  static {n} attach(String handle) {{\n    return new {n}(HandleCell.of(handle, {lit(n)}, \"stream\"));\n  }}\n\n"
+                f"  /** Takes the next event; empty at the end (`{op}`). */\n  public Optional<{evt}> next() {{\n"
+                f"    ObjectNode body = Wire.object();\n    body.put({lit(field)}, stream.id());\n    JsonNode data = Ish.call({lit(op)}, body);\n"
+                f"    return Wire.field(data, {lit(nxt['result']['field'])}).map(node -> {decode_event});\n  }}\n\n"
+                f"  /** The async counterpart of `next`: the asynchronous iteration. */\n  public CompletableFuture<Optional<{evt}>> nextAsync() {{\n    return Ish.async(this::next);\n  }}\n\n"
+                "  /** Stops the stream and releases it (`handle.close`). Idempotent. */\n  @Override\n  public void close() {\n    stream.close();\n  }\n\n"
+                "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
+                f"  /** Synchronous iteration: calls `next` until the end. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::next).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n\n"
+                + AITER.replace("EVT", evt))
+
     def stream_java(self) -> str:
         evt = "StreamEvent"
         decode_event = self.dec_call({"k": "type", "name": evt}, "node")
@@ -151,6 +174,7 @@ class CallsMixin:
                 + f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
                 "  private final HandleCell stream;\n  private final Session session;\n\n"
                 "  AgentStream(HandleCell stream, Session session) {\n    this.stream = stream;\n    this.session = session;\n  }\n\n"
+                "  /** The stream of a session turn: Rust runs it already, so this is the pull side only (no routes serve host functions). */\n  static AgentStream attach(String handle) {\n    return new AgentStream(HandleCell.of(handle, \"AgentStream\", \"stream\"), new Session(new HashMap<>(), null, false, List.of()));\n  }\n\n"
                 "  private ObjectNode request() {\n    ObjectNode body = Wire.object();\n    body.put(\"stream\", stream.id());\n    return body;\n  }\n\n"
                 f"  /** Takes the next event; empty at the end (`agent.stream.advance`). */\n  public Optional<{evt}> next() {{\n"
                 "    try {\n      JsonNode data = Ish.call(\"agent.stream.advance\", request());\n"
@@ -311,7 +335,7 @@ class CallsMixin:
     # ---- bespoke methods ----
     def bespoke_method(self, c: dict, m: dict) -> str:
         kind = m["call"]["kind"]
-        if c["name"] == "Agent" and kind in ("agent_run", "agent_stream", "self_request"):
+        if c["name"] == "Agent" and kind in ("agent_run", "agent_stream"):
             return self.agent_methods(c, m)
         if kind == "connector":
             return self.connector_method(c, m)

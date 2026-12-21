@@ -13,12 +13,14 @@ readme = "README.md"
 async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true
-ish-caps = { version = "0.2.0", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.2.0", path = "../ish-context" }
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
-ish-models = { version = "0.2.0", path = "../ish-models" }
-ish-storage = { version = "0.2.0", path = "../ish-storage" }
+ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.1", path = "../ish-context" }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-models = { version = "0.2.1", path = "../ish-models" }
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
+libc.workspace = true
 parking_lot.workspace = true
+rusqlite.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -29,5 +31,5 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rusqlite.workspace = true
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }
 tempfile = "3.10"

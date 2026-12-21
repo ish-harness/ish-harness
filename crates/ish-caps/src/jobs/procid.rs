@@ -1,0 +1,264 @@
+//! Process identity: a PID is only a process when its start time matches. Everything that signals a
+//! process ish did not just start goes through here.
+
+#[cfg(target_os = "linux")]
+use std::fs;
+
+/// One process as seen in a snapshot.
+#[derive(Clone, Debug)]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub ppid: u32,
+    pub pgid: u32,
+    pub start: u64,
+    pub zombie: bool,
+}
+
+#[cfg(target_os = "linux")]
+pub fn info(pid: u32) -> Option<ProcInfo> {
+    let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let close = text.rfind(')')?;
+    let rest: Vec<&str> = text[close + 1..].split_whitespace().collect();
+    if rest.len() < 20 {
+        return None;
+    }
+    Some(ProcInfo {
+        pid,
+        ppid: rest[1].parse().ok()?,
+        pgid: rest[2].parse().ok()?,
+        start: rest[19].parse().ok()?,
+        zombie: matches!(rest[0], "Z" | "X"),
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub fn info(pid: u32) -> Option<ProcInfo> {
+    let mut b: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let n = unsafe {
+        libc::proc_pidinfo(
+            pid as libc::c_int,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            &mut b as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    if n < size {
+        return None;
+    }
+    Some(ProcInfo {
+        pid,
+        ppid: b.pbi_ppid,
+        pgid: b.pbi_pgid,
+        start: b.pbi_start_tvsec * 1_000_000 + b.pbi_start_tvusec,
+        zombie: b.pbi_status == 5,
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub fn all() -> Vec<ProcInfo> {
+    let mut v = Vec::new();
+    if let Ok(rd) = fs::read_dir("/proc") {
+        for e in rd.flatten() {
+            if let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) {
+                if let Some(p) = info(pid) {
+                    v.push(p);
+                }
+            }
+        }
+    }
+    v
+}
+
+#[cfg(target_os = "macos")]
+pub fn all() -> Vec<ProcInfo> {
+    let mut pids = vec![0 as libc::c_int; 8192];
+    loop {
+        let n = unsafe {
+            libc::proc_listallpids(
+                pids.as_mut_ptr() as *mut libc::c_void,
+                (pids.len() * 4) as libc::c_int,
+            )
+        };
+        if n <= 0 {
+            return Vec::new();
+        }
+        if (n as usize) < pids.len() {
+            pids.truncate(n as usize);
+            break;
+        }
+        let len = pids.len() * 2;
+        pids.resize(len, 0);
+    }
+    pids.into_iter()
+        .filter(|p| *p > 0)
+        .filter_map(|p| info(p as u32))
+        .collect()
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+pub fn info(_pid: u32) -> Option<ProcInfo> {
+    None
+}
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+pub fn all() -> Vec<ProcInfo> {
+    Vec::new()
+}
+
+/// Start time that identifies the process together with its PID (opaque units).
+#[cfg(unix)]
+pub fn start_time(pid: u32) -> Option<u64> {
+    info(pid).filter(|p| !p.zombie).map(|p| p.start)
+}
+
+/// Live members of a process group.
+#[cfg(unix)]
+pub fn group_members(pgid: u32) -> Vec<ProcInfo> {
+    all()
+        .into_iter()
+        .filter(|p| p.pgid == pgid && !p.zombie)
+        .collect()
+}
+
+/// What happened to a signal sent through a process identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sent {
+    /// Delivered to the process with the recorded start time.
+    Yes,
+    /// The process is gone, or the PID now belongs to another process: nothing was signalled.
+    Gone,
+}
+
+/// Linux >= 5.3: `pidfd_open`, read the start time, confirm through the pidfd that the process is still
+/// alive (so the PID was not reused during the read), then signal through the pidfd. Elsewhere: check the
+/// start time, then signal; the window between the two is documented.
+#[cfg(unix)]
+pub fn signal_if_same(pid: u32, start: u64, sig: i32) -> Sent {
+    #[cfg(target_os = "linux")]
+    {
+        let fd =
+            unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::c_long, 0 as libc::c_long) }
+                as i32;
+        if fd >= 0 {
+            let r = (|| {
+                let same = info(pid)
+                    .map(|p| p.start == start && !p.zombie)
+                    .unwrap_or(false);
+                let alive = unsafe {
+                    libc::syscall(
+                        libc::SYS_pidfd_send_signal,
+                        fd as libc::c_long,
+                        0 as libc::c_long,
+                        0 as libc::c_long,
+                        0 as libc::c_long,
+                    )
+                } == 0;
+                if !(same && alive) {
+                    return Sent::Gone;
+                }
+                let ok = unsafe {
+                    libc::syscall(
+                        libc::SYS_pidfd_send_signal,
+                        fd as libc::c_long,
+                        sig as libc::c_long,
+                        0 as libc::c_long,
+                        0 as libc::c_long,
+                    )
+                } == 0;
+                if ok {
+                    Sent::Yes
+                } else {
+                    Sent::Gone
+                }
+            })();
+            unsafe { libc::close(fd) };
+            return r;
+        }
+    }
+    match info(pid) {
+        Some(p) if p.start == start && !p.zombie => {
+            if unsafe { libc::kill(pid as libc::c_int, sig) } == 0 {
+                Sent::Yes
+            } else {
+                Sent::Gone
+            }
+        }
+        _ => Sent::Gone,
+    }
+}
+
+// ───────────────────────────────── Windows ─────────────────────────────────
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+    type Handle = *mut c_void;
+    #[repr(C)]
+    pub struct FileTime {
+        pub lo: u32,
+        pub hi: u32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        pub fn CloseHandle(h: Handle) -> i32;
+        pub fn GetProcessTimes(
+            h: Handle,
+            c: *mut FileTime,
+            e: *mut FileTime,
+            k: *mut FileTime,
+            u: *mut FileTime,
+        ) -> i32;
+        pub fn TerminateProcess(h: Handle, code: u32) -> i32;
+        pub fn GetExitCodeProcess(h: Handle, code: *mut u32) -> i32;
+    }
+    pub const QUERY_LIMITED: u32 = 0x1000;
+    pub const TERMINATE: u32 = 0x0001;
+    pub const STILL_ACTIVE: u32 = 259;
+
+    pub fn creation_time(h: Handle) -> u64 {
+        let mut c = FileTime { lo: 0, hi: 0 };
+        let mut o = [
+            FileTime { lo: 0, hi: 0 },
+            FileTime { lo: 0, hi: 0 },
+            FileTime { lo: 0, hi: 0 },
+        ];
+        unsafe { GetProcessTimes(h, &mut c, &mut o[0], &mut o[1], &mut o[2]) };
+        ((c.hi as u64) << 32) | c.lo as u64
+    }
+}
+
+#[cfg(windows)]
+pub fn start_time(pid: u32) -> Option<u64> {
+    unsafe {
+        let h = win::OpenProcess(win::QUERY_LIMITED, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut code = 0u32;
+        let alive = win::GetExitCodeProcess(h, &mut code) != 0 && code == win::STILL_ACTIVE;
+        let t = win::creation_time(h);
+        win::CloseHandle(h);
+        alive.then_some(t)
+    }
+}
+
+/// Windows: open a process handle, check its creation time, terminate through the handle.
+#[cfg(windows)]
+pub fn terminate_if_same(pid: u32, start: u64) -> Sent {
+    unsafe {
+        let h = win::OpenProcess(win::QUERY_LIMITED | win::TERMINATE, 0, pid);
+        if h.is_null() {
+            return Sent::Gone;
+        }
+        let same = win::creation_time(h) == start;
+        let r = if same && win::TerminateProcess(h, 1) != 0 {
+            Sent::Yes
+        } else {
+            Sent::Gone
+        };
+        win::CloseHandle(h);
+        r
+    }
+}

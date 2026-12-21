@@ -1,0 +1,1335 @@
+//! Session runtime conformance (Rust level): events, controls, store, load, close, subagents.
+
+use super::*;
+use crate::models::ModelBackend;
+use crate::types::{ChatMessage, ModelResponse, ToolCall};
+use async_trait::async_trait;
+use ish_data_plane::events::StopReason;
+use ish_data_plane::tool_backend::ToolBackend;
+use serde_json::json;
+use std::sync::atomic::AtomicU64;
+
+pub(crate) fn response(content: Option<&str>, calls: Vec<ToolCall>) -> ModelResponse {
+    serde_json::from_value(json!({
+        "content": content,
+        "tool_calls": calls,
+        "prompt_tokens": 10, "cached_prompt_tokens": 0, "cache_write_tokens": 0,
+        "completion_tokens": 5, "reasoning_tokens": 0, "total_tokens": 15,
+        "latency_ms": 0.0, "provider": "mock", "model": "mock",
+        "estimated_cost_usd": null
+    }))
+    .expect("model response")
+}
+
+pub(crate) fn call(id: &str, name: &str, arguments: Value) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        name: name.into(),
+        arguments,
+    }
+}
+
+/// One model request as the script model saw it.
+#[derive(Debug, Clone)]
+pub(crate) struct SeenRequest {
+    /// The history, serialized (message text of every role).
+    pub history: String,
+    /// The names of the tools offered with the request.
+    pub tools: Vec<String>,
+}
+
+/// A model that plays a script, one response per request; with an empty script it answers "done".
+/// It records every request it receives (history text and tool names).
+pub(crate) struct ScriptModel {
+    script: Mutex<Vec<ModelResponse>>,
+    pub requests: AtomicU64,
+    pub seen: Mutex<Vec<SeenRequest>>,
+}
+
+impl ScriptModel {
+    pub fn new(script: Vec<ModelResponse>) -> Arc<Self> {
+        Arc::new(Self {
+            script: Mutex::new(script),
+            requests: AtomicU64::new(0),
+            seen: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn answer(&self, history: &[ChatMessage], tools: &[Value]) -> Result<ModelResponse, String> {
+        self.requests.fetch_add(1, Ordering::SeqCst);
+        self.seen.lock().push(SeenRequest {
+            history: serde_json::to_string(history).unwrap_or_default(),
+            tools: tools
+                .iter()
+                .filter_map(|tool| {
+                    tool.get("name")
+                        .or_else(|| tool.pointer("/function/name"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect(),
+        });
+        let mut script = self.script.lock();
+        if script.is_empty() {
+            Ok(response(Some("done"), vec![]))
+        } else {
+            Ok(script.remove(0))
+        }
+    }
+}
+
+#[async_trait]
+impl ModelBackend for ScriptModel {
+    async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
+        self.answer(history, &[])
+    }
+
+    async fn generate_with_tools(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+    ) -> Result<ModelResponse, String> {
+        self.answer(history, tools)
+    }
+}
+
+/// A tool that returns a fixed string; `read_only` decides how modes treat it.
+pub(crate) struct FixedTool {
+    name: &'static str,
+    read_only: bool,
+    output: &'static str,
+    pub calls: AtomicU64,
+}
+
+impl FixedTool {
+    pub fn new(name: &'static str, read_only: bool, output: &'static str) -> Arc<Self> {
+        Arc::new(Self {
+            name,
+            read_only,
+            output,
+            calls: AtomicU64::new(0),
+        })
+    }
+}
+
+#[async_trait]
+impl ToolBackend for FixedTool {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn description(&self) -> &str {
+        "test tool"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(self.output.to_string())
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {"command": {"type": "string"}}}))
+    }
+    fn read_only(&self) -> bool {
+        self.read_only
+    }
+}
+
+/// A tool that waits until its release notify fires (or forever).
+pub(crate) struct WaitTool {
+    pub started: Arc<tokio::sync::Notify>,
+    pub release: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl ToolBackend for WaitTool {
+    fn name(&self) -> &str {
+        "bash"
+    }
+    fn description(&self) -> &str {
+        "waits"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        self.started.notify_waiters();
+        self.release.notified().await;
+        Ok("released".into())
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+/// Edits a real file: `{path, content}` → writes it.
+pub(crate) struct WriteTool;
+
+#[async_trait]
+impl ToolBackend for WriteTool {
+    fn name(&self) -> &str {
+        "write"
+    }
+    fn description(&self) -> &str {
+        "writes a file"
+    }
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        let path = arguments["path"].as_str().ok_or("path")?;
+        std::fs::write(path, arguments["content"].as_str().unwrap_or(""))
+            .map_err(|e| e.to_string())?;
+        Ok(format!("wrote {path}"))
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(
+            json!({"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}}),
+        )
+    }
+}
+
+pub(crate) struct TestFactory {
+    pub model: Arc<ScriptModel>,
+    pub tools: Vec<Arc<dyn ToolBackend>>,
+    pub max_turns: usize,
+}
+
+impl TestFactory {
+    pub fn new(model: Arc<ScriptModel>, tools: Vec<Arc<dyn ToolBackend>>) -> Arc<Self> {
+        Arc::new(Self {
+            model,
+            tools,
+            max_turns: 8,
+        })
+    }
+}
+
+impl SessionFactory for TestFactory {
+    fn config_options(&self) -> Vec<ConfigOption> {
+        vec![ConfigOption {
+            key: "effort".into(),
+            name: "Effort".into(),
+            description: "Reasoning effort".into(),
+            value_type: "enum".into(),
+            value: json!("medium"),
+            allowed_values: vec![json!("low"), json!("medium"), json!("high")],
+        }]
+    }
+    fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        let config = RunnerConfig {
+            max_turns: self.max_turns,
+            ..RunnerConfig::default()
+        };
+        Ok(TurnAgent {
+            model: self.model.clone(),
+            tools: self.tools.clone(),
+            config,
+            system_prompt: Some("test agent".into()),
+        })
+    }
+}
+
+pub(crate) fn host_with(factory: Arc<dyn SessionFactory>) -> (SessionHost, Arc<ProcessJobs>) {
+    let jobs = ProcessJobs::new();
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory,
+        jobs: jobs.clone(),
+    });
+    (host, jobs)
+}
+
+pub(crate) fn text(s: &str) -> Vec<ContentPart> {
+    vec![ContentPart::Text { text: s.into() }]
+}
+
+async fn collect(mut turn: TurnHandle) -> Vec<CoreEvent> {
+    let mut out = Vec::new();
+    while let Some(event) = turn.next().await {
+        out.push(event);
+    }
+    out
+}
+
+fn kinds(events: &[CoreEvent]) -> Vec<&str> {
+    events.iter().map(|e| e.kind.as_str()).collect()
+}
+
+fn assert_gapless(events: &[CoreEvent], first: u64) {
+    for (i, event) in events.iter().enumerate() {
+        assert_eq!(
+            event.sequence,
+            first + i as u64,
+            "gap at {i}: {:?}",
+            kinds(events)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_turn_streams_core_events_and_sequence_continues_across_turns() {
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "read", json!({"path": "a.txt"}))]),
+        response(Some("hello"), vec![]),
+    ]);
+    let (host, _) = host_with(TestFactory::new(
+        model,
+        vec![FixedTool::new("read", true, "contents")],
+    ));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let first = collect(session.prompt(text("hi")).await.unwrap()).await;
+    assert_eq!(first[0].kind, "turn_start");
+    assert!(kinds(&first).contains(&"tool_start") && kinds(&first).contains(&"tool_end"));
+    assert_eq!(first.last().unwrap().kind, "turn_end");
+    assert_eq!(first.last().unwrap().payload["stop_reason"], "finished");
+    assert_gapless(&first, 1);
+    let start = first.iter().find(|e| e.kind == "tool_start").unwrap();
+    assert_eq!(start.payload["kind"], "read");
+    assert_eq!(start.payload["locations"], json!([{"path": "a.txt"}]));
+    let end = first.iter().find(|e| e.kind == "tool_end").unwrap();
+    assert_eq!(end.payload["status"], "completed");
+    assert_eq!(end.payload["result"], "contents");
+    // event ids are stable and derived from the sequence
+    assert_eq!(
+        start.event_id,
+        CoreEvent::event_id_for(session.id(), start.sequence)
+    );
+
+    let second = collect(session.prompt(text("again")).await.unwrap()).await;
+    assert_eq!(
+        second[0].sequence,
+        first.last().unwrap().sequence + 1,
+        "sequence is per session"
+    );
+    assert_gapless(&second, second[0].sequence);
+    // the per-call usage and the final result are carried
+    assert!(
+        first.iter().any(|e| e.kind == "usage"),
+        "usage event: {:?}",
+        kinds(&first)
+    );
+    assert!(first.last().unwrap().payload["result"]["content"].is_string());
+}
+
+#[tokio::test]
+async fn events_replay_then_continue_live_without_gap_or_repeat() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let before = collect(session.prompt(text("one")).await.unwrap()).await;
+    // a cursor opened now replays everything, then follows the next turn on the same stream
+    let mut cursor = session.events(None);
+    let mut seen = Vec::new();
+    for _ in 0..before.len() {
+        seen.push(cursor.next().await.unwrap());
+    }
+    assert_eq!(
+        seen.iter().map(|e| e.sequence).collect::<Vec<_>>(),
+        before.iter().map(|e| e.sequence).collect::<Vec<_>>()
+    );
+    let turn = session.prompt(text("two")).await.unwrap();
+    let live = collect(turn).await;
+    for expected in &live {
+        let got = cursor.next().await.unwrap();
+        assert_eq!(got.sequence, expected.sequence);
+    }
+    // events(after_sequence=n) starts after n
+    let mut from = session.events(Some(before.last().unwrap().sequence));
+    assert_eq!(
+        from.next().await.unwrap().sequence,
+        before.last().unwrap().sequence + 1
+    );
+}
+
+#[tokio::test]
+async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "ls"}))]),
+        response(Some("ok"), vec![]),
+    ]);
+    let bash = FixedTool::new("bash", false, "ran");
+    let (host, _) = host_with(TestFactory::new(model, vec![bash.clone()]));
+    let session = host
+        .start_session(SessionOptions {
+            mode: Some("ask".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut events = Vec::new();
+    let request = loop {
+        let event = turn.next().await.expect("stream open until the answer");
+        let is_request = event.kind == "permission_requested";
+        events.push(event.clone());
+        if is_request {
+            break event;
+        }
+    };
+    assert_eq!(
+        bash.calls.load(Ordering::SeqCst),
+        0,
+        "the call waits for the answer"
+    );
+    assert_eq!(request.payload["tool"], "bash");
+    assert_eq!(request.payload["tool_call_id"], "c1");
+    let options: Vec<&str> = request.payload["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["option_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        options,
+        ["allow_once", "allow_always", "reject_once", "reject_always"]
+    );
+    // an unknown option is an error and the request stays pending
+    let id = request.payload["request_id"].as_str().unwrap().to_string();
+    let err = session.answer_permission(&id, "maybe").unwrap_err();
+    assert_eq!(err.code, UiErrorCode::UnknownPermissionOption);
+    assert_eq!(session.pending_permissions(), vec![id.clone()]);
+    session.answer_permission(&id, "allow_once").unwrap();
+    events.extend(collect(turn).await);
+    assert_eq!(bash.calls.load(Ordering::SeqCst), 1);
+    let resolved = events
+        .iter()
+        .find(|e| e.kind == "permission_resolved")
+        .unwrap();
+    assert_eq!(resolved.payload["outcome"], "allow_once");
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "finished");
+    assert_gapless(&events, 1);
+}
+
+#[tokio::test]
+async fn permission_options_once_always_reject() {
+    // allow_always: asks once, then never for that tool in the session
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
+        response(None, vec![call("c2", "bash", json!({"command": "b"}))]),
+        response(Some("ok"), vec![]),
+    ]);
+    let bash = FixedTool::new("bash", false, "ran");
+    let (host, _) = host_with(TestFactory::new(model, vec![bash.clone()]));
+    let session = host
+        .start_session(SessionOptions {
+            mode: Some("ask".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut requests = 0;
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            requests += 1;
+            session
+                .answer_permission(event.payload_str("request_id").unwrap(), "allow_always")
+                .unwrap();
+        }
+    }
+    assert_eq!(requests, 1, "always allows the second call without asking");
+    assert_eq!(bash.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        session.always_decisions().get("bash").map(String::as_str),
+        Some("allow")
+    );
+
+    // reject_once returns a rejection to the model and asks again; reject_always never asks
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
+        response(None, vec![call("c2", "bash", json!({"command": "b"}))]),
+        response(None, vec![call("c3", "bash", json!({"command": "c"}))]),
+        response(Some("ok"), vec![]),
+    ]);
+    let bash = FixedTool::new("bash", false, "ran");
+    let (host, _) = host_with(TestFactory::new(model, vec![bash.clone()]));
+    let session = host
+        .start_session(SessionOptions {
+            mode: Some("ask".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut answers = vec!["reject_once", "reject_always"].into_iter();
+    let mut asked = 0;
+    let mut ends = Vec::new();
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            asked += 1;
+            session
+                .answer_permission(
+                    event.payload_str("request_id").unwrap(),
+                    answers.next().unwrap(),
+                )
+                .unwrap();
+        }
+        if event.kind == "tool_end" {
+            ends.push(event);
+        }
+    }
+    assert_eq!(
+        asked, 2,
+        "reject_once asked again; reject_always did not ask for the third call"
+    );
+    assert_eq!(bash.calls.load(Ordering::SeqCst), 0);
+    assert!(ends.iter().all(|e| e.payload["status"] == "failed"));
+}
+
+#[tokio::test]
+async fn permissions_and_always_rules_are_scoped_to_their_session() {
+    let model = ScriptModel::new(vec![]);
+    let (host, _) = host_with(TestFactory::new(
+        model,
+        vec![FixedTool::new("bash", false, "ran")],
+    ));
+    let a = host
+        .start_session(SessionOptions {
+            mode: Some("ask".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let b = host
+        .start_session(SessionOptions {
+            mode: Some("auto".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    a.state.lock().always.insert("bash".into(), "allow".into());
+    assert_eq!(b.always_decisions().len(), 0);
+    assert_eq!(a.mode(), Mode::Ask);
+    assert_eq!(b.mode(), Mode::Auto);
+    b.set_mode("readonly").unwrap();
+    assert_eq!(a.mode(), Mode::Ask);
+}
+
+#[tokio::test]
+async fn cancel_ends_the_turn_cancelled_and_the_session_stays_usable() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let model = ScriptModel::new(vec![response(None, vec![call("c1", "bash", json!({}))])]);
+    let tool = Arc::new(WaitTool {
+        started: started.clone(),
+        release,
+    });
+    let (host, _) = host_with(TestFactory::new(model.clone(), vec![tool]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let waiting = started.notified();
+    let turn = session.prompt(text("go")).await.unwrap();
+    waiting.await;
+    session.cancel();
+    let events = collect(turn).await;
+    let end = events.last().unwrap();
+    assert_eq!(end.kind, "turn_end");
+    assert_eq!(end.payload["stop_reason"], "cancelled");
+    assert!(
+        !events.iter().any(|e| e.kind == "error"),
+        "a cancel is a result, not an error"
+    );
+    let tool_end = events
+        .iter()
+        .find(|e| e.kind == "tool_end")
+        .expect("open call ended");
+    assert_eq!(tool_end.payload["status"], "cancelled");
+    // the next prompt runs normally
+    let next = collect(session.prompt(text("again")).await.unwrap()).await;
+    assert_eq!(next.last().unwrap().payload["stop_reason"], "finished");
+    assert_eq!(StopReason::Cancelled.as_str(), "cancelled");
+}
+
+#[tokio::test]
+async fn cancel_withdraws_a_pending_permission_request() {
+    let model = ScriptModel::new(vec![response(
+        None,
+        vec![call("c1", "bash", json!({"command": "ls"}))],
+    )]);
+    let bash = FixedTool::new("bash", false, "ran");
+    let (host, _) = host_with(TestFactory::new(model, vec![bash.clone()]));
+    let session = host
+        .start_session(SessionOptions {
+            mode: Some("ask".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            break;
+        }
+    }
+    session.cancel();
+    let mut rest = Vec::new();
+    while let Some(event) = turn.next().await {
+        rest.push(event);
+    }
+    let resolved = rest
+        .iter()
+        .find(|e| e.kind == "permission_resolved")
+        .expect("resolved");
+    assert_eq!(resolved.payload["outcome"], "cancelled");
+    assert_eq!(rest.last().unwrap().payload["stop_reason"], "cancelled");
+    assert_eq!(bash.calls.load(Ordering::SeqCst), 0);
+    assert!(session.pending_permissions().is_empty());
+}
+
+#[tokio::test]
+async fn mode_switch_to_readonly_mid_turn_lets_the_call_in_flight_finish_and_hides_mutating_tools()
+{
+    struct CountingWait {
+        started: Arc<tokio::sync::Notify>,
+        release: Arc<tokio::sync::Notify>,
+        calls: AtomicU64,
+    }
+    #[async_trait]
+    impl ToolBackend for CountingWait {
+        fn name(&self) -> &str {
+            "bash"
+        }
+        fn description(&self) -> &str {
+            "waits"
+        }
+        async fn call(&self, _a: Value) -> Result<String, String> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.started.notify_waiters();
+            self.release.notified().await;
+            Ok("ran".into())
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type": "object", "properties": {}}))
+        }
+    }
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
+        response(None, vec![call("c2", "bash", json!({"command": "b"}))]),
+        response(Some("ok"), vec![]),
+    ]);
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let bash = Arc::new(CountingWait {
+        started: started.clone(),
+        release: release.clone(),
+        calls: AtomicU64::new(0),
+    });
+    let read = FixedTool::new("read", true, "r");
+    let (host, _) = host_with(TestFactory::new(model, vec![bash.clone(), read]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let waiting = started.notified();
+    let turn = session.prompt(text("go")).await.unwrap();
+    waiting.await;
+    session.set_mode("readonly").unwrap();
+    release.notify_waiters();
+    let events = collect(turn).await;
+    assert_eq!(
+        bash.calls.load(Ordering::SeqCst),
+        1,
+        "the call in flight finished; none ran after the switch"
+    );
+    let mode_at = events
+        .iter()
+        .position(|e| e.kind == "mode_changed")
+        .unwrap();
+    let end_c1 = events
+        .iter()
+        .position(|e| e.kind == "tool_end" && e.payload["id"] == "c1")
+        .unwrap();
+    assert!(
+        end_c1 > mode_at,
+        "the in-flight call's end follows the switch"
+    );
+    assert_eq!(events[end_c1].payload["status"], "completed");
+    // every other call starts and ends on the same side of the switch (c2 starts after it)
+    for event in &events {
+        if event.kind == "tool_start" && event.payload["id"] == "c2" {
+            assert!(
+                events
+                    .iter()
+                    .position(|e| e.sequence == event.sequence)
+                    .unwrap()
+                    > mode_at
+            );
+        }
+    }
+    // the unavailable tool never starts: the runner answers the model's call with an error result
+    assert!(!events
+        .iter()
+        .any(|e| e.payload["id"] == "c2" && e.kind.starts_with("tool_")));
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "finished");
+}
+
+#[tokio::test]
+async fn config_options_are_validated_and_reach_the_next_turn() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let options = session.config();
+    assert_eq!(options[0].key, "effort");
+    assert_eq!(options[0].value, json!("medium"));
+    assert_eq!(
+        session.set_config("effort", json!("high")).unwrap().value,
+        json!("high")
+    );
+    assert_eq!(session.config()[0].value, json!("high"));
+    assert_eq!(
+        session.set_config("nope", json!(1)).unwrap_err().code,
+        UiErrorCode::UnknownOption
+    );
+    assert_eq!(
+        session.set_config("effort", json!("max")).unwrap_err().code,
+        UiErrorCode::InvalidOptionValue
+    );
+    assert_eq!(
+        session.config()[0].value,
+        json!("high"),
+        "a failed set changes nothing"
+    );
+    assert_eq!(
+        session.set_mode("turbo").unwrap_err().code,
+        UiErrorCode::InvalidOptionValue
+    );
+    let changed: Vec<_> = collect_all(&session)
+        .await
+        .into_iter()
+        .filter(|e| e.kind == "config_changed")
+        .collect();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].payload["key"], "effort");
+}
+
+async fn collect_all(session: &Arc<Session>) -> Vec<CoreEvent> {
+    host_events(session).await
+}
+
+async fn host_events(session: &Arc<Session>) -> Vec<CoreEvent> {
+    session.host.store.all_events(session.id()).unwrap()
+}
+
+#[tokio::test]
+async fn errors_keep_the_session() {
+    struct FailingModel;
+    #[async_trait]
+    impl ModelBackend for FailingModel {
+        async fn generate(&self, _h: &[ChatMessage]) -> Result<ModelResponse, String> {
+            Err("provider returned 500".into())
+        }
+    }
+    struct F(Arc<dyn ModelBackend>);
+    impl SessionFactory for F {
+        fn build_turn(&self, _b: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+            Ok(TurnAgent {
+                model: self.0.clone(),
+                tools: vec![],
+                config: RunnerConfig::default(),
+                system_prompt: None,
+            })
+        }
+    }
+    let (host, _) = host_with(Arc::new(F(Arc::new(FailingModel))));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let events = collect(session.prompt(text("x")).await.unwrap()).await;
+    let error = events
+        .iter()
+        .find(|e| e.kind == "error")
+        .expect("error event");
+    assert_eq!(error.payload["code"], "model_failure");
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "error");
+    // the next prompt runs (and fails the same way) — the session is alive
+    let again = collect(session.prompt(text("y")).await.unwrap()).await;
+    assert_eq!(again.last().unwrap().kind, "turn_end");
+    assert!(!session.is_closed());
+}
+
+#[tokio::test]
+async fn edit_events_carry_a_structured_diff_and_locations() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "old\n").unwrap();
+    let path = file.to_str().unwrap().to_string();
+    let model = ScriptModel::new(vec![
+        response(
+            None,
+            vec![call(
+                "c1",
+                "write",
+                json!({"path": path, "content": "new\n"}),
+            )],
+        ),
+        response(Some("ok"), vec![]),
+    ]);
+    let (host, _) = host_with(TestFactory::new(model, vec![Arc::new(WriteTool)]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let events = collect(session.prompt(text("edit")).await.unwrap()).await;
+    let end = events.iter().find(|e| e.kind == "tool_end").unwrap();
+    assert_eq!(end.payload["kind"], "edit");
+    assert_eq!(
+        end.payload["diff"],
+        json!({"path": path, "old_text": "old\n", "new_text": "new\n"})
+    );
+    assert_eq!(end.payload["locations"], json!([{"path": path}]));
+}
+
+#[tokio::test]
+async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let id;
+    {
+        let store = Arc::new(SessionStore::open(&path).unwrap());
+        let host = SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: TestFactory::new(ScriptModel::new(vec![]), vec![]),
+            jobs: ProcessJobs::new(),
+        });
+        let session = host
+            .start_session(SessionOptions {
+                mode: Some("ask".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        id = session.id().to_string();
+        session
+            .state
+            .lock()
+            .always
+            .insert("read".into(), "allow".into());
+        session.save_state();
+        // the process "dies" in the middle of a turn: a call in flight and a permission pending
+        session.emit("turn_start", json!({"turn_id": "t1", "prompt": []}));
+        session.emit("token", json!({"text": "partial", "attempt": 1}));
+        session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}));
+        session.emit("permission_requested", json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}));
+    }
+    // a new process
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&path).unwrap()),
+        factory: TestFactory::new(ScriptModel::new(vec![]), vec![]),
+        jobs: ProcessJobs::new(),
+    });
+    let loaded = host.load_session(&id, None).await.unwrap();
+    let all = host.stored_events(&id, 0).unwrap();
+    assert_eq!(loaded.last_sequence, all.last().unwrap().sequence);
+    let tail: Vec<(&str, Option<&str>)> = all[4..]
+        .iter()
+        .map(|e| {
+            (
+                e.kind.as_str(),
+                e.payload["outcome"]
+                    .as_str()
+                    .or(e.payload["status"].as_str())
+                    .or(e.payload["stop_reason"].as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        tail,
+        vec![
+            ("permission_resolved", Some("interrupted")),
+            ("tool_end", Some("interrupted")),
+            ("turn_end", Some("interrupted")),
+        ]
+    );
+    assert_gapless(&all, 1);
+    // stored mode, config and "always" decisions survive
+    assert_eq!(loaded.session.mode(), Mode::Ask);
+    assert_eq!(
+        loaded
+            .session
+            .always_decisions()
+            .get("read")
+            .map(String::as_str),
+        Some("allow")
+    );
+    // the loaded session continues from the next number
+    let next = collect(loaded.session.prompt(text("hi")).await.unwrap()).await;
+    assert_eq!(next[0].sequence, loaded.last_sequence + 1);
+    // loading again appends nothing more
+    let again = host.load_session(&id, None).await.unwrap();
+    assert!(again.last_sequence >= loaded.last_sequence);
+    let history_view = host.stored_history(&id).unwrap();
+    assert!(!history_view.is_empty());
+}
+
+#[tokio::test]
+async fn load_unknown_session_is_session_not_found() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    assert_eq!(
+        host.load_session("nope", None).await.err().unwrap().code,
+        UiErrorCode::SessionNotFound
+    );
+    assert_eq!(
+        host.session("nope").err().unwrap().code,
+        UiErrorCode::SessionNotFound
+    );
+    assert_eq!(
+        host.stored_events("nope", 0).err().unwrap().code,
+        UiErrorCode::SessionNotFound
+    );
+    assert_eq!(
+        host.delete_session("nope").await.err().unwrap().code,
+        UiErrorCode::SessionNotFound
+    );
+}
+
+#[tokio::test]
+async fn close_ends_jobs_then_closes_the_log() {
+    let (host, jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    jobs.started(
+        session.id(),
+        JobInfo {
+            job_id: "j1".into(),
+            pid: child.id() as i64,
+            command: "sleep 60".into(),
+            started_at: 1,
+            state: "running".into(),
+            exit_code: None,
+            tracking: None,
+        },
+    );
+    // the listener records the start
+    for _ in 0..50 {
+        if session.state.lock().jobs.len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(session.jobs().len(), 1);
+    let mut cursor = session.events(None);
+    let reaper = std::thread::spawn(move || child.wait());
+    session.close().await;
+    let mut kinds_seen = Vec::new();
+    while let Some(event) = cursor.next().await {
+        kinds_seen.push(event.kind.clone());
+    }
+    let ended = kinds_seen
+        .iter()
+        .position(|k| k == "background_job_ended")
+        .expect("job ended");
+    assert_eq!(kinds_seen.last().unwrap(), "session_closed");
+    assert!(ended < kinds_seen.len() - 1);
+    reaper.join().unwrap().unwrap();
+    assert!(session.prompt(text("x")).await.is_err());
+    assert_eq!(
+        host.session(session.id()).err().unwrap().code,
+        UiErrorCode::SessionNotFound
+    );
+    // a second close is a no-op
+    session.close().await;
+}
+
+#[tokio::test]
+async fn end_job_unknown_is_job_not_found_and_known_emits_the_event() {
+    let (host, jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    assert_eq!(
+        session.end_job("nope").unwrap_err().code,
+        UiErrorCode::JobNotFound
+    );
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    jobs.started(
+        session.id(),
+        JobInfo {
+            job_id: "j1".into(),
+            pid: child.id() as i64,
+            command: "sleep 60".into(),
+            started_at: 1,
+            state: "running".into(),
+            exit_code: None,
+            tracking: None,
+        },
+    );
+    for _ in 0..50 {
+        if !session.state.lock().jobs.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let reaper = std::thread::spawn(move || child.wait());
+    let end = session.end_job("j1").unwrap();
+    assert!(end.signal.is_some());
+    reaper.join().unwrap().unwrap();
+    let events = host_events(&session).await;
+    let started = events
+        .iter()
+        .find(|e| e.kind == "background_job_started")
+        .unwrap();
+    assert_eq!(started.payload["job_id"], "j1");
+    let ended: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == "background_job_ended")
+        .collect();
+    assert_eq!(ended.len(), 1, "no duplicate from the listener");
+    assert!(ended[0].payload["signal"].is_string());
+    assert!(session.jobs().is_empty());
+}
+
+#[tokio::test]
+async fn subagent_events_are_forwarded_with_parent_sequence_and_child_sequence() {
+    struct SpawnTool;
+    #[async_trait]
+    impl ToolBackend for SpawnTool {
+        fn name(&self) -> &str {
+            "delegate"
+        }
+        fn description(&self) -> &str {
+            "starts subagents"
+        }
+        async fn call(&self, _a: Value) -> Result<String, String> {
+            // two subagents streaming interleaved, each numbering its own events from 1
+            for round in 1..=3u64 {
+                for (agent, parent) in [("a", "c1"), ("b", "c1")] {
+                    let event = crate::types::StreamEvent {
+                        event_type: "token".into(),
+                        data: json!(format!("{agent}{round}")),
+                        sequence: Some(round),
+                        ..Default::default()
+                    };
+                    assert!(forward_child_event(&format!("{parent}:{agent}"), event));
+                }
+            }
+            Ok("spawned".into())
+        }
+        fn schema_json(&self) -> Option<Value> {
+            Some(json!({"type": "object", "properties": {}}))
+        }
+    }
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "delegate", json!({}))]),
+        response(Some("ok"), vec![]),
+    ]);
+    let (host, _) = host_with(TestFactory::new(model, vec![Arc::new(SpawnTool)]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let events = collect(session.prompt(text("go")).await.unwrap()).await;
+    assert_gapless(&events, 1);
+    let forwarded: Vec<_> = events
+        .iter()
+        .filter(|e| e.parent_tool_call_id.is_some())
+        .collect();
+    assert_eq!(forwarded.len(), 6);
+    for agent in ["c1:a", "c1:b"] {
+        let own: Vec<u64> = forwarded
+            .iter()
+            .filter(|e| e.parent_tool_call_id.as_deref() == Some(agent))
+            .map(|e| e.child_sequence.unwrap())
+            .collect();
+        assert_eq!(
+            own,
+            vec![1, 2, 3],
+            "each subagent's child_sequence is gapless"
+        );
+    }
+    // resuming with Last-Event-ID semantics while subagents streamed: no gap or repeat
+    let mid = forwarded[2].sequence;
+    let mut cursor = session.events(Some(mid));
+    let mut resumed = Vec::new();
+    for _ in 0..(events.last().unwrap().sequence - mid) {
+        resumed.push(cursor.next().await.unwrap().sequence);
+    }
+    assert_eq!(
+        resumed,
+        ((mid + 1)..=events.last().unwrap().sequence).collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn delete_ends_the_log_with_session_closed_deleted_then_removes_it() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let mut cursor = session.events(None);
+    host.delete_session(&id).await.unwrap();
+    let mut last = None;
+    while let Some(event) = cursor.next().await {
+        last = Some(event);
+    }
+    let last = last.unwrap();
+    assert_eq!(last.kind, "session_closed");
+    assert_eq!(last.payload["reason"], "deleted");
+    drop(cursor);
+    for _ in 0..40 {
+        if !host.store().exists(&id).unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!host.store().exists(&id).unwrap());
+}
+
+#[tokio::test]
+async fn two_sessions_in_one_process_are_isolated() {
+    let model = ScriptModel::new(vec![]);
+    let (host, _) = host_with(TestFactory::new(model, vec![]));
+    let a = host.start_session(SessionOptions::default()).await.unwrap();
+    let b = host.start_session(SessionOptions::default()).await.unwrap();
+    let (ra, rb) = tokio::join!(
+        async { collect(a.prompt(text("a")).await.unwrap()).await },
+        async { collect(b.prompt(text("b")).await.unwrap()).await }
+    );
+    assert!(ra.iter().all(|e| e.session_id == a.id()));
+    assert!(rb.iter().all(|e| e.session_id == b.id()));
+    assert_gapless(&ra, 1);
+    assert_gapless(&rb, 1);
+    assert_eq!(host.list_sessions().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_second_prompt_while_a_turn_runs_is_rejected_and_controls_still_work() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let model = ScriptModel::new(vec![response(None, vec![call("c1", "bash", json!({}))])]);
+    let tool = Arc::new(WaitTool {
+        started: started.clone(),
+        release: release.clone(),
+    });
+    let (host, _) = host_with(TestFactory::new(model, vec![tool]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let waiting = started.notified();
+    let turn = session.prompt(text("go")).await.unwrap();
+    waiting.await;
+    assert_eq!(
+        session.prompt(text("x")).await.err().unwrap().code,
+        UiErrorCode::InvalidRequest
+    );
+    session.set_mode("ask").unwrap(); // controls act on a running session
+    release.notify_waiters();
+    let events = collect(turn).await;
+    assert!(events.iter().any(|e| e.kind == "mode_changed"));
+    assert_eq!(events.last().unwrap().kind, "turn_end");
+}
+
+#[tokio::test]
+async fn process_death_leaves_the_turn_the_call_and_the_job_interrupted_or_orphaned() {
+    // The "process" that dies: a session with a running turn, a pending permission and a background
+    // job. The new process loads the store, sees the turn and the call interrupted and the job
+    // orphaned, and ends it through the host control.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let pid = child.id() as i64;
+    let id;
+    {
+        let jobs = ProcessJobs::new();
+        let host = SessionHost::new(SessionHostConfig {
+            store: Arc::new(SessionStore::open(&path).unwrap()),
+            factory: TestFactory::new(ScriptModel::new(vec![]), vec![]),
+            jobs: jobs.clone(),
+        });
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        id = session.id().to_string();
+        jobs.started(
+            &id,
+            JobInfo {
+                job_id: "j1".into(),
+                pid,
+                command: "sleep 60".into(),
+                started_at: 1,
+                state: "running".into(),
+                exit_code: None,
+                tracking: Some("process_group".into()),
+            },
+        );
+        for _ in 0..50 {
+            if !session.state.lock().jobs.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        session.emit("turn_start", json!({"turn_id": "t", "prompt": []}));
+        session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "x", "arguments": {}, "locations": []}));
+        // no close, no shutdown: the process is gone
+    }
+    let jobs = ProcessJobs::new();
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&path).unwrap()),
+        factory: TestFactory::new(ScriptModel::new(vec![]), vec![]),
+        jobs: jobs.clone(),
+    });
+    let loaded = host.load_session(&id, None).await.unwrap();
+    let events = host.stored_events(&id, 0).unwrap();
+    assert!(events
+        .iter()
+        .any(|e| e.kind == "tool_end" && e.payload["status"] == "interrupted"));
+    assert!(events
+        .iter()
+        .any(|e| e.kind == "turn_end" && e.payload["stop_reason"] == "interrupted"));
+    let listed = loaded.session.jobs();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].state, "orphaned");
+    let reaper = std::thread::spawn(move || child.wait());
+    let end = loaded.session.end_job("j1").unwrap();
+    assert!(end.signal.is_some());
+    reaper.join().unwrap().unwrap();
+    assert!(loaded.session.jobs().is_empty());
+    // a job whose process is gone loads as exited with an unknown code
+    let host_store = host.store().clone();
+    let state = host_store.load_state(&id).unwrap().unwrap();
+    assert_eq!(state.jobs[0].state, "exited");
+    // ... and loading again: nothing alive, so the recorded job stays exited
+    loaded.session.close().await;
+    let again = host.load_session(&id, None).await.unwrap();
+    assert!(again.session.jobs().is_empty());
+}
+
+struct RecordingClient {
+    fs: bool,
+    terminal: bool,
+    log: Mutex<Vec<String>>,
+    fail_writes: bool,
+}
+
+#[async_trait]
+impl ClientBackend for RecordingClient {
+    fn has_fs(&self) -> bool {
+        self.fs
+    }
+    fn has_terminal(&self) -> bool {
+        self.terminal
+    }
+    async fn read_text_file(
+        &self,
+        _s: &str,
+        path: &str,
+        line: Option<u64>,
+        limit: Option<u64>,
+    ) -> Result<String, String> {
+        self.log
+            .lock()
+            .push(format!("read {path} {line:?} {limit:?}"));
+        Ok("alpha\nbeta\n".into())
+    }
+    async fn write_text_file(&self, _s: &str, path: &str, content: &str) -> Result<(), String> {
+        self.log.lock().push(format!("write {path} {content}"));
+        if self.fail_writes {
+            Err("editor refused".into())
+        } else {
+            Ok(())
+        }
+    }
+    async fn run_command(
+        &self,
+        _s: &str,
+        command: &str,
+        _cwd: Option<&str>,
+        _t: Option<u64>,
+    ) -> Result<(String, Option<i64>), String> {
+        self.log.lock().push(format!("run {command}"));
+        Ok(("hello\n".into(), Some(3)))
+    }
+}
+
+async fn run_with_client(
+    client: Option<Arc<RecordingClient>>,
+    calls: Vec<ToolCall>,
+) -> (Vec<CoreEvent>, Vec<Arc<FixedTool>>) {
+    let local = vec![
+        FixedTool::new("read", true, "LOCAL read"),
+        FixedTool::new("write", false, "LOCAL write"),
+        FixedTool::new("edit", false, "LOCAL edit"),
+        FixedTool::new("bash", false, "LOCAL bash"),
+    ];
+    let model = ScriptModel::new(vec![response(None, calls), response(Some("ok"), vec![])]);
+    let tools: Vec<Arc<dyn ToolBackend>> = local
+        .iter()
+        .map(|t| t.clone() as Arc<dyn ToolBackend>)
+        .collect();
+    let (host, _) = host_with(TestFactory::new(model, tools));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    if let Some(client) = client {
+        session.set_client_backend(Some(client));
+    }
+    (
+        collect(session.prompt(text("go")).await.unwrap()).await,
+        local,
+    )
+}
+
+#[tokio::test]
+async fn client_fs_and_terminal_capabilities_take_over_read_write_edit_and_bash() {
+    let client = Arc::new(RecordingClient {
+        fs: true,
+        terminal: true,
+        log: Mutex::new(vec![]),
+        fail_writes: false,
+    });
+    let (events, local) = run_with_client(
+        Some(client.clone()),
+        vec![
+            call("r", "read", json!({"path": "/w/a.txt"})),
+            call("w", "write", json!({"path": "/w/b.txt", "content": "B"})),
+            call("e", "edit", json!({"path": "/w/a.txt", "edits": [{"old_string": "alpha", "new_string": "ALPHA"}]})),
+            call("b", "bash", json!({"command": "echo hello"})),
+        ],
+    )
+    .await;
+    for tool in &local {
+        assert_eq!(
+            tool.calls.load(Ordering::SeqCst),
+            0,
+            "{} ran locally",
+            tool.name()
+        );
+    }
+    let log = client.log.lock().clone();
+    assert!(log.iter().any(|l| l.starts_with("read /w/a.txt")));
+    assert!(log.contains(&"write /w/b.txt B".to_string()));
+    assert!(
+        log.contains(&"write /w/a.txt ALPHA\nbeta\n".to_string()),
+        "{log:?}"
+    );
+    assert!(log.contains(&"run echo hello".to_string()));
+    let result = |id: &str| {
+        events
+            .iter()
+            .find(|e| e.kind == "tool_end" && e.payload["id"] == id)
+            .unwrap()
+            .payload["result"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert!(result("r").starts_with("1: alpha\n2: beta"));
+    assert!(result("b").contains("exit code 3"));
+}
+
+#[tokio::test]
+async fn a_client_error_becomes_the_tools_error_result_and_no_capability_means_local() {
+    let failing = Arc::new(RecordingClient {
+        fs: true,
+        terminal: false,
+        log: Mutex::new(vec![]),
+        fail_writes: true,
+    });
+    let (events, local) = run_with_client(
+        Some(failing),
+        vec![
+            call("w", "write", json!({"path": "/w/b.txt", "content": "B"})),
+            call("b", "bash", json!({"command": "ls"})),
+        ],
+    )
+    .await;
+    let write_end = events
+        .iter()
+        .find(|e| e.kind == "tool_end" && e.payload["id"] == "w")
+        .unwrap();
+    assert!(write_end.payload["result"]
+        .as_str()
+        .unwrap()
+        .contains("editor refused"));
+    assert_eq!(write_end.payload["status"], "failed");
+    // terminal not advertised: bash stays local
+    assert_eq!(local[3].calls.load(Ordering::SeqCst), 1);
+    // no client at all: everything local
+    let (_, local) = run_with_client(
+        None,
+        vec![call(
+            "w",
+            "write",
+            json!({"path": "/w/b.txt", "content": "B"}),
+        )],
+    )
+    .await;
+    assert_eq!(local[1].calls.load(Ordering::SeqCst), 1);
+}

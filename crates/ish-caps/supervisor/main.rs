@@ -1,0 +1,2158 @@
+//! ish per-call job supervisor.
+//!
+//! One supervisor process runs per `bash` call. It is compiled by ish-caps's
+//! build script with plain `rustc` (no crates; raw `extern "C"` bindings to
+//! libc and the Win32 API) and embedded into the native library.
+//!
+//! Command line (written by ish-caps, not meant for people):
+//!   ish-job-supervisor --id ID --socket PATH --ready-fd N --out FILE --bglog FILE
+//!       [--cwd DIR] [--timeout-ms N] [--term-grace-ms N] [--rotate-bytes N]
+//!       [--call-command TEXT] -- SHELL ARG...
+//!
+//! Control protocol: one request per line, replies end with a line `END`.
+//!   WAIT          block until the call has returned, then reply DONE + JOB lines
+//!   LIST          reply CALL + JOB lines now
+//!   CANCEL        stop the call's process group (as a timeout does)
+//!   END <job>     end one job
+//!   ENDALL        end every process of the call
+//! Reply lines: `CALL k=v ...`, `JOB k=v ...`, `STOPPED pid=.. cmd=<hex>`,
+//! `WARN cleanup_incomplete pids=1,2`, `OK k=v ...`, `ERR text`.
+
+#![allow(dead_code)]
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(unix)]
+use std::time::Instant;
+
+// ───────────────────────────── shared pieces ─────────────────────────────
+
+struct Args {
+    id: String,
+    socket: String,
+    ready_fd: i64,
+    out: PathBuf,
+    bglog: PathBuf,
+    cwd: Option<String>,
+    timeout_ms: u64,
+    term_grace_ms: u64,
+    rotate_bytes: u64,
+    call_command: String,
+    rlimit_cpu: u64,
+    rlimit_as: u64,
+    rlimit_strict: bool,
+    command: Vec<String>,
+}
+
+fn parse_args() -> Result<Args, String> {
+    let mut it = std::env::args().skip(1);
+    let mut a = Args {
+        id: String::new(),
+        socket: String::new(),
+        ready_fd: -1,
+        out: PathBuf::new(),
+        bglog: PathBuf::new(),
+        cwd: None,
+        timeout_ms: 0,
+        term_grace_ms: 5000,
+        rotate_bytes: 10 * 1024 * 1024,
+        call_command: String::new(),
+        rlimit_cpu: 0,
+        rlimit_as: 0,
+        rlimit_strict: false,
+        command: Vec::new(),
+    };
+    while let Some(flag) = it.next() {
+        if flag == "--" {
+            a.command = it.by_ref().collect();
+            break;
+        }
+        let mut val = || it.next().ok_or_else(|| format!("missing value for {flag}"));
+        match flag.as_str() {
+            "--id" => a.id = val()?,
+            "--socket" => a.socket = val()?,
+            "--ready-fd" => a.ready_fd = val()?.parse().map_err(|_| "bad --ready-fd")?,
+            "--out" => a.out = PathBuf::from(val()?),
+            "--bglog" => a.bglog = PathBuf::from(val()?),
+            "--cwd" => a.cwd = Some(val()?),
+            "--timeout-ms" => a.timeout_ms = val()?.parse().map_err(|_| "bad --timeout-ms")?,
+            "--term-grace-ms" => a.term_grace_ms = val()?.parse().map_err(|_| "bad --term-grace-ms")?,
+            "--rotate-bytes" => a.rotate_bytes = val()?.parse().map_err(|_| "bad --rotate-bytes")?,
+            "--call-command" => a.call_command = val()?,
+            "--rlimit-cpu" => a.rlimit_cpu = val()?.parse().map_err(|_| "bad --rlimit-cpu")?,
+            "--rlimit-as" => a.rlimit_as = val()?.parse().map_err(|_| "bad --rlimit-as")?,
+            "--rlimit-strict" => a.rlimit_strict = true,
+            other => return Err(format!("unknown flag {other}")),
+        }
+    }
+    if a.id.is_empty() || a.socket.is_empty() || a.command.is_empty() {
+        return Err("--id, --socket and a command are required".into());
+    }
+    Ok(a)
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn hex(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() * 2);
+    for b in s.bytes() {
+        let _ = write!(o, "{b:02x}");
+    }
+    if o.is_empty() {
+        o.push('-');
+    }
+    o
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Exit {
+    code: Option<i32>,
+    signal: Option<i32>,
+}
+
+impl Exit {
+    fn shown_code(&self) -> Option<i32> {
+        self.code.or(self.signal.map(|s| 128 + s))
+    }
+}
+
+fn opt(v: Option<i32>) -> String {
+    v.map(|v| v.to_string()).unwrap_or_else(|| "-".into())
+}
+
+/// Background output after the call returned: `bglog`, rotated past a size.
+struct BgSink {
+    path: PathBuf,
+    file: Option<File>,
+    written: u64,
+    rotate: u64,
+}
+
+impl BgSink {
+    fn new(path: PathBuf, rotate: u64) -> Self {
+        BgSink { path, file: None, written: 0, rotate }
+    }
+    fn write(&mut self, mut data: &[u8]) {
+        while !data.is_empty() {
+            if self.file.is_none() {
+                if let Some(dir) = self.path.parent() {
+                    let _ = fs::create_dir_all(dir);
+                }
+                self.file = OpenOptions::new().create(true).append(true).open(&self.path).ok();
+                self.written = self.file.as_ref().and_then(|f| f.metadata().ok()).map(|m| m.len()).unwrap_or(0);
+                if self.file.is_none() {
+                    return;
+                }
+            }
+            if self.written >= self.rotate {
+                // Past the limit: keep the previous file, start a new one.
+                self.file = None;
+                let mut prev = self.path.clone().into_os_string();
+                prev.push(".1");
+                let _ = fs::rename(&self.path, PathBuf::from(prev));
+                self.written = 0;
+                continue;
+            }
+            let room = (self.rotate - self.written) as usize;
+            let n = data.len().min(room);
+            if let Some(f) = self.file.as_mut() {
+                let _ = f.write_all(&data[..n]);
+            }
+            self.written += n as u64;
+            data = &data[n..];
+        }
+    }
+}
+
+// ───────────────────────────────── Unix ──────────────────────────────────
+
+#[cfg(unix)]
+mod unix {
+    use super::*;
+    use std::collections::HashSet;
+    use std::ffi::CString;
+    use std::io::Read;
+    use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+    use std::os::raw::{c_char, c_int};
+    #[cfg(target_os = "linux")]
+    use std::os::raw::c_long;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    #[repr(C)]
+    struct PollFd {
+        fd: c_int,
+        events: i16,
+        revents: i16,
+    }
+    #[cfg(all(target_os = "linux", not(target_env = "musl")))]
+    type Nfds = std::os::raw::c_ulong;
+    #[cfg(not(all(target_os = "linux", not(target_env = "musl"))))]
+    type Nfds = std::os::raw::c_uint;
+
+    extern "C" {
+        fn fork() -> c_int;
+        fn setsid() -> c_int;
+        #[cfg(target_os = "macos")]
+        fn getsid(pid: c_int) -> c_int;
+        fn getpid() -> c_int;
+        fn kill(pid: c_int, sig: c_int) -> c_int;
+        fn killpg(pg: c_int, sig: c_int) -> c_int;
+        fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
+        fn dup2(a: c_int, b: c_int) -> c_int;
+        fn close(fd: c_int) -> c_int;
+        fn write(fd: c_int, buf: *const std::ffi::c_void, n: usize) -> isize;
+        fn poll(fds: *mut PollFd, n: Nfds, timeout: c_int) -> c_int;
+        fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+        fn chdir(path: *const c_char) -> c_int;
+        fn setrlimit(resource: c_int, lim: *const [u64; 2]) -> c_int;
+        fn signal(sig: c_int, handler: usize) -> usize;
+        fn _exit(code: c_int) -> !;
+        #[cfg(target_os = "linux")]
+        fn syscall(n: c_long, ...) -> c_long;
+        #[cfg(target_os = "linux")]
+        fn prctl(option: c_int, a2: u64, a3: u64, a4: u64, a5: u64) -> c_int;
+        #[cfg(target_os = "macos")]
+        fn proc_listallpids(buf: *mut c_int, size: c_int) -> c_int;
+        #[cfg(target_os = "macos")]
+        fn proc_pidinfo(pid: c_int, flavor: c_int, arg: u64, buf: *mut u8, size: c_int) -> c_int;
+        #[cfg(target_os = "macos")]
+        fn proc_pidpath(pid: c_int, buf: *mut u8, size: u32) -> c_int;
+    }
+
+    const POLLIN: i16 = 1;
+    const SIGTERM: c_int = 15;
+    const SIGKILL: c_int = 9;
+    const SIGPIPE: c_int = 13;
+    #[cfg(target_os = "linux")]
+    const SIGSTOP: c_int = 19;
+    #[cfg(not(target_os = "linux"))]
+    const SIGSTOP: c_int = 17;
+    const WNOHANG: c_int = 1;
+
+    #[cfg(target_os = "linux")]
+    const SYS_PIDFD_SEND_SIGNAL: c_long = 424;
+    #[cfg(target_os = "linux")]
+    const SYS_PIDFD_OPEN: c_long = 434;
+    #[cfg(target_os = "linux")]
+    const SYS_CLONE3: c_long = 435;
+
+    fn errno() -> i32 {
+        std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+    }
+
+    // ── process table ────────────────────────────────────────────────────
+
+    #[derive(Clone, Debug)]
+    pub struct Proc {
+        pub pid: i32,
+        pub ppid: i32,
+        pub pgid: i32,
+        #[allow(dead_code)]
+        pub sid: i32,
+        pub start: u64,
+        pub state: char,
+    }
+
+    #[cfg(target_os = "linux")]
+    fn parse_stat(pid: i32, text: &str) -> Option<Proc> {
+        let close = text.rfind(')')?;
+        let rest: Vec<&str> = text[close + 1..].split_whitespace().collect();
+        // rest[0]=state rest[1]=ppid rest[2]=pgrp rest[3]=session ... rest[19]=starttime
+        if rest.len() < 20 {
+            return None;
+        }
+        Some(Proc {
+            pid,
+            state: rest[0].chars().next()?,
+            ppid: rest[1].parse().ok()?,
+            pgid: rest[2].parse().ok()?,
+            sid: rest[3].parse().ok()?,
+            start: rest[19].parse().ok()?,
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn stat_of(pid: i32) -> Option<Proc> {
+        parse_stat(pid, &fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn snapshot() -> Vec<Proc> {
+        let mut v = Vec::new();
+        if let Ok(rd) = fs::read_dir("/proc") {
+            for e in rd.flatten() {
+                if let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) {
+                    if let Some(p) = stat_of(pid) {
+                        v.push(p);
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn stat_of(pid: i32) -> Option<Proc> {
+        let mut buf = [0u8; 136];
+        let n = unsafe { proc_pidinfo(pid, 3, 0, buf.as_mut_ptr(), 136) };
+        if n < 136 {
+            return None;
+        }
+        let u32_at = |o: usize| u32::from_ne_bytes(buf[o..o + 4].try_into().unwrap());
+        let u64_at = |o: usize| u64::from_ne_bytes(buf[o..o + 8].try_into().unwrap());
+        let status = u32_at(4);
+        let sid = unsafe { getsid(pid) };
+        Some(Proc {
+            pid,
+            ppid: u32_at(16) as i32,
+            pgid: u32_at(100) as i32,
+            sid,
+            start: u64_at(120) * 1_000_000 + u64_at(128),
+            state: if status == 5 { 'Z' } else { 'R' },
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn snapshot() -> Vec<Proc> {
+        let mut pids = vec![0 as c_int; 8192];
+        loop {
+            let n = unsafe { proc_listallpids(pids.as_mut_ptr(), (pids.len() * 4) as c_int) };
+            if n <= 0 {
+                return Vec::new();
+            }
+            if (n as usize) < pids.len() {
+                pids.truncate(n as usize);
+                break;
+            }
+            let len = pids.len() * 2;
+            pids.resize(len, 0);
+        }
+        pids.into_iter().filter(|p| *p > 0).filter_map(stat_of).collect()
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub fn stat_of(_pid: i32) -> Option<Proc> {
+        None
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    pub fn snapshot() -> Vec<Proc> {
+        Vec::new()
+    }
+
+    fn cmdline_of(pid: i32, fallback: &str) -> String {
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(b) = fs::read(format!("/proc/{pid}/cmdline")) {
+                let s: String = String::from_utf8_lossy(&b).replace('\0', " ");
+                let s = s.trim().to_string();
+                if !s.is_empty() {
+                    return s;
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let mut buf = vec![0u8; 4096];
+            let n = unsafe { proc_pidpath(pid, buf.as_mut_ptr(), 4096) };
+            if n > 0 {
+                return String::from_utf8_lossy(&buf[..n as usize]).into_owned();
+            }
+        }
+        let _ = pid;
+        fallback.to_string()
+    }
+
+    // ── pidfd / identity-checked signalling ──────────────────────────────
+
+    #[cfg(target_os = "linux")]
+    fn pidfd_open(pid: i32) -> i32 {
+        unsafe { syscall(SYS_PIDFD_OPEN, pid as c_long, 0 as c_long) as i32 }
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn pidfd_open(_pid: i32) -> i32 {
+        -1
+    }
+
+    #[derive(Clone, Debug)]
+    struct Entry {
+        pid: i32,
+        ppid: i32,
+        pgid: i32,
+        start: u64,
+        pidfd: i32,
+        root: (i32, u64),
+        /// `true` when the supervisor could not tell which job this belongs to.
+        unattributed: bool,
+        /// Seen alive at the last refresh.
+        seen: bool,
+    }
+
+    impl Entry {
+        fn signal(&self, sig: c_int) -> bool {
+            #[cfg(target_os = "linux")]
+            {
+                if self.pidfd >= 0 {
+                    return unsafe {
+                        syscall(SYS_PIDFD_SEND_SIGNAL, self.pidfd as c_long, sig as c_long, 0 as c_long, 0 as c_long)
+                    } == 0;
+                }
+            }
+            // No pidfd (macOS, old kernels): check start time, then signal.
+            // The window between the check and the signal is documented.
+            match stat_of(self.pid) {
+                Some(p) if p.start == self.start => unsafe { kill(self.pid, sig) == 0 },
+                _ => false,
+            }
+        }
+        fn close(&mut self) {
+            if self.pidfd >= 0 {
+                unsafe { close(self.pidfd) };
+                self.pidfd = -1;
+            }
+        }
+    }
+
+    struct Job {
+        id: u32,
+        key: (i32, u64),
+        unattributed: bool,
+        started_ms: u64,
+        cmd: String,
+        display_pid: i32,
+        pgid: i32,
+        exit: Option<Exit>,
+        exited: bool,
+        signal_sent: Option<i32>,
+        /// Last state changed since a LIST reply carried it.
+        dirty: bool,
+    }
+
+    // ── cgroup v2 ────────────────────────────────────────────────────────
+
+    #[cfg(target_os = "linux")]
+    struct Cgroup {
+        dir: PathBuf,
+        sticky: Option<i32>,
+        no_kill_file: bool,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Cgroup {
+        fn create(id: &str) -> Option<Cgroup> {
+            if std::env::var_os("ISH_SUPERVISOR_NO_CGROUP").is_some() {
+                return None;
+            }
+            let own = fs::read_to_string("/proc/self/cgroup").ok()?;
+            let rel = own.lines().find_map(|l| l.strip_prefix("0::"))?.trim().to_string();
+            let base = PathBuf::from("/sys/fs/cgroup").join(rel.trim_start_matches('/'));
+            let dir = base.join(format!("ish-call-{id}"));
+            fs::create_dir(&dir).ok()?;
+            if !dir.join("cgroup.procs").exists() {
+                let _ = fs::remove_dir(&dir);
+                return None;
+            }
+            let sticky = std::env::var("ISH_SUPERVISOR_TEST_STICKY_PID").ok().and_then(|v| v.parse().ok());
+            Some(Cgroup { dir, sticky, no_kill_file: std::env::var_os("ISH_SUPERVISOR_TEST_NO_CGROUP_KILL").is_some() })
+        }
+        fn procs(&self) -> Vec<i32> {
+            let mut v: Vec<i32> = fs::read_to_string(self.dir.join("cgroup.procs"))
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|l| l.trim().parse().ok())
+                .collect();
+            if let Some(s) = self.sticky {
+                if !v.contains(&s) {
+                    v.push(s);
+                }
+            }
+            v
+        }
+        fn wait_empty(&self, limit: Duration) -> Vec<i32> {
+            let end = Instant::now() + limit;
+            loop {
+                let p = self.procs();
+                if p.is_empty() || Instant::now() >= end {
+                    return p;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        fn kill_pids(&self, pids: &[i32]) {
+            for &p in pids {
+                if Some(p) == self.sticky {
+                    continue;
+                }
+                unsafe { kill(p, SIGKILL) };
+            }
+        }
+        /// Ends every process in the cgroup; returns the PIDs still listed after the deadlines.
+        fn kill_all(&self) -> Vec<i32> {
+            let has_kill = !self.no_kill_file && self.dir.join("cgroup.kill").exists();
+            if has_kill {
+                let _ = fs::write(self.dir.join("cgroup.kill"), "1");
+                return self.wait_empty(Duration::from_secs(2));
+            }
+            let _ = fs::write(self.dir.join("cgroup.freeze"), "1");
+            let end = Instant::now() + Duration::from_secs(2);
+            let mut frozen = false;
+            while Instant::now() < end {
+                let ev = fs::read_to_string(self.dir.join("cgroup.events")).unwrap_or_default();
+                if ev.lines().any(|l| l.trim() == "frozen 1") {
+                    frozen = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if frozen {
+                let pids = self.procs();
+                self.kill_pids(&pids);
+                let _ = fs::write(self.dir.join("cgroup.freeze"), "0");
+                return self.wait_empty(Duration::from_secs(2));
+            }
+            // Never confirmed frozen: kill what is found and repeat until empty or 2 s more.
+            let end = Instant::now() + Duration::from_secs(2);
+            loop {
+                let pids = self.procs();
+                if pids.iter().all(|p| Some(*p) == self.sticky) && self.sticky.is_none() {
+                    break;
+                }
+                self.kill_pids(&pids);
+                std::thread::sleep(Duration::from_millis(10));
+                let left = self.procs();
+                if left.is_empty() || Instant::now() >= end {
+                    let _ = fs::write(self.dir.join("cgroup.freeze"), "0");
+                    return left;
+                }
+            }
+            let _ = fs::write(self.dir.join("cgroup.freeze"), "0");
+            Vec::new()
+        }
+    }
+
+    // ── supervisor state ─────────────────────────────────────────────────
+
+    struct Client {
+        stream: UnixStream,
+        buf: Vec<u8>,
+        waiting: bool,
+        dead: bool,
+    }
+
+    struct Sup {
+        a: Args,
+        me: i32,
+        bash: i32,
+        group: i32,
+        bash_start: u64,
+        bash_exit: Option<Exit>,
+        spawn_error: Option<String>,
+        entries: HashMap<i32, Entry>,
+        exits: HashMap<i32, (Option<u64>, Exit)>,
+        jobs: Vec<Job>,
+        next_job: u32,
+        call_done: bool,
+        timed_out: bool,
+        cancelled: bool,
+        kill_at: Option<Instant>,
+        kill_sent: bool,
+        group_deadline: Option<Instant>,
+        stopped: Vec<(i32, String)>,
+        out: Option<File>,
+        bg: BgSink,
+        started: Instant,
+        warnings: Vec<String>,
+        #[cfg(target_os = "linux")]
+        cg: Option<Cgroup>,
+        tracking: &'static str,
+        cgroup_on: bool,
+        last_change: Instant,
+        ended_all: bool,
+    }
+
+    fn decode_status(st: c_int) -> Exit {
+        let sig = st & 0x7f;
+        if sig == 0 {
+            Exit { code: Some((st >> 8) & 0xff), signal: None }
+        } else {
+            Exit { code: None, signal: Some(sig) }
+        }
+    }
+
+    pub fn run(a: Args) -> i32 {
+        unsafe {
+            setsid();
+        }
+        let _ = fs::remove_file(&a.socket);
+        let listener = match UnixListener::bind(&a.socket) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("bind {}: {e}", a.socket);
+                return 2;
+            }
+        };
+        let _ = fs::set_permissions(&a.socket, fs::Permissions::from_mode(0o600));
+        #[cfg(target_os = "linux")]
+        unsafe {
+            prctl(36, 1, 0, 0, 0); // PR_SET_CHILD_SUBREAPER
+        }
+        #[cfg(target_os = "linux")]
+        let cg = Cgroup::create(&a.id);
+        let out = File::create(&a.out).ok();
+        let (pr, pw) = match std::io::pipe() {
+            Ok(p) => p,
+            Err(_) => return 2,
+        };
+
+        // Readiness: the socket is listening; tell ish and detach from its stdio
+        // before bash starts.
+        if a.ready_fd >= 0 {
+            unsafe {
+                write(a.ready_fd as c_int, b"R".as_ptr().cast(), 1);
+                close(a.ready_fd as c_int);
+            }
+        }
+        if let Ok(null) = OpenOptions::new().read(true).write(true).open("/dev/null") {
+            for fd in 0..3 {
+                unsafe { dup2(null.as_raw_fd(), fd) };
+            }
+        }
+        // Diagnostics only: keep the supervisor's own stderr in a file when asked.
+        if let Some(path) = std::env::var_os("ISH_SUPERVISOR_STDERR") {
+            if let Ok(f) = OpenOptions::new().create(true).append(true).open(path) {
+                unsafe { dup2(f.as_raw_fd(), 2) };
+            }
+        }
+
+        let me = unsafe { getpid() };
+        let mut s = Sup {
+            bg: BgSink::new(a.bglog.clone(), a.rotate_bytes),
+            a,
+            me,
+            bash: 0,
+            group: 0,
+            bash_start: 0,
+            bash_exit: None,
+            spawn_error: None,
+            entries: HashMap::new(),
+            exits: HashMap::new(),
+            jobs: Vec::new(),
+            next_job: 1,
+            call_done: false,
+            timed_out: false,
+            cancelled: false,
+            kill_at: None,
+            kill_sent: false,
+            group_deadline: None,
+            stopped: Vec::new(),
+            out,
+            started: Instant::now(),
+            warnings: Vec::new(),
+            #[cfg(target_os = "linux")]
+            cg,
+            tracking: if cfg!(target_os = "linux") { "subreaper" } else { "session" },
+            cgroup_on: false,
+            last_change: Instant::now(),
+            ended_all: false,
+        };
+        #[cfg(target_os = "linux")]
+        {
+            s.cgroup_on = s.cg.is_some();
+        }
+        s.spawn(pw.as_raw_fd());
+        drop(pw); // the write end lives on in bash and its descendants only
+        s.main_loop(listener, pr);
+        #[cfg(target_os = "linux")]
+        if let Some(cg) = &s.cg {
+            for _ in 0..20 {
+                if fs::remove_dir(&cg.dir).is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        let _ = fs::remove_file(&s.a.socket);
+        0
+    }
+
+    impl Sup {
+        fn spawn(&mut self, out_fd: RawFd) {
+            let cstr = |s: &str| CString::new(s.replace('\0', "")).unwrap();
+            let argv_c: Vec<CString> = self.a.command.iter().map(|s| cstr(s)).collect();
+            let mut argv: Vec<*const c_char> = argv_c.iter().map(|c| c.as_ptr()).collect();
+            argv.push(std::ptr::null());
+            let env_c: Vec<CString> = std::env::vars_os()
+                .filter(|(k, _)| !k.to_string_lossy().starts_with("ISH_SUPERVISOR_"))
+                .filter_map(|(k, v)| {
+                    let mut b = k.into_encoded_bytes();
+                    b.push(b'=');
+                    b.extend(v.into_encoded_bytes());
+                    b.retain(|c| *c != 0);
+                    CString::new(b).ok()
+                })
+                .collect();
+            let mut envp: Vec<*const c_char> = env_c.iter().map(|c| c.as_ptr()).collect();
+            envp.push(std::ptr::null());
+            let cwd_c = self.a.cwd.as_deref().map(cstr);
+            let (rl_cpu, rl_as, rl_strict) = (self.a.rlimit_cpu, self.a.rlimit_as, self.a.rlimit_strict);
+            let path_c = argv_c[0].clone();
+            let null = OpenOptions::new().read(true).open("/dev/null").ok();
+            let null_fd = null.as_ref().map(|f| f.as_raw_fd()).unwrap_or(-1);
+            let (er, ew) = match std::io::pipe() {
+                Ok(p) => p,
+                Err(e) => {
+                    self.spawn_error = Some(format!("pipe: {e}"));
+                    return;
+                }
+            };
+            let err_fd = ew.as_raw_fd();
+
+            #[cfg(target_os = "linux")]
+            let cg_dir_file = self.cg.as_ref().and_then(|c| File::open(&c.dir).ok());
+            #[cfg(target_os = "linux")]
+            let cg_procs_file = self.cg.as_ref().and_then(|c| OpenOptions::new().write(true).open(c.dir.join("cgroup.procs")).ok());
+            #[cfg(target_os = "linux")]
+            let cg_procs_fd = cg_procs_file.as_ref().map(|f| f.as_raw_fd()).unwrap_or(-1);
+
+            // The child runs between fork and exec: raw calls only.
+            let child_body = move |place_in_cgroup: bool| -> ! {
+                unsafe {
+                    setsid();
+                    if place_in_cgroup && cg_procs_fd_value() >= 0 {
+                        let mut buf = [0u8; 24];
+                        let mut n = getpid() as u32;
+                        let mut i = buf.len();
+                        if n == 0 {
+                            i -= 1;
+                            buf[i] = b'0';
+                        }
+                        while n > 0 {
+                            i -= 1;
+                            buf[i] = b'0' + (n % 10) as u8;
+                            n /= 10;
+                        }
+                        if write(cg_procs_fd_value(), buf[i..].as_ptr().cast(), buf.len() - i) < 0 {
+                            let e = [1u8, errno() as u8];
+                            write(err_fd, e.as_ptr().cast(), 2);
+                            _exit(127);
+                        }
+                    }
+                    if let Some(c) = &cwd_c {
+                        if chdir(c.as_ptr()) != 0 {
+                            let e = [2u8, errno() as u8];
+                            write(err_fd, e.as_ptr().cast(), 2);
+                            _exit(127);
+                        }
+                    }
+                    if rl_cpu > 0 {
+                        let lim = [rl_cpu, rl_cpu];
+                        if setrlimit(0, &lim) != 0 && rl_strict {
+                            let e = [4u8, errno() as u8];
+                            write(err_fd, e.as_ptr().cast(), 2);
+                            _exit(127);
+                        }
+                    }
+                    if rl_as > 0 {
+                        #[cfg(target_os = "linux")]
+                        const RLIMIT_AS: c_int = 9;
+                        #[cfg(not(target_os = "linux"))]
+                        const RLIMIT_AS: c_int = 5;
+                        let lim = [rl_as, rl_as];
+                        if setrlimit(RLIMIT_AS, &lim) != 0 && rl_strict {
+                            let e = [4u8, errno() as u8];
+                            write(err_fd, e.as_ptr().cast(), 2);
+                            _exit(127);
+                        }
+                    }
+                    if null_fd >= 0 {
+                        dup2(null_fd, 0);
+                    }
+                    dup2(out_fd, 1);
+                    dup2(out_fd, 2);
+                    signal(SIGPIPE, 0);
+                    execve(path_c.as_ptr(), argv.as_ptr(), envp.as_ptr());
+                    let e = [3u8, errno() as u8];
+                    write(err_fd, e.as_ptr().cast(), 2);
+                    _exit(127);
+                }
+            };
+            // The cgroup.procs descriptor is passed to the closure through a static so
+            // the closure stays a plain function body after clone3 or fork.
+            #[cfg(target_os = "linux")]
+            CG_PROCS_FD.store(cg_procs_fd, std::sync::atomic::Ordering::SeqCst);
+
+            let mut pid: i32 = -1;
+            #[cfg(target_os = "linux")]
+            if let Some(dirf) = &cg_dir_file {
+                // clone3(CLONE_INTO_CGROUP): bash is born inside the call's cgroup.
+                let mut args = [0u64; 11];
+                args[0] = 0x2_0000_0000; // CLONE_INTO_CGROUP
+                args[4] = 17; // exit_signal = SIGCHLD
+                args[10] = dirf.as_raw_fd() as u64;
+                let r = unsafe { syscall(SYS_CLONE3, args.as_ptr() as c_long, (args.len() * 8) as c_long) };
+                if r == 0 {
+                    CG_PROCS_FD.store(-1, std::sync::atomic::Ordering::SeqCst);
+                    child_body(false);
+                } else if r > 0 {
+                    pid = r as i32;
+                }
+            }
+            if pid < 0 {
+                let r = unsafe { fork() };
+                if r == 0 {
+                    child_body(true);
+                }
+                pid = r;
+            }
+            drop(ew);
+            if pid < 0 {
+                self.spawn_error = Some(format!("fork failed: errno {}", errno()));
+                return;
+            }
+            // exec status: EOF = exec succeeded.
+            let mut er = er;
+            let mut b = [0u8; 2];
+            if let Ok(2) = er.read(&mut b) {
+                let what = match b[0] {
+                    1 => "could not place the shell in its cgroup",
+                    2 => "could not change to the working directory",
+                    4 => "could not apply the resource limits",
+                    _ => "could not execute the shell",
+                };
+                self.spawn_error = Some(format!("{what}: {}", std::io::Error::from_raw_os_error(b[1] as i32)));
+                let mut st = 0;
+                unsafe { waitpid(pid, &mut st, 0) };
+                return;
+            }
+            self.bash = pid;
+            self.group = pid;
+            let st = stat_of(pid);
+            self.bash_start = st.as_ref().map(|p| p.start).unwrap_or(0);
+            let mut e = Entry {
+                pid,
+                ppid: self.me,
+                pgid: pid,
+                start: self.bash_start,
+                pidfd: pidfd_open(pid),
+                root: (pid, self.bash_start),
+                unattributed: false,
+                seen: true,
+            };
+            e.pgid = pid;
+            self.entries.insert(pid, e);
+        }
+
+        fn main_loop(&mut self, listener: UnixListener, pipe_r: std::io::PipeReader) {
+            let mut clients: Vec<Client> = Vec::new();
+            let mut pipe_open = true;
+            let mut idle_since: Option<Instant> = None;
+            let pr_fd = pipe_r.as_raw_fd();
+            let mut pr_file = unsafe { File::from_raw_fd(libc_dup(pr_fd)) };
+            drop(pipe_r);
+            loop {
+                let mut fds: Vec<PollFd> = vec![PollFd { fd: listener.as_raw_fd(), events: POLLIN, revents: 0 }];
+                if pipe_open {
+                    fds.push(PollFd { fd: pr_file.as_raw_fd(), events: POLLIN, revents: 0 });
+                }
+                let base = fds.len();
+                let polled = clients.len();
+                for c in &clients {
+                    fds.push(PollFd { fd: c.stream.as_raw_fd(), events: POLLIN, revents: 0 });
+                }
+                let tick = if self.bash_exit.is_none() && self.spawn_error.is_none() { 20 } else { 100 };
+                unsafe { poll(fds.as_mut_ptr(), fds.len() as Nfds, tick) };
+                if fds[0].revents & POLLIN != 0 {
+                    if let Ok((s, _)) = listener.accept() {
+                        let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+                        clients.push(Client { stream: s, buf: Vec::new(), waiting: false, dead: false });
+                    }
+                }
+                if pipe_open && fds[1].revents != 0 {
+                    let mut buf = [0u8; 65536];
+                    match pr_file.read(&mut buf) {
+                        Ok(0) | Err(_) => pipe_open = false,
+                        Ok(n) => self.sink(&buf[..n]),
+                    }
+                }
+                for (i, c) in clients.iter_mut().enumerate().take(polled) {
+                    if fds[base + i].revents != 0 {
+                        let mut b = [0u8; 4096];
+                        match c.stream.read(&mut b) {
+                            Ok(0) | Err(_) => c.dead = true,
+                            Ok(n) => c.buf.extend_from_slice(&b[..n]),
+                        }
+                    }
+                }
+                // Handle complete request lines.
+                let mut i = 0;
+                while i < clients.len() {
+                    while let Some(pos) = clients[i].buf.iter().position(|b| *b == b'\n') {
+                        let line: Vec<u8> = clients[i].buf.drain(..=pos).collect();
+                        let line = String::from_utf8_lossy(&line).trim().to_string();
+                        self.request(&line, &mut clients[i], &mut pipe_open, &mut pr_file);
+                    }
+                    i += 1;
+                }
+                self.reap();
+                self.refresh();
+                self.timers();
+                if self.bash_exit.is_some() || self.spawn_error.is_some() {
+                    if !self.call_done {
+                        // Everything bash wrote before it exited is part of the call's output.
+                        if pipe_open {
+                            self.drain_now(&mut pr_file, &mut pipe_open);
+                        }
+                        self.maybe_finish_call();
+                    }
+                }
+                if self.call_done {
+                    for c in clients.iter_mut().filter(|c| c.waiting && !c.dead) {
+                        let reply = self.done_reply();
+                        let _ = c.stream.write_all(reply.as_bytes());
+                        c.waiting = false;
+                    }
+                }
+                clients.retain(|c| !c.dead);
+                // Exit: the call returned, nothing of it is alive, and ish has had its look.
+                let alive = self.live_count() > 0;
+                if self.call_done && !alive && !self.waiters(&clients) {
+                    let since = *idle_since.get_or_insert_with(Instant::now);
+                    let seen_all = !self.jobs.iter().any(|j| j.dirty);
+                    if (seen_all && since.elapsed() > Duration::from_millis(300)) || since.elapsed() > Duration::from_secs(5) {
+                        break;
+                    }
+                } else {
+                    idle_since = None;
+                }
+            }
+        }
+
+        fn waiters(&self, clients: &[Client]) -> bool {
+            clients.iter().any(|c| c.waiting)
+        }
+
+        fn live_count(&self) -> usize {
+            self.entries.values().filter(|e| e.seen).count()
+        }
+
+        fn sink(&mut self, data: &[u8]) {
+            if !self.call_done {
+                if let Some(f) = self.out.as_mut() {
+                    let _ = f.write_all(data);
+                }
+            } else {
+                self.bg.write(data);
+            }
+        }
+
+        fn drain_now(&mut self, pr: &mut File, open: &mut bool) {
+            // Bytes already in the pipe at the moment bash exited belong to the call.
+            loop {
+                let mut fds = [PollFd { fd: pr.as_raw_fd(), events: POLLIN, revents: 0 }];
+                let r = unsafe { poll(fds.as_mut_ptr(), 1 as Nfds, 0) };
+                if r <= 0 || fds[0].revents == 0 {
+                    break;
+                }
+                let mut buf = [0u8; 65536];
+                match pr.read(&mut buf) {
+                    Ok(0) | Err(_) => {
+                        *open = false;
+                        break;
+                    }
+                    Ok(n) => self.sink(&buf[..n]),
+                }
+            }
+        }
+
+        // ── reaping and scanning ──
+
+        fn reap(&mut self) {
+            loop {
+                let mut st: c_int = 0;
+                let p = unsafe { waitpid(-1, &mut st, WNOHANG) };
+                if p <= 0 {
+                    break;
+                }
+                let ex = decode_status(st);
+                let start = self.entries.get(&p).map(|e| e.start);
+                if p == self.bash {
+                    self.bash_exit = Some(ex);
+                }
+                self.exits.insert(p, (start, ex));
+                if let Some(mut e) = self.entries.remove(&p) {
+                    e.close();
+                    self.last_change = Instant::now();
+                }
+            }
+        }
+
+        fn bash_alive(&self) -> bool {
+            self.bash > 0 && self.bash_exit.is_none()
+        }
+
+        /// Processes of this call that exist now, from a fresh snapshot.
+        fn tracked(&self, snap: &[Proc]) -> Vec<Proc> {
+            let mut children: HashMap<i32, Vec<usize>> = HashMap::new();
+            for (i, p) in snap.iter().enumerate() {
+                children.entry(p.ppid).or_default().push(i);
+            }
+            let mut seen: HashSet<i32> = HashSet::new();
+            let mut order: Vec<usize> = Vec::new();
+            let mut stack: Vec<i32> = Vec::new();
+            #[cfg(target_os = "linux")]
+            {
+                stack.push(self.me);
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                if self.bash > 0 {
+                    stack.push(self.bash);
+                }
+            }
+            // Walk parent links downward; a process is always somewhere in this tree.
+            let mut bfs = std::collections::VecDeque::from(stack);
+            while let Some(parent) = bfs.pop_front() {
+                if let Some(kids) = children.get(&parent) {
+                    for &k in kids {
+                        let p = &snap[k];
+                        if p.pid != self.me && seen.insert(p.pid) {
+                            order.push(k);
+                            bfs.push_back(p.pid);
+                        }
+                    }
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                // macOS and others: session S members (reparented to PID 1 when their parent exits).
+                for (i, p) in snap.iter().enumerate() {
+                    if self.bash > 0 && p.sid == self.bash && p.pid != self.me && seen.insert(p.pid) {
+                        order.push(i);
+                    }
+                }
+                let mut j = 0;
+                while j < order.len() {
+                    let pid = snap[order[j]].pid;
+                    if let Some(kids) = children.get(&pid) {
+                        for &k in kids {
+                            if snap[k].pid != self.me && seen.insert(snap[k].pid) {
+                                order.push(k);
+                            }
+                        }
+                    }
+                    j += 1;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(cg) = &self.cg {
+                let by_pid: HashMap<i32, usize> = snap.iter().enumerate().map(|(i, p)| (p.pid, i)).collect();
+                for pid in cg.procs() {
+                    if let Some(&i) = by_pid.get(&pid) {
+                        if snap[i].pid != self.me && seen.insert(pid) {
+                            order.push(i);
+                        }
+                    }
+                }
+            }
+            order.into_iter().map(|i| snap[i].clone()).filter(|p| p.state != 'Z' && p.state != 'X').collect()
+        }
+
+        fn refresh(&mut self) {
+            if self.bash == 0 {
+                return;
+            }
+            let snap = snapshot();
+            let tracked = self.tracked(&snap);
+            let live: HashSet<i32> = tracked.iter().map(|p| p.pid).collect();
+            // Parents before children, so a child inherits its parent's job.
+            let mut ordered: Vec<Proc> = Vec::with_capacity(tracked.len());
+            {
+                let mut pending: Vec<Proc> = tracked;
+                while !pending.is_empty() {
+                    let ids: HashSet<i32> = pending.iter().map(|p| p.pid).collect();
+                    let (ready, rest): (Vec<Proc>, Vec<Proc>) = pending.into_iter().partition(|p| !ids.contains(&p.ppid));
+                    if ready.is_empty() {
+                        ordered.extend(rest);
+                        break;
+                    }
+                    ordered.extend(ready);
+                    pending = rest;
+                }
+            }
+            for p in &ordered {
+                if let Some(e) = self.entries.get_mut(&p.pid) {
+                    if e.start == p.start {
+                        e.ppid = p.ppid;
+                        e.pgid = p.pgid;
+                        e.seen = true;
+                        continue;
+                    }
+                    e.close();
+                    self.entries.remove(&p.pid);
+                }
+                // First sight: open a pidfd, then re-read identity and confirm the process is still the same one.
+                #[allow(unused_mut)]
+                let mut pidfd = pidfd_open(p.pid);
+                match stat_of(p.pid) {
+                    Some(q) if q.start == p.start && q.ppid == p.ppid => {}
+                    _ => {
+                        if pidfd >= 0 {
+                            unsafe { close(pidfd) };
+                        }
+                        continue;
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                if pidfd >= 0
+                    && unsafe { syscall(SYS_PIDFD_SEND_SIGNAL, pidfd as c_long, 0 as c_long, 0 as c_long, 0 as c_long) } != 0
+                {
+                    unsafe { close(pidfd) };
+                    pidfd = -1;
+                    continue;
+                }
+                let (root, unattributed) = match self.entries.get(&p.ppid) {
+                    Some(parent) => (parent.root, parent.unattributed),
+                    None if p.ppid == self.bash && self.bash_alive() => ((p.pid, p.start), false),
+                    None => ((p.pid, p.start), true),
+                };
+                self.entries.insert(
+                    p.pid,
+                    Entry { pid: p.pid, ppid: p.ppid, pgid: p.pgid, start: p.start, pidfd, root, unattributed, seen: true },
+                );
+                self.last_change = Instant::now();
+            }
+            let gone: Vec<i32> = self.entries.keys().copied().filter(|k| !live.contains(k)).collect();
+            for k in gone {
+                // Present before, absent now: exited (a reaped child is removed by reap()).
+                if let Some(mut e) = self.entries.remove(&k) {
+                    e.close();
+                    self.last_change = Instant::now();
+                }
+            }
+            // Jobs exist once the shell has returned.
+            if self.call_done || (self.bash_exit.is_some() && self.job_creation_ready()) {
+                self.update_jobs();
+            }
+        }
+
+        fn job_creation_ready(&self) -> bool {
+            // While a timeout is still ending the group, wait for the group to go first.
+            !(self.timed_out || self.cancelled) || self.call_done
+        }
+
+        fn update_jobs(&mut self) {
+            let mut roots: Vec<((i32, u64), bool)> = Vec::new();
+            for e in self.entries.values() {
+                if e.pid == self.bash {
+                    continue;
+                }
+                // A process still in the call's own group during a timeout is being ended, not a job.
+                if (self.timed_out || self.cancelled) && !self.call_done && e.pgid == self.group {
+                    continue;
+                }
+                if !roots.iter().any(|(k, _)| *k == e.root) {
+                    roots.push((e.root, e.unattributed));
+                }
+            }
+            for (key, un) in roots {
+                if !self.jobs.iter().any(|j| j.key == key) {
+                    let members: Vec<&Entry> = self.entries.values().filter(|e| e.root == key).collect();
+                    let lead = members.iter().find(|e| e.pid == key.0).or_else(|| members.iter().min_by_key(|e| e.pid));
+                    let Some(lead) = lead else { continue };
+                    let job = Job {
+                        id: self.next_job,
+                        key,
+                        unattributed: un,
+                        started_ms: now_ms(),
+                        cmd: cmdline_of(lead.pid, &self.a.call_command),
+                        display_pid: lead.pid,
+                        pgid: lead.pgid,
+                        exit: None,
+                        exited: false,
+                        signal_sent: None,
+                        dirty: true,
+                    };
+                    self.next_job += 1;
+                    self.jobs.push(job);
+                }
+            }
+            let live_roots: HashSet<(i32, u64)> = self.entries.values().filter(|e| e.pid != self.bash).map(|e| e.root).collect();
+            let exits = &self.exits;
+            let entries = &self.entries;
+            for j in self.jobs.iter_mut().filter(|j| !j.exited) {
+                if live_roots.contains(&j.key) {
+                    // Keep the shown pid on a live member.
+                    if !entries.get(&j.display_pid).map(|e| e.root == j.key).unwrap_or(false) {
+                        if let Some(m) = entries.values().filter(|e| e.root == j.key).min_by_key(|e| e.pid) {
+                            j.display_pid = m.pid;
+                        }
+                    }
+                } else {
+                    j.exited = true;
+                    j.dirty = true;
+                    j.exit = exits.get(&j.key.0).filter(|(s, _)| s.map(|s| s == j.key.1).unwrap_or(true)).map(|(_, x)| *x);
+                }
+            }
+        }
+
+        // ── timeout / cancel ──
+
+        fn timers(&mut self) {
+            if self.bash_alive() && !self.timed_out && !self.cancelled && self.a.timeout_ms > 0 {
+                if self.started.elapsed() >= Duration::from_millis(self.a.timeout_ms) {
+                    self.timed_out = true;
+                    self.begin_group_stop();
+                }
+            }
+            if let Some(at) = self.kill_at {
+                if !self.kill_sent && Instant::now() >= at {
+                    self.kill_sent = true;
+                    self.signal_group(SIGKILL);
+                    self.group_deadline = Some(Instant::now() + Duration::from_secs(2));
+                }
+            }
+            // Group members still alive after SIGTERM keep being signalled as they appear.
+            if (self.timed_out || self.cancelled) && !self.call_done && self.kill_sent {
+                self.signal_group(SIGKILL);
+            }
+        }
+
+        fn begin_group_stop(&mut self) {
+            self.signal_group(SIGTERM);
+            self.kill_at = Some(Instant::now() + Duration::from_millis(self.a.term_grace_ms));
+        }
+
+        fn group_members(&self) -> Vec<&Entry> {
+            self.entries.values().filter(|e| e.pgid == self.group).collect()
+        }
+
+        /// Group signals go out only while bash, the group leader, is an unreaped child (so G cannot be
+        /// reused); afterwards every tracked member is signalled through its own identity.
+        fn signal_group(&mut self, sig: c_int) {
+            if self.bash_alive() {
+                unsafe { killpg(self.group, sig) };
+            }
+            let members: Vec<(i32, String)> =
+                self.group_members().into_iter().filter(|e| e.pid != self.bash).map(|e| (e.pid, cmdline_of(e.pid, ""))).collect();
+            for (pid, cmd) in members {
+                if let Some(e) = self.entries.get(&pid) {
+                    if !self.bash_alive() {
+                        e.signal(sig);
+                    }
+                }
+                if !self.stopped.iter().any(|(p, _)| *p == pid) {
+                    self.stopped.push((pid, cmd));
+                }
+            }
+        }
+
+        fn maybe_finish_call(&mut self) {
+            if self.call_done {
+                return;
+            }
+            if self.spawn_error.is_some() {
+                self.finish_call();
+                return;
+            }
+            let stopping = self.timed_out || self.cancelled;
+            if stopping {
+                let group_gone = self.group_members().into_iter().all(|e| e.pid == self.bash);
+                let deadline_passed = self.group_deadline.map(|d| Instant::now() >= d).unwrap_or(false);
+                if !(group_gone || deadline_passed) {
+                    return;
+                }
+            }
+            self.finish_call();
+        }
+
+        fn finish_call(&mut self) {
+            self.call_done = true;
+            self.out = None; // the call's full-output file is closed and never changes again
+            self.last_change = Instant::now();
+            self.update_jobs();
+        }
+
+        // ── control requests ──
+
+        fn request(&mut self, line: &str, c: &mut Client, _pipe_open: &mut bool, _pr: &mut File) {
+            let (cmd, arg) = match line.split_once(' ') {
+                Some((a, b)) => (a, b.trim()),
+                None => (line, ""),
+            };
+            let reply = match cmd {
+                "WAIT" => {
+                    if self.call_done {
+                        self.done_reply()
+                    } else {
+                        c.waiting = true;
+                        return;
+                    }
+                }
+                "LIST" => self.list_reply(),
+                "CANCEL" => {
+                    if self.bash_alive() && !self.timed_out && !self.cancelled {
+                        self.cancelled = true;
+                        self.begin_group_stop();
+                    }
+                    "OK\nEND\n".to_string()
+                }
+                "END" => self.end_job(arg),
+                "ENDALL" => self.end_all(),
+                "PING" => "OK\nEND\n".to_string(),
+                _ => "ERR unknown request\nEND\n".to_string(),
+            };
+            let _ = c.stream.write_all(reply.as_bytes());
+        }
+
+        fn job_lines(&mut self, clear_dirty: bool) -> String {
+            let mut s = String::new();
+            for j in self.jobs.iter_mut() {
+                let mem: Vec<&Entry> = self.entries.values().filter(|e| e.root == j.key).collect();
+                let members = mem.len();
+                let procs = if mem.is_empty() {
+                    "-".to_string()
+                } else {
+                    mem.iter().map(|e| format!("{}@{}", e.pid, e.start)).collect::<Vec<_>>().join(",")
+                };
+                let ex = j.exit.unwrap_or_default();
+                let _ = writeln!(
+                    s,
+                    "JOB id={} pid={} pgid={} start={} state={} code={} signal={} unattributed={} members={} procs={} cmd={}",
+                    j.id,
+                    j.display_pid,
+                    j.pgid,
+                    j.started_ms,
+                    if j.exited { "exited" } else { "running" },
+                    opt(ex.shown_code()),
+                    opt(j.signal_sent.or(ex.signal)),
+                    j.unattributed as u8,
+                    members,
+                    procs,
+                    hex(&j.cmd)
+                );
+                if clear_dirty {
+                    j.dirty = false;
+                }
+            }
+            s
+        }
+
+        fn call_line(&self) -> String {
+            let ex = self.bash_exit.unwrap_or_default();
+            format!(
+                "exit={} signal={} timed_out={} cancelled={} spawn_error={} bash_pid={} group={} tracking={} cgroup={} bash_exited={}",
+                opt(ex.code),
+                opt(ex.signal),
+                self.timed_out as u8,
+                self.cancelled as u8,
+                self.spawn_error.as_deref().map(hex).unwrap_or_else(|| "-".into()),
+                self.bash,
+                self.group,
+                self.tracking,
+                self.cgroup_on as u8,
+                self.bash_exit.is_some() as u8
+            )
+        }
+
+        fn list_reply(&mut self) -> String {
+            let mut s = format!("CALL state={} {}\n", if self.call_done { "done" } else { "running" }, self.call_line());
+            s.push_str(&self.job_lines(true));
+            s.push_str("END\n");
+            s
+        }
+
+        fn done_reply(&mut self) -> String {
+            let mut s = format!("DONE {}\n", self.call_line());
+            for (pid, cmd) in &self.stopped {
+                let _ = writeln!(s, "STOPPED pid={pid} cmd={}", hex(cmd));
+            }
+            for w in &self.warnings {
+                let _ = writeln!(s, "{w}");
+            }
+            s.push_str(&self.job_lines(true));
+            s.push_str("END\n");
+            s
+        }
+
+        fn end_job(&mut self, arg: &str) -> String {
+            let Ok(id) = arg.trim_start_matches("job-").parse::<u32>() else {
+                return "ERR job_not_found\nEND\n".into();
+            };
+            let Some(job) = self.jobs.iter().find(|j| j.id == id) else {
+                return "ERR job_not_found\nEND\n".into();
+            };
+            if job.exited {
+                return "OK already_exited=1\nEND\n".into();
+            }
+            let key = job.key;
+            let set: Vec<i32> = self.entries.values().filter(|e| e.root == key).map(|e| e.pid).collect();
+            if let Some(j) = self.jobs.iter_mut().find(|j| j.id == id) {
+                j.signal_sent = Some(SIGKILL);
+            }
+            let left = self.stop_then_kill(set, false);
+            self.settle();
+            self.update_jobs();
+            let mut s = String::from("OK signal=9\n");
+            if !left.is_empty() {
+                let _ = writeln!(s, "WARN cleanup_incomplete pids={}", join(&left));
+            }
+            s.push_str("END\n");
+            s
+        }
+
+        fn end_all(&mut self) -> String {
+            self.ended_all = true;
+            let mut left: Vec<i32> = Vec::new();
+            #[cfg(target_os = "linux")]
+            if let Some(cg) = &self.cg {
+                left = cg.kill_all();
+            }
+            if !self.cgroup_on {
+                let set: Vec<i32> = self.entries.keys().copied().collect();
+                left = self.stop_then_kill(set, true);
+            }
+            for j in self.jobs.iter_mut().filter(|j| !j.exited) {
+                j.signal_sent = Some(SIGKILL);
+            }
+            self.settle();
+            self.update_jobs();
+            let mut s = String::from("OK signal=9\n");
+            if !left.is_empty() {
+                let w = format!("WARN cleanup_incomplete pids={}", join(&left));
+                let _ = writeln!(s, "{w}");
+                self.warnings.push(w);
+            }
+            s.push_str("END\n");
+            s
+        }
+
+        /// Reap and rescan until the killed processes are gone (at most 1 s).
+        fn settle(&mut self) {
+            let end = Instant::now() + Duration::from_secs(1);
+            loop {
+                self.reap();
+                self.refresh();
+                if self.entries.is_empty() || Instant::now() >= end {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if self.bash_exit.is_some() && !self.call_done {
+                self.finish_call();
+            }
+        }
+
+        /// Stop-before-kill, so nothing can fork in between: SIGSTOP every process of the set, wait until each is
+        /// stopped or gone, rescan for descendants and stop those too; the set is stable when every member is
+        /// confirmed and a rescan finds nothing new (at most 10 rounds, 2 s in all); then SIGKILL all of them.
+        /// `adopt_all` also takes every process the supervisor has seen (end-all).
+        fn stop_then_kill(&mut self, initial: Vec<i32>, adopt_all: bool) -> Vec<i32> {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut set: Vec<i32> = initial;
+            let mut incomplete: Vec<i32> = Vec::new();
+            let mut stable = false;
+            for _ in 0..10 {
+                if Instant::now() >= deadline {
+                    break;
+                }
+                for pid in &set {
+                    if let Some(e) = self.entries.get(pid) {
+                        e.signal(SIGSTOP);
+                    }
+                }
+                // Confirm: state T (or Z / absent) for every member.
+                let mut unconfirmed: Vec<i32>;
+                loop {
+                    self.reap();
+                    unconfirmed = set
+                        .iter()
+                        .copied()
+                        .filter(|pid| match stat_of(*pid) {
+                            Some(p) => !(p.state == 'T' || p.state == 't' || p.state == 'Z' || p.state == 'X') && self.entries.contains_key(pid),
+                            None => false,
+                        })
+                        .collect();
+                    if unconfirmed.is_empty() || Instant::now() >= deadline {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                // Rescan for descendants (and, for end-all, anything else the call owns).
+                self.refresh();
+                let mut added = false;
+                let mut parents: HashSet<i32> = set.iter().copied().collect();
+                let mut grew = true;
+                while grew {
+                    grew = false;
+                    let more: Vec<i32> = self
+                        .entries
+                        .values()
+                        .filter(|e| !parents.contains(&e.pid) && (adopt_all || parents.contains(&e.ppid)))
+                        .map(|e| e.pid)
+                        .collect();
+                    for pid in more {
+                        parents.insert(pid);
+                        set.push(pid);
+                        added = true;
+                        grew = true;
+                    }
+                }
+                incomplete = unconfirmed;
+                if !added && incomplete.is_empty() {
+                    stable = true;
+                    break;
+                }
+            }
+            if !stable {
+                // Never stable: kill as found and report what could not be confirmed.
+                self.refresh();
+                for e in self.entries.values() {
+                    if !set.contains(&e.pid) && (adopt_all || set.contains(&e.ppid)) {
+                        incomplete.push(e.pid);
+                    }
+                }
+                incomplete.sort_unstable();
+                incomplete.dedup();
+            }
+            for pid in &set {
+                if let Some(e) = self.entries.get(pid) {
+                    e.signal(SIGKILL);
+                }
+            }
+            for pid in &incomplete {
+                if let Some(e) = self.entries.get(pid) {
+                    e.signal(SIGKILL);
+                }
+            }
+            if stable {
+                Vec::new()
+            } else {
+                // Only report PIDs that are still there after the kill.
+                std::thread::sleep(Duration::from_millis(20));
+                self.reap();
+                let snap = snapshot();
+                incomplete.retain(|p| snap.iter().any(|q| q.pid == *p && q.state != 'Z'));
+                incomplete
+            }
+        }
+    }
+
+    fn join(v: &[i32]) -> String {
+        v.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",")
+    }
+
+    fn libc_dup(fd: RawFd) -> RawFd {
+        extern "C" {
+            fn dup(fd: c_int) -> c_int;
+        }
+        unsafe { dup(fd) }
+    }
+
+    static CG_PROCS_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    fn cg_procs_fd_value() -> i32 {
+        CG_PROCS_FD.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[allow(dead_code)]
+    pub fn unused(_: &Path) {}
+}
+
+// ──────────────────────────────── Windows ────────────────────────────────
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use std::ffi::c_void;
+    use std::sync::{Arc, Mutex};
+
+    type Handle = *mut c_void;
+    const INVALID: Handle = -1isize as Handle;
+
+    #[repr(C)]
+    struct SecurityAttributes {
+        len: u32,
+        desc: *mut c_void,
+        inherit: i32,
+    }
+    #[repr(C)]
+    struct StartupInfoW {
+        cb: u32,
+        reserved: *mut u16,
+        desktop: *mut u16,
+        title: *mut u16,
+        x: u32,
+        y: u32,
+        xs: u32,
+        ys: u32,
+        xc: u32,
+        yc: u32,
+        fill: u32,
+        flags: u32,
+        show: u16,
+        res2: u16,
+        res3: *mut u8,
+        stdin: Handle,
+        stdout: Handle,
+        stderr: Handle,
+    }
+    #[repr(C)]
+    struct ProcessInformation {
+        process: Handle,
+        thread: Handle,
+        pid: u32,
+        tid: u32,
+    }
+    #[repr(C)]
+    struct FileTime {
+        lo: u32,
+        hi: u32,
+    }
+    #[repr(C)]
+    struct ProcessEntry32W {
+        size: u32,
+        usage: u32,
+        pid: u32,
+        heap: usize,
+        module: u32,
+        threads: u32,
+        parent: u32,
+        pri: i32,
+        flags: u32,
+        exe: [u16; 260],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> Handle;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn TerminateJobObject(job: Handle, code: u32) -> i32;
+        fn QueryInformationJobObject(job: Handle, class: i32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
+        fn CreateProcessW(
+            app: *const u16,
+            cmd: *mut u16,
+            pa: *mut SecurityAttributes,
+            ta: *mut SecurityAttributes,
+            inherit: i32,
+            flags: u32,
+            env: *mut c_void,
+            cwd: *const u16,
+            si: *mut StartupInfoW,
+            pi: *mut ProcessInformation,
+        ) -> i32;
+        fn ResumeThread(t: Handle) -> u32;
+        fn CloseHandle(h: Handle) -> i32;
+        fn CreatePipe(r: *mut Handle, w: *mut Handle, a: *mut SecurityAttributes, size: u32) -> i32;
+        fn ReadFile(h: Handle, buf: *mut u8, n: u32, read: *mut u32, ov: *mut c_void) -> i32;
+        fn WriteFile(h: Handle, buf: *const u8, n: u32, written: *mut u32, ov: *mut c_void) -> i32;
+        fn CreateNamedPipeW(name: *const u16, open: u32, mode: u32, max: u32, out: u32, inb: u32, to: u32, sa: *mut SecurityAttributes) -> Handle;
+        fn ConnectNamedPipe(h: Handle, ov: *mut c_void) -> i32;
+        fn DisconnectNamedPipe(h: Handle) -> i32;
+        fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+        fn GetExitCodeProcess(h: Handle, code: *mut u32) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn TerminateProcess(h: Handle, code: u32) -> i32;
+        fn GetProcessTimes(h: Handle, c: *mut FileTime, e: *mut FileTime, k: *mut FileTime, u: *mut FileTime) -> i32;
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Handle;
+        fn Process32FirstW(s: Handle, e: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(s: Handle, e: *mut ProcessEntry32W) -> i32;
+        fn GetStdHandle(n: u32) -> Handle;
+        fn SetStdHandle(n: u32, h: Handle) -> i32;
+        fn CreateFileW(name: *const u16, access: u32, share: u32, sa: *mut SecurityAttributes, disp: u32, flags: u32, tmpl: Handle) -> Handle;
+        fn LocalFree(p: *mut c_void) -> *mut c_void;
+    }
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(s: *const u16, rev: u32, sd: *mut *mut c_void, len: *mut u32) -> i32;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// MSVCRT-style quoting of one argument.
+    fn quote(arg: &str) -> String {
+        if !arg.is_empty() && !arg.contains([' ', '\t', '"', '\n']) {
+            return arg.to_string();
+        }
+        let mut out = String::from("\"");
+        let mut bs = 0;
+        for c in arg.chars() {
+            match c {
+                '\\' => bs += 1,
+                '"' => {
+                    out.push_str(&"\\".repeat(bs * 2 + 1));
+                    out.push('"');
+                    bs = 0;
+                }
+                _ => {
+                    out.push_str(&"\\".repeat(bs));
+                    out.push(c);
+                    bs = 0;
+                }
+            }
+        }
+        out.push_str(&"\\".repeat(bs * 2));
+        out.push('"');
+        out
+    }
+
+    fn creation_time(h: Handle) -> u64 {
+        let mut c = FileTime { lo: 0, hi: 0 };
+        let mut o = [FileTime { lo: 0, hi: 0 }, FileTime { lo: 0, hi: 0 }, FileTime { lo: 0, hi: 0 }];
+        unsafe { GetProcessTimes(h, &mut c, &mut o[0], &mut o[1], &mut o[2]) };
+        ((c.hi as u64) << 32) | c.lo as u64
+    }
+
+    #[derive(Clone)]
+    struct Proc {
+        pid: u32,
+        start: u64,
+        parent: u32,
+    }
+
+    /// Processes of the call's Job Object with their parent ids (Toolhelp snapshot) and creation times.
+    fn job_members(job: Handle) -> Vec<Proc> {
+        let mut buf = vec![0u8; 8 + 8 * 4096];
+        let ok = unsafe { QueryInformationJobObject(job, 3, buf.as_mut_ptr() as *mut c_void, buf.len() as u32, std::ptr::null_mut()) };
+        if ok == 0 {
+            return Vec::new();
+        }
+        let n = u32::from_ne_bytes(buf[4..8].try_into().unwrap()) as usize;
+        let ids: Vec<u32> = (0..n)
+            .map(|i| {
+                let o = 8 + i * 8;
+                u64::from_ne_bytes(buf[o..o + 8].try_into().unwrap()) as u32
+            })
+            .collect();
+        let mut parents: HashMap<u32, u32> = HashMap::new();
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(2, 0);
+            if snap != INVALID {
+                let mut e: ProcessEntry32W = std::mem::zeroed();
+                e.size = std::mem::size_of::<ProcessEntry32W>() as u32;
+                let mut ok = Process32FirstW(snap, &mut e);
+                while ok != 0 {
+                    parents.insert(e.pid, e.parent);
+                    ok = Process32NextW(snap, &mut e);
+                }
+                CloseHandle(snap);
+            }
+        }
+        ids.into_iter()
+            .filter_map(|pid| unsafe {
+                let h = OpenProcess(0x1000 | 0x0400, 0, pid); // QUERY_LIMITED_INFORMATION | QUERY_INFORMATION
+                if h.is_null() {
+                    return None;
+                }
+                let start = creation_time(h);
+                CloseHandle(h);
+                Some(Proc { pid, start, parent: parents.get(&pid).copied().unwrap_or(0) })
+            })
+            .collect()
+    }
+
+    struct JobRec {
+        id: u32,
+        pid: u32,
+        start: u64,
+        started_ms: u64,
+        exited: bool,
+        code: Option<i32>,
+        signal: Option<i32>,
+        cmd: String,
+        dirty: bool,
+    }
+
+    struct State {
+        job: usize, // Job Object handle
+        call_done: bool,
+        timed_out: bool,
+        cancelled: bool,
+        exit: Option<i32>,
+        spawn_error: Option<String>,
+        bash_pid: u32,
+        stopped: Vec<(u32, String)>,
+        jobs: Vec<JobRec>,
+        warnings: Vec<String>,
+        cmd: String,
+        out: Option<File>,
+        bg: BgSink,
+        ended_all: bool,
+    }
+
+    fn state_line(s: &State) -> String {
+        format!(
+            "exit={} signal=- timed_out={} cancelled={} spawn_error={} bash_pid={} group={} tracking=job_object cgroup=0 bash_exited={}",
+            opt(s.exit),
+            s.timed_out as u8,
+            s.cancelled as u8,
+            s.spawn_error.as_deref().map(hex).unwrap_or_else(|| "-".into()),
+            s.bash_pid,
+            s.bash_pid,
+            s.exit.is_some() as u8
+        )
+    }
+
+    fn jobs_text(s: &mut State) -> String {
+        let job = s.job as Handle;
+        let live = job_members(job);
+        let mut t = String::new();
+        for j in s.jobs.iter_mut() {
+            if !j.exited && !live.iter().any(|p| p.pid == j.pid && p.start == j.start) {
+                j.exited = true;
+                j.dirty = true;
+            }
+            let _ = writeln!(
+                t,
+                "JOB id={} pid={} pgid={} start={} state={} code={} signal=- unattributed=0 members=1 procs={}@{} cmd={}",
+                j.id,
+                j.pid,
+                j.pid,
+                j.started_ms,
+                if j.exited { "exited" } else { "running" },
+                opt(j.code),
+                j.pid,
+                j.start,
+                hex(&j.cmd)
+            );
+            j.dirty = false;
+        }
+        t
+    }
+
+    /// After the shell returned: every process left in the call's Job Object is a job root unless its
+    /// parent is also in the Job Object with a creation time not later than its own.
+    fn make_jobs(s: &mut State) {
+        let live = job_members(s.job as Handle);
+        for p in &live {
+            if p.pid == s.bash_pid {
+                continue;
+            }
+            let parent_in = live.iter().any(|q| q.pid == p.parent && q.start <= p.start);
+            if parent_in || s.jobs.iter().any(|j| j.pid == p.pid && j.start == p.start) {
+                continue;
+            }
+            let id = s.jobs.len() as u32 + 1;
+            s.jobs.push(JobRec { id, pid: p.pid, start: p.start, started_ms: now_ms(), exited: false, code: None, signal: None, cmd: s.cmd.clone(), dirty: true });
+        }
+    }
+
+    fn end_job_process_tree(s: &mut State, id: u32) -> String {
+        let Some(rec) = s.jobs.iter().find(|j| j.id == id) else { return "ERR job_not_found\nEND\n".into() };
+        let (rp, rs) = (rec.pid, rec.start);
+        let live = job_members(s.job as Handle);
+        // The job's process and its descendants by parent id, each with a creation time not earlier than its parent's.
+        let mut set: Vec<Proc> = live.iter().filter(|p| p.pid == rp && p.start == rs).cloned().collect();
+        let mut i = 0;
+        while i < set.len() {
+            let parent = set[i].clone();
+            for p in &live {
+                if p.parent == parent.pid && p.start >= parent.start && !set.iter().any(|q| q.pid == p.pid) {
+                    set.push(p.clone());
+                }
+            }
+            i += 1;
+        }
+        for p in &set {
+            unsafe {
+                let h = OpenProcess(0x0001 | 0x1000 | 0x0400, 0, p.pid); // TERMINATE
+                if !h.is_null() {
+                    if creation_time(h) == p.start {
+                        TerminateProcess(h, 1);
+                    }
+                    CloseHandle(h);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(rec) = s.jobs.iter_mut().find(|j| j.id == id) {
+            rec.exited = true;
+            rec.code = Some(1);
+            rec.dirty = true;
+        }
+        "OK signal=-\nEND\n".into()
+    }
+
+    fn handle_request(st: &Arc<Mutex<State>>, line: &str) -> Option<String> {
+        let (cmd, arg) = line.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((line, ""));
+        match cmd {
+            "WAIT" => loop {
+                {
+                    let mut s = st.lock().unwrap();
+                    if s.call_done {
+                        let mut t = format!("DONE {}\n", state_line(&s));
+                        for (pid, c) in &s.stopped {
+                            let _ = writeln!(t, "STOPPED pid={pid} cmd={}", hex(c));
+                        }
+                        t.push_str(&jobs_text(&mut s));
+                        t.push_str("END\n");
+                        return Some(t);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            },
+            "LIST" => {
+                let mut s = st.lock().unwrap();
+                let mut t = format!("CALL state={} {}\n", if s.call_done { "done" } else { "running" }, state_line(&s));
+                t.push_str(&jobs_text(&mut s));
+                t.push_str("END\n");
+                Some(t)
+            }
+            "CANCEL" => {
+                let mut s = st.lock().unwrap();
+                if !s.call_done {
+                    s.cancelled = true;
+                    unsafe { TerminateJobObject(s.job as Handle, 1) };
+                }
+                Some("OK\nEND\n".into())
+            }
+            "END" => {
+                let mut s = st.lock().unwrap();
+                match arg.trim_start_matches("job-").parse::<u32>() {
+                    Ok(id) => Some(end_job_process_tree(&mut s, id)),
+                    Err(_) => Some("ERR job_not_found\nEND\n".into()),
+                }
+            }
+            "ENDALL" => {
+                let mut s = st.lock().unwrap();
+                s.ended_all = true;
+                unsafe { TerminateJobObject(s.job as Handle, 1) };
+                for j in s.jobs.iter_mut() {
+                    j.exited = true;
+                    j.code = Some(1);
+                    j.dirty = true;
+                }
+                Some("OK signal=-\nEND\n".into())
+            }
+            "PING" => Some("OK\nEND\n".into()),
+            _ => Some("ERR unknown request\nEND\n".into()),
+        }
+    }
+
+    pub fn run(a: Args) -> i32 {
+        unsafe {
+            // Named pipe, current user only.
+            let name = wide(&a.socket);
+            let sddl = wide("D:P(A;;GA;;;OW)");
+            let mut sd: *mut c_void = std::ptr::null_mut();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, std::ptr::null_mut());
+            let mut sa = SecurityAttributes { len: std::mem::size_of::<SecurityAttributes>() as u32, desc: sd, inherit: 0 };
+            let pipe_for = |first: bool, sa: &mut SecurityAttributes| -> Handle {
+                // PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE on the first one
+                CreateNamedPipeW(name.as_ptr(), 3 | if first { 0x0008_0000 } else { 0 }, 0, 255, 65536, 65536, 0, sa)
+            };
+            let first = pipe_for(true, &mut sa);
+            if first == INVALID {
+                return 2;
+            }
+            // Ready: listening. Tell ish through the inherited pipe handle, then detach from its stdio.
+            if a.ready_fd >= 0 {
+                let h = a.ready_fd as usize as Handle;
+                let mut n = 0u32;
+                WriteFile(h, b"R".as_ptr(), 1, &mut n, std::ptr::null_mut());
+                CloseHandle(h);
+            }
+            let nul = CreateFileW(wide("NUL").as_ptr(), 0xC000_0000, 3, std::ptr::null_mut(), 3, 0, std::ptr::null_mut());
+            if nul != INVALID {
+                SetStdHandle(0xFFFF_FFF6, nul);
+                SetStdHandle(0xFFFF_FFF5, nul);
+                SetStdHandle(0xFFFF_FFF4, nul);
+            }
+            let _ = GetStdHandle(0xFFFF_FFF5);
+
+            let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()); // no KILL_ON_JOB_CLOSE: jobs outlive us
+            let rotate = a.rotate_bytes;
+            let state = Arc::new(Mutex::new(State {
+                job: job as usize,
+                call_done: false,
+                timed_out: false,
+                cancelled: false,
+                exit: None,
+                spawn_error: None,
+                bash_pid: 0,
+                stopped: Vec::new(),
+                jobs: Vec::new(),
+                warnings: Vec::new(),
+                cmd: a.call_command.clone(),
+                out: File::create(&a.out).ok(),
+                bg: BgSink::new(a.bglog.clone(), rotate),
+                ended_all: false,
+            }));
+
+            // Output pipe (inheritable write end) read by a thread.
+            let mut r: Handle = std::ptr::null_mut();
+            let mut w: Handle = std::ptr::null_mut();
+            let mut ia = SecurityAttributes { len: std::mem::size_of::<SecurityAttributes>() as u32, desc: std::ptr::null_mut(), inherit: 1 };
+            CreatePipe(&mut r, &mut w, &mut ia, 0);
+            let r_us = r as usize;
+            {
+                let st = state.clone();
+                std::thread::spawn(move || {
+                    let r = r_us as Handle;
+                    let mut buf = vec![0u8; 65536];
+                    loop {
+                        let mut n = 0u32;
+                        if ReadFile(r, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) == 0 || n == 0 {
+                            break;
+                        }
+                        let mut s = st.lock().unwrap();
+                        if !s.call_done {
+                            if let Some(f) = s.out.as_mut() {
+                                let _ = f.write_all(&buf[..n as usize]);
+                            }
+                        } else {
+                            s.bg.write(&buf[..n as usize]);
+                        }
+                    }
+                });
+            }
+
+            // Start the shell suspended, assign it to the call's Job Object, then resume it.
+            let mut cmdline = a.command.iter().map(|s| quote(s)).collect::<Vec<_>>().join(" ");
+            let mut cmdw = wide(&cmdline);
+            cmdline.clear();
+            let mut si: StartupInfoW = std::mem::zeroed();
+            si.cb = std::mem::size_of::<StartupInfoW>() as u32;
+            si.flags = 0x100; // STARTF_USESTDHANDLES
+            si.stdin = nul;
+            si.stdout = w;
+            si.stderr = w;
+            let mut pi: ProcessInformation = std::mem::zeroed();
+            let cwdw = a.cwd.as_deref().map(wide);
+            let ok = CreateProcessW(
+                wide(&a.command[0]).as_ptr(),
+                cmdw.as_mut_ptr(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                1,
+                0x0000_0004 | 0x0800_0000, // CREATE_SUSPENDED | CREATE_NO_WINDOW
+                std::ptr::null_mut(),
+                cwdw.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null()),
+                &mut si,
+                &mut pi,
+            );
+            CloseHandle(w);
+            if ok == 0 {
+                let mut s = state.lock().unwrap();
+                s.spawn_error = Some(format!("could not start the shell: {}", std::io::Error::last_os_error()));
+                s.call_done = true;
+            } else {
+                AssignProcessToJobObject(job, pi.process);
+                ResumeThread(pi.thread);
+                CloseHandle(pi.thread);
+                let mut s = state.lock().unwrap();
+                s.bash_pid = pi.pid;
+                drop(s);
+                let st = state.clone();
+                let (proc_h, timeout_ms) = (pi.process as usize, a.timeout_ms);
+                std::thread::spawn(move || {
+                    let h = proc_h as Handle;
+                    let wait = if timeout_ms == 0 { 0xFFFF_FFFF } else { timeout_ms.min(0xFFFF_FFFE) as u32 };
+                    let r = WaitForSingleObject(h, wait);
+                    let mut s = st.lock().unwrap();
+                    if r == 0x102 {
+                        // Timeout: every process of the call ends, including its background ones.
+                        s.timed_out = true;
+                        let live = job_members(s.job as Handle);
+                        let stopped: Vec<(u32, String)> = live.iter().map(|p| (p.pid, String::new())).collect();
+                        s.stopped = stopped;
+                        TerminateJobObject(s.job as Handle, 1);
+                        drop(s);
+                        WaitForSingleObject(h, 5000);
+                        s = st.lock().unwrap();
+                    } else if s.cancelled {
+                        WaitForSingleObject(h, 5000);
+                    }
+                    let mut code = 0u32;
+                    GetExitCodeProcess(h, &mut code);
+                    s.exit = Some(code as i32);
+                    drop(s);
+                    // Let the output pipe reader catch up before the call returns.
+                    std::thread::sleep(Duration::from_millis(50));
+                    let mut s = st.lock().unwrap();
+                    s.out = None;
+                    s.call_done = true;
+                    make_jobs(&mut s);
+                });
+            }
+
+            // Serve control connections, one thread each; a fresh pipe instance is made per connection.
+            let mut inst = first;
+            loop {
+                let connected = ConnectNamedPipe(inst, std::ptr::null_mut()) != 0 || std::io::Error::last_os_error().raw_os_error() == Some(535);
+                if connected {
+                    let st = state.clone();
+                    let h = inst as usize;
+                    std::thread::spawn(move || {
+                        let h = h as Handle;
+                        let mut buf = Vec::new();
+                        let mut chunk = [0u8; 4096];
+                        loop {
+                            let mut n = 0u32;
+                            if ReadFile(h, chunk.as_mut_ptr(), chunk.len() as u32, &mut n, std::ptr::null_mut()) == 0 || n == 0 {
+                                break;
+                            }
+                            buf.extend_from_slice(&chunk[..n as usize]);
+                            while let Some(p) = buf.iter().position(|b| *b == b'\n') {
+                                let line: Vec<u8> = buf.drain(..=p).collect();
+                                let line = String::from_utf8_lossy(&line).trim().to_string();
+                                if let Some(reply) = handle_request(&st, &line) {
+                                    let mut w = 0u32;
+                                    WriteFile(h, reply.as_ptr(), reply.len() as u32, &mut w, std::ptr::null_mut());
+                                }
+                            }
+                        }
+                        DisconnectNamedPipe(h);
+                        CloseHandle(h);
+                    });
+                    inst = pipe_for(false, &mut sa);
+                    if inst == INVALID {
+                        break;
+                    }
+                }
+                // Exit when the call returned and nothing of it is left, after ish had time to look.
+                let (done, empty) = {
+                    let mut s = state.lock().unwrap();
+                    let empty = job_members(job).is_empty();
+                    if s.call_done {
+                        make_jobs(&mut s);
+                    }
+                    (s.call_done, empty)
+                };
+                if done && empty {
+                    std::thread::sleep(Duration::from_millis(500));
+                    break;
+                }
+            }
+            let _ = LocalFree(sd);
+        }
+        0
+    }
+}
+
+fn main() {
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("ish-job-supervisor: {e}");
+            std::process::exit(2);
+        }
+    };
+    #[cfg(unix)]
+    std::process::exit(unix::run(args));
+    #[cfg(windows)]
+    std::process::exit(win::run(args));
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = args;
+        std::process::exit(2);
+    }
+}
+
+#[allow(dead_code)]
+fn _unused(_: &Path) {}

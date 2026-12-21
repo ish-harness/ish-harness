@@ -1,13 +1,12 @@
 use super::*;
 
 mod shared_default_contract_tests {
-    use crate::config::{RunnerConfig, DEFAULT_COMPACTION_TURN_THRESHOLD};
+    use crate::config::RunnerConfig;
 
     #[test]
-    fn omitted_compaction_threshold_matches_the_python_agent_default() {
-        assert_eq!(DEFAULT_COMPACTION_TURN_THRESHOLD, 20);
-        assert_eq!(RunnerConfig::default().compaction_turn_threshold, 20);
-        assert_eq!(RunnerConfig::from_json("{}").compaction_turn_threshold, 20);
+    fn omitted_compaction_options_are_compaction_on_and_no_ceiling() {
+        assert!(RunnerConfig::default().compaction);
+        assert_eq!(RunnerConfig::from_json("{}").compaction_ceiling, None);
     }
 }
 
@@ -336,10 +335,10 @@ mod lifecycle_dispatch_tests {
             .run("tool-lifecycle-test".into(), None, "use echo".into())
             .await
             .expect("tool lifecycle run should succeed");
-        assert!(result
-            .history
-            .iter()
-            .any(|message| message.content.as_deref() == Some("rewritten output")));
+        assert!(result.history.iter().any(|message| Some(message.text())
+            .filter(|t| !t.is_empty())
+            .as_deref()
+            == Some("rewritten output")));
 
         assert_eq!(
             *observer.0.lock().unwrap(),
@@ -384,10 +383,9 @@ mod lifecycle_dispatch_tests {
             .run("literal-sanitization-test".into(), None, "use echo".into())
             .await
             .expect("literal argument should be sanitized before dispatch");
-        assert!(result
-            .history
-            .iter()
-            .any(|message| { message.content.as_deref() == Some("redacted:literal") }));
+        assert!(result.history.iter().any(|message| {
+            Some(message.text()).filter(|t| !t.is_empty()).as_deref() == Some("redacted:literal")
+        }));
     }
 
     #[tokio::test]
@@ -443,10 +441,16 @@ mod lifecycle_dispatch_tests {
             .expect("literal and restored secret values should be sanitized");
         let masked_observation =
             format!(r#"{{"ordinary":"redacted:literal","value":"redacted:{secret_reference}"}}"#);
-        assert!(result
-            .history
-            .iter()
-            .any(|message| message.content.as_deref() == Some(&masked_observation)));
+        // Compare as JSON: key order depends on the workspace's serde_json features.
+        let expected: serde_json::Value = serde_json::from_str(&masked_observation).unwrap();
+        let texts: Vec<String> = result.history.iter().map(|m| m.text()).collect();
+        assert!(
+            texts
+                .iter()
+                .filter_map(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+                .any(|value| value == expected),
+            "{texts:?}"
+        );
         assert_eq!(
             *sanitized_values.lock().unwrap(),
             vec!["literal".to_string(), "private secret".to_string()]
@@ -1223,7 +1227,6 @@ mod typed_approval_tests {
 mod typed_tool_dispatch_tests {
     use super::{CoreRunner, CoreRunnerError, RunnerConfig, ToolBackend, ToolDispatchError};
     use crate::barrier::ArtifactBarrierConfig;
-    use crate::config::ContextOffloadConfig;
     use crate::models::MockModel;
     use crate::types::{ModelResponse, ToolCall};
     use async_trait::async_trait;
@@ -1231,21 +1234,6 @@ mod typed_tool_dispatch_tests {
     use std::sync::Arc;
 
     struct NoopTool;
-
-    struct LargeOutputTool;
-
-    #[async_trait]
-    impl ToolBackend for LargeOutputTool {
-        fn name(&self) -> &str {
-            "large_output"
-        }
-        fn description(&self) -> &str {
-            "Returns a large test payload"
-        }
-        async fn call(&self, _arguments: Value) -> Result<String, String> {
-            Ok("payload-".to_string() + &"x".repeat(256))
-        }
-    }
 
     #[async_trait]
     impl ToolBackend for NoopTool {
@@ -1371,9 +1359,9 @@ mod typed_tool_dispatch_tests {
     }
 
     #[tokio::test]
-    async fn invalid_tool_arguments_are_typed_and_keep_legacy_text() {
+    async fn non_object_tool_arguments_become_a_tool_result_and_the_run_continues() {
         let runner = invalid_arguments_runner();
-        let error = runner
+        let result = runner
             .run_with_history_events_typed(
                 "typed-invalid-tool-arguments".into(),
                 None,
@@ -1386,28 +1374,18 @@ mod typed_tool_dispatch_tests {
                 None,
             )
             .await
-            .expect_err("non-object arguments should fail before invoking a tool");
-
-        assert_eq!(
-            error,
-            CoreRunnerError::ToolDispatch(ToolDispatchError::InvalidArguments {
-                tool_name: "known_tool".into(),
-            })
+            .expect("a malformed call is answered, not fatal");
+        let answer = result
+            .history
+            .iter()
+            .find(|message| message.role == "tool")
+            .map(|message| message.text())
+            .unwrap();
+        assert!(
+            answer.contains("not valid JSON") && answer.contains("known_tool"),
+            "{answer}"
         );
-        assert_eq!(
-            error.to_string(),
-            "ToolArgumentsError: arguments for 'known_tool' must be a JSON object"
-        );
-
-        let legacy = invalid_arguments_runner()
-            .run(
-                "legacy-invalid-tool-arguments".into(),
-                None,
-                "call the tool".into(),
-            )
-            .await
-            .expect_err("legacy run API should still return the same failure");
-        assert_eq!(legacy, error.to_string());
+        assert_eq!(result.tool_calls_count, 1);
     }
 
     #[tokio::test]
@@ -1461,87 +1439,6 @@ mod typed_tool_dispatch_tests {
             fan_out.to_string(),
             "FanOutLimitExceededError: Unfolded calls count (3) exceeds limit of 2"
         );
-    }
-
-    #[tokio::test]
-    async fn shared_context_offload_replaces_large_tool_observation_and_keeps_artifact() {
-        let directory =
-            std::env::temp_dir().join(format!("ish-engine-offload-{}", uuid::Uuid::new_v4()));
-        let model = MockModel::new(vec![
-            ModelResponse {
-                content: None,
-                tool_calls: vec![ToolCall {
-                    id: "offload-call".into(),
-                    name: "large_output".into(),
-                    arguments: json!({}),
-                }],
-                prompt_tokens: 1,
-                cached_prompt_tokens: 0,
-                cache_write_tokens: 0,
-                completion_tokens: 1,
-                reasoning_tokens: 0,
-                total_tokens: 2,
-                latency_ms: 0.0,
-                provider: None,
-                model: None,
-                estimated_cost_usd: Some(0.0),
-                cost_rate_provenance: None,
-            },
-            ModelResponse {
-                content: Some("done".into()),
-                tool_calls: vec![],
-                prompt_tokens: 1,
-                cached_prompt_tokens: 0,
-                cache_write_tokens: 0,
-                completion_tokens: 1,
-                reasoning_tokens: 0,
-                total_tokens: 2,
-                latency_ms: 0.0,
-                provider: None,
-                model: None,
-                estimated_cost_usd: Some(0.0),
-                cost_rate_provenance: None,
-            },
-        ]);
-        let runner = CoreRunner::with_config(
-            Arc::new(model),
-            vec![Arc::new(LargeOutputTool)],
-            2,
-            ArtifactBarrierConfig::default(),
-            RunnerConfig {
-                context_offload: Some(ContextOffloadConfig {
-                    max_bytes: 16,
-                    offload_dir: directory.to_string_lossy().into_owned(),
-                    preview_chars: 8,
-                }),
-                ..RunnerConfig::default()
-            },
-        );
-        let result = runner
-            .run("shared-offload-test".into(), None, "run tool".into())
-            .await
-            .unwrap();
-        let observation = result
-            .history
-            .iter()
-            .find(|message| message.role == "tool")
-            .unwrap();
-        assert!(observation
-            .content
-            .as_deref()
-            .unwrap()
-            .contains("Output truncated: 264 bytes"));
-        let artifact = std::fs::read_dir(&directory)
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        assert_eq!(
-            std::fs::read_to_string(artifact).unwrap(),
-            "payload-".to_string() + &"x".repeat(256)
-        );
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -1990,6 +1887,7 @@ mod structured_output_tests {
         RunnerCheckpointOptions, RunnerConfig,
     };
     use crate::barrier::ArtifactBarrierConfig;
+    use crate::loop_acceptance::TextOpt;
     use crate::models::MockModel;
     use crate::types::ModelResponse;
     use serde_json::json;
@@ -2622,6 +2520,81 @@ mod structured_output_tests {
         assert_eq!(result.model_usages[0].estimated_cost_usd, Some(expected));
     }
 
+    struct RetriedModel {
+        attempt_cost: Option<f64>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::models::ModelBackend for RetriedModel {
+        async fn generate(
+            &self,
+            _history: &[crate::types::ChatMessage],
+        ) -> Result<crate::types::ModelResponse, String> {
+            Err("unused".into())
+        }
+
+        async fn call(
+            &self,
+            _history: &[crate::types::ChatMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            _options: &crate::models::ModelCallOptions,
+            _on_event: &mut (dyn FnMut(crate::models::ModelEvent) + Send),
+        ) -> Result<crate::models::ModelReply, crate::models::ModelError> {
+            let mut reply =
+                crate::models::ModelReply::from_response(response(r#"{"name":"ISH"}"#, 3, 2));
+            reply.response.estimated_cost_usd = Some(0.5);
+            reply.failed_attempts.push(crate::models::AttemptUsage {
+                attempt: 0,
+                prompt_tokens: 7,
+                cached_prompt_tokens: 0,
+                cache_write_tokens: 0,
+                completion_tokens: 1,
+                reasoning_tokens: 0,
+                estimated_cost_usd: self.attempt_cost,
+                reason: "stream broke".into(),
+            });
+            Ok(reply)
+        }
+    }
+
+    async fn run_retried(attempt_cost: Option<f64>) -> crate::AgentResult {
+        let config = RunnerConfig::from_json(
+            &json!({"structured_output_schema": {
+                "type": "object", "required": ["name"],
+                "properties": {"name": {"type": "string"}}},
+                "prompt_cost_per_million_tokens": 0,
+                "completion_cost_per_million_tokens": 0})
+            .to_string(),
+        );
+        let runner = CoreRunner::with_config(
+            Arc::new(RetriedModel { attempt_cost }),
+            vec![],
+            5,
+            ArtifactBarrierConfig::default(),
+            config,
+        );
+        runner
+            .run("retry-cost".into(), None, "return a name".into())
+            .await
+            .expect("run succeeds")
+    }
+
+    #[tokio::test]
+    async fn failed_attempt_cost_is_part_of_the_run_total() {
+        let result = run_retried(Some(0.25)).await;
+        assert_eq!(result.prompt_tokens, 10);
+        assert!((result.total_cost_usd - 0.75).abs() < 1e-12);
+        assert!(result.cost_estimate_complete);
+    }
+
+    #[tokio::test]
+    async fn unpriced_failed_attempt_marks_the_total_incomplete() {
+        let result = run_retried(None).await;
+        assert!((result.total_cost_usd - 0.5).abs() < 1e-12);
+        assert!(!result.cost_estimate_complete);
+    }
+
     #[tokio::test]
     async fn cached_usage_without_cache_rates_is_reported_as_unpriced() {
         let mut cached = response(r#"{"name":"ISH"}"#, 10, 2);
@@ -2845,12 +2818,12 @@ mod structured_output_tests {
             .history
             .iter()
             .any(|message| message.role == "assistant"
-                && message.content.as_deref() == Some(r#"{"name":7}"#)));
+                && Some(message.text()).filter(|t| !t.is_empty()).as_deref()
+                    == Some(r#"{"name":7}"#)));
         assert!(result.history.iter().any(|message| {
             message.role == "user"
                 && message
-                    .content
-                    .as_deref()
+                    .text_opt()
                     .is_some_and(|content| content.contains("Validation errors"))
         }));
     }
@@ -3251,7 +3224,7 @@ mod context_compaction_tests {
         assert_eq!(&compacted[3..], &messages[6..]);
         let archive = archive.expect("runner compaction should return archive");
         assert_eq!(archive.messages, messages[2..6]);
-        let anchor = compacted[2].content.as_deref().unwrap();
+        let anchor = compacted[2].text();
         assert!(anchor.contains(&archive.archive_id));
         assert!(anchor.contains("4 messages are archived"));
         assert!(anchor.contains("$SOURCE_DATA:context_archive_"));
@@ -3273,17 +3246,9 @@ mod context_compaction_tests {
 
 #[cfg(test)]
 mod context_archive_reader_tests {
-    use super::{
-        context_archive_tool_schema, is_context_archive_key, read_context_archive, CoreRunner,
-        RunnerConfig,
-    };
-    use crate::barrier::ArtifactBarrierConfig;
-    use crate::models::ModelBackend;
-    use crate::types::{ChatMessage, ModelResponse, ToolCall};
-    use async_trait::async_trait;
+    use super::{context_archive_tool_schema, is_context_archive_key, read_context_archive};
+    use crate::types::ChatMessage;
     use std::collections::HashMap;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
 
     fn archive_fixture() -> (String, HashMap<String, String>) {
         let messages = vec![
@@ -3377,126 +3342,6 @@ mod context_archive_reader_tests {
                 .unwrap_err()
                 .contains("failed its content hash")
         );
-    }
-
-    struct ArchiveReaderFixtureModel {
-        calls: AtomicUsize,
-    }
-
-    #[async_trait]
-    impl ModelBackend for ArchiveReaderFixtureModel {
-        async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
-            Err("fixture expects tool-aware generation".into())
-        }
-
-        async fn generate_with_tools(
-            &self,
-            history: &[ChatMessage],
-            tools: &[serde_json::Value],
-        ) -> Result<ModelResponse, String> {
-            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                assert!(tools.iter().any(|tool| {
-                    tool.pointer("/function/name")
-                        .and_then(|name| name.as_str())
-                        == Some("ish_read_context_archive")
-                }));
-                let anchor = history
-                    .iter()
-                    .filter_map(|message| message.content.as_deref())
-                    .find(|content| content.contains("$SOURCE_DATA:context_archive_"))
-                    .expect("model history should contain the compacted-context anchor");
-                let archive_id = anchor
-                    .split("$SOURCE_DATA:")
-                    .nth(1)
-                    .and_then(|handle| handle.split('`').next())
-                    .expect("anchor should contain an archive handle");
-                return Ok(ModelResponse {
-                    content: None,
-                    tool_calls: vec![ToolCall {
-                        id: "read-archive".into(),
-                        name: "ish_read_context_archive".into(),
-                        arguments: serde_json::json!({"archive_id": archive_id, "offset": 1, "limit": 2}),
-                    }],
-                    prompt_tokens: 0,
-                    cached_prompt_tokens: 0,
-                    cache_write_tokens: 0,
-                    completion_tokens: 0,
-                    reasoning_tokens: 0,
-                    total_tokens: 0,
-                    latency_ms: 0.0,
-                    provider: None,
-                    model: None,
-                    estimated_cost_usd: Some(0.0),
-                    cost_rate_provenance: None,
-                });
-            }
-
-            let page: serde_json::Value = serde_json::from_str(
-                history
-                    .iter()
-                    .rev()
-                    .find(|message| message.role == "tool")
-                    .and_then(|message| message.content.as_deref())
-                    .expect("archive tool should return a page"),
-            )
-            .expect("archive reader returns JSON");
-            assert_eq!(page["messages"].as_array().unwrap().len(), 2);
-            assert!(page["messages"][0]["content"]
-                .as_str()
-                .unwrap()
-                .contains("old-turn-3"));
-            Ok(ModelResponse {
-                content: Some("Recovered the archived turns".into()),
-                tool_calls: Vec::new(),
-                prompt_tokens: 0,
-                cached_prompt_tokens: 0,
-                cache_write_tokens: 0,
-                completion_tokens: 0,
-                reasoning_tokens: 0,
-                total_tokens: 0,
-                latency_ms: 0.0,
-                provider: None,
-                model: None,
-                estimated_cost_usd: Some(0.0),
-                cost_rate_provenance: None,
-            })
-        }
-    }
-
-    #[tokio::test]
-    async fn model_can_retrieve_archived_context_through_the_core_tool_surface() {
-        let model = Arc::new(ArchiveReaderFixtureModel {
-            calls: AtomicUsize::new(0),
-        });
-        let config = RunnerConfig {
-            context_compaction: true,
-            compaction_turn_threshold: 4,
-            prompt_cost_per_million_tokens: 0.0,
-            completion_cost_per_million_tokens: 0.0,
-            ..RunnerConfig::default()
-        };
-        let runner = CoreRunner::with_config(
-            model.clone(),
-            Vec::new(),
-            4,
-            ArtifactBarrierConfig::default(),
-            config,
-        );
-        let old_history = (0..8)
-            .map(|index| ChatMessage::user(format!("old-turn-{index}")))
-            .collect::<Vec<_>>();
-        let result = runner
-            .run_with_history(
-                "context-archive-read".into(),
-                None,
-                "continue from the earlier details".into(),
-                Some(old_history),
-            )
-            .await
-            .expect("the model should retrieve archived context and finish");
-        assert_eq!(result.content, "Recovered the archived turns");
-        assert_eq!(model.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(result.tool_calls_count, 1);
     }
 }
 

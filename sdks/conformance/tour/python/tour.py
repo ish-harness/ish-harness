@@ -8,7 +8,7 @@ import json
 import sys
 
 from ish import (
-    A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
+    A2aRouter, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
     DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
     McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
@@ -181,7 +181,6 @@ router = A2aRouter()
 router.register_endpoint("planner")
 planner = Tool("planner", "Plans a trip.", "", lambda message, cancellation: "planned")
 render(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [planner]))
-render(AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]))
 render(McpServer(server_name="weather").serve_stdio([weather]))
 render(McpClient(command="npx -y mcp-server-time").tools())
 render(AguiEvent(event_type="token", data={"text": "Hi"}).sse())

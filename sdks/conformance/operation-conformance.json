@@ -105,46 +105,6 @@
       "rust",
       "typescript"
     ],
-    "acp.complete_turn": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "acp.create": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "acp.handle_rpc": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "acp.serve_rpc": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "acp.session_status": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "agent.host_runner.prepare": [
       "csharp",
       "go",
@@ -2283,14 +2243,6 @@
       "rust",
       "typescript"
     ],
-    "model.supports_temperature": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "otel.build_span": [
       "csharp",
       "go",
@@ -2907,6 +2859,14 @@
       "rust",
       "typescript"
     ],
+    "sandbox.bash": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "sandbox.create": [
       "csharp",
       "go",
@@ -2916,6 +2876,14 @@
       "typescript"
     ],
     "sandbox.delete": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "sandbox.edit": [
       "csharp",
       "go",
       "java",
@@ -2995,6 +2963,14 @@
       "rust",
       "typescript"
     ],
+    "sandbox.read": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "sandbox.read_file": [
       "csharp",
       "go",
@@ -3020,6 +2996,14 @@
       "typescript"
     ],
     "sandbox.wasm.execute": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "sandbox.write": [
       "csharp",
       "go",
       "java",

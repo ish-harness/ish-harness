@@ -15,19 +15,6 @@
    }
   },
   {
-   "type": "AcpCreateResponse",
-   "direction": "response",
-   "filled": [
-    "handle"
-   ],
-   "sentinels": [
-    "FILLED:AcpCreateResponse.handle"
-   ],
-   "sample": {
-    "handle": "FILLED:AcpCreateResponse.handle"
-   }
-  },
-  {
    "type": "AgentsMdCreateResponse",
    "direction": "response",
    "filled": [
@@ -661,6 +648,52 @@
    ],
    "sample": {
     "handle": "FILLED:SecurityMaskerCreateResponse.handle"
+   }
+  },
+  {
+   "type": "SessionLoadResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionLoadResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionLoadResponse.handle",
+    "session_id": "sample",
+    "last_sequence": 1
+   }
+  },
+  {
+   "type": "SessionServeHttpResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionServeHttpResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionServeHttpResponse.handle",
+    "host": "sample",
+    "port": 1,
+    "url": "sample"
+   }
+  },
+  {
+   "type": "SessionStartResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionStartResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionStartResponse.handle",
+    "session_id": "sample",
+    "last_sequence": 1
    }
   },
   {

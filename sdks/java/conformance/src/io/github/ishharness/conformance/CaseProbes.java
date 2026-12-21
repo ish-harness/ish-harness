@@ -281,7 +281,7 @@ public final class CaseProbes {
       return;
     }
     String sb = h(inv("sandbox.create", o("root_dir", ".")));
-    List<JsonNode> fsTools = arr(at(inv("sandbox.tools", o()), "tools"));
+    List<JsonNode> fsTools = arr(at(inv("sandbox.tools", o("tool_toggles", o("ls", true, "delete", true, "grep", true, "glob", true))), "tools"));
     List<JsonNode> webTools = arr(at(inv("web.tools", o()), "tools"));
     JsonNode fileUrlErr = at(inv("web.fetch_page", o("url", "file:///tmp/blocked", "max_chars", 64)), "output");
     JsonNode wasi = inv("sandbox.wasm.execute", o(
@@ -324,7 +324,7 @@ public final class CaseProbes {
     String editedContent = s(at(inv("sandbox.read_file", o("handle", b, "path", "operations/docs/readme.txt", "offset", 1, "limit", 200)), "output"));
     String listing = s(at(inv("sandbox.ls", o("handle", b, "path", "operations/docs")), "output"));
     String globRes = s(at(inv("sandbox.glob", o("handle", b, "pattern", "*.txt", "path", "operations/docs")), "output"));
-    String grepRes = s(at(inv("sandbox.grep", o("handle", b, "query", "gamma", "path", "operations/docs", "case_sensitive", true)), "output"));
+    String grepRes = s(at(inv("sandbox.grep", o("handle", b, "pattern", "gamma", "path", "operations/docs", "case_sensitive", true)), "output"));
     JsonNode procRes = inv("sandbox.process.execute", o("handle", b, "command", "printf sandbox-process-ok", "timeout_ms", 5000));
     JsonNode procSbRes = inv("sandbox.process.execute", o("handle", b, "command", "printf sandbox-mode-parity-ok", "timeout_ms", 5000, "process_sandbox", true));
     close(b);
@@ -392,7 +392,7 @@ public final class CaseProbes {
     JsonNode listed;
     JsonNode called;
     JsonNode again;
-    try (McpServer server = new McpServer().withServerName("host-tools").withServerVersion("1.0.0")) {
+    try (McpServer server = new McpServer(new McpServerOptions().withServerName("host-tools").withServerVersion("1.0.0"))) {
       listed = j(server.handle(listing, tools));
       called = j(server.handle(o("jsonrpc", "2.0", "id", 2, "method", "tools/call",
           "params", o("name", "add", "arguments", o("a", 40, "b", 2))), tools));
@@ -456,7 +456,7 @@ public final class CaseProbes {
         "server_name", "conformance",
         "server_version", "1.0.0"));
 
-    A2aRouter router = new A2aRouter();
+    A2aRouter router = new A2aRouter(new A2aRouterOptions());
     router.registerEndpoint("worker", new A2aEndpointRegisterRequest().withHasHandler(true));
     java.util.function.Supplier<List<Tool>> endpoints = () -> List.of(new Tool("worker", "", "",
         (message, cancel) -> "received: " + s(at(message, "payload", "task"))));
@@ -477,36 +477,13 @@ public final class CaseProbes {
     JsonNode a2aAnswer = at(a2aSend, "result");
     router.close();
 
-    A2aRouter limited = new A2aRouter().withMaxMessages(1);
+    A2aRouter limited = new A2aRouter(new A2aRouterOptions().withMaxMessages(1));
     limited.registerEndpoint("worker", new A2aEndpointRegisterRequest().withHasHandler(true));
     request.apply(limited, new String[] {"worker", "first"});
     request.apply(limited, new String[] {"worker", "second"});
     List<JsonNode> limHist = history.apply(limited);
     boolean a2aSingleCap = limHist.size() == 1 && "second".equals(str(at(limHist.get(0), "payload", "task")));
     limited.close();
-
-    AcpServer acp = new AcpServer();
-    Function<JsonNode, JsonNode> serve = line -> {
-      List<Tool> turn = List.of(new Tool("agent_prompt", "", "", (args, cancel) -> "handled: " + s(at(args, "prompt"))));
-      return Host.toJson(acp.serveRpc(text(line), turn));
-    };
-    serve.apply(o("id", 3, "jsonrpc", "2.0", "method", "initialize"));
-    JsonNode acpCreated = serve.apply(o("id", 4, "jsonrpc", "2.0", "method", "session/create"));
-    String sid = s(at(acpCreated, "result", "sessionId"));
-    JsonNode acpPrompted = serve.apply(o(
-        "id", 5, "jsonrpc", "2.0", "method", "session/prompt",
-        "params", o("prompt", "check build", "sessionId", sid)));
-    JsonNode acpAnswer = at(acpPrompted, "result", "response");
-    List<String> acpKeys = new ArrayList<>();
-    if (at(acpPrompted, "result").isObject()) {
-      at(acpPrompted, "result").fieldNames().forEachRemaining(acpKeys::add);
-    }
-    Collections.sort(acpKeys);
-    JsonNode acpTurnResult = o(
-        "keys", acpKeys,
-        "session_id_echoed", sid.equals(str(at(acpPrompted, "result", "sessionId"))));
-    JsonNode acpStatus = Host.F.textNode(acp.sessionStatus(sid));
-    acp.close();
 
     for (String[] event : new String[][] {{"thought", "Analyzing"}, {"token", "ok"}}) {
       inv("agui.event.validate", o("event_type", event[0], "data", event[1], "timestamp", Probes.nowSecs()));
@@ -554,9 +531,6 @@ public final class CaseProbes {
         "a2a_history_count", a2aHistLen,
         "a2a_unknown_recipient_rejected", a2aUnknownRecipientRejected,
         "a2a_single_capacity_override_enforced", a2aSingleCap,
-        "acp_answer", acpAnswer,
-        "acp_turn_result", acpTurnResult,
-        "acp_status", acpStatus,
         "agui_events", a(a("thought", "Analyzing"), a("token", "ok")),
         "mcp_transport", o(
             "generic_request_pong", Boolean.TRUE.equals(bool(at(stPong, "pong"))),
@@ -605,14 +579,6 @@ public final class CaseProbes {
     List<JsonNode> gaps = arr(at(inv("events.mailbox.delivery_gaps", o("handle", mb)), "delivery_gaps"));
     JsonNode mcpDef = inv("mcp.client.request", o("id", 1, "method", "tools/list", "params", o()));
     JsonNode mcpOvr = inv("mcp.client.request", o("id", "x", "method", "tools/list", "params", o(), "protocol_version", "2026-07-28", "client_name", "case-client", "client_version", "2"));
-    String acp = h(inv("acp.create", o()));
-    JsonNode acpC = inv("acp.handle_rpc", o("handle", acp, "request", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/create\"}"));
-    String sid = s(at(acpC, "session_id"));
-    JsonNode ready = at(inv("acp.session_status", o("handle", acp, "session_id", sid)), "status");
-    inv("acp.handle_rpc", o("handle", acp, "request", text(o("id", 2, "jsonrpc", "2.0", "method", "session/cancel", "params", o("sessionId", sid)))));
-    JsonNode cancelled = at(inv("acp.session_status", o("handle", acp, "session_id", sid)), "status");
-    JsonNode invalidAcp = at(inv("acp.handle_rpc", o("handle", acp, "request", "{}")), "response");
-
     String a2a = h(inv("a2a.create", o("max_messages", 2)));
     for (String v : List.of("first", "second", "third")) {
       JsonNode msg = at(inv("a2a.message.create", o("handle", a2a, "sender", "a", "recipient", "b", "action", "query", "payload", o("value", v), "correlation_id", "group")), "message");
@@ -644,8 +610,6 @@ public final class CaseProbes {
         "mcp_default_version", at(mcpDef, "params", "_meta", "io.modelcontextprotocol/protocolVersion"),
         "mcp_override_client", at(mcpOvr, "params", "_meta", "io.modelcontextprotocol/clientInfo", "name"),
         "mcp_id_mismatch_rejected", isErr("mcp.client.result", o("response", o("jsonrpc", "2.0", "id", 2, "result", o()), "expected_id", 1)),
-        "acp_statuses", a(ready, cancelled),
-        "acp_invalid_request_code", at(invalidAcp, "error", "code"),
         "a2a_retained_payload_order", retainedVals,
         "a2a_correlation_count", a2aHist.size(),
         "agui_sse", aguiSse,
@@ -654,7 +618,6 @@ public final class CaseProbes {
         "json_roundtrip_unicode", at(unicodeReq, "params", "value"),
         "json_roundtrip_nested", Boolean.TRUE.equals(bool(at(unicodeReq, "params", "nested", "ok"))));
     close(a2a);
-    close(acp);
     close(mb);
     close(ev);
   }

@@ -13,7 +13,10 @@ readme = "README.md"
 async-trait.workspace = true
 eventsource-stream.workspace = true
 futures.workspace = true
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
+httpdate = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+base64.workspace = true
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
 parking_lot.workspace = true
 reqwest.workspace = true
 serde.workspace = true

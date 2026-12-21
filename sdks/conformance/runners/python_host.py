@@ -469,7 +469,6 @@ def stream_agent(request: Any, handlers: AgentHandlers, cancel: Any = None, on_e
 # The entry-only operations (served through the handler-taking entry point) and their response types.
 ENTRY_ONLY = {
     "a2a.message.send": T.A2aMessageSendResponse,
-    "acp.serve_rpc": T.AcpServeRpcResponse,
     "mcp.server.handle": T.McpServerHandleResponse,
     "mcp.server.serve_stdio": T.McpServerServeStdioResponse,
 }
@@ -677,8 +676,8 @@ class WorkflowOver:
 
     def _workflow(self, request: dict) -> Workflow:
         workflow_id = request.get("workflow_id")
-        workflow = Workflow(workflow_id if isinstance(workflow_id, str) else "")
-        workflow._cell = _kernel.HandleCell(self.handle, False, "Workflow")
+        workflow = attached(Workflow, self.handle)  # the persistence handle is the runner's: constructing a Workflow would create another one
+        workflow._members = {"workflow_id": workflow_id if isinstance(workflow_id, str) else ""}
         return workflow
 
     def _prepared(self, request: Any, handlers: Any, fallback: ToolHandler | None) -> tuple[Workflow, Graph, Any, dict]:

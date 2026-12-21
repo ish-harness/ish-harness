@@ -1,4 +1,5 @@
 use super::{handles::UniversalHandleRegistry, next_handle};
+use crate::caps::coding_tools::{coding_tool_catalog, ToolSelection};
 use crate::sandbox::{LocalSandbox, ProcessLimits};
 use serde_json::{json, Value};
 use std::io::Read;
@@ -44,6 +45,51 @@ fn optional_nonnegative_usize(args: &Value, name: &str, default: usize) -> Resul
                 super::invalid_argument(format!("{name} must be a non-negative integer"))
             }),
     }
+}
+
+/// An optional list of strings (`null` or absent is the empty list).
+fn optional_string_list(args: &Value, name: &str) -> Result<Vec<String>, String> {
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| {
+                item.as_str().map(str::to_owned).ok_or_else(|| {
+                    super::invalid_argument(format!("{name} must be a list of strings"))
+                })
+            })
+            .collect(),
+        Some(_) => Err(super::invalid_argument(format!(
+            "{name} must be a list of strings"
+        ))),
+    }
+}
+
+/// Run one of the agent's built-in tools against `sandbox` with the model-facing argument parsing
+/// ish-caps owns: the same code path as a model's call to that tool.
+fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<String, String> {
+    let mut arguments = args.clone();
+    if let Some(object) = arguments.as_object_mut() {
+        object.remove("handle");
+        // `sandbox.glob`'s pattern defaults to every file, as in 0.2.0.
+        if tool == "glob" && object.get("pattern").is_none_or(Value::is_null) {
+            object.insert("pattern".into(), json!("*"));
+        }
+    }
+    let mounted = sandbox.coding_tools(&ToolSelection {
+        read_only_mode: false,
+        ls: true,
+        eval_code: false,
+        delete: false,
+        grep: true,
+        glob: true,
+    });
+    let backend = mounted
+        .tools
+        .into_iter()
+        .find(|backend| backend.name() == tool)
+        .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
+    super::run_on_shared_ffi_runtime_no_enter(async move { backend.call(arguments).await })?
 }
 
 fn optional_nonnegative_u64(
@@ -284,6 +330,10 @@ pub(super) fn dispatch(
         op,
         "sandbox.create"
             | "sandbox.read_file"
+            | "sandbox.read"
+            | "sandbox.write"
+            | "sandbox.edit"
+            | "sandbox.bash"
             | "sandbox.write_file"
             | "sandbox.edit_file"
             | "sandbox.delete"
@@ -323,8 +373,13 @@ pub(super) fn dispatch(
                 max_memory_bytes: super::overrides::nonnegative_u64(args, "max_memory_bytes")?,
             };
             let execution = SandboxExecution::from_args(args)?;
+            let isolated = optional_bool(args, "isolated")?.unwrap_or(false);
+            let secret_env_vars = optional_string_list(args, "secret_env_vars")?;
             let id = next_handle("sb");
-            let sandbox = LocalSandbox::new(root).with_command_defaults(defaults);
+            let sandbox = LocalSandbox::new(root)
+                .with_command_defaults(defaults)
+                .with_isolated(isolated)
+                .with_secret_env_vars(secret_env_vars);
             let kernel_backend = sandbox.kernel_isolation_backend();
             let root_dir = sandbox.root_dir.to_string_lossy().into_owned();
             let limits = execution.limits();
@@ -342,17 +397,42 @@ pub(super) fn dispatch(
         }
         "sandbox.tools" => {
             let requested = args.get("tool").and_then(Value::as_str);
-            let mut tools = LocalSandbox::agent_tool_catalog(true);
-            if requested == Some("eval_code") {
-                tools.retain(|tool| tool["name"] == "eval_code");
-            } else {
-                tools.retain(|tool| tool["name"] != "eval_code");
-            }
-            // With a sandbox handle, each tool is bound to that sandbox through its base payload.
-            if let Some(handle) = args.get("handle").and_then(Value::as_str) {
+            let handle = args.get("handle").and_then(Value::as_str);
+            if let Some(handle) = handle {
                 if !reg.sandboxes.contains_key(handle) {
                     return Err(format!("Invalid sandbox handle '{handle}'"));
                 }
+            }
+            let read_only = handle
+                .and_then(|handle| reg.sandbox_execution.get(handle))
+                .is_some_and(|execution| execution.read_only);
+            let toggle = |name: &str| {
+                args.get("tool_toggles")
+                    .and_then(|toggles| toggles.get(name))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            };
+            let selection = if requested == Some("eval_code") {
+                ToolSelection {
+                    eval_code: true,
+                    ..ToolSelection::default()
+                }
+            } else {
+                ToolSelection {
+                    read_only_mode: read_only,
+                    ls: toggle("ls"),
+                    eval_code: toggle("eval_code"),
+                    delete: toggle("delete"),
+                    grep: toggle("grep"),
+                    glob: toggle("glob"),
+                }
+            };
+            let mut tools = coding_tool_catalog(&selection);
+            if requested == Some("eval_code") {
+                tools.retain(|tool| tool["name"] == "eval_code");
+            }
+            // With a sandbox handle, each tool is bound to that sandbox through its base payload.
+            if let Some(handle) = handle {
                 for tool in &mut tools {
                     if let Some(object) = tool.as_object_mut() {
                         let base = object.entry("base_payload").or_insert_with(|| json!({}));
@@ -363,6 +443,35 @@ pub(super) fn dispatch(
                 }
             }
             Ok(json!({"tools": tools}))
+        }
+        "sandbox.bash" | "sandbox.read" | "sandbox.edit" | "sandbox.write" | "sandbox.grep"
+        | "sandbox.glob" | "sandbox.ls" => {
+            let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let sb = reg
+                .sandboxes
+                .get(h)
+                .ok_or("Invalid sandbox handle")?
+                .clone();
+            let read_only = reg
+                .sandbox_execution
+                .get(h)
+                .is_some_and(|execution| execution.read_only);
+            let tool = match op {
+                "sandbox.bash" => "bash",
+                "sandbox.read" => "read",
+                "sandbox.edit" => "edit",
+                "sandbox.write" => "write",
+                "sandbox.grep" => "grep",
+                "sandbox.glob" => "glob",
+                _ => "ls",
+            };
+            if read_only && !matches!(tool, "read" | "grep" | "glob") {
+                return Err(super::coded_error(
+                    "permission_denied",
+                    format!("{op} is not available: the sandbox is in read-only mode"),
+                ));
+            }
+            Ok(json!({"output": run_coding_tool(sb, tool, args)?}))
         }
         "sandbox.eval_expression" => {
             let code = args
@@ -590,36 +699,22 @@ pub(super) fn dispatch(
         "sandbox.delete" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
             let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            if reg
+                .sandbox_execution
+                .get(h)
+                .is_some_and(|execution| execution.read_only)
+            {
+                return Err(super::coded_error(
+                    "permission_denied",
+                    "sandbox.delete is not available: the sandbox is in read-only mode".to_string(),
+                ));
+            }
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let recursive = args
                 .get("recursive")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             Ok(json!({"output": sb.delete(path, recursive)?}))
-        }
-        "sandbox.ls" => {
-            let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
-            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-            Ok(json!({"output": sb.ls(path)?}))
-        }
-        "sandbox.glob" => {
-            let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
-            let pattern = args.get("pattern").and_then(|v| v.as_str()).unwrap_or("*");
-            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-            Ok(json!({"output": sb.glob(pattern, path)?}))
-        }
-        "sandbox.grep" => {
-            let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
-            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-            let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
-            let cs = args
-                .get("case_sensitive")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true);
-            Ok(json!({"output": sb.grep(query, path, cs)?}))
         }
         "sandbox.process.execute" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
@@ -773,6 +868,8 @@ pub(crate) struct SandboxExecution {
     strict_memory: Option<bool>,
     kernel_isolation: bool,
     network: bool,
+    /// Read-only mode: the sandbox's agent tools are `read`, `grep` and `glob` only.
+    pub(crate) read_only: bool,
 }
 
 impl Default for SandboxExecution {
@@ -786,6 +883,7 @@ impl Default for SandboxExecution {
             strict_memory: None,
             kernel_isolation: false,
             network: false,
+            read_only: false,
         }
     }
 }
@@ -808,6 +906,7 @@ impl SandboxExecution {
             strict_memory: optional_bool(args, "strict_memory")?,
             kernel_isolation: optional_bool(args, "kernel_isolation")?.unwrap_or(false),
             network: optional_bool(args, "network")?.unwrap_or(false),
+            read_only: optional_bool(args, "read_only")?.unwrap_or(false),
         })
     }
 
@@ -1151,7 +1250,12 @@ mod tests {
         assert!(tools
             .iter()
             .all(|tool| tool["base_payload"]["handle"] == handle));
-        assert_eq!(tools[3]["base_payload"]["recursive"], true);
+        // Without toggles the catalog is the `coding` set.
+        let names = tools
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["bash", "read", "edit", "write"]);
         let unbound = dispatch("sandbox.tools", &json!({}), &registry)
             .unwrap()
             .unwrap();
@@ -1173,17 +1277,18 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect::<Vec<_>>();
+        assert_eq!(names, ["bash", "read", "edit", "write"]);
+        let operations = tools
+            .iter()
+            .map(|tool| tool["operation"].as_str().unwrap())
+            .collect::<Vec<_>>();
         assert_eq!(
-            names,
+            operations,
             [
-                "read_file",
-                "write_file",
-                "edit_file",
-                "delete",
-                "ls",
-                "glob",
-                "grep",
-                "execute"
+                "sandbox.bash",
+                "sandbox.read",
+                "sandbox.edit",
+                "sandbox.write"
             ]
         );
         assert!(tools.iter().all(|tool| {
@@ -1191,7 +1296,33 @@ mod tests {
                 && tool["description"].is_string()
                 && tool["parameters"].is_object()
         }));
-        assert_eq!(tools[3]["base_payload"]["recursive"], true);
+        let toggled = dispatch(
+            "sandbox.tools",
+            &json!({"tool_toggles": {"ls": true, "eval_code": true, "delete": true, "grep": true, "glob": true, "planner": true}}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let toggled = toggled["tools"].as_array().unwrap();
+        let toggled_ops = toggled
+            .iter()
+            .map(|tool| tool["operation"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            toggled_ops,
+            [
+                "sandbox.bash",
+                "sandbox.read",
+                "sandbox.edit",
+                "sandbox.write",
+                "sandbox.grep",
+                "sandbox.glob",
+                "sandbox.ls",
+                "sandbox.delete",
+                "sandbox.eval_expression"
+            ]
+        );
+        assert_eq!(toggled[7]["base_payload"]["recursive"], true);
         let eval_tool = dispatch("sandbox.tools", &json!({"tool":"eval_code"}), &registry)
             .unwrap()
             .unwrap();
@@ -1362,5 +1493,295 @@ mod tests {
             false,
         );
         assert!(redirect.unwrap_err().contains("non-public address"));
+    }
+
+    fn create_sandbox(
+        registry: &UniversalHandleRegistry,
+        root: &std::path::Path,
+        extra: Value,
+    ) -> String {
+        let mut args = json!({"root_dir": root.to_string_lossy()});
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        let created = dispatch("sandbox.create", &args, registry)
+            .unwrap()
+            .unwrap();
+        created["handle"].as_str().unwrap().to_string()
+    }
+
+    fn call(registry: &UniversalHandleRegistry, op: &str, args: Value) -> Result<Value, String> {
+        dispatch(op, &args, registry).expect("operation is routed")
+    }
+
+    fn temp_root(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("ish-ffi-{name}-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn sandbox_write_read_and_edit_operations_use_the_agent_tools() {
+        let root = temp_root("tools-files");
+        let registry = UniversalHandleRegistry::default();
+        let h = create_sandbox(&registry, &root, json!({}));
+        let wrote = call(
+            &registry,
+            "sandbox.write",
+            json!({"handle": h, "path": "a/b.txt", "content": "one\ntwo\nthree\n"}),
+        )
+        .unwrap();
+        assert!(wrote["output"].is_string());
+        assert_eq!(
+            fs::read_to_string(root.join("a/b.txt")).unwrap(),
+            "one\ntwo\nthree\n"
+        );
+        let read = call(
+            &registry,
+            "sandbox.read",
+            json!({"handle": h, "path": "a/b.txt"}),
+        )
+        .unwrap();
+        assert!(
+            read["output"].as_str().unwrap().contains("2\ttwo")
+                || read["output"].as_str().unwrap().contains("two")
+        );
+        let paged = call(
+            &registry,
+            "sandbox.read",
+            json!({"handle": h, "path": "a/b.txt", "offset": 2, "limit": 1}),
+        )
+        .unwrap();
+        let paged = paged["output"].as_str().unwrap();
+        assert!(paged.contains("two") && !paged.contains("one"), "{paged}");
+        call(
+            &registry,
+            "sandbox.edit",
+            json!({"handle": h, "path": "a/b.txt", "edits": [
+                {"old_string": "one", "new_string": "1"},
+                {"old_string": "three", "new_string": "3"}
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("a/b.txt")).unwrap(),
+            "1\ntwo\n3\n"
+        );
+        let failed = call(
+            &registry,
+            "sandbox.edit",
+            json!({"handle": h, "path": "a/b.txt", "edits": [{"old_string": "absent", "new_string": "x"}]}),
+        )
+        .unwrap_err();
+        assert!(failed.contains("not found"), "{failed}");
+        assert_eq!(
+            fs::read_to_string(root.join("a/b.txt")).unwrap(),
+            "1\ntwo\n3\n"
+        );
+        let missing_handle = call(
+            &registry,
+            "sandbox.read",
+            json!({"handle": "sb-x", "path": "a"}),
+        )
+        .unwrap_err();
+        assert!(missing_handle.contains("Invalid sandbox handle"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandbox_bash_operation_runs_in_the_workspace_with_timeout_and_cwd() {
+        let root = temp_root("tools-bash");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        let registry = UniversalHandleRegistry::default();
+        let h = create_sandbox(&registry, &root, json!({}));
+        let out = call(
+            &registry,
+            "sandbox.bash",
+            json!({"handle": h, "command": "echo hi; pwd", "cwd": "sub"}),
+        )
+        .unwrap();
+        let text = out["output"].as_str().unwrap();
+        assert!(text.contains("hi") && text.contains("sub"), "{text}");
+        let timed = call(
+            &registry,
+            "sandbox.bash",
+            json!({"handle": h, "command": "sleep 5", "timeout": 0.3}),
+        )
+        .unwrap();
+        assert!(
+            timed["output"]
+                .as_str()
+                .unwrap()
+                .to_lowercase()
+                .contains("timed out"),
+            "{timed}"
+        );
+        let empty = call(
+            &registry,
+            "sandbox.bash",
+            json!({"handle": h, "command": "  "}),
+        )
+        .unwrap_err();
+        assert!(empty.contains("command"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sandbox_search_operations_take_pattern_and_path() {
+        let root = temp_root("tools-search");
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/x.txt"), "alpha\nGamma\n").unwrap();
+        let registry = UniversalHandleRegistry::default();
+        let h = create_sandbox(&registry, &root, json!({}));
+        let grep = call(
+            &registry,
+            "sandbox.grep",
+            json!({"handle": h, "pattern": "gamma", "path": "docs", "case_sensitive": false}),
+        )
+        .unwrap();
+        assert!(
+            grep["output"]
+                .as_str()
+                .unwrap()
+                .contains("docs/x.txt:2: Gamma"),
+            "{grep}"
+        );
+        let glob = call(
+            &registry,
+            "sandbox.glob",
+            json!({"handle": h, "pattern": "*.txt", "path": "docs"}),
+        )
+        .unwrap();
+        assert!(glob["output"].as_str().unwrap().contains("x.txt"));
+        let all = call(
+            &registry,
+            "sandbox.glob",
+            json!({"handle": h, "path": "docs"}),
+        )
+        .unwrap();
+        assert!(all["output"].as_str().unwrap().contains("x.txt"));
+        let ls = call(
+            &registry,
+            "sandbox.ls",
+            json!({"handle": h, "path": "docs"}),
+        )
+        .unwrap();
+        assert!(ls["output"].as_str().unwrap().contains("x.txt"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn read_only_sandbox_serves_read_grep_glob_and_refuses_the_rest() {
+        let root = temp_root("tools-readonly");
+        fs::write(root.join("f.txt"), "needle\n").unwrap();
+        let registry = UniversalHandleRegistry::default();
+        let h = create_sandbox(&registry, &root, json!({"read_only": true}));
+        let catalog = call(
+            &registry,
+            "sandbox.tools",
+            json!({"handle": h, "tool_toggles": {"ls": true, "delete": true, "eval_code": true}}),
+        )
+        .unwrap();
+        let names: Vec<_> = catalog["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["read", "grep", "glob"]);
+        assert!(call(
+            &registry,
+            "sandbox.read",
+            json!({"handle": h, "path": "f.txt"})
+        )
+        .is_ok());
+        assert!(call(
+            &registry,
+            "sandbox.grep",
+            json!({"handle": h, "pattern": "needle"})
+        )
+        .is_ok());
+        assert!(call(
+            &registry,
+            "sandbox.glob",
+            json!({"handle": h, "pattern": "*"})
+        )
+        .is_ok());
+        for (op, args) in [
+            ("sandbox.bash", json!({"handle": h, "command": "touch g"})),
+            (
+                "sandbox.write",
+                json!({"handle": h, "path": "g", "content": "x"}),
+            ),
+            (
+                "sandbox.edit",
+                json!({"handle": h, "path": "f.txt", "edits": [{"old_string": "needle", "new_string": "x"}]}),
+            ),
+            ("sandbox.delete", json!({"handle": h, "path": "f.txt"})),
+            ("sandbox.ls", json!({"handle": h})),
+        ] {
+            let error = call(&registry, op, args).unwrap_err();
+            assert!(error.contains("read-only"), "{op}: {error}");
+        }
+        assert_eq!(fs::read_to_string(root.join("f.txt")).unwrap(), "needle\n");
+        assert!(!root.join("g").exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn isolated_sandbox_reads_outside_the_workspace_and_default_does_not() {
+        let root = temp_root("tools-isolated");
+        let outside = temp_root("tools-outside");
+        fs::write(outside.join("o.txt"), "outside\n").unwrap();
+        let target = outside.join("o.txt");
+        let registry = UniversalHandleRegistry::default();
+        let plain = create_sandbox(&registry, &root, json!({}));
+        let isolated = create_sandbox(&registry, &root, json!({"isolated": true}));
+        let refused = call(
+            &registry,
+            "sandbox.read",
+            json!({"handle": plain, "path": target.to_string_lossy()}),
+        );
+        assert!(refused.is_err(), "{refused:?}");
+        let allowed = call(
+            &registry,
+            "sandbox.read",
+            json!({"handle": isolated, "path": target.to_string_lossy()}),
+        )
+        .unwrap();
+        assert!(allowed["output"].as_str().unwrap().contains("outside"));
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secret_env_vars_stay_out_of_the_shell() {
+        let root = temp_root("tools-secret");
+        std::env::set_var("ISH_TEST_SURFACE_SECRET", "sekret-value");
+        let registry = UniversalHandleRegistry::default();
+        let h = create_sandbox(
+            &registry,
+            &root,
+            json!({"isolated": true, "secret_env_vars": ["ISH_TEST_SURFACE_SECRET"]}),
+        );
+        let out = call(
+            &registry,
+            "sandbox.bash",
+            json!({"handle": h, "command": "echo \"[${ISH_TEST_SURFACE_SECRET:-unset}]\""}),
+        )
+        .unwrap();
+        assert!(out["output"].as_str().unwrap().contains("[unset]"), "{out}");
+        let bad = call_create_error(&registry, json!({"secret_env_vars": [1]}));
+        assert!(bad.contains("secret_env_vars"));
+        std::env::remove_var("ISH_TEST_SURFACE_SECRET");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn call_create_error(registry: &UniversalHandleRegistry, args: Value) -> String {
+        dispatch("sandbox.create", &args, registry)
+            .unwrap()
+            .unwrap_err()
     }
 }

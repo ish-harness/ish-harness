@@ -4,11 +4,12 @@ async_handler_refusal, host_task_cancel, token_release), through the public SDK;
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import time
 from typing import Any
 
-from ish import Cancellation, Metrics, _kernel
+from ish import Cancellation, Context, Metrics, _kernel
 from ish.errors import IshError
 
 import python_host
@@ -207,7 +208,7 @@ def token_release(spec: dict) -> dict:
 
 
 def lazy_close(spec: dict) -> dict:
-    """`lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next."""
+    """`lazy_close`: a class closed twice is closed, whatever calls it next (`handle_closed`; it is never made again)."""
     metrics = Metrics()
     metrics.close()
     first_close_ok = _code_of(metrics.close) is None
@@ -215,5 +216,21 @@ def lazy_close(spec: dict) -> dict:
     return {"first_close_ok": first_close_ok, "use_code": use_code, "second_close_ok": _code_of(metrics.close) is None}
 
 
+def storage_directory(spec: dict) -> dict:
+    """`storage_directory`: a Context built over a storage directory answers it from `storage_directory()` right after construction (the
+    method, never a property; Rust answers the canonical path), and one built without a storage directory answers none."""
+    directory = os.environ["ISH_CONFORMANCE_STORAGE_DIR"]
+    with_storage = Context(storage_dir=directory)
+    without_storage = Context()
+    try:
+        found = with_storage.storage_directory()  # Rust answers the canonical path: absolute, and the directory it made carries the name asked for
+        return {"directory": found is not None and os.path.isabs(found) and os.path.basename(found) == os.path.basename(directory),
+                "no_directory": without_storage.storage_directory() is None}
+    finally:
+        with_storage.close()
+        without_storage.close()
+
+
 STEPS = {"handler_overlap": handler_overlap, "handler_cancel_poll": handler_cancel_poll, "async_handler_refusal": async_handler_refusal,
-         "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close}
+         "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close,
+         "storage_directory": storage_directory}

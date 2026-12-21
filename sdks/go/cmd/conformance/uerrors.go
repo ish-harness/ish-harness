@@ -370,7 +370,10 @@ func workflowPendingRaise() any {
 
 // eventBusWait: a poll waiting on an empty subscription, cancelled mid-wait through the public Cancellation.
 func eventBusWait() any {
-	events := &ish.EventBus{}
+	events, err := ish.NewEventBus(ish.EventBusOptions{})
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
 	bus, err := events.EventBusHandle()
 	if err != nil {
 		return map[string]any{"error": err.Error()}

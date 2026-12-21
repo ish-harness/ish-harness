@@ -1,8 +1,9 @@
-"""Go emission of the classes (api.json `classes`): handle classes built as values with a lazy handle, static classes as package values,
-value classes (Agent, Tool, Subagent, Model, ...), and their methods in the short, With and Async forms.
+"""Go emission of the classes (api.json `classes`): handle classes built eagerly by `ish.NewType(required..., opts TypeOptions)`, static classes as
+package values, value classes (Agent, Tool, Subagent, Model, ...), and their methods in the short, With and Async forms.
 
-A class is a struct whose exported members are its creator request's members: `&ish.Sandbox{RootDir: "./work"}` (rule 19). Rust creates the
-handle on the first call that needs it. A method takes its required members as parameters (rule 4); the With form also takes the request type
+A handle class is built by its constructor: the creator operation runs during construction (`ish.NewSandbox(ish.SandboxOptions{...})`), so
+construction fails with Rust's error and the first method call runs no create. Required members are positional, the optional members are the fields of one
+options value that is always passed (a handle with no members at all has a zero-argument constructor). A method takes its required members as parameters (rule 4); the With form also takes the request type
 as a struct literal for the optional members and the host options (rules 14, 16, 23). Nothing here decides anything: every shape is read
 from the description.
 """
@@ -131,27 +132,63 @@ class ClassesMixin:
         recv = f"(c *{n})"
         out = []
         handle_members = [m for m in c.get("members", []) if m.get("handle") and not m.get("host")]
-        if kind == "operation":
-            out.append(self.creator_go(c, creator))
+        if kind in ("operation", "entry"):
+            out.append(f"// handleID is the handle id of this {n}: its creator ran at construction; a closed {n} answers Rust's closed-handle error.\n"
+                       f"func {recv} handleID() (string, error) {{\n\treturn c.cell.ID()\n}}\n\n")
+            if c.get("constructible"):
+                out.append(self.creator_go(c, creator) if kind == "operation" else self.entry_creator_go(c, creator))
+                out.append(self.constructor_go(c))
         elif kind == "borrowed":
             member = pascal_words(next(m["name"] for m in c["members"] if m["name"] == creator["member"]))
             out.append(f"// handleID is the handle of the {creator['member']} this {n} uses: it owns none.\n"
                        f"func {recv} handleID() (string, error) {{\n\tif c.{member} == nil {{\n\t\treturn core.Required[string](nil)\n\t}}\n"
                        f"\treturn c.{member}.{creator['handle_kind'] and self.class_of_kind(creator['handle_kind'])}Handle()\n}}\n\n")
-        elif kind == "entry":
-            out.append(self.entry_creator_go(c, creator))
         if c.get("handle_kind") and kind != "none":
-            out.append(f"// {n}Handle is the handle id of the {n}, created first when it has none: what an object that holds a {n} sends.\n"
+            out.append(f"// {n}Handle is the handle id of the {n}: what an object that holds a {n} sends.\n"
                        f"func {recv} {n}Handle() (string, error) {{\n\treturn c.handleID()\n}}\n\n")
         if c.get("close"):
-            out.append(f"// Close releases the handle (`handle.close`) when this {n} created one. Idempotent; later calls fail with Rust's closed-handle error.\n"
-                       f"func {recv} Close() error {{\n\treturn c.lazy.Close()\n}}\n\n"
+            out.append(f"// Close releases the handle (`handle.close`). Idempotent; later calls fail with Rust's closed-handle error (`handle_closed`).\n"
+                       f"func {recv} Close() error {{\n\treturn c.cell.Close()\n}}\n\n"
                        f"// CloseAsync is the async form of Close.\nfunc {recv} CloseAsync() *Future[struct{{}}] {{\n\treturn core.Spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, c.Close() }})\n}}\n\n")
         for p in c.get("properties", []):
             out.append(self.property_go(c, p, creator))
         for p in c.get("shadowed_properties", []):  # named like a member (a Go struct cannot have a field and a method of one name): read as Get<Name>, Rust's answer only
             out.append(self.property_go(c, p, creator, "Get"))
         return "".join(out)
+
+    def options_type(self, c: dict) -> str:
+        """`<Type>Options`, or `<Type>OptionsInit` when that name is a schema type of the description."""
+        name = c["name"] + "Options"
+        return name + "Init" if name in self.T else name
+
+    def constructor_go(self, c: dict) -> str:
+        """`ish.NewType(required..., opts TypeOptions) (*Type, error)`: the members are stored, the creator runs, the handle is kept.
+        The options type exists only when the class has optional members, and is then always a parameter."""
+        n = c["name"]
+        members = c.get("members", [])
+        positional = [m for m in members if m.get("positional")]
+        options = [m for m in members if not m.get("positional")]
+        taken = {"c", "id", "err", "opts"}
+        params, sets = [], []
+        for m in positional:
+            pname = camel_words(m["name"])
+            pname += "Value" if pname in taken else ""
+            params.append(f"{pname} {self.member_ty(m)}")
+            sets.append(f"\tc.{self.member_field(c, m)} = {pname}\n")
+        out = ""
+        if options:
+            opt = self.options_type(c)
+            fields = "".join(doc(m.get("doc", ""), "\t") + f"\t{self.member_field(c, m)} {self.member_ty(m)} {self.member_tag(m)}\n" for m in options)
+            out += f"// {opt} holds the optional members of New{n}.\ntype {opt} struct {{\n{fields}}}\n\n"
+            params.append(f"opts {opt}")
+            sets += [f"\tc.{self.member_field(c, m)} = opts.{self.member_field(c, m)}\n" for m in options]
+        creator = c["creator"]
+        op = creator.get("op") or creator.get("completion_entry", "")
+        out += (f"// New{n} builds the {n}: Rust creates it now (`{op}`), so an invalid configuration fails here with Rust's error.\n"
+                f"func New{n}({', '.join(params)}) (*{n}, error) {{\n\tc := &{n}{{}}\n{''.join(sets)}"
+                f"\tid, err := c.create()\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n"
+                f"\tc.cell = core.NewHandleCell(id, true, {json.dumps(n)})\n\treturn c, nil\n}}\n\n")
+        return out
 
     def class_of_kind(self, handle_kind: str) -> str:
         return self.d["handle_kinds"][handle_kind]["class"]
@@ -179,8 +216,8 @@ class ClassesMixin:
             method, call = self.alternative_go(c, alt)
             methods += method
             body = call + body
-        return (f"// handleID is the handle of this {n}: Rust creates it (`{creator['op']}`) from the members on the first call that needs it.\n"
-                f"func (c *{n}) handleID() (string, error) {{\n\treturn c.lazy.ID({json.dumps(n)}, true, func() (string, error) {{\n{body}\t}})\n}}\n\n" + methods)
+        return (f"// create runs `{creator['op']}` with the members of this {n} and answers the handle id.\n"
+                f"func (c *{n}) create() (string, error) {{\n{body}}}\n\n" + methods)
 
     def alternative_go(self, c: dict, alt: dict) -> tuple[str, str]:
         """The second creator of a class (`Persistence(storage=...)`): when the member naming it is set Rust opens the object through the alternative's entry and calls the host functions until the closed notice.
@@ -256,8 +293,8 @@ class ClassesMixin:
                 + f"\t\tsession := core.NewSession(nil, routes, nil, true, []string{{{json.dumps(creator['close_notice'])}}})\n"
                 + f"\t\traw, err := core.OpenOn[core.Raw](library.{method}, payload, session)\n"
                 + self.handle_of_response(c, response, creator))
-        return (f"// handleID is the handle of this {n}: Rust opens it (`{creator['completion_entry']}`) on the first call that needs it and calls the host functions until its closed notice.\n"
-                f"func (c *{n}) handleID() (string, error) {{\n\treturn c.lazy.ID({json.dumps(n)}, true, func() (string, error) {{\n{body}\t}})\n}}\n\n")
+        return (f"// create opens the {n} through `{creator['completion_entry']}` and answers its handle id; Rust calls the host functions until its closed notice.\n"
+                f"func (c *{n}) create() (string, error) {{\n{body}}}\n\n")
 
     def property_go(self, c: dict, p: dict, creator: dict, prefix: str = "") -> str:
         n = c["name"]
@@ -266,7 +303,7 @@ class ClassesMixin:
         ty, _ = self.field_ty(self.T[response], f)
         ty = self.qualify(ty)
         name = prefix + pascal_words(p["name"])
-        return (f"// {name} is `{p['field']}` of the creator's answer; it creates the handle first when there is none.\n"
+        return (f"// {name} is `{p['field']}` of the creator's answer, read at construction; a closed {n} answers Rust's closed-handle error.\n"
                 f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\tif _, err := c.handleID(); err != nil {{\n\t\treturn zero, err\n\t}}\n"
                 f"\tif c.created == nil {{ // the other creator (the storage connector) answers no such member\n\t\treturn zero, nil\n\t}}\n\treturn c.created.{self.go_field(f['name'])}, nil\n}}\n\n")
 
@@ -283,7 +320,7 @@ class ClassesMixin:
         if any(p.get("stored_name_member") or p.get("registers") for mm in c.get("methods", []) for p in mm["params"]):
             fields.append("\tstored core.Routes\n")
         if kind == "handle":
-            fields.append("\tlazy core.Lazy\n")
+            fields.append("\tcell *core.HandleCell\n")
             if (c.get("properties") or c.get("shadowed_properties")) and (c.get("creator") or {}).get("kind") == "operation":
                 fields.append(f"\tcreated *types.{c['creator']['response']}\n")
         return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n"
@@ -580,9 +617,20 @@ class ClassesMixin:
             return f"\t_, err = {call_expr}\n\treturn err\n"
         if r["kind"] == "object":
             hf = r.get("handle_field")
+            target = self.classes()[r["class"]]
+            keep = ""
+            into = "nil"
+            if target.get("properties") or target.get("shadowed_properties"):
+                # the class reads its properties from the creator's answer: an answer of the same shape (a second factory) is kept the same way
+                into = "&object.created"
+            if target["kind"] == "stream":
+                return (f"\tanswer, err := {call_expr}\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
+                        f"\tid, err := core.HandleField(answer, {json.dumps(hf)})\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
+                        f"\treturn &{r['class']}{{stream: core.NewSubjectCell(id, true, nil, \"stream\")}}, nil\n")
             return (f"\tanswer, err := {call_expr}\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
-                    f"\tid, err := core.HandleField(answer, {json.dumps(hf)})\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
-                    f"\tobject := &{r['class']}{{}}\n\tobject.lazy.Adopt({json.dumps(r['class'])}, id)\n\treturn object, nil\n")
+                    f"\tobject := &{r['class']}{{}}\n"
+                    f"\tid, err := core.Opened{'[struct{}]' if into == 'nil' else ''}(answer, {json.dumps(hf)}, {into})\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
+                    f"\tobject.cell = core.NewHandleCell(id, true, {json.dumps(r['class'])})\n\treturn object, nil\n")
         after, self.stored_after = getattr(self, "stored_after", ""), ""
         return f"\tresponse, err := {call_expr}\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n{after}\treturn {self.expr_of_result(m)}, nil\n"
 
@@ -612,12 +660,26 @@ class ClassesMixin:
         result = self.result_ty(m)
         impl = camel_words(m["name"]) + "Impl"
         top = [f"\ttop[{json.dumps(p['key'])}] = {name}\n" for p, name in zip(m["params"], names) if p["kind"] == "member"]
-        layer = self.options_copy_go(m, "layer", "options") if with_options else []
+        parent = next((o["wire_parent"] for o in m["options"]["members"] if o.get("wire_parent")), None) if with_options else None
+        own_members = bool(call.get("members_key")) and request is not None and self.has_key(request, call["members_key"])
+        zero_ret = "return result, err" if result else "return err"
+        if with_options and not parent and own_members:
+            # the request also holds the class's own members (under members_key): only the options are taken from it
+            keys = ", ".join(json.dumps(o["key"]) for o in m["options"]["members"])
+            layer = (self.options_copy_go(m, "request", "options")
+                     + [f"\tlayer := core.MembersLayer(request, {keys})\n"])
+        else:
+            layer = self.options_copy_go(m, "layer", "options") if with_options and not parent else []
         if call.get("prompt_key"):
             top = [t.replace(json.dumps("prompt"), json.dumps(call["prompt_key"])) for t in top]
         members_key = call.get("members_key")
         cancel = self.cancellation_expr(m, with_options).replace("request.", "options.")
         opts_type = f"types.{request}" if request else None
+        if parent:
+            # the named options are the members of the request's nested options struct: they are laid under that key, and only when one is set
+            nested = self.struct_field(request, parent)["type"]["name"]
+            opts_type = f"types.{nested}"
+            layer = [f"\tlayer := core.Nested({json.dumps(parent)}, options)\n"]
         sig_ret = f"(result {result}, err error)" if result else "(err error)"
         zero = "return result, err" if result else "return err"
         if call["op"] == "agent.options.validate":
@@ -628,8 +690,9 @@ class ClassesMixin:
         else:
             body = ("".join(layer) + "\ttop := map[string]any{}\n" + "".join(top)
                     + f"\tpayload, err := core.SelfPayload(c, c.objects, {json.dumps(members_key or '')}, {'layer' if with_options else 'nil'}, top)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n")
-        call_expr = (f"core.CallCancellable[types.{response}]({cancel}, {json.dumps(call['op'])}, payload, allowAsync)" if m.get("cancellable") else
-                     f"core.Call[types.{response}]({json.dumps(call['op'])}, payload)")
+        rs = "core.Raw" if m["result"]["kind"] == "object" else f"types.{response}"  # the handle member is the SDK's: the type does not carry it
+        call_expr = (f"core.CallCancellable[{rs}]({cancel}, {json.dumps(call['op'])}, payload, allowAsync)" if m.get("cancellable") else
+                     f"core.Call[{rs}]({json.dumps(call['op'])}, payload)")
         body += self.finish_go(m, call_expr, response, result).replace("return ZERO, err", "return result, err")
         impl_params = ", ".join(x for x in (impl_sig, f"options {opts_type}" if with_options else "", "allowAsync bool") if x)
         out = [f"func {recv} {impl}({impl_params}) {sig_ret} {{\n{body}}}\n\n"]

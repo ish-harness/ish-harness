@@ -1,0 +1,1441 @@
+//! HTTP API conformance (Rust level): every route and error code through `SessionApi::handle`, SSE
+//! framing and resume, replay-to-live boundary, session load with MCP servers.
+//!
+//! Failures after a stream opened are never HTTP statuses: `context_overflow` (422) and
+//! `model_failure` (502) are produced by a failed turn, and over HTTP they arrive as the `error`
+//! core event inside the SSE stream (payload `code`) followed by `turn_end`; their table statuses
+//! apply only to a failure reported before a stream opens, which no route here can produce, so the
+//! tests assert the stream form and the status mapping of the code separately.
+
+use super::*;
+use crate::acp::test_support::{FailingModel, ModelFactory};
+use crate::session::tests::{
+    call, host_with, response, FixedTool, ScriptModel, TestFactory, WaitTool,
+};
+use crate::session::{ProcessJobs, SessionFactory, SessionHost, SessionHostConfig, SessionStore};
+use crate::sse::{SseFrame, SseNext};
+use ish_data_plane::events::{CoreEvent, JobInfo, UiErrorCode};
+use std::sync::Arc;
+use std::time::Duration;
+
+const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
+
+fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
+    let (path, query) = match path.split_once('?') {
+        Some((path, query)) => (path.to_string(), Some(query.to_string())),
+        None => (path.to_string(), None),
+    };
+    ApiRequest {
+        method: method.into(),
+        path,
+        query,
+        headers: vec![],
+        body: body.map(|b| b.to_string().into_bytes()).unwrap_or_default(),
+    }
+}
+
+fn raw(method: &str, path: &str, body: &str) -> ApiRequest {
+    ApiRequest {
+        method: method.into(),
+        path: path.into(),
+        query: None,
+        headers: vec![],
+        body: body.as_bytes().to_vec(),
+    }
+}
+
+fn with_header(mut request: ApiRequest, name: &str, value: &str) -> ApiRequest {
+    request.headers.push((name.to_lowercase(), value.into()));
+    request
+}
+
+fn serve_policy() -> ApiPolicy {
+    ApiPolicy {
+        allow_agent_options: false,
+        legacy_session_routes: false,
+    }
+}
+
+fn server_policy() -> ApiPolicy {
+    ApiPolicy {
+        allow_agent_options: true,
+        legacy_session_routes: true,
+    }
+}
+
+fn api_with(
+    script: Vec<crate::types::ModelResponse>,
+    tools: Vec<Arc<dyn ish_data_plane::tool_backend::ToolBackend>>,
+    policy: ApiPolicy,
+) -> (SessionApi, Arc<ScriptModel>, Arc<ProcessJobs>) {
+    let model = ScriptModel::new(script);
+    let (host, jobs) = host_with(TestFactory::new(model.clone(), tools));
+    (SessionApi::new(host, policy), model, jobs)
+}
+
+async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
+    match api.handle(request).await {
+        ApiReply::Json { status, body } => (status, body),
+        other => panic!("expected JSON, got {other:?}"),
+    }
+}
+
+async fn sse(api: &SessionApi, request: ApiRequest) -> SseStream {
+    match api.handle(request).await {
+        ApiReply::Sse(stream) => stream,
+        other => panic!("expected SSE, got {other:?}"),
+    }
+}
+
+async fn drain(mut stream: SseStream) -> Vec<SseFrame> {
+    let mut frames = Vec::new();
+    loop {
+        match tokio::time::timeout(Duration::from_secs(20), stream.next_frame()).await {
+            Ok(Some(frame)) => frames.push(frame),
+            Ok(None) => return frames,
+            Err(_) => panic!("stream did not end; got {} frames", frames.len()),
+        }
+    }
+}
+
+async fn next(stream: &mut SseStream) -> SseFrame {
+    tokio::time::timeout(Duration::from_secs(20), stream.next_frame())
+        .await
+        .expect("a frame in time")
+        .expect("stream still open")
+}
+
+async fn read_until(stream: &mut SseStream, event: &str) -> Vec<SseFrame> {
+    let mut frames = Vec::new();
+    loop {
+        let frame = next(stream).await;
+        let done = frame.event.as_deref() == Some(event);
+        frames.push(frame);
+        if done {
+            return frames;
+        }
+    }
+}
+
+fn ids(frames: &[SseFrame]) -> Vec<u64> {
+    frames.iter().map(|f| f.id.expect("id")).collect()
+}
+
+fn kinds(frames: &[SseFrame]) -> Vec<String> {
+    frames
+        .iter()
+        .map(|f| f.event.clone().expect("event"))
+        .collect()
+}
+
+fn data(frame: &SseFrame) -> Value {
+    serde_json::from_str(&frame.data).expect("data is JSON")
+}
+
+fn assert_range(frames: &[SseFrame], first: u64) {
+    let want: Vec<u64> = (first..first + frames.len() as u64).collect();
+    assert_eq!(ids(frames), want, "gap or repeat: {:?}", kinds(frames));
+}
+
+async fn create(api: &SessionApi, options: Value) -> String {
+    let (status, body) = json(
+        api,
+        request("POST", "/api/sessions", Some(json!({ "options": options }))),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    body["session_id"].as_str().unwrap().to_string()
+}
+
+async fn prompt_frames(api: &SessionApi, id: &str, text: &str) -> Vec<SseFrame> {
+    let stream = sse(
+        api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({ "text": text })),
+        ),
+    )
+    .await;
+    drain(stream).await
+}
+
+async fn assert_error(api: &SessionApi, req: ApiRequest, status: u16, code: &str) -> Value {
+    let label = format!("{} {}", req.method, req.path);
+    let (got, body) = json(api, req).await;
+    assert_eq!(got, status, "{label}: {body}");
+    assert_eq!(body["code"], code, "{label}: {body}");
+    assert!(body["error"].is_string(), "{label}: error text");
+    body
+}
+
+// ----- success shapes -----
+
+#[tokio::test]
+async fn every_route_answers_with_its_documented_shape() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({"mode": "auto", "cwd": "/tmp"})).await;
+    let base = format!("/api/sessions/{id}");
+
+    // config: read, set
+    let (status, body) = json(&api, request("GET", &format!("{base}/config"), None)).await;
+    assert_eq!(status, 200);
+    let option = &body["options"][0];
+    assert_eq!(option["key"], "effort");
+    assert_eq!(option["value"], "medium");
+    assert_eq!(option["allowed_values"], json!(["low", "medium", "high"]));
+    let (status, body) = json(
+        &api,
+        request(
+            "PATCH",
+            &format!("{base}/config"),
+            Some(json!({"key": "effort", "value": "high"})),
+        ),
+    )
+    .await;
+    assert_eq!(
+        (status, body["option"]["value"].clone()),
+        (200, json!("high"))
+    );
+    assert_eq!(body["option"]["key"], "effort");
+
+    // mode
+    let (status, body) = json(
+        &api,
+        request(
+            "PUT",
+            &format!("{base}/mode"),
+            Some(json!({"mode": "readonly"})),
+        ),
+    )
+    .await;
+    assert_eq!((status, body), (200, json!({"mode": "readonly"})));
+
+    // jobs (none), cancel (nothing running)
+    let (status, body) = json(&api, request("GET", &format!("{base}/jobs"), None)).await;
+    assert_eq!((status, body), (200, json!({"jobs": []})));
+    let (status, body) = json(&api, request("POST", &format!("{base}/cancel"), None)).await;
+    assert_eq!((status, body), (200, json!({})));
+
+    // load on a live session returns it as it is
+    let (status, body) = json(&api, request("POST", &format!("{base}/load"), None)).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["session_id"], id.as_str());
+    let before = body["last_sequence"].as_u64().unwrap();
+    assert!(before >= 2, "mode and config changes were logged");
+
+    // close: the log ends with session_closed reason closed, then the route is gone
+    let (status, body) = json(&api, request("DELETE", &base, None)).await;
+    assert_eq!((status, body), (200, json!({})));
+    let frames = drain(sse(&api, request("GET", &format!("{base}/events"), None)).await).await;
+    let last = frames.last().unwrap();
+    assert_eq!(last.event.as_deref(), Some("session_closed"));
+    assert_eq!(data(last)["payload"]["reason"], "closed");
+    assert_eq!(last.id, Some(before + 1));
+    assert_error(
+        &api,
+        request("POST", &format!("{base}/cancel"), None),
+        404,
+        "session_not_found",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_prompt_streams_the_turn_as_sse_and_the_stream_ends_after_turn_end() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let frames = prompt_frames(&api, &id, "hello").await;
+    assert_eq!(frames.first().unwrap().event.as_deref(), Some("turn_start"));
+    assert_eq!(frames.last().unwrap().event.as_deref(), Some("turn_end"));
+    assert_eq!(
+        kinds(&frames).iter().filter(|k| *k == "turn_end").count(),
+        1
+    );
+    assert_range(&frames, 1);
+    for frame in &frames {
+        let event = data(frame);
+        assert_eq!(event["sequence"].as_u64(), frame.id);
+        assert_eq!(event["kind"].as_str(), frame.event.as_deref());
+        assert_eq!(event["session_id"], id.as_str());
+        // the data member is exactly the core event
+        let core: CoreEvent = serde_json::from_value(event).unwrap();
+        assert_eq!(core.to_json().to_string(), frame.data);
+    }
+    assert_eq!(
+        data(frames.last().unwrap())["payload"]["stop_reason"],
+        "finished"
+    );
+    // wire form
+    let wire = frames[0].to_wire();
+    assert!(
+        wire.starts_with("id: 1\nevent: turn_start\ndata: {"),
+        "{wire}"
+    );
+    assert!(wire.ends_with("}\n\n"));
+    assert_eq!(wire.matches("data: ").count(), 1);
+}
+
+#[tokio::test]
+async fn the_sequence_is_session_scoped_and_equals_the_sse_ids_across_two_prompts() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let first = prompt_frames(&api, &id, "one").await;
+    let second = prompt_frames(&api, &id, "two").await;
+    assert_range(&first, 1);
+    let continued = first.last().unwrap().id.unwrap() + 1;
+    assert_range(&second, continued);
+    assert_eq!(second[0].event.as_deref(), Some("turn_start"));
+    // the events stream agrees with both prompts
+    let mut want = first.clone();
+    want.extend(second.clone());
+    let mut stream = sse(
+        &api,
+        request("GET", &format!("/api/sessions/{id}/events"), None),
+    )
+    .await;
+    let mut got = Vec::new();
+    for _ in 0..want.len() {
+        got.push(next(&mut stream).await);
+    }
+    assert_eq!(got, want);
+    // nothing more is pending on the open stream: it idles, keepalive style
+    assert_eq!(
+        stream.next_frame_timeout(Duration::from_millis(60)).await,
+        SseNext::Keepalive
+    );
+}
+
+// ----- errors -----
+
+#[tokio::test]
+async fn every_route_under_a_session_answers_an_unknown_session_with_404() {
+    let (api, _, _) = api_with(vec![], vec![], server_policy());
+    let routes: Vec<(&str, &str, Option<Value>)> = vec![
+        (
+            "POST",
+            "/api/sessions/nope/prompt",
+            Some(json!({"text": "x"})),
+        ),
+        ("POST", "/api/sessions/nope/load", None),
+        ("GET", "/api/sessions/nope/events", None),
+        ("POST", "/api/sessions/nope/cancel", None),
+        (
+            "POST",
+            "/api/sessions/nope/permissions/r1",
+            Some(json!({"option_id": "allow_once"})),
+        ),
+        (
+            "PUT",
+            "/api/sessions/nope/mode",
+            Some(json!({"mode": "ask"})),
+        ),
+        ("GET", "/api/sessions/nope/config", None),
+        (
+            "PATCH",
+            "/api/sessions/nope/config",
+            Some(json!({"key": "effort", "value": "low"})),
+        ),
+        ("GET", "/api/sessions/nope/jobs", None),
+        ("DELETE", "/api/sessions/nope/jobs/j1", None),
+        ("DELETE", "/api/sessions/nope", None),
+        ("GET", "/api/sessions/nope", None),
+        ("POST", "/api/sessions/nope/fork", None),
+    ];
+    for (method, path, body) in routes {
+        let body = assert_error(&api, request(method, path, body), 404, "session_not_found").await;
+        assert!(body["error"].as_str().unwrap().contains("nope"));
+    }
+}
+
+#[tokio::test]
+async fn control_errors_carry_their_codes_and_change_nothing() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let base = format!("/api/sessions/{id}");
+    // unknown job
+    assert_error(
+        &api,
+        request("DELETE", &format!("{base}/jobs/zzz"), None),
+        404,
+        "job_not_found",
+    )
+    .await;
+    // unknown option / invalid value; the stored value is unchanged
+    assert_error(
+        &api,
+        request(
+            "PATCH",
+            &format!("{base}/config"),
+            Some(json!({"key": "nope", "value": 1})),
+        ),
+        400,
+        "unknown_option",
+    )
+    .await;
+    assert_error(
+        &api,
+        request(
+            "PATCH",
+            &format!("{base}/config"),
+            Some(json!({"key": "effort", "value": "max"})),
+        ),
+        400,
+        "invalid_option_value",
+    )
+    .await;
+    let (_, body) = json(&api, request("GET", &format!("{base}/config"), None)).await;
+    assert_eq!(body["options"][0]["value"], "medium");
+    // invalid mode, on set and on create
+    assert_error(
+        &api,
+        request(
+            "PUT",
+            &format!("{base}/mode"),
+            Some(json!({"mode": "turbo"})),
+        ),
+        400,
+        "invalid_option_value",
+    )
+    .await;
+    assert_error(
+        &api,
+        request(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"mode": "turbo"}})),
+        ),
+        400,
+        "invalid_option_value",
+    )
+    .await;
+    // a permission request that is not pending
+    assert_error(
+        &api,
+        request(
+            "POST",
+            &format!("{base}/permissions/none"),
+            Some(json!({"option_id": "allow_once"})),
+        ),
+        400,
+        "invalid_request",
+    )
+    .await;
+    // the mapping the table promises for the codes a failed turn carries
+    assert_eq!(UiErrorCode::ContextOverflow.http_status(), 422);
+    assert_eq!(UiErrorCode::ModelFailure.http_status(), 502);
+    assert_eq!(UiErrorCode::Interrupted.http_status(), 409);
+    assert_eq!(UiErrorCode::AuthRequired.http_status(), 401);
+}
+
+#[tokio::test]
+async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let base = format!("/api/sessions/{id}");
+    let bad_bodies: Vec<(&str, String, &str)> = vec![
+        ("POST", "/api/sessions".into(), "{not json"),
+        ("POST", "/api/sessions".into(), "[]"),
+        ("POST", "/api/sessions".into(), r#"{"options": 5}"#),
+        (
+            "POST",
+            "/api/sessions".into(),
+            r#"{"options": {"surprise": 1}}"#,
+        ),
+        (
+            "POST",
+            "/api/sessions".into(),
+            r#"{"options": {"mode": 3}}"#,
+        ),
+        (
+            "POST",
+            "/api/sessions".into(),
+            r#"{"options": {"mcp_servers": "x"}}"#,
+        ),
+        ("POST", "/api/sessions".into(), r#"{"extra": {}}"#),
+        ("POST", format!("{base}/prompt"), ""),
+        ("POST", format!("{base}/prompt"), "{not json"),
+        ("POST", format!("{base}/prompt"), r#""text""#),
+        ("POST", format!("{base}/prompt"), r#"{"text": 5}"#),
+        (
+            "POST",
+            format!("{base}/prompt"),
+            r#"{"text": "x", "extra": 1}"#,
+        ),
+        (
+            "POST",
+            format!("{base}/prompt"),
+            r#"{"text": "x", "parts": []}"#,
+        ),
+        (
+            "POST",
+            format!("{base}/prompt"),
+            r#"{"parts": [{"type": "nope"}]}"#,
+        ),
+        ("POST", format!("{base}/prompt"), r#"{"parts": []}"#),
+        ("POST", format!("{base}/prompt"), "{}"),
+        ("POST", format!("{base}/load"), "{oops"),
+        ("POST", format!("{base}/load"), r#"{"mcp_servers": {}}"#),
+        (
+            "POST",
+            format!("{base}/load"),
+            r#"{"mcp_servers": [], "x": 1}"#,
+        ),
+        ("PUT", format!("{base}/mode"), "{}"),
+        ("PUT", format!("{base}/mode"), r#"{"mode": 1}"#),
+        ("PUT", format!("{base}/mode"), "{oops"),
+        ("PATCH", format!("{base}/config"), r#"{"key": "effort"}"#),
+        (
+            "PATCH",
+            format!("{base}/config"),
+            r#"{"key": 1, "value": 1}"#,
+        ),
+        ("POST", format!("{base}/permissions/r1"), "{}"),
+        ("POST", format!("{base}/permissions/r1"), "{oops"),
+    ];
+    for (method, path, body) in bad_bodies {
+        let label = format!("{method} {path} {body}");
+        let reply = json(&api, raw(method, &path, body)).await;
+        assert_eq!(
+            (reply.0, reply.1["code"].clone()),
+            (400, json!("invalid_request")),
+            "{label}: {}",
+            reply.1
+        );
+    }
+    // the session survived all of that
+    let frames = prompt_frames(&api, &id, "still fine").await;
+    assert_eq!(
+        data(frames.last().unwrap())["payload"]["stop_reason"],
+        "finished"
+    );
+
+    // wrong method on a known path: 405
+    for (method, path) in [
+        ("GET", "/api/sessions".to_string()),
+        ("PUT", "/api/sessions".to_string()),
+        ("POST", base.clone()),
+        ("GET", format!("{base}/prompt")),
+        ("PUT", format!("{base}/prompt")),
+        ("POST", format!("{base}/events")),
+        ("GET", format!("{base}/cancel")),
+        ("DELETE", format!("{base}/config")),
+        ("POST", format!("{base}/mode")),
+        ("POST", format!("{base}/jobs")),
+        ("GET", format!("{base}/jobs/j1")),
+        ("GET", format!("{base}/permissions/r1")),
+        ("GET", format!("{base}/load")),
+    ] {
+        assert_error(&api, request(method, &path, None), 405, "invalid_request").await;
+    }
+    // unknown routes: 404 invalid_request (legacy fork is not a route under this policy)
+    for path in [
+        format!("{base}/"),
+        "/api/sessions/".to_string(),
+        format!("{base}/nope"),
+        format!("{base}/prompt/extra"),
+        format!("{base}/jobs/j1/more"),
+        format!("{base}//prompt"),
+        format!("{base}/fork"),
+        format!("{base}/permissions"),
+    ] {
+        assert_error(&api, request("POST", &path, None), 404, "invalid_request").await;
+    }
+    // a path that is not a session route is the caller's
+    for path in [
+        "/api/chat/stream",
+        "/api/sessionsX",
+        "/api/approvals",
+        "/health",
+        "/",
+        "/api",
+    ] {
+        assert!(
+            matches!(
+                api.handle(request("GET", path, None)).await,
+                ApiReply::NotMine
+            ),
+            "{path}"
+        );
+    }
+    // bad Last-Event-ID / after
+    assert_error(
+        &api,
+        with_header(
+            request("GET", &format!("{base}/events"), None),
+            "Last-Event-ID",
+            "abc",
+        ),
+        400,
+        "invalid_request",
+    )
+    .await;
+    assert_error(
+        &api,
+        request("GET", &format!("{base}/events?after=-1"), None),
+        400,
+        "invalid_request",
+    )
+    .await;
+    // a malformed percent escape in an id
+    assert_error(
+        &api,
+        request("POST", "/api/sessions/%zz/cancel", None),
+        400,
+        "invalid_request",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn ids_are_percent_decoded() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let encoded: String = id.chars().map(|c| format!("%{:02X}", c as u32)).collect();
+    let (status, _) = json(
+        &api,
+        request("GET", &format!("/api/sessions/{encoded}/config"), None),
+    )
+    .await;
+    assert_eq!(status, 200);
+    // an encoded slash does not split the segment: it is part of an id that does not exist
+    assert_error(
+        &api,
+        request("GET", &format!("/api/sessions/{id}%2Fconfig/config"), None),
+        404,
+        "session_not_found",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn agent_option_is_rejected_by_serve_http_and_accepted_by_ish_server() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let body = assert_error(
+        &api,
+        request(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"agent": {"model": "m"}}})),
+        ),
+        400,
+        "invalid_request",
+    )
+    .await;
+    assert!(body["error"].as_str().unwrap().contains("agent"));
+    assert!(
+        api.host().list_sessions().unwrap().is_empty(),
+        "nothing was started"
+    );
+    // `agent: null` is the same as absent
+    let (status, _) = json(
+        &api,
+        request(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"agent": null}})),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    let (api, _, _) = api_with(vec![], vec![], server_policy());
+    let (status, body) = json(
+        &api,
+        request(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"agent": {"model": "m"}}})),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let id = body["session_id"].as_str().unwrap();
+    let state = api.host().store().load_state(id).unwrap().unwrap();
+    assert_eq!(state.agent, Some(json!({"model": "m"})));
+}
+
+#[tokio::test]
+async fn legacy_session_routes_exist_only_under_the_ish_server_policy() {
+    let (plain, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&plain, json!({})).await;
+    assert_error(
+        &plain,
+        request("GET", "/api/sessions", None),
+        405,
+        "invalid_request",
+    )
+    .await;
+    assert_error(
+        &plain,
+        request("GET", &format!("/api/sessions/{id}"), None),
+        405,
+        "invalid_request",
+    )
+    .await;
+    assert_error(
+        &plain,
+        request("POST", &format!("/api/sessions/{id}/fork"), None),
+        404,
+        "invalid_request",
+    )
+    .await;
+
+    let (api, _, _) = api_with(vec![], vec![], server_policy());
+    let id = create(&api, json!({})).await;
+    prompt_frames(&api, &id, "hello").await;
+    let (status, body) = json(&api, request("GET", "/api/sessions", None)).await;
+    assert_eq!(status, 200);
+    let sessions = body["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    let row = &sessions[0];
+    for key in [
+        "session_id",
+        "created_ms",
+        "updated_ms",
+        "title",
+        "last_sequence",
+        "closed_reason",
+    ] {
+        assert!(row.get(key).is_some(), "{key}: {row}");
+    }
+    assert_eq!(row["session_id"], id.as_str());
+    assert!(row["last_sequence"].as_u64().unwrap() > 2);
+
+    let (status, body) = json(&api, request("GET", &format!("/api/sessions/{id}"), None)).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["session_id"], id.as_str());
+    assert!(body["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["kind"] == "turn_start"));
+
+    let (status, body) = json(
+        &api,
+        request("POST", &format!("/api/sessions/{id}/fork"), None),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let forked = body["session_id"].as_str().unwrap().to_string();
+    assert_ne!(forked, id);
+    assert_eq!(api.host().list_sessions().unwrap().len(), 2);
+    // exact matching: the legacy routes do not catch the new ones
+    let (status, _) = json(
+        &api,
+        request("GET", &format!("/api/sessions/{id}/config"), None),
+    )
+    .await;
+    assert_eq!(status, 200);
+}
+
+#[tokio::test]
+async fn failed_turns_are_error_events_in_the_stream_and_the_session_keeps_working() {
+    for (message, code, status) in [
+        ("provider returned 500", "model_failure", 502),
+        ("context_overflow: prompt too long", "context_overflow", 422),
+    ] {
+        let host = host_with(Arc::new(ModelFactory(Arc::new(FailingModel(message))))).0;
+        let api = SessionApi::new(host, serve_policy());
+        let id = create(&api, json!({})).await;
+        for _ in 0..2 {
+            let frames = prompt_frames(&api, &id, "go").await;
+            let error = frames
+                .iter()
+                .find(|f| f.event.as_deref() == Some("error"))
+                .expect("error event");
+            assert_eq!(data(error)["payload"]["code"], code);
+            let end = frames.last().unwrap();
+            assert_eq!(end.event.as_deref(), Some("turn_end"));
+            assert_eq!(
+                data(end)["payload"]["stop_reason"],
+                if code == "model_failure" {
+                    "error"
+                } else {
+                    "context_overflow"
+                }
+            );
+        }
+        assert_eq!(UiErrorCode::parse(code).unwrap().http_status(), status);
+    }
+}
+
+#[tokio::test]
+async fn a_prompt_while_a_turn_runs_and_on_a_closed_session_is_rejected_before_the_stream() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let tool = Arc::new(WaitTool {
+        started: started.clone(),
+        release,
+    });
+    let (api, _, _) = api_with(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![tool],
+        serve_policy(),
+    );
+    let id = create(&api, json!({})).await;
+    let waiting = started.notified();
+    let _running = sse(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "go"})),
+        ),
+    )
+    .await;
+    waiting.await;
+    assert_error(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "again"})),
+        ),
+        400,
+        "invalid_request",
+    )
+    .await;
+    // controls still work during the turn
+    let (status, _) = json(
+        &api,
+        request(
+            "PUT",
+            &format!("/api/sessions/{id}/mode"),
+            Some(json!({"mode": "ask"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    json(
+        &api,
+        request("DELETE", &format!("/api/sessions/{id}"), None),
+    )
+    .await;
+    assert_error(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "late"})),
+        ),
+        404,
+        "session_not_found",
+    )
+    .await;
+}
+
+// ----- controls over a running turn -----
+
+#[tokio::test]
+async fn cancel_through_the_route_ends_the_turn_cancelled_and_the_next_prompt_runs() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let tool = Arc::new(WaitTool {
+        started: started.clone(),
+        release,
+    });
+    let (api, _, _) = api_with(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![tool],
+        serve_policy(),
+    );
+    let id = create(&api, json!({})).await;
+    let waiting = started.notified();
+    let stream = sse(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "go"})),
+        ),
+    )
+    .await;
+    waiting.await;
+    let (status, body) = json(
+        &api,
+        request("POST", &format!("/api/sessions/{id}/cancel"), None),
+    )
+    .await;
+    assert_eq!((status, body), (200, json!({})));
+    let frames = drain(stream).await;
+    let end = frames.last().unwrap();
+    assert_eq!(end.event.as_deref(), Some("turn_end"));
+    assert_eq!(data(end)["payload"]["stop_reason"], "cancelled");
+    assert!(
+        !kinds(&frames).contains(&"error".to_string()),
+        "a cancel is a result"
+    );
+    let next = prompt_frames(&api, &id, "again").await;
+    assert_eq!(
+        data(next.last().unwrap())["payload"]["stop_reason"],
+        "finished"
+    );
+}
+
+#[tokio::test]
+async fn permissions_are_answered_through_the_route_inside_the_open_stream() {
+    let bash = FixedTool::new("bash", false, "ran");
+    let (api, _, _) = api_with(
+        vec![
+            response(None, vec![call("c1", "bash", json!({"command": "ls"}))]),
+            response(Some("ok"), vec![]),
+        ],
+        vec![bash.clone()],
+        serve_policy(),
+    );
+    let id = create(&api, json!({"mode": "ask"})).await;
+    let mut stream = sse(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "go"})),
+        ),
+    )
+    .await;
+    let mut frames = read_until(&mut stream, "permission_requested").await;
+    let request_id = data(frames.last().unwrap())["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = format!("/api/sessions/{id}/permissions/{request_id}");
+    // an unknown option is an error and the request stays pending
+    assert_error(
+        &api,
+        request("POST", &path, Some(json!({"option_id": "maybe"}))),
+        400,
+        "unknown_permission_option",
+    )
+    .await;
+    let (status, body) = json(
+        &api,
+        request("POST", &path, Some(json!({"option_id": "allow_once"}))),
+    )
+    .await;
+    assert_eq!((status, body), (200, json!({})));
+    frames.extend(drain(stream).await);
+    assert_range(&frames, 1);
+    let resolved = frames
+        .iter()
+        .find(|f| f.event.as_deref() == Some("permission_resolved"))
+        .unwrap();
+    assert_eq!(data(resolved)["payload"]["outcome"], "allow_once");
+    assert_eq!(frames.last().unwrap().event.as_deref(), Some("turn_end"));
+    // answering twice: the request is no longer pending
+    assert_error(
+        &api,
+        request("POST", &path, Some(json!({"option_id": "allow_once"}))),
+        400,
+        "invalid_request",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn jobs_are_listed_and_ended_through_the_routes() {
+    let (api, _, jobs) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    jobs.started(
+        &id,
+        JobInfo {
+            job_id: "j1".into(),
+            pid: child.id() as i64,
+            command: "sleep 60".into(),
+            started_at: 1,
+            state: "running".into(),
+            exit_code: None,
+            tracking: None,
+        },
+    );
+    let base = format!("/api/sessions/{id}");
+    // the job is listed at once; wait for the session to log its start before ending it
+    let listed = json(&api, request("GET", &format!("{base}/jobs"), None))
+        .await
+        .1;
+    for _ in 0..200 {
+        let log = api.host().stored_events(&id, 0).unwrap();
+        if log.iter().any(|e| e.kind == "background_job_started") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    listed["jobs"].as_array().expect("jobs list");
+    let job = &listed["jobs"][0];
+    assert_eq!(job["job_id"], "j1");
+    assert_eq!(job["command"], "sleep 60");
+    assert_eq!(job["state"], "running");
+    let reaper = std::thread::spawn(move || child.wait());
+    let (status, body) = json(&api, request("DELETE", &format!("{base}/jobs/j1"), None)).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["job_id"], "j1");
+    assert!(body["signal"].is_string(), "{body}");
+    assert!(body.get("exit_code").is_some());
+    reaper.join().unwrap().unwrap();
+    assert_eq!(
+        json(&api, request("GET", &format!("{base}/jobs"), None))
+            .await
+            .1,
+        json!({"jobs": []})
+    );
+    // the between-turn event is on the events stream
+    let mut stream = sse(&api, request("GET", &format!("{base}/events"), None)).await;
+    let seen = read_until(&mut stream, "background_job_ended").await;
+    assert!(
+        kinds(&seen).contains(&"background_job_started".to_string()),
+        "{:?}",
+        kinds(&seen)
+    );
+}
+
+#[tokio::test]
+async fn two_sessions_in_one_server_are_isolated() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let a = create(&api, json!({"mode": "ask"})).await;
+    let b = create(&api, json!({})).await;
+    let (fa, fb) = tokio::join!(prompt_frames(&api, &a, "a"), prompt_frames(&api, &b, "b"));
+    assert_range(&fa, 1);
+    assert_range(&fb, 1);
+    assert!(fa.iter().all(|f| data(f)["session_id"] == a.as_str()));
+    assert!(fb.iter().all(|f| data(f)["session_id"] == b.as_str()));
+    let (_, config_a) = json(
+        &api,
+        request(
+            "PATCH",
+            &format!("/api/sessions/{a}/config"),
+            Some(json!({"key": "effort", "value": "low"})),
+        ),
+    )
+    .await;
+    assert_eq!(config_a["option"]["value"], "low");
+    let (_, config_b) = json(
+        &api,
+        request("GET", &format!("/api/sessions/{b}/config"), None),
+    )
+    .await;
+    assert_eq!(config_b["options"][0]["value"], "medium");
+}
+
+// ----- SSE resume and the replay-to-live boundary -----
+
+#[tokio::test]
+async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
+    let bash = FixedTool::new("bash", false, "ran");
+    let (api, _, _) = api_with(
+        vec![
+            response(None, vec![call("c1", "bash", json!({"command": "ls"}))]),
+            response(Some("ok"), vec![]),
+        ],
+        vec![bash.clone()],
+        serve_policy(),
+    );
+    let id = create(&api, json!({"mode": "ask"})).await;
+    let mut first = sse(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            Some(json!({"text": "go"})),
+        ),
+    )
+    .await;
+    // the connection drops after event n, mid-turn (the turn waits for a permission answer)
+    let head = read_until(&mut first, "permission_requested").await;
+    let n = head.last().unwrap().id.unwrap();
+    let request_id = data(head.last().unwrap())["payload"]["request_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    drop(first);
+    assert_range(&head, 1);
+
+    // reconnect: Last-Event-ID n - 1 delivers the request itself once, then the rest
+    let mut again = sse(
+        &api,
+        with_header(
+            request("GET", &format!("/api/sessions/{id}/events"), None),
+            "Last-Event-ID",
+            &(n - 1).to_string(),
+        ),
+    )
+    .await;
+    let replayed = next(&mut again).await;
+    assert_eq!(replayed.id, Some(n));
+    assert_eq!(replayed.event.as_deref(), Some("permission_requested"));
+    // the turn kept running while nobody was connected: answer it now
+    let (status, _) = json(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/permissions/{request_id}"),
+            Some(json!({"option_id": "allow_once"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let mut rest = read_until(&mut again, "turn_end").await;
+    let mut got = vec![replayed];
+    got.append(&mut rest);
+    assert_range(&got, n);
+    // the whole log, once: head (1..=n) plus what resume delivered
+    let log = api.host().stored_events(&id, 0).unwrap();
+    let mut all: Vec<u64> = ids(&head);
+    all.extend(ids(&got).into_iter().filter(|seq| *seq > n));
+    assert_eq!(all, log.iter().map(|e| e.sequence).collect::<Vec<_>>());
+
+    // `after=` is the same resume; a reconnect at the end of a finished turn gets nothing new
+    let last = log.last().unwrap().sequence;
+    let mut idle = sse(
+        &api,
+        request(
+            "GET",
+            &format!("/api/sessions/{id}/events?after={last}"),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(
+        idle.next_frame_timeout(Duration::from_millis(60)).await,
+        SseNext::Keepalive
+    );
+    let mut from_middle = sse(
+        &api,
+        request(
+            "GET",
+            &format!("/api/sessions/{id}/events?after={}", n + 1),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(next(&mut from_middle).await.id, Some(n + 2));
+    // the header wins over the query
+    let mut both = sse(
+        &api,
+        with_header(
+            request(
+                "GET",
+                &format!("/api/sessions/{id}/events?after={last}"),
+                None,
+            ),
+            "last-event-id",
+            "0",
+        ),
+    )
+    .await;
+    assert_eq!(next(&mut both).await.id, Some(1));
+}
+
+#[tokio::test]
+async fn a_client_reconnecting_during_replay_gets_every_event_once() {
+    for round in 0..6u64 {
+        let (api, _, _) = api_with(vec![], vec![], serve_policy());
+        let id = create(&api, json!({})).await;
+        for i in 0..8 {
+            prompt_frames(&api, &id, &format!("history {i}")).await;
+        }
+        let stored = api.host().stored_events(&id, 0).unwrap().len() as u64;
+        // a slow consumer starts the replay while a new turn runs concurrently
+        let mut stream = sse(
+            &api,
+            request("GET", &format!("/api/sessions/{id}/events"), None),
+        )
+        .await;
+        let runner = {
+            let api = api.clone();
+            let id = id.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(round * 2)).await;
+                let mut last = Vec::new();
+                for i in 0..3 {
+                    last = prompt_frames(&api, &id, &format!("live {i}")).await;
+                }
+                last
+            })
+        };
+        let mut got = Vec::new();
+        let mut live_turn_seen = 0;
+        loop {
+            let frame = next(&mut stream).await;
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            if frame.event.as_deref() == Some("turn_end") && frame.id.unwrap() > stored {
+                live_turn_seen += 1;
+            }
+            got.push(frame);
+            if live_turn_seen == 3 {
+                break;
+            }
+        }
+        runner.await.unwrap();
+        assert_range(&got, 1);
+        let log = api.host().stored_events(&id, 0).unwrap();
+        assert_eq!(
+            ids(&got),
+            log.iter().map(|e| e.sequence).collect::<Vec<_>>(),
+            "round {round}"
+        );
+        // closing the session ends the stream after session_closed
+        json(
+            &api,
+            request("DELETE", &format!("/api/sessions/{id}"), None),
+        )
+        .await;
+        let tail = drain(stream).await;
+        assert_eq!(kinds(&tail), vec!["session_closed".to_string()]);
+        assert_eq!(tail[0].id, Some(log.last().unwrap().sequence + 1));
+    }
+}
+
+// ----- load, over a "restart" -----
+
+fn stub_spec(name: &str, prefix: &str, pid_file: &std::path::Path) -> Value {
+    json!({
+        "name": name, "transport": "stdio", "command": "python3",
+        "args": [STUB, prefix, pid_file.to_str().unwrap()], "env": []
+    })
+}
+
+fn kill_stub(pid_file: &std::path::Path) {
+    if let Some(pid) = std::fs::read_to_string(pid_file)
+        .ok()
+        .and_then(|t| t.trim().parse::<i32>().ok())
+    {
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+}
+
+/// A new process over the same store: nothing is live in it.
+fn restart(store: &Arc<SessionStore>) -> (SessionApi, Arc<ScriptModel>) {
+    let model = ScriptModel::new(vec![]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: store.clone(),
+        factory: TestFactory::new(model.clone(), vec![]) as Arc<dyn SessionFactory>,
+        jobs: ProcessJobs::new(),
+    });
+    (SessionApi::new(host, serve_policy()), model)
+}
+
+async fn load_and_list_tools(
+    store: &Arc<SessionStore>,
+    id: &str,
+    body: Option<Value>,
+    pid_file: &std::path::Path,
+) -> Vec<String> {
+    let (api, model) = restart(store);
+    let (status, reply) = json(
+        &api,
+        request("POST", &format!("/api/sessions/{id}/load"), body),
+    )
+    .await;
+    assert_eq!(status, 200, "{reply}");
+    prompt_frames(&api, id, "which tools?").await;
+    let tools = model.seen.lock()[0].tools.clone();
+    kill_stub(pid_file);
+    tools
+        .into_iter()
+        .filter(|t| t.starts_with("mcp__"))
+        .collect()
+}
+
+#[tokio::test]
+async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("stub.pid");
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let (api0, _) = restart(&store);
+    let id = create(
+        &api0,
+        json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]}),
+    )
+    .await;
+    kill_stub(&pid_file);
+    let alpha = vec!["mcp__alpha__echo".to_string()];
+    let beta = vec!["mcp__beta__echo".to_string()];
+
+    // omitted: the saved definitions
+    assert_eq!(
+        load_and_list_tools(&store, &id, None, &pid_file).await,
+        alpha
+    );
+    assert_eq!(
+        load_and_list_tools(&store, &id, Some(json!({})), &pid_file).await,
+        alpha
+    );
+    // the same list: the same servers
+    assert_eq!(
+        load_and_list_tools(
+            &store,
+            &id,
+            Some(json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]})),
+            &pid_file
+        )
+        .await,
+        alpha
+    );
+    // changed: only the new ones, and a later load without a list starts those
+    assert_eq!(
+        load_and_list_tools(
+            &store,
+            &id,
+            Some(json!({"mcp_servers": [stub_spec("beta", "B", &pid_file)]})),
+            &pid_file
+        )
+        .await,
+        beta
+    );
+    assert_eq!(
+        load_and_list_tools(&store, &id, None, &pid_file).await,
+        beta
+    );
+    // empty: none, and that is what is saved
+    assert!(
+        load_and_list_tools(&store, &id, Some(json!({"mcp_servers": []})), &pid_file)
+            .await
+            .is_empty()
+    );
+    assert!(load_and_list_tools(&store, &id, None, &pid_file)
+        .await
+        .is_empty());
+    // an invalid spec is rejected without starting anything
+    let (api, _) = restart(&store);
+    assert_error(
+        &api,
+        request(
+            "POST",
+            &format!("/api/sessions/{id}/load"),
+            Some(json!({"mcp_servers": [{"name": "x", "transport": "carrier-pigeon"}]})),
+        ),
+        400,
+        "invalid_request",
+    )
+    .await;
+    // an unknown session
+    assert_error(
+        &api,
+        request("POST", "/api/sessions/nope/load", None),
+        404,
+        "session_not_found",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn after_load_the_events_stream_replays_the_log_then_continues_live_on_the_same_stream() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let (api0, _) = restart(&store);
+    let id = create(&api0, json!({"mode": "ask"})).await;
+    prompt_frames(&api0, &id, "before the restart").await;
+    let stored = api0.host().stored_events(&id, 0).unwrap();
+    let last = stored.last().unwrap().sequence;
+
+    // a new process: the session is stored, not live
+    let (api, _) = restart(&store);
+    let base = format!("/api/sessions/{id}");
+    for (method, path, body) in [
+        ("POST", format!("{base}/prompt"), Some(json!({"text": "x"}))),
+        ("POST", format!("{base}/cancel"), None),
+        ("PUT", format!("{base}/mode"), Some(json!({"mode": "auto"}))),
+        ("GET", format!("{base}/config"), None),
+        ("GET", format!("{base}/jobs"), None),
+        ("DELETE", base.clone(), None),
+    ] {
+        assert_error(&api, request(method, &path, body), 404, "session_not_found").await;
+    }
+    // but its log can be read: the stored events, then the stream ends
+    let stored_stream =
+        drain(sse(&api, request("GET", &format!("{base}/events"), None)).await).await;
+    assert_range(&stored_stream, 1);
+    assert_eq!(stored_stream.last().unwrap().id, Some(last));
+    let tail = drain(
+        sse(
+            &api,
+            request("GET", &format!("{base}/events?after={}", last - 1), None),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(ids(&tail), vec![last]);
+
+    // load makes it live
+    let (status, body) = json(&api, request("POST", &format!("{base}/load"), None)).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["last_sequence"].as_u64().unwrap(), last);
+    assert_eq!(body["session_id"], id.as_str());
+    let mut stream = sse(&api, request("GET", &format!("{base}/events"), None)).await;
+    let mut replay = Vec::new();
+    while replay.len() < last as usize {
+        replay.push(next(&mut stream).await);
+    }
+    assert_range(&replay, 1);
+    assert_eq!(replay, stored_stream);
+    // a prompt sent afterwards arrives on the same open stream, continuing the numbering
+    let turn = prompt_frames(&api, &id, "after the load").await;
+    assert_range(&turn, last + 1);
+    let mut live = Vec::new();
+    for _ in 0..turn.len() {
+        live.push(next(&mut stream).await);
+    }
+    assert_eq!(live, turn);
+    // the stored mode survived the restart
+    let (_, body) = json(
+        &api,
+        request("PUT", &format!("{base}/mode"), Some(json!({"mode": "ask"}))),
+    )
+    .await;
+    assert_eq!(body["mode"], "ask");
+}
+
+#[tokio::test]
+async fn a_session_that_died_mid_turn_loads_with_an_interrupted_end() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let (api0, _) = restart(&store);
+    let id = create(&api0, json!({})).await;
+    let session = api0.host().session(&id).unwrap();
+    session.emit("turn_start", json!({"turn_id": "t1", "prompt": []}));
+    session.emit("token", json!({"text": "partial", "attempt": 1}));
+    let (api, _) = restart(&store);
+    let (status, body) = json(
+        &api,
+        request("POST", &format!("/api/sessions/{id}/load"), None),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let mut stream = sse(
+        &api,
+        request("GET", &format!("/api/sessions/{id}/events"), None),
+    )
+    .await;
+    let frames = read_until(&mut stream, "turn_end").await;
+    assert_eq!(ids(&frames).last().copied(), body["last_sequence"].as_u64());
+    let end = frames.last().unwrap();
+    assert_eq!(end.event.as_deref(), Some("turn_end"));
+    assert_eq!(data(end)["payload"]["stop_reason"], "interrupted");
+}
+
+// ----- the wire stays valid for odd payloads -----
+
+#[test]
+fn frames_with_line_breaks_in_data_split_into_data_lines() {
+    let frame = SseFrame {
+        id: Some(3),
+        event: Some("token".into()),
+        data: "a\nb".into(),
+    };
+    assert_eq!(frame.to_wire(), "id: 3\nevent: token\ndata: a\ndata: b\n\n");
+    assert_eq!(crate::sse::KEEPALIVE_COMMENT, ": keepalive\n\n");
+}
+
+#[test]
+fn the_api_and_its_replies_can_move_between_tasks() {
+    fn send<T: Send>() {}
+    fn sync<T: Sync>() {}
+    send::<SessionApi>();
+    sync::<SessionApi>();
+    send::<ApiReply>();
+    send::<ApiRequest>();
+}

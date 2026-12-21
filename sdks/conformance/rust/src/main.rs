@@ -1606,8 +1606,8 @@ impl AgentCallbackState {
 /// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
 const PROTOCOL_STDIO_INPUT: &str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n\n{bad\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"dup\",\"arguments\":{}}}";
 
-/// The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
-/// ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap).
+/// The protocol probes every SDK runs through its McpServer and A2ARouter. The SDK has no A2A router
+/// host method, so only the MCP probes run here (a2a_send_response is a generator gap).
 /// An McpServer given host tools through the SDK's public surface (McpServer and Tool): Rust keeps the catalog, so the
 /// tools are listed, one is run, and the list stays the same after the tools are given again on a later call.
 fn mcp_server_host_tools() -> Result<Value, InvokeError> {
@@ -1629,9 +1629,11 @@ fn mcp_server_host_tools() -> Result<Value, InvokeError> {
         ]
     };
     let listing = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
-    let server = ish_harness::McpServer::new()
-        .server_name("host-tools")
-        .server_version("1.0.0");
+    let server = ish_harness::McpServer::new(
+        ish_harness::McpServerOptions::new()
+            .server_name("host-tools")
+            .server_version("1.0.0"),
+    )?;
     let listed = server.handle(listing.clone(), tools());
     let called = server.handle(
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "add", "arguments": {"a": 40, "b": 2}}}),
@@ -2292,7 +2294,8 @@ fn open_sequence_fleet(spec: &Value) -> Result<(ish_harness::Fleet, Value), Invo
         };
         subagents.push(host::subagent(name, handler));
     }
-    let fleet = ish_harness::Fleet::new(subagents);
+    let fleet = ish_harness::Fleet::new(subagents, ish_harness::FleetOptions::new())
+        .map_err(|error| InvokeError::new(error.message()))?;
     let handle = ish_harness::conformance::handle_of_fleet(&fleet)
         .map_err(|error| InvokeError::new(error.message()))?;
     Ok((fleet, json!({"handle": handle})))
@@ -2512,9 +2515,11 @@ fn run_case() -> Result<Value, InvokeError> {
             "agent.run",
             json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
         );
-        let mcp_server = ish_harness::McpServer::new()
-            .server_name("")
-            .server_version("");
+        let mcp_server = ish_harness::McpServer::new(
+            ish_harness::McpServerOptions::new()
+                .server_name("")
+                .server_version(""),
+        )?;
         let mcp_info = mcp_server
             .handle(
                 json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -4460,7 +4465,7 @@ fn run_case() -> Result<Value, InvokeError> {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let fs_tools = invoke("sandbox.tools", json!({}))?["tools"]
+        let fs_tools = invoke("sandbox.tools", json!({"tool_toggles": {"ls": true, "delete": true, "grep": true, "glob": true}}))?["tools"]
             .as_array()
             .cloned()
             .unwrap_or_default();
@@ -4634,7 +4639,7 @@ fn run_case() -> Result<Value, InvokeError> {
             .to_string();
         let grep_res = invoke(
             "sandbox.grep",
-            json!({"handle": b_h, "query": "gamma", "path": "operations/docs", "case_sensitive": true}),
+            json!({"handle": b_h, "pattern": "gamma", "path": "operations/docs", "case_sensitive": true}),
         )?["output"]
             .as_str()
             .unwrap_or_default()
@@ -4754,7 +4759,7 @@ fn run_case() -> Result<Value, InvokeError> {
         )?;
 
         use ish_harness::types::{A2aEndpointRegisterRequest, A2aMessageInput};
-        let router = ish_harness::A2aRouter::new();
+        let router = ish_harness::A2aRouter::new(ish_harness::A2aRouterOptions::new())?;
         router.register_endpoint_with(
             "worker",
             A2aEndpointRegisterRequest::new().has_handler(true),
@@ -4798,7 +4803,8 @@ fn run_case() -> Result<Value, InvokeError> {
         let a2a_answer = a2a_send["result"].clone();
         router.close()?;
 
-        let limited = ish_harness::A2aRouter::new().max_messages(1);
+        let limited =
+            ish_harness::A2aRouter::new(ish_harness::A2aRouterOptions::new().max_messages(1))?;
         limited.register_endpoint_with(
             "worker",
             A2aEndpointRegisterRequest::new().has_handler(true),
@@ -4809,44 +4815,6 @@ fn run_case() -> Result<Value, InvokeError> {
         let a2a_single_cap =
             lim_hist.len() == 1 && lim_hist[0]["payload"]["task"].as_str() == Some("second");
         limited.close()?;
-
-        let acp = ish_harness::AcpServer::new();
-        let serve = |line: Value| -> Result<Value, InvokeError> {
-            let turn = vec![ish_harness::Tool::new(
-                "agent_prompt",
-                "",
-                "",
-                |args: serde_json::Map<String, Value>, _cancel| {
-                    Ok(json!(format!(
-                        "handled: {}",
-                        args["prompt"].as_str().unwrap_or_default()
-                    )))
-                },
-            )];
-            Ok(acp.serve_rpc(line.to_string(), turn)?)
-        };
-        serve(json!({"jsonrpc": "2.0", "id": 3, "method": "initialize"}))?;
-        let acp_created = serve(json!({"jsonrpc": "2.0", "id": 4, "method": "session/create"}))?;
-        let sid = acp_created["result"]["sessionId"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let acp_prompted = serve(json!({
-            "jsonrpc": "2.0", "id": 5, "method": "session/prompt",
-            "params": {"sessionId": sid, "prompt": "check build"},
-        }))?;
-        let acp_answer = acp_prompted["result"]["response"].clone();
-        let mut acp_keys: Vec<String> = acp_prompted["result"]
-            .as_object()
-            .map(|o| o.keys().cloned().collect())
-            .unwrap_or_default();
-        acp_keys.sort();
-        let acp_turn_result = json!({
-            "keys": acp_keys,
-            "session_id_echoed": acp_prompted["result"]["sessionId"].as_str() == Some(sid.as_str()),
-        });
-        let acp_status = json!(acp.session_status(sid.clone())?);
-        acp.close()?;
 
         for (et, d) in [("thought", "Analyzing"), ("token", "ok")] {
             invoke(
@@ -4959,9 +4927,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "a2a_history_count": a2a_hist_len,
             "a2a_unknown_recipient_rejected": a2a_unknown_recipient_rejected,
             "a2a_single_capacity_override_enforced": a2a_single_cap,
-            "acp_answer": acp_answer,
-            "acp_turn_result": acp_turn_result,
-            "acp_status": acp_status,
             "agui_events": [["thought", "Analyzing"], ["token", "ok"]],
             "mcp_transport": {
                 "generic_request_pong": st_pong["pong"].as_bool() == Some(true),
@@ -5062,33 +5027,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "mcp.client.request",
             json!({"id": "x", "method": "tools/list", "params": {}, "protocol_version": "2026-07-28", "client_name": "case-client", "client_version": "2"}),
         )?;
-        let acp_h = invoke("acp.create", json!({}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let acp_c = invoke(
-            "acp.handle_rpc",
-            json!({"handle": acp_h, "request": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/create\"}"}),
-        )?;
-        let sid = acp_c["session_id"].as_str().unwrap_or_default().to_string();
-        let ready = invoke(
-            "acp.session_status",
-            json!({"handle": acp_h, "session_id": sid}),
-        )?["status"]
-            .clone();
-        invoke(
-            "acp.handle_rpc",
-            json!({"handle": acp_h, "request": json!({"jsonrpc": "2.0", "id": 2, "method": "session/cancel", "params": {"sessionId": sid}}).to_string()}),
-        )?;
-        let cancelled = invoke(
-            "acp.session_status",
-            json!({"handle": acp_h, "session_id": sid}),
-        )?["status"]
-            .clone();
-        let invalid_acp = invoke("acp.handle_rpc", json!({"handle": acp_h, "request": "{}"}))?
-            ["response"]
-            .clone();
-
         let a2a_h = invoke("a2a.create", json!({"max_messages": 2}))?["handle"]
             .as_str()
             .unwrap_or_default()
@@ -5152,8 +5090,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "mcp_default_version": mcp_def["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"],
             "mcp_override_client": mcp_ovr["params"]["_meta"]["io.modelcontextprotocol/clientInfo"]["name"],
             "mcp_id_mismatch_rejected": invoke("mcp.client.result", json!({"response": {"jsonrpc": "2.0", "id": 2, "result": {}}, "expected_id": 1})).is_err(),
-            "acp_statuses": [ready, cancelled],
-            "acp_invalid_request_code": invalid_acp["error"]["code"],
             "a2a_retained_payload_order": retained_vals,
             "a2a_correlation_count": a2a_hist.len(),
             "agui_sse": agui_sse,
@@ -5163,7 +5099,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "json_roundtrip_nested": unicode_req["params"]["nested"]["ok"].as_bool() == Some(true),
         });
         invoke("handle.close", json!({"handle": a2a_h}))?;
-        invoke("handle.close", json!({"handle": acp_h}))?;
         invoke("handle.close", json!({"handle": mb_h}))?;
         invoke("handle.close", json!({"handle": ev_h}))?;
     }
@@ -8200,7 +8135,7 @@ fn open_socket_server(
         .into_iter()
         .map(|(name, handler)| host::tool(&name, handler))
         .collect();
-    let mut server = ish_harness::HttpServer::new(tools);
+    let mut server = ish_harness::HttpServerOptionsInit::new();
     if !options.is_null() {
         let o =
             typed::<ish_harness::types::HttpServerOptions>(options).map_err(InvokeError::from)?;
@@ -8218,7 +8153,7 @@ fn open_socket_server(
         server.stream_events = o.stream_events;
         server.allow_private_webhooks = o.allow_private_webhooks;
     }
-    Ok(server)
+    Ok(ish_harness::HttpServer::new(tools, server)?)
 }
 
 /// The case's raw requests are strings of code points below 256, one byte each.

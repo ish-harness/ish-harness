@@ -68,8 +68,8 @@ class SdkTest {
   }
 
   @Test
-  void objectsAreValuesWithLazyHandles() {
-    Context context = new Context();
+  void aHandleClassIsMadeByItsConstructor() {
+    Context context = new Context(new ContextOptions());
     context.set("plan", Map.of("steps", 3));
     assertNotNull(context.get("plan"));
     context.close();
@@ -78,10 +78,10 @@ class SdkTest {
 
   @Test
   void aGraphRunsItsHostFunctions() {
-    Graph graph = new Graph().withEntry("plan");
+    Graph graph = new Graph(new GraphOptions().withEntry("plan"));
     graph.addNode("plan", (args, cancel) -> Map.of("planned", true));
     graph.addEdge("plan", "END");
-    assertNotNull(new Workflow("trip-1").runGraph(graph, Map.of("city", "Oslo")));
+    assertNotNull(new Workflow("trip-1", new WorkflowOptions()).runGraph(graph, Map.of("city", "Oslo")));
   }
 
   @Test
@@ -118,7 +118,7 @@ class SdkTest {
 
   @Test
   void anExtraKeyReachesRustsRequest() {
-    Scratchpad pad = new Scratchpad();
+    Scratchpad pad = new Scratchpad(new ScratchpadOptions());
     pad.set("k", 1, new ScratchpadSetRequest().withExtra(Map.<String, com.fasterxml.jackson.databind.JsonNode>of("vendor_flag", com.fasterxml.jackson.databind.node.BooleanNode.TRUE)));
     IshError error = assertThrows(IshError.class, () -> pad.set("k", 1, new ScratchpadSetRequest().withExtra(Map.<String, com.fasterxml.jackson.databind.JsonNode>of("key", com.fasterxml.jackson.databind.node.TextNode.valueOf("x")))));
     assertEquals("invalid_argument", error.getCode());

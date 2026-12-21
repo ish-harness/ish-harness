@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The generated Python API lock must equal the "After" column of docs/design/simple-api-before-after.md, sections 5 and 6.
+"""The generated Python API lock must equal the "After" column of the current design document, sections 5 and 6.
 
-The design document is the acceptance specification of 0.2.0; this check is how the implementation is held to it, row by
-row. It reads `sdks/generator/api/python.txt` (the Python API lock, `api_lock.py --update`) and the document, and reports
+The design document of the current release (docs/design/0.2.1-before-after.md) is the acceptance specification of 0.2.1; the one of 0.2.0
+(docs/design/simple-api-before-after.md) stays as the record of that release and is parsed by the same rules. This check is how the
+implementation is held to the document, row by row. It reads `sdks/generator/api/python.txt` (the Python API lock, `api_lock.py --update`) and the document, and reports
 every row that is outstanding. Exit status 1 if any row is, 0 if none.
 
 What a row requires
@@ -17,6 +18,9 @@ What a row requires
     class of the document and the document does not list is reported as unexpected, and `IshClient`/`ClientOptions` are
     gone.
 
+What differs per document (DocRules): the classes that must be gone (`IshClient`, `ClientOptions` in both; `AcpServer` from 0.2.1) and whether
+section 6 is keyed by `IshClient` method names (0.2.0) or by operation names (0.2.1).
+
 Usage: check_design_surface.py [--lock PATH] [--doc PATH] [--quiet]
 """
 
@@ -30,10 +34,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 API = ROOT / "sdks/generator/describe/api.json"
-DOC = ROOT / "docs/design/simple-api-before-after.md"
+DOC_020 = ROOT / "docs/design/simple-api-before-after.md"
+DOC_021 = ROOT / "docs/design/0.2.1-before-after.md"
+DOC = DOC_021  # the document of the current release
 LOCK = ROOT / "sdks/generator/api/python.txt"
-# Classes of 0.1.8 that no longer exist at all, whatever the document's headings say.
-REMOVED_CLASSES = ("IshClient", "ClientOptions")
+
+
+@dataclass(frozen=True)
+class DocRules:
+    """What differs between the design documents."""
+
+    removed_classes: tuple  # classes that no longer exist at all, whatever the document's headings say
+    client_keyed: bool  # section 6 rows are `IshClient` method names (0.2.0), checked gone from `IshClient`; 0.2.1 keys them by operation
+    methods_only: bool  # a row written as a call (`Context.storage_directory() -> str`) is a method: the lock must not declare a `@property` (0.2.1, plan D.3)
+
+
+# 0.2.0: the client is gone. 0.2.1 adds the class that `Agent.serve_acp()` and `AgentSession` replace.
+RULES_020 = DocRules(removed_classes=("IshClient", "ClientOptions"), client_keyed=True, methods_only=False)
+RULES_021 = DocRules(removed_classes=("IshClient", "ClientOptions", "AcpServer"), client_keyed=False, methods_only=True)
+REMOVED_CLASSES = RULES_021.removed_classes
+
+
+def rules_for(doc: Path) -> DocRules:
+    """The rules of a design document, chosen by its file: the 0.2.0 file keeps the 0.2.0 rules."""
+    return RULES_020 if Path(doc).name == DOC_020.name else RULES_021
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -146,7 +170,7 @@ def parse_spec(text: str) -> Spec:
         cells = split_cells(line)
         if all(re.fullmatch(r":?-{3,}:?", c) for c in cells):
             continue
-        if cells[0].startswith("Before") or "method (0.1.8)" in cells[0]:
+        if cells[0].startswith("Before") or "method (0.1.8)" in cells[0]:  # both documents head every table with "Before (...)"
             in_table_header = True
             continue
         if len(cells) < 2:
@@ -195,6 +219,7 @@ class Decl:
     params: str
     result: str
     text: str
+    prop: bool = False  # declared `@property`
 
 
 def normalise(text: str) -> str:
@@ -238,7 +263,7 @@ def parse_lock(text: str) -> tuple[dict[tuple[str, str], list[Decl]], set[str]]:
             continue
         sig = split_signature("x" + rest) if rest.startswith("(") else None
         params, result = (sig[2], sig[3]) if sig else ("", None)
-        methods.setdefault((name, member), []).append(Decl(name, member, params or "", result or "", raw))
+        methods.setdefault((name, member), []).append(Decl(name, member, params or "", result or "", raw, "@property " in raw.split(": ", 1)[1].split("def ")[0]))
     return methods, classes
 
 
@@ -313,7 +338,7 @@ def contradicting_rows(spec: Spec) -> set[int]:
     }
 
 
-def check(spec: Spec, lock_text: str) -> list[str]:
+def check(spec: Spec, lock_text: str, rules: DocRules = RULES_021) -> list[str]:
     methods, classes = parse_lock(lock_text)
     outstanding: list[str] = []
 
@@ -363,7 +388,8 @@ def check(spec: Spec, lock_text: str) -> list[str]:
                     continue
                 decls = methods[key]
             if row.kind == "sig":
-                if not any(params_match(row.params or "", d.params) and result_match(row.result, d.result) for d in decls):
+                if not any(params_match(row.params or "", d.params) and result_match(row.result, d.result) and not (rules.methods_only and d.prop and row.member)
+                           for d in decls):
                     have = "; ".join(d.text.split(": ", 1)[1] for d in decls)
                     missing(row, f"{row.cls}.{row.member or '__init__'} differs.\n        wanted {row.after}\n        lock   {have}")
                 elif row.member and re.search(r"\*\*(?:options|overrides)\b", row.params or ""):
@@ -382,11 +408,11 @@ def check(spec: Spec, lock_text: str) -> list[str]:
                 for member in (old_member, old_member + "_async"):
                     if (old_cls, member) in methods and not (old_cls in wanted and old_member in wanted[old_cls]):
                         missing(row, f"{old_cls}.{member} must be gone (After: {row.after})")
-            if row.section == "6":  # the row is keyed by the IshClient method name
+            if row.section == "6" and rules.client_keyed:  # the row is keyed by the IshClient method name
                 for member in (row.before, row.before + "_async"):
                     if ("IshClient", member) in methods:
                         missing(row, f"IshClient.{member} must be gone ({row.after})")
-    for old in REMOVED_CLASSES:
+    for old in rules.removed_classes:
         if old in classes:
             outstanding.append(f"before-after:section 6: class {old} must be gone")
     for heading in spec.headings:
@@ -414,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     spec = parse_spec(args.doc.read_text(encoding="utf-8"))
     if not any(row.kind != "unparsed" for row in spec.rows):
         raise ValueError(f"no judged design rows in {args.doc}")
-    outstanding = check(spec, args.lock.read_text(encoding="utf-8"))
+    outstanding = check(spec, args.lock.read_text(encoding="utf-8"), rules_for(args.doc))
     judged = sum(1 for r in spec.rows if r.kind != "unparsed")
     if not args.quiet:
         for line in outstanding:

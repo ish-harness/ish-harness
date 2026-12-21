@@ -240,74 +240,85 @@ fn provider_from_config(
         config.get("api_key").and_then(Value::as_str),
     );
 
-    let temperature = config
-        .get("temperature")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.7);
-    let timeout = timeout_override
-        .or_else(|| config.get("timeout").and_then(Value::as_f64))
-        .unwrap_or(120.0);
+    // No temperature is sent unless the caller sets one.
+    let temperature = config.get("temperature").and_then(Value::as_f64);
+    // No total request deadline unless the caller sets one.
+    let timeout = timeout_override.or_else(|| config.get("timeout").and_then(Value::as_f64));
     let retries = match config.get("retry_attempts") {
-        None | Some(Value::Null) => 3,
+        None | Some(Value::Null) => crate::transport::DEFAULT_RETRY_ATTEMPTS,
         Some(Value::Number(value)) if value.is_f64() => {
             return Err("ModelConfigurationError: retry_attempts must be an integer".into());
         }
-        Some(value) => value.as_u64().unwrap_or(3).min(10) as u32,
+        Some(value) => value
+            .as_u64()
+            .unwrap_or(crate::transport::DEFAULT_RETRY_ATTEMPTS as u64)
+            .min(10) as u32,
     };
+    let reasoning_effort = config
+        .get("reasoning_effort")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if let Some(effort) = reasoning_effort.as_deref() {
+        crate::effort::validate(&provider, effort)?;
+    }
     let cost_rate_provenance = config
         .get("cost_rate_provenance")
         .cloned()
         .and_then(|value| serde_json::from_value::<CostRateProvenance>(value).ok());
 
-    Ok(Arc::new(
-        ProviderModel::new(provider, model, base_url, api_key, temperature)
-            .with_reasoning_effort(
-                config
-                    .get("reasoning_effort")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            )
-            .with_store(
-                config
-                    .get("store")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            )
-            .with_max_output_tokens(max_output_tokens)
-            .with_gateway_options(
-                config.get("extra_headers").filter(|value| !value.is_null()),
-                config.get("extra_body").filter(|value| !value.is_null()),
-                config
-                    .get("stream_options_include_usage")
-                    .and_then(Value::as_bool),
-            )
-            .with_anthropic_prompt_caching(
-                config
-                    .get("anthropic_prompt_caching")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            )
-            .with_timeout_seconds(timeout)
-            .with_retry_attempts(retries)
-            .with_transport_options(crate::transport::TransportOptions::from_config(config)?)
-            .with_cost_rates(
-                config
-                    .get("prompt_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-                config
-                    .get("completion_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-            )
-            .with_cache_cost_rates(
-                config
-                    .get("cached_prompt_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-                config
-                    .get("cache_write_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-            )
-            .with_cost_rate_provenance(cost_rate_provenance),
-    ))
+    // Anthropic's cache breakpoints are on by default for Anthropic and unset elsewhere.
+    let prompt_caching = config
+        .get("anthropic_prompt_caching")
+        .and_then(Value::as_bool)
+        .unwrap_or(provider == "anthropic");
+    let mut backend = ProviderModel::new(provider, model, base_url, api_key, temperature)
+        .with_reasoning_effort(reasoning_effort)
+        .with_preserve_thinking(
+            config
+                .get("preserve_thinking")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        )
+        .with_images(config.get("images").and_then(Value::as_bool))
+        .with_context_window_tokens(config.get("context_window_tokens").and_then(Value::as_u64))
+        .with_store(
+            config
+                .get("store")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        )
+        .with_max_output_tokens(max_output_tokens)
+        .with_gateway_options(
+            config.get("extra_headers").filter(|value| !value.is_null()),
+            config.get("extra_body").filter(|value| !value.is_null()),
+            config
+                .get("stream_options_include_usage")
+                .and_then(Value::as_bool),
+        )
+        .with_anthropic_prompt_caching(prompt_caching)
+        .with_retry_attempts(retries)
+        .with_transport_options(crate::transport::TransportOptions::from_config(config)?)
+        .with_cost_rates(
+            config
+                .get("prompt_cost_per_million_tokens")
+                .and_then(Value::as_f64),
+            config
+                .get("completion_cost_per_million_tokens")
+                .and_then(Value::as_f64),
+        )
+        .with_cache_cost_rates(
+            config
+                .get("cached_prompt_cost_per_million_tokens")
+                .and_then(Value::as_f64),
+            config
+                .get("cache_write_cost_per_million_tokens")
+                .and_then(Value::as_f64),
+        )
+        .with_cost_rate_provenance(cost_rate_provenance);
+    if let Some(seconds) = timeout {
+        backend = backend.with_timeout_seconds(seconds);
+    }
+    Ok(Arc::new(backend))
 }
 
 #[cfg(test)]

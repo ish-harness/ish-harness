@@ -6,7 +6,7 @@ use crate::mcp::transports::NativeMcpClient;
 use crate::memory::{AgentsMdMemory, MemoryStore};
 use crate::permissions::{NativeDataPlanePolicy, PermissionsManager, SecretMasker};
 use crate::persistence::SqliteWalLogger;
-use crate::protocols::{A2AMessageLog, AcpSessionManager, AsyncJobStore};
+use crate::protocols::{A2AMessageLog, AsyncJobStore};
 use crate::runner::PlanState;
 use crate::sandbox::LocalSandbox;
 use crate::search::{Bm25Index, LwwScratchpad};
@@ -139,7 +139,6 @@ pub struct UniversalHandleRegistry {
     pub(crate) async_fleets: DashMap<String, Arc<super::async_fleet::AsyncFleet>>,
     pub a2a_logs: DashMap<String, A2AMessageLog>,
     pub(super) agui_streams: DashMap<String, Arc<super::agui::AguiStream>>,
-    pub acp_managers: DashMap<String, AcpSessionManager>,
     pub mcp_clients: DashMap<String, Arc<NativeMcpClient>>,
     /// Rust monotonic clocks held across host agent callbacks for evaluation.
     pub(crate) eval_timers: DashMap<String, Instant>,
@@ -191,7 +190,6 @@ impl Default for UniversalHandleRegistry {
             async_fleets: DashMap::new(),
             a2a_logs: DashMap::new(),
             agui_streams: DashMap::new(),
-            acp_managers: DashMap::new(),
             mcp_clients: DashMap::new(),
             eval_timers: DashMap::new(),
             eval_runs: DashMap::new(),
@@ -249,11 +247,11 @@ enum HandleKind {
     AsyncFleet,
     A2A,
     AguiStream,
-    Acp,
     McpClient,
     EvalRun,
     AgentStream,
     ControlPlane,
+    Session,
 }
 
 fn handle_kind(handle: &str) -> Option<HandleKind> {
@@ -290,10 +288,12 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("async_fleet_", HandleKind::AsyncFleet),
         ("a2a_", HandleKind::A2A),
         ("agui_stream_", HandleKind::AguiStream),
-        ("acp_", HandleKind::Acp),
         ("mcp_client_", HandleKind::McpClient),
         ("evalrun_", HandleKind::EvalRun),
         (super::stream::STREAM_HANDLE_PREFIX, HandleKind::AgentStream),
+        (super::sessions::SESSION_PREFIX, HandleKind::Session),
+        (super::sessions::EVENTS_PREFIX, HandleKind::Session),
+        (super::sessions::HTTP_PREFIX, HandleKind::Session),
         (
             super::control_plane::HANDLE_PREFIX,
             HandleKind::ControlPlane,
@@ -353,6 +353,7 @@ pub(super) fn close_registered_handle(
         HandleKind::EvalRun => super::eval::close_eval_run(reg, handle)?,
         HandleKind::AgentStream => super::stream::close_handle(handle),
         HandleKind::ControlPlane => super::control_plane::close_handle(handle),
+        HandleKind::Session => super::sessions::close_handle(handle),
         // One mailbox kind: the in-memory mailbox and the durable one (created with a `path`).
         HandleKind::Mailbox => {
             reg.mailboxes.remove(handle).is_some() || reg.durable_mailboxes.remove(handle).is_some()
@@ -375,6 +376,7 @@ pub(super) fn close_registered_handle(
                 // same close semantics, including connector-backed stores.
                 logger.flush().map_err(|error| error.to_string())?;
             }
+            super::persistence::forget_db_path(handle);
             reg.persistence.remove(handle).is_some()
         }
         HandleKind::ApprovalSession => reg.approval_sessions.remove(handle).is_some(),
@@ -416,7 +418,6 @@ pub(super) fn close_registered_handle(
                 false
             }
         }
-        HandleKind::Acp => reg.acp_managers.remove(handle).is_some(),
         HandleKind::McpClient => {
             if let Some((_, client)) = reg.mcp_clients.remove(handle) {
                 super::run_on_shared_ffi_runtime_no_enter(async move { client.close().await })?;
@@ -460,7 +461,6 @@ mod tests {
             ("async_jobs_1", HandleKind::AsyncJobs),
             ("async_fleet_1", HandleKind::AsyncFleet),
             ("a2a_1", HandleKind::A2A),
-            ("acp_1", HandleKind::Acp),
             ("mcp_client_1", HandleKind::McpClient),
             ("evalrun_1", HandleKind::EvalRun),
         ];

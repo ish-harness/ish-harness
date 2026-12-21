@@ -11,7 +11,7 @@ namespace Ish.Harness.Conformance;
 
 internal static class HandlerSteps
 {
-    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close"];
+    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory"];
 
     /// <summary>The answer of a handler step, or null when `step` is not one.</summary>
     public static JsonNode? Run(JsonNode? step)
@@ -26,6 +26,7 @@ internal static class HandlerSteps
                 "async_handler_refusal" => AsyncHandlerRefusal(spec),
                 "host_task_cancel" => HostTaskCancel(),
                 "lazy_close" => LazyClose(),
+                "storage_directory" => StorageDirectory(),
                 _ => TokenRelease(spec),
             };
         }
@@ -279,6 +280,25 @@ internal static class HandlerSteps
         var use = CodeOf(() => metrics.Snapshot());
         var second = CodeOf(metrics.Close) is null;
         return Js.Obj(("first_close_ok", first), ("use_code", use), ("second_close_ok", second));
+    }
+
+    /// <summary>A Context built over a storage directory answers it from StorageDirectory() right after construction, and one built without answers none.</summary>
+    private static JsonNode StorageDirectory()
+    {
+        var directory = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR");
+        var withStorage = new Context(storageDir: directory);
+        var withoutStorage = new Context();
+        try
+        {
+            var found = withStorage.StorageDirectory(); // Rust answers the canonical path: absolute, and the directory it made carries the name asked for
+            return Js.Obj(("directory", found is not null && Path.IsPathRooted(found) && Path.GetFileName(found.TrimEnd('/', '\\')) == Path.GetFileName(directory!.TrimEnd('/', '\\'))),
+                ("no_directory", withoutStorage.StorageDirectory() is null));
+        }
+        finally
+        {
+            withStorage.Close();
+            withoutStorage.Close();
+        }
     }
 
     private static JsonNode TokenRelease(JsonNode spec)

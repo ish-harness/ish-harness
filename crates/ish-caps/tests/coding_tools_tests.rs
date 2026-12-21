@@ -1,0 +1,960 @@
+//! Acceptance cases for the 0.2.1 tools (B.1–B.5): tool set, read-only mode, paths, shell,
+//! output cap, paged reads and edit. Unix shell cases only where they need bash.
+
+use ish_caps::{coding_tool_catalog, LocalSandbox, ToolSelection};
+use ish_data_plane::tool_backend::ToolBackend;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+fn sandbox(dir: &tempfile::TempDir) -> LocalSandbox {
+    LocalSandbox::new(dir.path().to_str().unwrap()).with_output_dir(
+        dir.path()
+            .parent()
+            .unwrap()
+            .join(format!("ish-out-{}", uuid::Uuid::new_v4().simple())),
+    )
+}
+
+fn tool(tools: &[Arc<dyn ToolBackend>], name: &str) -> Arc<dyn ToolBackend> {
+    tools
+        .iter()
+        .find(|t| t.name() == name)
+        .unwrap_or_else(|| panic!("tool {name} not mounted"))
+        .clone()
+}
+
+fn coding(sb: &LocalSandbox) -> Vec<Arc<dyn ToolBackend>> {
+    sb.coding_tools(&ToolSelection {
+        grep: true,
+        glob: true,
+        ls: true,
+        ..Default::default()
+    })
+    .tools
+}
+
+#[test]
+fn coding_preset_tool_set_and_schemas() {
+    let names: Vec<String> = coding_tool_catalog(&ToolSelection::default())
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["bash", "read", "edit", "write"]);
+    let dir = tempfile::tempdir().unwrap();
+    let tools = sandbox(&dir).coding_tools(&ToolSelection::default()).tools;
+    let bash = tool(&tools, "bash").schema_json().unwrap();
+    assert_eq!(bash["required"], json!(["command"]));
+    assert!(bash["properties"].get("timeout").is_some());
+    let read = tool(&tools, "read").schema_json().unwrap();
+    for p in ["path", "offset", "limit", "byte_offset"] {
+        assert!(read["properties"].get(p).is_some(), "{p}");
+    }
+    let edit = tool(&tools, "edit").schema_json().unwrap();
+    assert!(edit["properties"]["edits"]["items"]["properties"]
+        .get("old_string")
+        .is_some());
+    // The variants are never published.
+    let published = serde_json::to_string(&coding_tool_catalog(&ToolSelection::default())).unwrap();
+    for variant in ["file_path", "old_str\"", "cmd", "workdir", "contents"] {
+        assert!(
+            !published.contains(variant),
+            "{variant} leaked into the schema"
+        );
+    }
+}
+
+#[tokio::test]
+async fn read_only_mode_mounts_only_read_and_search_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "alpha\n").unwrap();
+    std::fs::write(outside.path().join("sentinel"), "keep\n").unwrap();
+    for isolated in [false, true] {
+        let sb = sandbox(&dir).with_isolated(isolated);
+        let mounted = sb.coding_tools(&ToolSelection {
+            read_only_mode: true,
+            ls: true,
+            eval_code: true,
+            delete: true,
+            ..Default::default()
+        });
+        let names: Vec<&str> = mounted.tools.iter().map(|t| t.name()).collect();
+        assert_eq!(names, ["read", "grep", "glob"]);
+        assert_eq!(mounted.warnings.len(), 3);
+        // Every name an adversarial model might use is absent, so the engine answers "unknown tool".
+        for name in [
+            "bash",
+            "execute",
+            "edit",
+            "edit_file",
+            "write",
+            "write_file",
+            "delete",
+            "eval_code",
+        ] {
+            assert!(!names.contains(&name));
+        }
+        // The tools that are mounted cannot change a file even when asked to.
+        let read = tool(&mounted.tools, "read");
+        let sentinel = outside
+            .path()
+            .join("sentinel")
+            .to_string_lossy()
+            .into_owned();
+        let result = read.call(json!({"path": sentinel})).await;
+        assert_eq!(result.is_ok(), isolated, "{result:?}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+            "alpha\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("sentinel")).unwrap(),
+            "keep\n"
+        );
+        assert!(mounted.tools.iter().all(|t| t.read_only() && !t.mutates()));
+    }
+}
+
+#[test]
+fn host_and_mcp_tools_are_mounted_only_when_declared_read_only() {
+    use ish_caps::{declares_read_only, read_only_foreign_tools};
+    assert!(declares_read_only(&json!({"read_only": true})));
+    assert!(!declares_read_only(&json!({"read_only": false})));
+    assert!(declares_read_only(
+        &json!({"annotations": {"readOnlyHint": true}})
+    ));
+    assert!(!declares_read_only(&json!({"annotations": {}})));
+    let dir = tempfile::tempdir().unwrap();
+    let sb = sandbox(&dir);
+    let mixed = sb
+        .coding_tools(&ToolSelection {
+            grep: true,
+            ..Default::default()
+        })
+        .tools;
+    // `bash`, `edit` and `write` declare themselves mutating: all three are left out.
+    let kept = read_only_foreign_tools(mixed);
+    let kept_names: Vec<&str> = kept.tools.iter().map(|t| t.name()).collect();
+    assert_eq!(kept_names, ["read", "grep"]);
+    assert_eq!(kept.warnings.len(), 3);
+}
+
+#[tokio::test]
+async fn paths_follow_the_isolated_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("target.txt"), "needle here\n").unwrap();
+    std::fs::write(dir.path().join("inside.txt"), "needle inside\n").unwrap();
+    let abs = outside
+        .path()
+        .join("target.txt")
+        .to_string_lossy()
+        .into_owned();
+    let abs_dir = outside.path().to_string_lossy().into_owned();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+
+    for isolated in [false, true] {
+        let sb = sandbox(&dir).with_isolated(isolated);
+        let tools = coding(&sb);
+        let read = tool(&tools, "read");
+        let write = tool(&tools, "write");
+        let edit = tool(&tools, "edit");
+        let grep = tool(&tools, "grep");
+        let mut attempts = vec![abs.clone(), "../target.txt".to_string()];
+        #[cfg(unix)]
+        attempts.push("link/target.txt".to_string());
+        for path in &attempts {
+            let r = read.call(json!({"path": path})).await;
+            // `../target.txt` only resolves to the outside file when it sits next to the workspace.
+            if path == "../target.txt" {
+                assert!(r.is_err());
+                continue;
+            }
+            assert_eq!(r.is_ok(), isolated, "read {path}: {r:?}");
+        }
+        let w = write
+            .call(json!({"path": abs.clone(), "content": "x"}))
+            .await;
+        assert_eq!(w.is_ok(), isolated, "write: {w:?}");
+        std::fs::write(outside.path().join("target.txt"), "needle here\n").unwrap();
+        let e = edit
+            .call(json!({"path": abs.clone(), "edits": [{"old_string": "here", "new_string": "there"}]}))
+            .await;
+        assert_eq!(e.is_ok(), isolated, "edit: {e:?}");
+        std::fs::write(outside.path().join("target.txt"), "needle here\n").unwrap();
+        let g = grep
+            .call(json!({"pattern": "needle", "path": abs_dir.clone()}))
+            .await;
+        assert_eq!(g.is_ok(), isolated, "grep: {g:?}");
+        if isolated {
+            assert!(g.unwrap().contains("target.txt:1:"));
+        }
+        // The workspace is always reachable.
+        assert!(read.call(json!({"path": "inside.txt"})).await.is_ok());
+    }
+}
+
+#[tokio::test]
+async fn argument_name_variants_work_and_errors_list_the_parameters() {
+    let dir = tempfile::tempdir().unwrap();
+    let sb = sandbox(&dir);
+    let tools = coding(&sb);
+    tool(&tools, "write")
+        .call(json!({"file_path": "v.txt", "contents": "one two\n"}))
+        .await
+        .unwrap();
+    let edited = tool(&tools, "edit")
+        .call(json!({"filePath": "v.txt", "old_str": "two", "new_str": "2"}))
+        .await
+        .unwrap();
+    assert!(edited.contains("1: one 2"), "{edited}");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("v.txt")).unwrap(),
+        "one 2\n"
+    );
+    let err = tool(&tools, "read")
+        .call(json!({"offset": 1}))
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("path (string, required)") && err.contains("byte_offset"),
+        "{err}"
+    );
+    let err = tool(&tools, "edit")
+        .call(json!({"path": "v.txt"}))
+        .await
+        .unwrap_err();
+    assert!(err.contains("edits"), "{err}");
+    // touched_path names the file whatever the argument was called.
+    let touched = sb
+        .touched_path("write", &json!({"filePath": "v.txt"}))
+        .unwrap();
+    assert_eq!(touched, sb.root_dir.join("v.txt"));
+    assert_eq!(
+        sb.touched_path("bash", &json!({"command": "ls"})),
+        None::<PathBuf>
+    );
+}
+
+#[cfg(unix)]
+mod shell {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// The sandbox over the process-group launcher (`sup` false) or the job supervisor's.
+    fn sb(dir: &tempfile::TempDir, sup: bool) -> LocalSandbox {
+        let s = super::sandbox(dir);
+        if sup {
+            // The default: the job supervisor.
+            s
+        } else {
+            s.with_shell_launcher(Arc::new(ish_caps::ProcessGroupLauncher))
+        }
+    }
+
+    async fn bash(tools: &[Arc<dyn ToolBackend>], args: Value) -> Result<String, String> {
+        tool(tools, "bash").call(args).await
+    }
+
+    async fn environment_credentials_and_defaults(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        // The process environment is shared by the test binary: use unique names.
+        std::env::set_var("OPENAI_API_KEY", "tools-test-secret-one");
+        std::env::set_var("ISH_TEST_COPY_OF_ONE", "tools-test-secret-one");
+        std::env::set_var("ISH_TEST_CONFIGURED_KEY", "tools-test-secret-two");
+        std::env::set_var("ISH_TEST_COPY_OF_TWO", "tools-test-secret-two");
+        std::env::set_var("ISH_TEST_PLAIN", "plain-value");
+        for isolated in [false, true] {
+            let sb = sb(&dir, sup)
+                .with_isolated(isolated)
+                .with_secret_env_vars(vec!["ISH_TEST_CONFIGURED_KEY".into()]);
+            let tools = coding(&sb);
+            let out = bash(&tools, json!({"command": "env"})).await.unwrap();
+            assert!(
+                !out.contains("tools-test-secret"),
+                "credentials leaked (isolated={isolated})"
+            );
+            assert!(out.contains("DEBIAN_FRONTEND=noninteractive"));
+            assert!(out.contains("GIT_PAGER=cat") && out.contains("PAGER=cat"));
+            assert_eq!(out.contains("ISH_TEST_PLAIN=plain-value"), isolated);
+            // stdin is empty.
+            let out = bash(&tools, json!({"command": "cat | wc -c"}))
+                .await
+                .unwrap();
+            assert_eq!(out.trim(), "0");
+        }
+    }
+
+    async fn exit_notes_cwd_and_variants(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
+        assert_eq!(
+            bash(&tools, json!({"command": "echo hi"})).await.unwrap(),
+            "hi\n"
+        );
+        let failed = bash(&tools, json!({"cmd": "echo bad; exit 3"}))
+            .await
+            .unwrap();
+        assert!(failed.ends_with("[exit code 3]"), "{failed}");
+        assert!(!failed.contains("[took"));
+        let pwd = bash(&tools, json!({"command": "pwd", "workdir": "sub"}))
+            .await
+            .unwrap();
+        assert!(pwd.trim().ends_with("/sub"), "{pwd}");
+        let merged = bash(&tools, json!({"command": "echo out; echo err 1>&2"}))
+            .await
+            .unwrap();
+        assert!(merged.contains("out") && merged.contains("err"));
+        let bad = bash(&tools, json!({})).await.unwrap_err();
+        assert!(bad.contains("command (string, required)"), "{bad}");
+    }
+
+    async fn git_identity_fallback_is_set_only_when_none_exists(sup: bool) {
+        if std::process::Command::new("git")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        // An empty HOME and no system/global config: no identity anywhere.
+        std::env::set_var("HOME", home.path());
+        std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+        std::env::set_var("XDG_CONFIG_HOME", home.path());
+        let sb = sb(&dir, sup).with_isolated(true);
+        let tools = coding(&sb);
+        let out = bash(
+            &tools,
+            json!({"command": "git init -q . && echo x > f && git add f && git commit -q -m one && git log -1 --format=%an"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.trim(), "ish", "{out}");
+        // An existing identity is kept.
+        let _ = bash(
+            &tools,
+            json!({"command": "git config user.name Existing && git config user.email e@x"}),
+        )
+        .await
+        .unwrap();
+        let out = bash(
+            &tools,
+            json!({"command": "echo y > g && git add g && git commit -q -m two && git log -1 --format=%an"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.trim(), "Existing", "{out}");
+    }
+
+    async fn timeout_stops_the_call_and_returns_its_output(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = coding(&sb(&dir, sup));
+        let started = Instant::now();
+        let out = bash(
+            &tools,
+            json!({"command": "echo before; sleep 400", "timeout": 1}),
+        )
+        .await
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(out.starts_with("before\n"), "{out}");
+        assert!(out.contains("timed out after 1 s"), "{out}");
+    }
+
+    async fn timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = coding(&sb(&dir, sup));
+        // Distinct durations per launcher: the variants run side by side.
+        let (a, b) = if sup { (1123, 1124) } else { (2123, 2124) };
+        // An earlier call's job survives a later call's timeout.
+        let first = bash(
+            &tools,
+            json!({"command": format!("(sleep {a} ; true) > /dev/null 2>&1 &\necho started")}),
+        )
+        .await
+        .unwrap();
+        assert!(first.contains("started"));
+        let pids = |needle: &str| -> usize {
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("pgrep -f '^sleep {needle}$' | wc -l"))
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout)
+                .trim()
+                .parse()
+                .unwrap_or(0)
+        };
+        assert_eq!(pids(&a.to_string()), 1);
+        let _ = bash(
+            &tools,
+            json!({"command": format!("sleep {b} & sleep 400"), "timeout": 1}),
+        )
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(
+            pids(&b.to_string()) == 0,
+            "same-call background command survived the timeout"
+        );
+        assert!(
+            pids(&a.to_string()) >= 1,
+            "an earlier call's job was stopped"
+        );
+        let _ = std::process::Command::new("pkill")
+            .args(["-f", &format!("^sleep {a}$")])
+            .status();
+    }
+
+    async fn output_over_the_cap_is_trimmed_and_the_file_holds_every_byte(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
+        // 12,000 characters stay as they are.
+        let at = bash(
+            &tools,
+            json!({"command": "head -c 12000 /dev/zero | tr '\\0' 'x'"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(at.len(), 12_000);
+        // 12,001: first 4,000, marker with N = 1, last 8,000.
+        let over = bash(
+            &tools,
+            json!({"command": "i=0; while [ $i -lt 12001 ]; do printf %s $((i % 10)); i=$((i+1)); done"}),
+        )
+        .await
+        .unwrap();
+        let path = sb.last_output_path.lock().clone().unwrap();
+        assert!(
+            over.contains("[… 1 characters omitted; full output: "),
+            "{over}"
+        );
+        assert!(over.contains(path.to_str().unwrap()));
+        let raw = std::fs::read(&path).unwrap();
+        assert_eq!(raw.len(), 12_001);
+        let text = String::from_utf8(raw).unwrap();
+        assert!(over.starts_with(&text[..4_000]));
+        assert!(over.ends_with(&text[12_001 - 8_000..]));
+        // A progress line with 50 carriage returns collapses to its last state; the file keeps them.
+        let progress = bash(
+            &tools,
+            json!({"command": "for i in $(seq 1 50); do printf '%s%%\\r' $i; done; echo done"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(progress, "done\n");
+        let raw = std::fs::read(sb.last_output_path.lock().clone().unwrap()).unwrap();
+        assert_eq!(raw.iter().filter(|b| **b == b'\r').count(), 50);
+    }
+
+    async fn a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
+        // ~300 KB of numbered lines.
+        let out = bash(&tools, json!({"command": "seq 1 40000"}))
+            .await
+            .unwrap();
+        let path = sb.last_output_path.lock().clone().unwrap();
+        let expected = std::fs::read(&path).unwrap();
+        assert!(expected.len() > 200_000 && out.contains("characters omitted"));
+        // An agent with neither `bash` nor `read` gets the output-folder `read`.
+        let mut only_edit: Vec<Arc<dyn ToolBackend>> = vec![tool(&tools, "edit")];
+        sb.mount_output_reader(&mut only_edit);
+        let reader = tool(&only_edit, "read");
+        assert!(reader.read_only());
+        assert!(reader
+            .call(json!({"path": dir.path().join("x").to_str().unwrap()}))
+            .await
+            .is_err());
+        let mut rebuilt = Vec::new();
+        let mut offset = 1usize;
+        loop {
+            let page = reader
+                .call(json!({"path": path.to_str().unwrap(), "offset": offset}))
+                .await
+                .unwrap();
+            let (body, next) = match page.rfind("[continue with offset=") {
+                Some(i) => (
+                    &page[..i],
+                    Some(page[i..].trim_end_matches(']').to_string()),
+                ),
+                None => (page.as_str(), None),
+            };
+            for line in body.split_inclusive('\n') {
+                rebuilt.extend_from_slice(line.split_once(": ").unwrap().1.as_bytes());
+            }
+            match next {
+                Some(note) => offset = note.rsplit('=').next().unwrap().parse().unwrap(),
+                None => break,
+            }
+        }
+        // Reads drop the final newline of the file.
+        assert_eq!(rebuilt, expected[..expected.len() - 1]);
+        // With `bash` or `read` present nothing is added.
+        let mut with_bash = coding(&sb);
+        let before = with_bash.len();
+        sb.mount_output_reader(&mut with_bash);
+        assert_eq!(with_bash.len(), before);
+    }
+
+    async fn background_job_output_splits_at_the_return_of_the_call(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
+        let out = bash(
+            &tools,
+            json!({"command": "(echo one-before; sleep 1; echo one-after) &\n(echo two-before; sleep 1; echo two-after) &\nsleep 0.3; echo main"}),
+        )
+        .await
+        .unwrap();
+        assert!(out.contains("main"));
+        let out_path = sb.last_output_path.lock().clone().unwrap();
+        let before = std::fs::read_to_string(&out_path).unwrap();
+        assert!(before.contains("one-before") && before.contains("two-before"));
+        assert!(!before.contains("one-after") && !before.contains("two-after"));
+        tokio::time::sleep(Duration::from_millis(1800)).await;
+        // Never changed after the call returned.
+        assert_eq!(std::fs::read_to_string(&out_path).unwrap(), before);
+        let log = out_path.parent().unwrap().join("jobs").join(
+            out_path
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace(".out", ".log"),
+        );
+        let later = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            later.contains("one-after") && later.contains("two-after"),
+            "{later}"
+        );
+    }
+
+    async fn a_background_log_is_rotated_within_twenty_megabytes(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
+        let started = Instant::now();
+        // The job prints 25 MB after the call returned, ending in a marker.
+        let _ = bash(
+            &tools,
+            json!({"command": "(sleep 0.5; head -c 25000000 /dev/zero | tr '\\0' 'a'; echo LAST-LINE) > /dev/stdout 2>&1 &\necho returned"}),
+        )
+        .await
+        .unwrap();
+        let out_path = sb.last_output_path.lock().clone().unwrap();
+        let log = out_path.parent().unwrap().join("jobs").join(
+            out_path
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace(".out", ".log"),
+        );
+        let mut previous = log.clone().into_os_string();
+        previous.push(".1");
+        while started.elapsed() < Duration::from_secs(30) {
+            if std::fs::read(&log)
+                .map(|b| b.ends_with(b"LAST-LINE\n"))
+                .unwrap_or(false)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let latest = std::fs::metadata(&log).unwrap().len();
+        let old = std::fs::metadata(PathBuf::from(&previous))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        assert!(
+            latest > 0 && latest + old <= 20 * 1024 * 1024 + 64 * 1024,
+            "{latest} + {old}"
+        );
+        assert!(std::fs::read(&log).unwrap().ends_with(b"LAST-LINE\n"));
+    }
+
+    async fn a_server_started_with_a_redirect_returns_at_once(sup: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = coding(&sb(&dir, sup));
+        let started = Instant::now();
+        // Without a redirect it must not block either: the pipe is drained.
+        let _ = bash(
+            &tools,
+            json!({"command": "(sleep 3; echo late) &\necho up"}),
+        )
+        .await
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn environment_credentials_and_defaults_process_group() {
+        environment_credentials_and_defaults(false).await
+    }
+
+    #[tokio::test]
+    async fn environment_credentials_and_defaults_supervisor() {
+        environment_credentials_and_defaults(true).await
+    }
+
+    #[tokio::test]
+    async fn exit_notes_cwd_and_variants_process_group() {
+        exit_notes_cwd_and_variants(false).await
+    }
+
+    #[tokio::test]
+    async fn exit_notes_cwd_and_variants_supervisor() {
+        exit_notes_cwd_and_variants(true).await
+    }
+
+    #[tokio::test]
+    async fn git_identity_fallback_is_set_only_when_none_exists_process_group() {
+        git_identity_fallback_is_set_only_when_none_exists(false).await
+    }
+
+    #[tokio::test]
+    async fn git_identity_fallback_is_set_only_when_none_exists_supervisor() {
+        git_identity_fallback_is_set_only_when_none_exists(true).await
+    }
+
+    #[tokio::test]
+    async fn timeout_stops_the_call_and_returns_its_output_process_group() {
+        timeout_stops_the_call_and_returns_its_output(false).await
+    }
+
+    #[tokio::test]
+    async fn timeout_stops_the_call_and_returns_its_output_supervisor() {
+        timeout_stops_the_call_and_returns_its_output(true).await
+    }
+
+    #[tokio::test]
+    async fn timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_process_group()
+    {
+        timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs(false).await
+    }
+
+    #[tokio::test]
+    async fn timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_supervisor() {
+        timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs(true).await
+    }
+
+    #[tokio::test]
+    async fn output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_process_group() {
+        output_over_the_cap_is_trimmed_and_the_file_holds_every_byte(false).await
+    }
+
+    #[tokio::test]
+    async fn output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_supervisor() {
+        output_over_the_cap_is_trimmed_and_the_file_holds_every_byte(true).await
+    }
+
+    #[tokio::test]
+    async fn a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_process_group(
+    ) {
+        a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read(false).await
+    }
+
+    #[tokio::test]
+    async fn a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_supervisor()
+    {
+        a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read(true).await
+    }
+
+    #[tokio::test]
+    async fn background_job_output_splits_at_the_return_of_the_call_process_group() {
+        background_job_output_splits_at_the_return_of_the_call(false).await
+    }
+
+    #[tokio::test]
+    async fn background_job_output_splits_at_the_return_of_the_call_supervisor() {
+        background_job_output_splits_at_the_return_of_the_call(true).await
+    }
+
+    #[tokio::test]
+    async fn a_background_log_is_rotated_within_twenty_megabytes_process_group() {
+        a_background_log_is_rotated_within_twenty_megabytes(false).await
+    }
+
+    #[tokio::test]
+    async fn a_background_log_is_rotated_within_twenty_megabytes_supervisor() {
+        a_background_log_is_rotated_within_twenty_megabytes(true).await
+    }
+
+    #[tokio::test]
+    async fn a_server_started_with_a_redirect_returns_at_once_process_group() {
+        a_server_started_with_a_redirect_returns_at_once(false).await
+    }
+
+    #[tokio::test]
+    async fn a_server_started_with_a_redirect_returns_at_once_supervisor() {
+        a_server_started_with_a_redirect_returns_at_once(true).await
+    }
+
+    #[tokio::test]
+    async fn took_note_appears_at_thirty_seconds_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = coding(&sb(&dir, false));
+        let quick = bash(&tools, json!({"command": "echo q"})).await.unwrap();
+        assert!(!quick.contains("[took"));
+        let slow = bash(&tools, json!({"command": "sleep 31; echo s"}))
+            .await
+            .unwrap();
+        assert!(slow.ends_with("[took 31 s]"), "{slow}");
+    }
+
+    #[tokio::test]
+    async fn a_25_mb_foreground_output_is_in_the_file_and_readable_to_its_end() {
+        for sup in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let s = sb(&dir, sup);
+            let tools = coding(&s);
+            // 25 MB in 250,000 numbered lines, the last one distinctive.
+            let out = bash(&tools, json!({"command": "seq -f 'line %0.0f xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' 1 250000"})).await.unwrap();
+            assert!(out.contains("characters omitted"));
+            let path = s.last_output_path.lock().clone().unwrap();
+            let size = std::fs::metadata(&path).unwrap().len();
+            assert!(size > 20_000_000, "{size}");
+            // Jump near the end with offsets and read to the last byte.
+            let mut offset = 249_000usize;
+            let last = loop {
+                let page = s
+                    .read_output_file(path.to_str().unwrap(), offset, 2_000, 0)
+                    .unwrap();
+                match page.rfind("[continue with offset=") {
+                    Some(i) => {
+                        offset = page[i..]
+                            .trim_end_matches(']')
+                            .rsplit('=')
+                            .next()
+                            .unwrap()
+                            .parse()
+                            .unwrap();
+                    }
+                    None => break page,
+                }
+            };
+            assert!(
+                last.contains("250000: line 250000 xxx"),
+                "{}",
+                &last[last.len().saturating_sub(100)..]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_tool_lists_and_ends_a_setsid_job_through_the_supervisor() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = super::sandbox(&dir);
+        let controller = s.job_controller().unwrap();
+        let tools = coding(&s);
+        let alive = |n: &str| {
+            std::process::Command::new("pgrep")
+                .args(["-f", &format!("^sleep {n}$")])
+                .output()
+                .map(|o| !o.stdout.is_empty())
+                .unwrap_or(false)
+        };
+        let helper = "perl -e 'use POSIX; POSIX::setsid(); exec @ARGV' --";
+        // A server in its own call returns at once and is listed.
+        let started = Instant::now();
+        bash(
+            &tools,
+            json!({"command": format!("{helper} sleep 777 > /dev/null 2>&1 &\necho up")}),
+        )
+        .await
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let jobs = controller.jobs().await;
+        assert!(
+            jobs.iter()
+                .any(|j| j.state == ish_caps::jobs::JobState::Running),
+            "{jobs:?}"
+        );
+        // The helper execs into `sleep` a moment after the call returns.
+        for _ in 0..30 {
+            if alive("777") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(alive("777"));
+        // A later call's timeout stops its own sleep and leaves the server (tracked on Linux).
+        let out = bash(&tools, json!({"command": "sleep 778", "timeout": 1}))
+            .await
+            .unwrap();
+        assert!(out.contains("timed out after 1 s"), "{out}");
+        assert!(alive("777"), "the setsid server must survive the timeout");
+        assert!(!alive("778"));
+        if cfg!(target_os = "linux") {
+            // Tracked on Linux: listed running, and end_job stops it.
+            let all = controller.jobs().await;
+            let job = all
+                .iter()
+                .find(|j| j.state == ish_caps::jobs::JobState::Running)
+                .unwrap_or_else(|| panic!("no running job: {all:?}"))
+                .clone();
+            controller.end_job(&job.id).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            assert!(!alive("777"), "end_job left the server running");
+        } else {
+            // macOS: a process that left the call's session is untracked (documented), so it
+            // survives and is reported as exited from ish's point of view.
+            let _ = std::process::Command::new("pkill")
+                .args(["-f", "^sleep 777$"])
+                .status();
+        }
+        controller.end_all().await;
+    }
+}
+
+mod images {
+    use super::*;
+    use ish_data_plane::tool_backend::ToolCallContext;
+    use ish_data_plane::types::MessagePart;
+
+    fn context() -> ToolCallContext<'static> {
+        ToolCallContext {
+            source_data: None,
+            cancellation: None,
+            trace_id: None,
+            parent_span_id: None,
+        }
+    }
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::DynamicImage::new_rgb8(w, h)
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    #[tokio::test]
+    async fn read_on_an_image_returns_a_text_part_then_an_image_part() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("p.png"), png(7, 5)).unwrap();
+        std::fs::write(dir.path().join("t.txt"), "plain\n").unwrap();
+        let tools = coding(&sandbox(&dir));
+        let read = tool(&tools, "read");
+        let parts = read
+            .call_parts(json!({"path": "p.png"}), context())
+            .await
+            .unwrap();
+        assert_eq!(parts.parts.len(), 2);
+        match (&parts.parts[0], &parts.parts[1]) {
+            (MessagePart::Text { text }, MessagePart::Image { media_type, data }) => {
+                assert!(text.contains("p.png") && text.contains("7x5"), "{text}");
+                assert_eq!(media_type, "image/png");
+                assert!(!data.is_empty());
+            }
+            other => panic!("{other:?}"),
+        }
+        // `call` returns the text part's content; a text file is one text part.
+        assert!(read
+            .call(json!({"path": "p.png"}))
+            .await
+            .unwrap()
+            .contains("7x5"));
+        let text = read
+            .call_parts(json!({"path": "t.txt"}), context())
+            .await
+            .unwrap();
+        assert_eq!(text.parts.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_corrupt_image_is_a_tool_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bytes = png(40, 40);
+        bytes.truncate(bytes.len() / 2);
+        std::fs::write(dir.path().join("bad.png"), bytes).unwrap();
+        let tools = coding(&sandbox(&dir));
+        let err = tool(&tools, "read")
+            .call_parts(json!({"path": "bad.png"}), context())
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{err:?}").contains("image could not be decoded"),
+            "{err:?}"
+        );
+    }
+}
+
+mod output_records {
+    use super::*;
+    use ish_data_plane::tool_backend::{ToolCallContext, ToolOutput};
+
+    async fn out(tools: &[Arc<dyn ToolBackend>], name: &str, args: Value) -> ToolOutput {
+        let context = ToolCallContext {
+            source_data: None,
+            cancellation: None,
+            trace_id: None,
+            parent_span_id: None,
+        };
+        tool(tools, name).call_parts(args, context).await.unwrap()
+    }
+
+    fn text(o: &ToolOutput) -> String {
+        match &o.parts[0] {
+            ish_data_plane::types::MessagePart::Text { text } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn call_parts_returns_the_full_output_file_as_structured_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = sandbox(&dir);
+        let tools = coding(&sb);
+        // Capped bash output.
+        let big = out(
+            &tools,
+            "bash",
+            json!({"command": "head -c 20000 /dev/zero | tr '\\0' 'x'"}),
+        )
+        .await;
+        assert!(big.truncated);
+        assert_eq!(big.omitted_chars, 20_000 - 12_000);
+        assert_eq!(big.raw_bytes, 20_000);
+        let path = big.raw_output_path.clone().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x".repeat(20_000));
+        assert!(text(&big).contains(path.to_str().unwrap()));
+        // A small bash result still has its file, not truncated; identical results get their own paths.
+        let a = out(&tools, "bash", json!({"command": "echo hi"})).await;
+        let b = out(&tools, "bash", json!({"command": "echo hi"})).await;
+        assert!(!a.truncated && a.omitted_chars == 0);
+        assert_eq!(
+            std::fs::read(a.raw_output_path.as_ref().unwrap()).unwrap(),
+            b"hi\n"
+        );
+        assert_ne!(a.raw_output_path, b.raw_output_path);
+        // A small search result has no file.
+        std::fs::write(dir.path().join("a.txt"), "needle\n").unwrap();
+        let found = out(&tools, "grep", json!({"pattern": "needle"})).await;
+        assert!(found.raw_output_path.is_none() && !found.truncated);
+        // A capped search result does.
+        std::fs::write(
+            dir.path().join("b.txt"),
+            format!("needle {}\n", "y".repeat(200)).repeat(2_000),
+        )
+        .unwrap();
+        let found = out(
+            &tools,
+            "grep",
+            json!({"pattern": "needle", "path": "b.txt"}),
+        )
+        .await;
+        assert!(found.truncated && found.raw_output_path.is_some());
+        // The default for other tools: one text part, no record.
+        let read = out(&tools, "read", json!({"path": "a.txt"})).await;
+        assert!(read.raw_output_path.is_none() && read.raw_bytes == 0);
+    }
+}

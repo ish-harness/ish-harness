@@ -118,7 +118,7 @@ internal static partial class Runner
         return dir;
     }
 
-    /// <summary>The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The MCP probes of the facade surface.</summary>
+    /// <summary>The protocol probes every SDK runs through its McpServer and A2ARouter. The MCP probes of the facade surface.</summary>
     public static JsonObject ProtocolHostProbes()
     {
         try

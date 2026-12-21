@@ -1,18 +1,32 @@
 use serde_json::Value;
 
+// The settings record (`ish code settings`) points each default at the first
+// line below that names it; the values live in `presets.rs` (the `coding`
+// preset, `resolved_configuration`) and `config.rs` (`impl Default`).
+// ish-setting: compaction
+// ish-setting: compaction_ceiling
+// ish-setting: finish_gate
+// ish-setting: enable_circuit_breaker
+// ish-setting: circuit_breaker_threshold
+// ish-setting: max_turns
+// ish-setting: tool_toggles
+// ish-setting: context_window_tokens
+// ish-setting: context_max_output_tokens
+
 /// Apply shared agent preset defaults to a JSON agent request or runner config.
 ///
-/// Python has historically accepted arbitrary preset strings and only `nano`
-/// currently has behavior, so unknown names remain no-ops for compatibility.
+/// `nano` is `max_turns` of at most 10 with compaction on. `coding` leaves
+/// `max_turns` unset (no turn cap); the caller can still set one. Unknown names
+/// are no-ops.
 pub fn apply_agent_preset(options: &mut Value) -> Result<(), String> {
-    if options.get("preset").and_then(Value::as_str) != Some("nano") {
+    let preset = options.get("preset").and_then(Value::as_str);
+    if preset != Some("nano") {
         return Ok(());
     }
     let object = options
         .as_object_mut()
         .ok_or_else(|| "Agent preset options must be a JSON object".to_string())?;
-    object.insert("auto_virtualize".into(), Value::Bool(true));
-    object.insert("tombstone_observations".into(), Value::Bool(true));
+    object.insert("compaction".into(), Value::Bool(true));
     let max_turns = object
         .get("max_turns")
         .and_then(Value::as_u64)
@@ -33,15 +47,19 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn nano_preset_enables_shared_low_overhead_runtime_settings() {
-        let mut options = json!({"preset":"nano", "max_turns":18, "auto_virtualize":false,
-            "tombstone_observations":false, "virtualize_threshold":720, "tombstone_threshold":190});
+    fn nano_preset_is_ten_turns_at_most_with_compaction_on() {
+        let mut options = json!({"preset":"nano", "max_turns":18, "compaction":false});
         apply_agent_preset(&mut options).unwrap();
         assert_eq!(options["max_turns"], 10);
-        assert_eq!(options["auto_virtualize"], true);
-        assert_eq!(options["tombstone_observations"], true);
-        assert_eq!(options["virtualize_threshold"], 720);
-        assert_eq!(options["tombstone_threshold"], 190);
+        assert_eq!(options["compaction"], true);
+        for removed in [
+            "auto_virtualize",
+            "tombstone_observations",
+            "virtualize_threshold",
+            "tombstone_threshold",
+        ] {
+            assert!(options.get(removed).is_none(), "{removed}");
+        }
     }
 
     #[test]
@@ -53,17 +71,16 @@ mod tests {
         let mut unknown = json!({"preset":"future", "max_turns":18});
         apply_agent_preset(&mut unknown).unwrap();
         assert_eq!(unknown["max_turns"], 18);
-        assert_eq!(unknown.get("auto_virtualize"), None);
+        assert_eq!(unknown.get("compaction"), None);
     }
 
     #[test]
     fn runner_config_applies_shared_nano_defaults() {
         let config = crate::config::RunnerConfig::from_json(
-            r#"{"preset":"nano","max_turns":20,"auto_virtualize":false,"tombstone_observations":false}"#,
+            r#"{"preset":"nano","max_turns":20,"compaction":false}"#,
         );
         assert_eq!(config.max_turns, 10);
-        assert!(config.auto_virtualize);
-        assert!(config.tombstone_observations);
+        assert!(config.compaction);
         assert!(config.wal_logger.is_some());
     }
 

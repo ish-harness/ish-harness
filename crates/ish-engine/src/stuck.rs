@@ -1,0 +1,140 @@
+//! Stuck guard (plan A.9).
+//!
+//! A call's fingerprint is its tool, its arguments and a hash of its result.
+//! When the same fingerprint occurs [`STUCK_THRESHOLD`] times in a row the
+//! model gets one nudge (appended to that call's tool result) for that
+//! fingerprint. It never stops the run, and a repeated test command whose result
+//! changed after an edit is not a repeat.
+
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+
+/// Identical consecutive fingerprints that trigger the nudge.
+pub const STUCK_THRESHOLD: usize = 3;
+
+/// The nudge text appended to the tool result.
+pub const STUCK_NUDGE: &str = "[ish] This is the third identical call with the same result. \
+Repeating it will not change anything: try a different approach, or if you are done, give your final answer.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Fingerprint {
+    tool: String,
+    arguments: String,
+    result_sha256: [u8; 32],
+}
+
+impl Fingerprint {
+    pub fn new(tool: &str, arguments: &serde_json::Value, result: &str) -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update(result.as_bytes());
+        Self {
+            tool: tool.to_string(),
+            arguments: ish_data_plane::canonical_json::to_string(arguments),
+            result_sha256: hasher.finalize().into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StuckGuard {
+    last: Option<Fingerprint>,
+    streak: usize,
+    nudged: HashSet<Fingerprint>,
+    threshold: usize,
+}
+
+impl StuckGuard {
+    pub fn new() -> Self {
+        Self::with_threshold(STUCK_THRESHOLD)
+    }
+
+    pub fn with_threshold(threshold: usize) -> Self {
+        Self {
+            threshold: threshold.max(2),
+            ..Default::default()
+        }
+    }
+
+    /// Record one executed call. Returns the nudge to append to its tool
+    /// result when this call is the threshold-th identical one in a row and
+    /// its fingerprint has not been nudged yet.
+    pub fn record(&mut self, fingerprint: Fingerprint) -> Option<&'static str> {
+        if self.last.as_ref() == Some(&fingerprint) {
+            self.streak += 1;
+        } else {
+            self.streak = 1;
+            self.last = Some(fingerprint.clone());
+        }
+        if self.streak >= self.threshold && self.nudged.insert(fingerprint) {
+            return Some(STUCK_NUDGE);
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fp(tool: &str, args: serde_json::Value, result: &str) -> Fingerprint {
+        Fingerprint::new(tool, &args, result)
+    }
+
+    #[test]
+    fn same_call_same_result_three_times_gets_one_nudge() {
+        let mut g = StuckGuard::new();
+        let f = || fp("bash", json!({"command": "ls"}), "a b c");
+        assert!(g.record(f()).is_none());
+        assert!(g.record(f()).is_none()); // one repeat fewer than the threshold
+        assert_eq!(g.record(f()), Some(STUCK_NUDGE)); // at the threshold
+                                                      // Never again for that fingerprint, however long it continues.
+        assert!(g.record(f()).is_none());
+        assert!(g.record(f()).is_none());
+    }
+
+    #[test]
+    fn same_call_with_a_different_result_each_time_gets_none() {
+        let mut g = StuckGuard::new();
+        for i in 0..12 {
+            let f = fp(
+                "bash",
+                json!({"command": "cargo test"}),
+                &format!("run {i}"),
+            );
+            assert!(g.record(f).is_none());
+        }
+    }
+
+    #[test]
+    fn a_second_different_repeated_call_gets_its_own_nudge() {
+        let mut g = StuckGuard::new();
+        let a = || fp("read", json!({"path": "a"}), "x");
+        let b = || fp("read", json!({"path": "b"}), "y");
+        g.record(a());
+        g.record(a());
+        assert!(g.record(a()).is_some());
+        g.record(b());
+        g.record(b());
+        assert!(g.record(b()).is_some());
+    }
+
+    #[test]
+    fn an_interleaved_call_breaks_the_streak() {
+        let mut g = StuckGuard::new();
+        let a = || fp("read", json!({"path": "a"}), "x");
+        g.record(a());
+        g.record(a());
+        g.record(fp("read", json!({"path": "b"}), "y"));
+        assert!(g.record(a()).is_none());
+    }
+
+    #[test]
+    fn the_nudge_never_ends_the_run_it_is_text_only() {
+        // The guard has no stop signal: its only output is a nudge string.
+        let mut g = StuckGuard::new();
+        let f = || fp("bash", json!({}), "r");
+        let outs: Vec<_> = (0..50).map(|_| g.record(f())).collect();
+        assert_eq!(outs.iter().filter(|o| o.is_some()).count(), 1);
+    }
+}

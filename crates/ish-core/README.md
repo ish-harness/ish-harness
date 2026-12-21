@@ -95,7 +95,9 @@ The Rust engine owns routing, reducers and replay.
 
 ## Control plane
 
-With the default-on `server` feature, `ish-core` depends on [`ish-server`](https://crates.io/crates/ish-server) and exposes the `control_plane.start`, `control_plane.status` and `control_plane.stop` operations (the `ControlPlaneServer` facade in every SDK). Built with `--no-default-features`, those operations fail with code `feature_disabled`. The control plane serves plain HTTP, so neither build adds a TLS stack.
+With the default-on `server` feature, `ish-core` depends on [`ish-server`](https://crates.io/crates/ish-server) and exposes the `control_plane.start`, `control_plane.status` and `control_plane.stop` operations (the `ControlPlaneServer` facade in every SDK). Built with `--no-default-features --features native-tls` (no control plane, the TLS stack of a default build), those operations fail with code `feature_disabled`.
+
+The control plane serves plain HTTP and adds no TLS stack of its own: HTTPS calls (model providers, web tools) use the stack chosen by the `native-tls` feature, which is on by default, and `--no-default-features` alone builds `ish-core` with neither the control plane nor any TLS stack, for tests that make no HTTPS calls (an HTTPS call then fails with a TLS error).
 
 ## Build and test
 

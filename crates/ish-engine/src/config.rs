@@ -8,19 +8,31 @@ use ish_context::ContextStore;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Default turn-count trigger for shared conversation compaction.
-pub const DEFAULT_COMPACTION_TURN_THRESHOLD: usize = 20;
-/// Identical consecutive tool calls that trip the circuit breaker when none is requested.
-pub const DEFAULT_CIRCUIT_BREAKER_THRESHOLD: usize = 3;
+/// Turns a run may take when the caller sets no cap and no preset removes it.
+pub const DEFAULT_MAX_TURNS: usize = 20;
+/// Identical consecutive tool calls (same result) that earn the stuck nudge.
+pub const DEFAULT_CIRCUIT_BREAKER_THRESHOLD: usize = crate::stuck::STUCK_THRESHOLD;
 
-/// Shared policy for replacing oversized tool observations with a preview and
-/// durable local artifact reference. The SDKs only construct this value; the
-/// runner applies the same policy after output guardrails in every language.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ContextOffloadConfig {
-    pub max_bytes: usize,
-    pub offload_dir: String,
-    pub preview_chars: usize,
+/// Facts about the model the loop needs for counting and the reply limit.
+/// The core fills them from the model-limits table; the defaults are the
+/// unknown-provider fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelLimits {
+    pub framing: crate::counting::Framing,
+    /// Anthropic requires the reply-limit field (8,192 stands in when unknown).
+    pub requires_reply_limit: bool,
+    /// Thinking budget a summary call uses (0: thinking off for it).
+    pub summary_thinking_budget: usize,
+}
+
+impl Default for ModelLimits {
+    fn default() -> Self {
+        Self {
+            framing: crate::counting::Framing::ESTIMATE,
+            requires_reply_limit: false,
+            summary_thinking_budget: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -35,13 +47,14 @@ pub enum TerminationPolicy {
 #[derive(Clone)]
 pub struct RunnerConfig {
     pub max_turns: usize,
-    pub auto_virtualize: bool,
-    pub virtualize_threshold: usize,
-    pub context_offload: Option<ContextOffloadConfig>,
-    pub tombstone_observations: bool,
-    pub tombstone_threshold: usize,
-    pub context_compaction: bool,
-    pub compaction_turn_threshold: usize,
+    /// Compaction on the window trigger `T = W - R - M` (A.8); default on.
+    pub compaction: bool,
+    /// Optional fixed ceiling `K` (`compaction_ceiling`): `T = min(W - R - M, K)`.
+    pub compaction_ceiling: Option<usize>,
+    /// One follow-up asking to check every stated requirement, once per run
+    /// (A.10); default off.
+    pub finish_gate: bool,
+    pub model_limits: ModelLimits,
     /// Optional model context limit. When set, runner history is compacted
     /// proactively using observed provider prompt usage and a conservative
     /// serialized-history estimate.
@@ -49,8 +62,9 @@ pub struct RunnerConfig {
     /// Optional largest configured completion limit used to reserve reply
     /// capacity before context compaction.
     pub context_max_output_tokens: Option<usize>,
+    /// The stuck guard (A.9): default on; nudges, never stops the run.
     pub enable_circuit_breaker: bool,
-    /// Identical consecutive calls (same tool, same arguments) that trip the circuit breaker.
+    /// Identical consecutive calls (same tool, arguments and result) that earn the nudge.
     pub circuit_breaker_threshold: usize,
     pub max_cost_usd: Option<f64>,
     /// Estimated USD per million prompt tokens, used for budgets and result accounting.
@@ -181,13 +195,11 @@ pub(crate) fn checkpoint_identity(
         "system_prompt": system_prompt, "user_prompt": user_prompt, "history": history,
         "tool_schemas": schemas, "max_turns": config.max_turns, "max_cost_usd": config.max_cost_usd,
         "max_total_tokens": config.max_total_tokens, "on_budget_exceeded": config.on_budget_exceeded,
-        "agent_name": config.agent_name, "auto_virtualize": config.auto_virtualize,
-        "virtualize_threshold": config.virtualize_threshold, "context_compaction": config.context_compaction,
-        "context_offload": config.context_offload,
-        "compaction_turn_threshold": config.compaction_turn_threshold, "tombstone_observations": config.tombstone_observations,
+        "agent_name": config.agent_name, "compaction": config.compaction,
+        "compaction_ceiling": config.compaction_ceiling, "finish_gate": config.finish_gate,
         "context_window_tokens": config.context_window_tokens,
         "context_max_output_tokens": config.context_max_output_tokens,
-        "tombstone_threshold": config.tombstone_threshold, "structured_output_schema": config.structured_output_schema,
+        "structured_output_schema": config.structured_output_schema,
         "structured_output_retries": config.structured_output_retries, "guardrails": config.guardrails,
         "artifact_barrier": config.artifact_barrier.as_ref().map(|barrier| serde_json::json!({"enabled": barrier.enabled, "max_retries": barrier.max_retries})),
         "initial_source_data": config.initial_source_data, "inherited_source_data": config.inherited_source_data,
@@ -195,7 +207,7 @@ pub(crate) fn checkpoint_identity(
         "resolve_source_data_in_rust": config.resolve_source_data_in_rust,
         "sanitize_literal_arguments": config.sanitize_literal_arguments,
     });
-    let bytes = serde_json::to_vec(&value).unwrap_or_default();
+    let bytes = ish_data_plane::canonical_json::to_vec(&value).unwrap_or_default();
     crate::crypto::hash_sha256(&bytes)
 }
 
@@ -957,17 +969,14 @@ pub(crate) fn validate_structured_schema(
 impl Default for RunnerConfig {
     fn default() -> Self {
         Self {
-            max_turns: 20,
-            auto_virtualize: false,
-            virtualize_threshold: 600,
-            context_offload: None,
-            tombstone_observations: false,
-            tombstone_threshold: 150,
-            context_compaction: false,
-            compaction_turn_threshold: DEFAULT_COMPACTION_TURN_THRESHOLD,
+            max_turns: DEFAULT_MAX_TURNS,
+            compaction: true,
+            compaction_ceiling: None,
+            finish_gate: false,
+            model_limits: ModelLimits::default(),
             context_window_tokens: None,
             context_max_output_tokens: None,
-            enable_circuit_breaker: false,
+            enable_circuit_breaker: true,
             circuit_breaker_threshold: DEFAULT_CIRCUIT_BREAKER_THRESHOLD,
             max_cost_usd: None,
             prompt_cost_per_million_tokens: 5.0,
@@ -1176,71 +1185,28 @@ impl RunnerConfig {
                     )
                 });
             Self {
-                max_turns: val.get("max_turns").and_then(|v| v.as_u64()).unwrap_or(20) as usize,
-                auto_virtualize: val
-                    .get("auto_virtualize")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false),
-                virtualize_threshold: val
-                    .get("virtualize_threshold")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(600) as usize,
-                context_offload: val.get("context_offload").and_then(|value| {
-                    if value == false || value.is_null() {
-                        None
-                    } else if value == true {
-                        Some(ContextOffloadConfig {
-                            max_bytes: 10_240,
-                            offload_dir: ".offload".to_string(),
-                            preview_chars: 500,
-                        })
-                    } else if let Some(max_bytes) = value
-                        .as_i64()
-                        .map(|v| v.max(0) as u64)
-                        .or_else(|| value.as_u64())
-                    {
-                        (max_bytes != 0).then(|| ContextOffloadConfig {
-                            max_bytes: usize::try_from(max_bytes).unwrap_or(usize::MAX),
-                            offload_dir: ".offload".to_string(),
-                            preview_chars: 500,
-                        })
-                    } else {
-                        Some(ContextOffloadConfig {
-                            max_bytes: value
-                                .get("max_bytes")
-                                .and_then(|v| v.as_i64())
-                                .map(|v| v.max(0) as usize)
-                                .unwrap_or(10_240),
-                            offload_dir: value
-                                .get("offload_dir")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or(".offload")
-                                .to_string(),
-                            preview_chars: value
-                                .get("preview_chars")
-                                .and_then(|v| v.as_i64())
-                                .map(|v| v.max(0) as usize)
-                                .unwrap_or(500),
-                        })
+                max_turns: match val.get("max_turns") {
+                    Some(serde_json::Value::Null) => usize::MAX,
+                    Some(v) => v.as_u64().map_or(DEFAULT_MAX_TURNS, |n| n as usize),
+                    None if val.get("preset").and_then(|v| v.as_str()) == Some("coding") => {
+                        usize::MAX
                     }
-                }),
-                tombstone_observations: val
-                    .get("tombstone_observations")
+                    None => DEFAULT_MAX_TURNS,
+                },
+                compaction: val
+                    .get("compaction")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true),
+                compaction_ceiling: val
+                    .get("compaction_ceiling")
+                    .and_then(|v| v.as_u64())
+                    .filter(|v| *v > 0)
+                    .map(|v| v as usize),
+                finish_gate: val
+                    .get("finish_gate")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false),
-                tombstone_threshold: val
-                    .get("tombstone_threshold")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(150) as usize,
-                context_compaction: val
-                    .get("context_compaction")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false),
-                compaction_turn_threshold: val
-                    .get("compaction_turn_threshold")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(DEFAULT_COMPACTION_TURN_THRESHOLD as u64)
-                    as usize,
+                model_limits: ModelLimits::default(),
                 context_window_tokens: val
                     .get("context_window_tokens")
                     .and_then(|v| v.as_u64())
@@ -1254,7 +1220,7 @@ impl RunnerConfig {
                 enable_circuit_breaker: val
                     .get("enable_circuit_breaker")
                     .and_then(|v| v.as_bool())
-                    .unwrap_or(false),
+                    .unwrap_or(true),
                 circuit_breaker_threshold: val
                     .get("circuit_breaker_threshold")
                     .and_then(|v| v.as_u64())
@@ -1408,64 +1374,54 @@ fn validate_cost_config(value: &serde_json::Value) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod context_offload_config_tests {
-    use super::{RunnerConfig, DEFAULT_COMPACTION_TURN_THRESHOLD};
+mod compaction_config_tests {
+    use super::{RunnerConfig, DEFAULT_MAX_TURNS};
 
     #[test]
-    fn shared_context_offload_accepts_defaults_and_explicit_options() {
-        let defaults = RunnerConfig::from_json(r#"{"context_offload":true}"#)
-            .context_offload
-            .unwrap();
-        assert_eq!(defaults.max_bytes, 10_240);
-        assert_eq!(defaults.offload_dir, ".offload");
-        assert_eq!(defaults.preview_chars, 500);
-
-        let shorthand = RunnerConfig::from_json(r#"{"context_offload":2048}"#)
-            .context_offload
-            .unwrap();
-        assert_eq!(shorthand.max_bytes, 2048);
-        assert_eq!(shorthand.offload_dir, ".offload");
-        assert_eq!(shorthand.preview_chars, 500);
-        assert!(RunnerConfig::from_json(r#"{"context_offload":0}"#)
-            .context_offload
-            .is_none());
-
-        let configured = RunnerConfig::from_json(
-            r#"{"context_offload":{"max_bytes":64,"offload_dir":"artifacts","preview_chars":12}}"#,
-        )
-        .context_offload
-        .unwrap();
-        assert_eq!(configured.max_bytes, 64);
-        assert_eq!(configured.offload_dir, "artifacts");
-        assert_eq!(configured.preview_chars, 12);
-        assert!(RunnerConfig::from_json(r#"{"context_offload":false}"#)
-            .context_offload
-            .is_none());
+    fn compaction_is_on_by_default_and_the_ceiling_is_off() {
+        for config in [RunnerConfig::default(), RunnerConfig::from_json("{}")] {
+            assert!(config.compaction);
+            assert_eq!(config.compaction_ceiling, None);
+            assert!(!config.finish_gate);
+            assert!(config.enable_circuit_breaker);
+            assert_eq!(config.max_turns, DEFAULT_MAX_TURNS);
+        }
+        let set = RunnerConfig::from_json(
+            r#"{"compaction":false,"compaction_ceiling":225000,"finish_gate":true}"#,
+        );
+        assert!(!set.compaction);
+        assert_eq!(set.compaction_ceiling, Some(225_000));
+        assert!(set.finish_gate);
+        assert_eq!(
+            RunnerConfig::from_json(r#"{"compaction_ceiling":0}"#).compaction_ceiling,
+            None
+        );
     }
 
     #[test]
-    fn negative_agent_thresholds_use_rust_fallbacks_and_clamps() {
+    fn coding_preset_has_no_turn_cap_unless_the_caller_sets_one() {
+        assert_eq!(
+            RunnerConfig::from_json(r#"{"preset":"coding"}"#).max_turns,
+            usize::MAX
+        );
+        assert_eq!(
+            RunnerConfig::from_json(r#"{"preset":"coding","max_turns":30}"#).max_turns,
+            30
+        );
+        assert_eq!(
+            RunnerConfig::from_json(r#"{"preset":"nano"}"#).max_turns,
+            10
+        );
+    }
+
+    #[test]
+    fn artifact_barrier_retries_clamp_negative_values() {
         let config = RunnerConfig::from_json(
             r#"{
-                "virtualize_threshold":-1,
-                "context_offload":{"max_bytes":-1,"offload_dir":"artifacts","preview_chars":-1},
-                "tombstone_threshold":-1,
-                "context_compaction":true,
-                "compaction_turn_threshold":-1,
                 "artifact_barrier":true,
                 "expected_artifacts":["required.txt"],
                 "max_artifact_retries":-1
             }"#,
-        );
-
-        assert_eq!(config.virtualize_threshold, 600);
-        let offload = config.context_offload.unwrap();
-        assert_eq!(offload.max_bytes, 0);
-        assert_eq!(offload.preview_chars, 0);
-        assert_eq!(config.tombstone_threshold, 150);
-        assert_eq!(
-            config.compaction_turn_threshold,
-            DEFAULT_COMPACTION_TURN_THRESHOLD
         );
         let barrier = config.artifact_barrier.unwrap();
         assert_eq!(barrier.expected_artifacts, ["required.txt"]);

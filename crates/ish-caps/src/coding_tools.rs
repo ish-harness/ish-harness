@@ -1,0 +1,728 @@
+//! The agent's built-in tool set (B.5): `bash`, `read`, `edit`, `write` for `coding`, the search
+//! tools `grep` and `glob`, the toggled `ls`, `delete` and `eval_code`, read-only mode (B.4) and
+//! the argument-name variants the parsers accept from models (the Rules' explicit exception).
+
+use crate::file_tools::EditSpec;
+use crate::file_tools::ToolOutputRecord;
+use crate::os_sandbox::LocalSandbox;
+use crate::safe_expression;
+use async_trait::async_trait;
+use ish_data_plane::tool_backend::{ToolBackend, ToolCallError, ToolOutput};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+/// Which built-in tools an agent mounts. `bash`, `read`, `edit` and `write` are the `coding` set;
+/// the rest are the toggles (`tool_toggles.ls`, `.eval_code`, `.delete`, `.grep`, `.glob`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ToolSelection {
+    /// Read-only mode (B.4): only `read`, `grep` and `glob` are mounted, whatever else is set.
+    pub read_only_mode: bool,
+    pub ls: bool,
+    pub eval_code: bool,
+    pub delete: bool,
+    pub grep: bool,
+    pub glob: bool,
+}
+
+/// Tools to mount and the warnings (`Warning` events) that mounting produced.
+#[derive(Default)]
+pub struct MountedTools {
+    pub tools: Vec<Arc<dyn ToolBackend>>,
+    pub warnings: Vec<String>,
+}
+
+fn descriptor(
+    name: &str,
+    operation: &str,
+    description: &str,
+    parameters: Value,
+    read_only: bool,
+) -> Value {
+    json!({
+        "name": name,
+        "operation": operation,
+        "description": description,
+        "parameters": parameters,
+        "result_text_field": "output",
+        "read_only": read_only,
+        "mutates": !read_only,
+        "parallel_safe": read_only,
+    })
+}
+
+fn bash_descriptor() -> Value {
+    descriptor(
+        "bash",
+        "sandbox.bash",
+        "Run a bash command in the workspace (stdin is empty, stdout and stderr are merged). Default timeout 300 s; set `timeout` (seconds) for longer. A timeout stops this call's commands and returns the output so far. Output over 12,000 characters shows its first 4,000 and last 8,000 and names a file holding all of it. Start long-lived servers in a call of their own (`server > log 2>&1 &`).",
+        json!({"type":"object","properties":{
+            "command":{"type":"string","description":"The bash command."},
+            "timeout":{"type":"number","description":"Seconds before the call is stopped (default 300)."},
+            "cwd":{"type":"string","description":"Folder to run in (default: the workspace)."}
+        },"required":["command"]}),
+        false,
+    )
+}
+
+fn read_descriptor() -> Value {
+    descriptor(
+        "read",
+        "sandbox.read",
+        "Read a text file with line numbers (from 1). Returns up to 2,000 lines or 51,200 bytes; when there is more it ends with `continue with offset=N` (or `offset=N byte_offset=B` inside a very long line): call again with those values.",
+        json!({"type":"object","properties":{
+            "path":{"type":"string"},
+            "offset":{"type":"integer","minimum":1,"description":"First line (default 1)."},
+            "limit":{"type":"integer","minimum":1,"description":"Most lines (default 2000)."},
+            "byte_offset":{"type":"integer","minimum":0,"description":"Start this many bytes into line `offset`."}
+        },"required":["path"]}),
+        true,
+    )
+}
+
+fn edit_descriptor() -> Value {
+    descriptor(
+        "edit",
+        "sandbox.edit",
+        "Replace text in a file. Each edit's `old_string` must match exactly one place (whitespace differences between lines are tolerated when only one place fits). All edits apply or none does; a failure names every edit not found and shows the closest lines.",
+        json!({"type":"object","properties":{
+            "path":{"type":"string"},
+            "edits":{"type":"array","items":{"type":"object","properties":{
+                "old_string":{"type":"string"},"new_string":{"type":"string"}
+            },"required":["old_string","new_string"]}}
+        },"required":["path","edits"]}),
+        false,
+    )
+}
+
+fn write_descriptor() -> Value {
+    descriptor(
+        "write",
+        "sandbox.write",
+        "Write a file with the given content, creating parent folders and replacing an existing file.",
+        json!({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}),
+        false,
+    )
+}
+
+fn grep_descriptor() -> Value {
+    descriptor(
+        "grep",
+        "sandbox.grep",
+        "Search files for a regular expression; returns `path:line: text` lines.",
+        json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"File or folder (default: the workspace)."}},"required":["pattern"]}),
+        true,
+    )
+}
+
+fn glob_descriptor() -> Value {
+    descriptor(
+        "glob",
+        "sandbox.glob",
+        "Find files whose path matches a glob pattern (for example `**/*.rs`).",
+        json!({"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}),
+        true,
+    )
+}
+
+fn ls_descriptor() -> Value {
+    descriptor(
+        "ls",
+        "sandbox.ls",
+        "List the files and folders in a folder.",
+        json!({"type":"object","properties":{"path":{"type":"string","description":"Default: the workspace."}}}),
+        true,
+    )
+}
+
+fn delete_descriptor() -> Value {
+    let mut d = descriptor(
+        "delete",
+        "sandbox.delete",
+        "Delete a file or folder (recursively) inside the workspace.",
+        json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}),
+        false,
+    );
+    d["base_payload"] = json!({"recursive": true});
+    d
+}
+
+fn eval_descriptor() -> Value {
+    descriptor(
+        "eval_code",
+        "sandbox.eval_expression",
+        "Evaluate a small arithmetic or string expression without running a process.",
+        json!({"type":"object","properties":{"code":{"type":"string"}},"required":["code"]}),
+        true,
+    )
+}
+
+fn output_read_descriptor() -> Value {
+    descriptor(
+        "read",
+        "sandbox.read_output",
+        "Read a stored full tool output (a path named in an omission marker) with line numbers from 1. Returns up to 2,000 lines or 51,200 bytes; when there is more it ends with `continue with offset=N` (or `offset=N byte_offset=B`).",
+        json!({"type":"object","properties":{
+            "path":{"type":"string"},
+            "offset":{"type":"integer","minimum":1},
+            "limit":{"type":"integer","minimum":1},
+            "byte_offset":{"type":"integer","minimum":0}
+        },"required":["path"]}),
+        true,
+    )
+}
+
+/// The descriptors of the tools `selection` mounts, in mounting order.
+pub fn coding_tool_catalog(selection: &ToolSelection) -> Vec<Value> {
+    let mut tools = Vec::new();
+    if selection.read_only_mode {
+        tools.push(read_descriptor());
+        tools.push(grep_descriptor());
+        tools.push(glob_descriptor());
+        return tools;
+    }
+    tools.push(bash_descriptor());
+    tools.push(read_descriptor());
+    tools.push(edit_descriptor());
+    tools.push(write_descriptor());
+    if selection.grep {
+        tools.push(grep_descriptor());
+    }
+    if selection.glob {
+        tools.push(glob_descriptor());
+    }
+    if selection.ls {
+        tools.push(ls_descriptor());
+    }
+    if selection.delete {
+        tools.push(delete_descriptor());
+    }
+    if selection.eval_code {
+        tools.push(eval_descriptor());
+    }
+    tools
+}
+
+impl LocalSandbox {
+    /// The built-in tools `selection` mounts, bound to this sandbox, with the warnings for toggled
+    /// tools that read-only mode leaves out.
+    pub fn coding_tools(&self, selection: &ToolSelection) -> MountedTools {
+        let shared = Arc::new(self.clone());
+        let mut mounted = MountedTools::default();
+        if selection.read_only_mode {
+            for (name, on) in [
+                ("ls", selection.ls),
+                ("delete", selection.delete),
+                ("eval_code", selection.eval_code),
+            ] {
+                if on {
+                    mounted
+                        .warnings
+                        .push(format!("tool '{name}' is not mounted in read-only mode"));
+                }
+            }
+        }
+        mounted.tools = coding_tool_catalog(selection)
+            .into_iter()
+            .map(|descriptor| {
+                Arc::new(CodingTool {
+                    sandbox: shared.clone(),
+                    descriptor,
+                }) as Arc<dyn ToolBackend>
+            })
+            .collect();
+        mounted
+    }
+
+    /// Adds the output-folder `read` when `tools` holds neither `bash` nor `read`, so a stored
+    /// full output stays reachable (Rules: nothing is discarded).
+    pub fn mount_output_reader(&self, tools: &mut Vec<Arc<dyn ToolBackend>>) {
+        if tools.iter().any(|t| matches!(t.name(), "bash" | "read")) {
+            return;
+        }
+        tools.push(Arc::new(CodingTool {
+            sandbox: Arc::new(self.clone()),
+            descriptor: output_read_descriptor(),
+        }));
+    }
+}
+
+/// Whether a host-tool or MCP-tool descriptor declares itself read-only: `read_only: true` (a host
+/// tool) or `annotations.readOnlyHint: true` (an MCP tool). The declaration is the host's promise;
+/// ish cannot see inside such a tool.
+pub fn declares_read_only(descriptor: &Value) -> bool {
+    let host = descriptor.get("read_only").and_then(Value::as_bool) == Some(true)
+        && descriptor.get("mutates").and_then(Value::as_bool) != Some(true);
+    let mcp = descriptor
+        .pointer("/annotations/readOnlyHint")
+        .and_then(Value::as_bool)
+        == Some(true);
+    host || mcp
+}
+
+/// Read-only mode over tools that are not ish's own: keeps those declaring themselves read-only,
+/// leaves out the rest and says which.
+pub fn read_only_foreign_tools(tools: Vec<Arc<dyn ToolBackend>>) -> MountedTools {
+    let mut mounted = MountedTools::default();
+    for tool in tools {
+        if tool.read_only() && !tool.mutates() {
+            mounted.tools.push(tool);
+        } else {
+            mounted.warnings.push(format!(
+                "tool '{}' is not mounted in read-only mode: it is not declared read-only",
+                tool.name()
+            ));
+        }
+    }
+    mounted
+}
+
+// ---- argument parsing -------------------------------------------------------------------
+
+const PATH_NAMES: &[&str] = &[
+    "path",
+    "file_path",
+    "filePath",
+    "filepath",
+    "file",
+    "filename",
+    "file_name",
+];
+const COMMAND_NAMES: &[&str] = &["command", "cmd"];
+const CWD_NAMES: &[&str] = &[
+    "cwd",
+    "workdir",
+    "working_directory",
+    "workingDirectory",
+    "work_dir",
+];
+const TIMEOUT_NAMES: &[&str] = &[
+    "timeout",
+    "timeout_seconds",
+    "timeout_secs",
+    "timeoutSeconds",
+];
+const OLD_NAMES: &[&str] = &[
+    "old_string",
+    "old_str",
+    "oldString",
+    "oldStr",
+    "old_text",
+    "oldText",
+];
+const NEW_NAMES: &[&str] = &[
+    "new_string",
+    "new_str",
+    "newString",
+    "newStr",
+    "new_text",
+    "newText",
+];
+const CONTENT_NAMES: &[&str] = &["content", "contents", "text", "file_text"];
+const PATTERN_NAMES: &[&str] = &["pattern", "query", "regex"];
+const BYTE_OFFSET_NAMES: &[&str] = &["byte_offset", "byteOffset"];
+
+fn pick<'a>(arguments: &'a Value, names: &[&str]) -> Option<&'a Value> {
+    names
+        .iter()
+        .find_map(|name| arguments.get(*name).filter(|v| !v.is_null()))
+}
+
+fn pick_string(arguments: &Value, names: &[&str]) -> Option<String> {
+    pick(arguments, names).and_then(|v| match v {
+        Value::String(s) => Some(s.clone()),
+        _ => None,
+    })
+}
+
+fn pick_number(arguments: &Value, names: &[&str]) -> Option<f64> {
+    pick(arguments, names).and_then(|v| match v {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse().ok(),
+        _ => None,
+    })
+}
+
+fn pick_count(arguments: &Value, names: &[&str]) -> Result<Option<usize>, String> {
+    match pick_number(arguments, names) {
+        None => Ok(None),
+        Some(n) if n >= 0.0 && n.fract() == 0.0 && n <= u64::MAX as f64 => Ok(Some(n as usize)),
+        Some(n) => Err(format!("expected a non-negative integer, got {n}")),
+    }
+}
+
+/// The file path argument of a call, whatever name the model used.
+pub fn argument_path(arguments: &Value) -> Option<String> {
+    pick_string(arguments, PATH_NAMES)
+}
+
+fn parameter_list(schema: &Value) -> String {
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .map(|r| r.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    schema["properties"]
+        .as_object()
+        .map(|props| {
+            props
+                .iter()
+                .map(|(name, spec)| {
+                    let kind = spec["type"].as_str().unwrap_or("any");
+                    if required.contains(&name.as_str()) {
+                        format!("{name} ({kind}, required)")
+                    } else {
+                        format!("{name} ({kind})")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
+fn edits_from(arguments: &Value) -> Result<Vec<EditSpec>, String> {
+    let one = |value: &Value| -> Result<EditSpec, String> {
+        let old = pick_string(value, OLD_NAMES).ok_or("each edit needs old_string")?;
+        let new = pick_string(value, NEW_NAMES).ok_or("each edit needs new_string")?;
+        Ok(EditSpec {
+            old_string: old,
+            new_string: new,
+        })
+    };
+    match pick(arguments, &["edits", "changes", "replacements"]) {
+        Some(Value::Array(items)) => items.iter().map(one).collect(),
+        Some(Value::String(text)) => match serde_json::from_str::<Value>(text) {
+            Ok(Value::Array(items)) => items.iter().map(one).collect(),
+            Ok(single @ Value::Object(_)) => Ok(vec![one(&single)?]),
+            _ => Err("edits must be an array of {old_string, new_string}".into()),
+        },
+        Some(single @ Value::Object(_)) => Ok(vec![one(single)?]),
+        Some(_) => Err("edits must be an array of {old_string, new_string}".into()),
+        // A flat {path, old_string, new_string} is one edit.
+        None => Ok(vec![one(arguments)?]),
+    }
+}
+
+// ---- the tool backend ------------------------------------------------------------------
+
+struct CodingTool {
+    sandbox: Arc<LocalSandbox>,
+    descriptor: Value,
+}
+
+impl CodingTool {
+    fn name_str(&self) -> &str {
+        self.descriptor["name"].as_str().unwrap_or_default()
+    }
+
+    fn bad(&self, problem: &str) -> String {
+        format!(
+            "{}: {problem}. Parameters: {}.",
+            self.name_str(),
+            parameter_list(&self.descriptor["parameters"])
+        )
+    }
+
+    fn required_path(&self, arguments: &Value) -> Result<String, String> {
+        argument_path(arguments).ok_or_else(|| self.bad("missing 'path'"))
+    }
+
+    /// Runs the tool: the result text and the record of its full-output file, when it has one.
+    async fn run(&self, arguments: Value) -> Result<(String, Option<ToolOutputRecord>), String> {
+        if self.name_str() == "bash" {
+            let command = pick_string(&arguments, COMMAND_NAMES)
+                .ok_or_else(|| self.bad("missing 'command'"))?;
+            let timeout = pick_number(&arguments, TIMEOUT_NAMES);
+            let cwd = pick_string(&arguments, CWD_NAMES);
+            return self
+                .sandbox
+                .tool_bash_output(&command, timeout, cwd.as_deref())
+                .await
+                .map(|(text, record)| (text, Some(record)));
+        }
+        let tool = CodingTool {
+            sandbox: self.sandbox.clone(),
+            descriptor: self.descriptor.clone(),
+        };
+        tokio::task::spawn_blocking(move || {
+            if tool.descriptor["operation"].as_str() == Some("sandbox.read") {
+                if let Some(path) = argument_path(&arguments) {
+                    if let Some((text, _, _)) = tool.sandbox.tool_read_image(&path)? {
+                        return Ok((text, None));
+                    }
+                }
+            }
+            tool.sync_call(&arguments)
+        })
+        .await
+        .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
+    }
+
+    fn sync_call(&self, arguments: &Value) -> Result<(String, Option<ToolOutputRecord>), String> {
+        let plain = |r: Result<String, String>| r.map(|t| (t, None));
+        let sandbox = &self.sandbox;
+        let count = |names: &[&str]| pick_count(arguments, names).map_err(|e| self.bad(&e));
+        match (self.name_str(), self.descriptor["operation"].as_str()) {
+            ("read", Some("sandbox.read_output")) => {
+                let path = self.required_path(arguments)?;
+                plain(sandbox.read_output_file(
+                    &path,
+                    count(&["offset"])?.unwrap_or(1),
+                    count(&["limit"])?.unwrap_or(crate::file_tools::READ_MAX_LINES),
+                    count(BYTE_OFFSET_NAMES)?.unwrap_or(0),
+                ))
+            }
+            ("read", _) => {
+                let path = self.required_path(arguments)?;
+                plain(sandbox.tool_read(
+                    &path,
+                    count(&["offset"])?.unwrap_or(1),
+                    count(&["limit"])?.unwrap_or(crate::file_tools::READ_MAX_LINES),
+                    count(BYTE_OFFSET_NAMES)?.unwrap_or(0),
+                ))
+            }
+            ("write", _) => {
+                let path = self.required_path(arguments)?;
+                let content = pick_string(arguments, CONTENT_NAMES)
+                    .ok_or_else(|| self.bad("missing 'content'"))?;
+                plain(sandbox.tool_write(&path, &content))
+            }
+            ("edit", _) => {
+                let path = self.required_path(arguments)?;
+                let edits = edits_from(arguments).map_err(|e| self.bad(&e))?;
+                plain(sandbox.tool_edit(&path, &edits))
+            }
+            ("delete", _) => {
+                let path = self.required_path(arguments)?;
+                plain(sandbox.delete(&path, true))
+            }
+            ("ls", _) => {
+                let path = pick_string(arguments, PATH_NAMES).unwrap_or_else(|| ".".into());
+                let (scoped, relative, outside) = sandbox.search_root(&path)?;
+                let listing = scoped.ls(&relative)?;
+                sandbox.store_and_cap(
+                    "ls",
+                    prefixed(&listing, outside.as_deref(), false).as_bytes(),
+                )
+            }
+            ("glob", _) => {
+                let pattern = pick_string(arguments, PATTERN_NAMES)
+                    .ok_or_else(|| self.bad("missing 'pattern'"))?;
+                let path = pick_string(arguments, PATH_NAMES).unwrap_or_else(|| ".".into());
+                let (scoped, relative, outside) = sandbox.search_root(&path)?;
+                let found = scoped.glob(&pattern, &relative)?;
+                sandbox.store_and_cap(
+                    "glob",
+                    prefixed(&found, outside.as_deref(), true).as_bytes(),
+                )
+            }
+            ("grep", _) => {
+                let pattern = pick_string(arguments, PATTERN_NAMES)
+                    .ok_or_else(|| self.bad("missing 'pattern'"))?;
+                let path = pick_string(arguments, PATH_NAMES).unwrap_or_else(|| ".".into());
+                let case_sensitive = arguments
+                    .get("case_sensitive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let (scoped, relative, outside) = sandbox.search_root(&path)?;
+                let found = scoped.grep(&pattern, &relative, case_sensitive)?;
+                sandbox.store_and_cap(
+                    "grep",
+                    prefixed(&found, outside.as_deref(), true).as_bytes(),
+                )
+            }
+            ("eval_code", _) => {
+                let code = pick_string(arguments, &["code", "expression", "expr"])
+                    .ok_or_else(|| self.bad("missing 'code'"))?;
+                Ok((safe_expression::evaluate(&code), None))
+            }
+            (name, _) => Err(format!("Unknown sandbox tool '{name}'")),
+        }
+    }
+}
+
+/// Prefix result lines with the folder a search ran in when it lies outside the workspace.
+fn prefixed(text: &str, outside: Option<&std::path::Path>, per_line: bool) -> String {
+    let Some(dir) = outside else {
+        return text.to_string();
+    };
+    if text.starts_with('(') || text.starts_with("Error") {
+        return text.to_string();
+    }
+    let dir = dir.to_string_lossy();
+    if per_line {
+        text.lines()
+            .map(|line| format!("{}/{line}", dir.trim_end_matches('/')))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        format!("{dir}:\n{text}")
+    }
+}
+
+#[async_trait]
+impl ToolBackend for CodingTool {
+    fn name(&self) -> &str {
+        self.name_str()
+    }
+
+    fn description(&self) -> &str {
+        self.descriptor["description"].as_str().unwrap_or_default()
+    }
+
+    fn schema_json(&self) -> Option<Value> {
+        self.descriptor.get("parameters").cloned()
+    }
+
+    fn read_only(&self) -> bool {
+        self.descriptor["read_only"].as_bool().unwrap_or(false)
+    }
+
+    fn mutates(&self) -> bool {
+        self.descriptor["mutates"].as_bool().unwrap_or(true)
+    }
+
+    fn parallel_safe(&self) -> bool {
+        self.descriptor["parallel_safe"].as_bool().unwrap_or(false)
+    }
+
+    async fn call_parts(
+        &self,
+        arguments: Value,
+        _context: ish_data_plane::tool_backend::ToolCallContext<'_>,
+    ) -> Result<ToolOutput, ToolCallError> {
+        use ish_data_plane::types::MessagePart;
+        if self.descriptor["operation"].as_str() == Some("sandbox.read") {
+            if let Some(path) = argument_path(&arguments) {
+                let sandbox = self.sandbox.clone();
+                let image = tokio::task::spawn_blocking(move || sandbox.tool_read_image(&path))
+                    .await
+                    .map_err(|e| ToolCallError::from_legacy(e.to_string()))?
+                    .map_err(ToolCallError::from_legacy)?;
+                if let Some((text, media_type, data)) = image {
+                    return Ok(ToolOutput::from_parts(vec![
+                        MessagePart::text(text),
+                        MessagePart::image(media_type, data),
+                    ]));
+                }
+            }
+        }
+        let (text, record) = self
+            .run(arguments)
+            .await
+            .map_err(ToolCallError::from_legacy)?;
+        let mut output = ToolOutput::text(text);
+        if let Some(record) = record {
+            output.raw_bytes = record.raw_bytes;
+            output.truncated = record.truncated;
+            output.omitted_chars = record.omitted_chars as u64;
+            output.raw_output_path = Some(record.raw_output_path);
+        }
+        Ok(output)
+    }
+
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.run(arguments).await.map(|(text, _)| text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(tools: &[Value]) -> Vec<&str> {
+        tools.iter().map(|t| t["name"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn the_coding_set_and_the_toggles() {
+        let none = coding_tool_catalog(&ToolSelection::default());
+        assert_eq!(names(&none), ["bash", "read", "edit", "write"]);
+        let all = coding_tool_catalog(&ToolSelection {
+            read_only_mode: false,
+            ls: true,
+            eval_code: true,
+            delete: true,
+            grep: true,
+            glob: true,
+        });
+        assert_eq!(
+            names(&all),
+            [
+                "bash",
+                "read",
+                "edit",
+                "write",
+                "grep",
+                "glob",
+                "ls",
+                "delete",
+                "eval_code"
+            ]
+        );
+    }
+
+    #[test]
+    fn read_only_mode_overrides_every_toggle() {
+        let sel = ToolSelection {
+            read_only_mode: true,
+            ls: true,
+            eval_code: true,
+            delete: true,
+            grep: false,
+            glob: false,
+        };
+        assert_eq!(names(&coding_tool_catalog(&sel)), ["read", "grep", "glob"]);
+        let dir = tempfile::tempdir().unwrap();
+        let mounted = LocalSandbox::new(dir.path().to_str().unwrap()).coding_tools(&sel);
+        assert_eq!(mounted.tools.len(), 3);
+        assert_eq!(mounted.warnings.len(), 3);
+        assert!(mounted.tools.iter().all(|t| t.read_only() && !t.mutates()));
+    }
+
+    #[test]
+    fn foreign_tools_need_a_read_only_declaration() {
+        assert!(declares_read_only(&json!({"read_only": true})));
+        assert!(!declares_read_only(
+            &json!({"read_only": true, "mutates": true})
+        ));
+        assert!(!declares_read_only(&json!({"name": "x"})));
+        assert!(declares_read_only(
+            &json!({"annotations": {"readOnlyHint": true}})
+        ));
+        assert!(!declares_read_only(
+            &json!({"annotations": {"readOnlyHint": false}})
+        ));
+    }
+
+    #[test]
+    fn argument_variants_resolve_to_one_meaning() {
+        let args = json!({"file_path": "a.txt", "old_str": "x", "new_str": "y"});
+        assert_eq!(argument_path(&args).as_deref(), Some("a.txt"));
+        let edits = edits_from(&args).unwrap();
+        assert_eq!(
+            edits,
+            vec![EditSpec {
+                old_string: "x".into(),
+                new_string: "y".into()
+            }]
+        );
+        let many = json!({"path": "a", "edits": [{"oldString":"1","newString":"2"},{"old_text":"3","new_text":"4"}]});
+        assert_eq!(edits_from(&many).unwrap().len(), 2);
+        assert_eq!(
+            pick_string(&json!({"cmd": "ls"}), COMMAND_NAMES).as_deref(),
+            Some("ls")
+        );
+        assert_eq!(
+            pick_string(&json!({"contents": "c"}), CONTENT_NAMES).as_deref(),
+            Some("c")
+        );
+        assert_eq!(
+            pick_string(&json!({"workdir": "d"}), CWD_NAMES).as_deref(),
+            Some("d")
+        );
+        assert_eq!(
+            pick_number(&json!({"timeout": "12"}), TIMEOUT_NAMES),
+            Some(12.0)
+        );
+    }
+}

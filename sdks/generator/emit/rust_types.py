@@ -338,7 +338,14 @@ class TypesMixin:
             mirror.append(f"    #[serde({attrs})]\n    {self.fident(f)}: {s['ty']},\n")
             if not any(a.strip() == "skip" for a in s["attrs"]):
                 known.append(json.dumps(f["key"]))
-            if f.get("render") != "filled":
+            if f.get("flat"):
+                # the members the description nests under this one are set flat on the request: `mode(..)` sets `options.mode`
+                inner = self.T[f["type"]["name"]]
+                for key in f["flat"]:
+                    g = next(g for g in inner["fields"] if g["key"] == key)
+                    text = self.setter(inner, g, self.shape(inner, g))
+                    setters.append(text.replace(f"self.{self.fident(g)} =", f"self.{self.fident(f)}.{self.fident(g)} =", 1))
+            elif f.get("render") != "filled":
                 setters.append(self.setter(t, f, s))
         if t["open"] and not t.get("union_member"):
             lines.append("    /// Members this SDK version does not know: kept as given (never a declared member of the value).\n    pub(crate) extra: BTreeMap<String, Json>,\n" if keeps else "    /// Members this SDK version does not know, kept as given.\n    pub extra: BTreeMap<String, Json>,\n")

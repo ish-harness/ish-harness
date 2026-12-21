@@ -1,0 +1,106 @@
+{
+  "release": "0.2.1",
+  "note": "The changes of the release that are gates (the index of the plan's acceptance section, items A to F; E is a local profile and G is the CLI's own tests). check_conformance_coverage.py requires every item to be named in the `items` list of at least one case of cases.json, and every case to declare its `level`.",
+  "items": [
+    {
+      "id": "A.1",
+      "title": "reasoning sent back, effort on every call, preserve_thinking"
+    },
+    {
+      "id": "A.2",
+      "title": "messy replies: malformed, text-format, unknown tool, bad arguments, truncated, empty, reasoning-only"
+    },
+    {
+      "id": "A.3",
+      "title": "no sampling overrides"
+    },
+    {
+      "id": "A.4",
+      "title": "reply limit and 400 retry"
+    },
+    {
+      "id": "A.5",
+      "title": "retries, Retry-After, idle limit, broken streams"
+    },
+    {
+      "id": "A.6",
+      "title": "concurrency, per-path serialisation"
+    },
+    {
+      "id": "A.7",
+      "title": "cache stability, Anthropic breakpoints, cache tokens"
+    },
+    {
+      "id": "A.8",
+      "title": "compaction, overflow recovery, ceiling"
+    },
+    {
+      "id": "A.9",
+      "title": "stuck guard"
+    },
+    {
+      "id": "A.10",
+      "title": "finish gate"
+    },
+    {
+      "id": "A.11",
+      "title": "no turn cap"
+    },
+    {
+      "id": "B.0",
+      "title": "isolation, job identity, process control"
+    },
+    {
+      "id": "B.0.supervisor",
+      "title": "supervisor packaging and lifecycle per OS"
+    },
+    {
+      "id": "B.1",
+      "title": "shell: environment, credentials, timeout, background jobs, output to file"
+    },
+    {
+      "id": "B.2",
+      "title": "output cap, reads"
+    },
+    {
+      "id": "B.3",
+      "title": "edit"
+    },
+    {
+      "id": "B.4",
+      "title": "paths, read-only mode"
+    },
+    {
+      "id": "B.5",
+      "title": "tool set"
+    },
+    {
+      "id": "B.6",
+      "title": "images"
+    },
+    {
+      "id": "C",
+      "title": "prompt (coding preset)"
+    },
+    {
+      "id": "D",
+      "title": "public surface"
+    },
+    {
+      "id": "F.events",
+      "title": "events, controls, adapters, session store"
+    },
+    {
+      "id": "F.acp",
+      "title": "ACP version gate and two-way schema validation"
+    },
+    {
+      "id": "F.errors",
+      "title": "protocol errors"
+    },
+    {
+      "id": "F.log",
+      "title": "session log, recovery and replay"
+    }
+  ]
+}

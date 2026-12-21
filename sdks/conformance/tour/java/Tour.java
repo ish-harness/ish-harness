@@ -77,9 +77,9 @@ public final class Tour {
         var page = new AsyncTool("fetch_page", "Fetch a web page.", "url: string", Tour::fetchPage).withReadOnly(true);
 
         // ---- 2. The agent: one value; objects and strings are members -------------------
-        var context = new Context(); var memory = new Memory(); var plan = new Plan(); var events = new EventBus();
-        var sandbox = new Sandbox().withRootDir("./work");
-        var persistence = new Persistence().withPath("ish.db");
+        var context = new Context(new ContextOptions()); var memory = new Memory(new MemoryOptions()); var plan = new Plan(); var events = new EventBus(new EventBusOptions());
+        var sandbox = new Sandbox(new SandboxOptions().withRootDir("./work"));
+        var persistence = new Persistence(new PersistenceOptions().withPath("ish.db"));
 
         var agent = new Agent()
             .withName("assistant")
@@ -126,71 +126,70 @@ public final class Tour {
         render(skills.activate("data-analyst").getContent());
 
         // ---- 4. Documents and notes -----------------------------------------------------
-        render(new DocumentIndex("./docs/guide.md").search("install"));
-        var pad = new Scratchpad();
+        render(new DocumentIndex("./docs/guide.md", new DocumentIndexOptions()).search("install"));
+        var pad = new Scratchpad(new ScratchpadOptions());
         pad.set("draft", "v1");
         render(pad.get("draft"));
-        render(new AgentsMd().withPath("AGENTS.md").load());
+        render(new AgentsMd(new AgentsMdOptions().withPath("AGENTS.md")).load());
 
         // ---- 5. Data, security and policy -----------------------------------------------
-        var objects = new ObjectTable();
+        var objects = new ObjectTable(new ObjectTableOptions());
         render(objects.get(objects.store("large tool output")));
-        var blobs = new BlobTable();
+        var blobs = new BlobTable(new BlobTableOptions());
         render(blobs.get(blobs.store("report body").getReference()));
-        var masker = new SecretMasker();
+        var masker = new SecretMasker(new SecretMaskerOptions());
         masker.register("sk-live-123");
         render(masker.mask("key is sk-live-123"));
         render(Security.sanitize("mail me at ann@example.com", new SecuritySanitizeRequest().withMaskPii(true)));
-        render(new DataPolicy().check("fetch_page", "send_email"));
-        render(new Permissions().check("/etc/hosts"));
-        render(new Guardrail().withDeniedCommands(List.of("rm -rf")).check("rm -rf /"));
-        render(new CycleDetector().record("get_weather"));
+        render(new DataPolicy(new DataPolicyOptions()).check("fetch_page", "send_email"));
+        render(new Permissions(new PermissionsOptions()).check("/etc/hosts"));
+        render(new Guardrail(new GuardrailOptions().withDeniedCommands(List.of("rm -rf"))).check("rm -rf /"));
+        render(new CycleDetector(new CycleDetectorOptions()).record("get_weather"));
         render(CodeEvaluator.eval("2 + 2"));
 
         // ---- 6. Workflows, jobs and durable state ---------------------------------------
-        var graph = new Graph().withEntry("plan");
+        var graph = new Graph(new GraphOptions().withEntry("plan"));
         graph.addNode("plan", Tour::planStep);
         graph.addNode("book", Tour::planStep, new WorkflowGraphAddNodeRequest().withRequiresApproval(true));
         graph.addEdge("plan", "book");
         graph.addEdge("book", "END");
-        var workflow = new Workflow("trip-1");
+        var workflow = new Workflow("trip-1", new WorkflowOptions());
         var paused = workflow.runGraph(graph, Map.of("city", "Oslo"));
         render(paused.getStatus());
         if (!GraphRunStatus.PENDING_APPROVAL.equals(paused.getStatus())) throw new IllegalStateException("the run did not pause for approval");
         workflow.approve(java.util.Objects.requireNonNull(paused.getSnapshotId()));
         persistence.saveSnapshot("snapshot-1", Map.of("snapshot_id", "snapshot-1", "status", "pending_approval",
             "pending_actions", List.of(Map.of("id", "call-1", "name", "delete_files", "arguments", Map.of("path", "/tmp/demo")))));
-        render(new ApprovalSession(persistence, "snapshot-1").inspect().getBlocked());
+        render(new ApprovalSession(persistence, "snapshot-1", new ApprovalSessionOptions()).inspect().getBlocked());
         new SideEffect(persistence).execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY,
             (args, c) -> Map.of("sent", true));
-        var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)));
+        var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)), new FleetOptions());
         render(fleet.launch("researcher", "Rust FFI"));
         fleet.drain();
         render(fleet.list());
 
         // ---- 7. Messaging and protocols -------------------------------------------------
-        var mailbox = new Mailbox();
+        var mailbox = new Mailbox(new MailboxOptions());
         mailbox.send("jobs", Map.of("id", 1));
         render(mailbox.pop());
-        var durable = new Mailbox().withPath("./mailbox.db");
+        var durable = new Mailbox(new MailboxOptions().withPath("./mailbox.db"));
         durable.send("jobs", Map.of("id", 2));
         render(durable.pop());
-        var router = new A2aRouter();
+        var router = new A2aRouter(new A2aRouterOptions());
         router.registerEndpoint("planner");
         var planner = new Tool("planner", "Plans a trip.", "", (ObjectNode args, Cancellation c) -> "planned");
         render(router.send(new A2aMessageInput().withSender("me").withRecipient("planner").withAction("plan")
             .withPayload(Map.of()), List.of(planner)));
-        render(new AcpServer().serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(weather)));
-        render(new McpServer().withServerName("weather").serveStdio(List.of(weather)));
-        render(new McpClient().withCommand("npx -y mcp-server-time").tools());
+        render(new McpServer(new McpServerOptions().withServerName("weather")).serveStdio(List.of(weather)));
+        render(new McpClient(new McpClientOptions().withCommand("npx -y mcp-server-time")).tools());
         render(new AguiEvent().withEventType(AguiEventType.TOKEN).withData(Map.of("text", "Hi")).sse());
         render(new AguiStream().emit(AguiEventType.TOKEN));
         render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
         // ---- 8. Servers, evaluation and observability -----------------------------------
         var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (ObjectNode args, Cancellation c) -> agent.run(args.get("prompt").asText()).getContent());
-        render(new HttpServer(List.of(serve)).start());
-        render(new ControlPlaneServer().withPort(8787).status());
+        render(new HttpServer(List.of(serve), new HttpServerOptionsInit()).start());
+        render(new ControlPlaneServer(new ControlPlaneServerOptions().withPort(8787)).status());
         render(Evaluation.evaluateCase(Map.of("input", "2+2", "expected_output_contains", "4"), "4"));
         EvalRun run = Evaluation.prepareRun(List.of(new EvalCase().withInput("2+2").withExpectedOutputContains("4")));
         run.recordCase("4");
@@ -198,7 +197,7 @@ public final class Tour {
         render(Decisions.decide("I want a refund.", List.of(new DecisionQuestion().withType("choice").withName("intent")
             .withInstructions("Pick the intent.").withChoices(List.of("refund", "question")))));
         render(new Metrics().snapshot());
-        render(new OtelExporter().withServiceName("demo").withExportToMemory(true).exportedSpans());
+        render(new OtelExporter(new OtelExporterOptions().withServiceName("demo").withExportToMemory(true)).exportedSpans());
 
         // ---- 9. Errors ------------------------------------------------------------------
         var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) -> "deleted").withRequiresApproval(true);

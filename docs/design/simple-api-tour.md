@@ -1,11 +1,12 @@
 # Tour: every public symbol in one script per language
 
 This companion to [the simple API proposal](simple-agent-api.md) writes one program per SDK that uses every public symbol
-of the proposed surface after rules 1–27 and the reviews of 6.8–6.10: the 54 top-level names (`Agent`, `Tool`, `AsyncTool`, `Subagent`,
-`AsyncSubagent`, `Model`, `Trace`, the 41 public classes, `AgentStream` and `EvalRun` among them, `Cancellation`,
+of the proposed surface after rules 1–27 and the reviews of 6.8–6.10 and of 0.2.1: the top-level names of 0.2.0 other than `AcpServer`, which 0.2.1 removes (`Agent`, `Tool`, `AsyncTool`, `Subagent`,
+`AsyncSubagent`, `Model`, `Trace`, the 40 remaining public classes, `AgentStream` and `EvalRun` among them, `Cancellation`,
 `AgentRunResponse`, `StreamEvent`, `ModelConfig`, `ProviderKind`, `ModelChunks`) and the two namespaces, `types` and `errors`. Every class appears at least once, built and
-called the simplest way the rules allow. Coverage is per symbol, not per method: the [before/after list](simple-api-before-after.md)
-has every method.
+called the simplest way the rules allow. Coverage is per symbol, not per method: the [before/after list](0.2.1-before-after.md)
+has every method. The three session classes 0.2.1 adds (`AgentSession`, `AgentHttpServer`, `SessionEventStream`) need a
+running agent and a client on the other side, so the conformance cases cover them, not this tour.
 
 The six programs do the same things in the same order, section by section. Nothing here is implemented yet, and none of
 it has been compiled: it is the target the generator has to produce.
@@ -13,8 +14,10 @@ it has been compiled: it is the target the generator has to produce.
 What to look for, in every language:
 
 - **No setup.** No client, runtime or options object is opened, passed or closed (rule 1).
-- **Objects are values.** Every class is built from its members, like `Agent`; Rust creates the handle on first use, so
-  construction cannot fail (rule 19).
+- **Objects are values, built eagerly.** Every class is built from its members, like `Agent`, and its constructor creates
+  the handle: an invalid configuration fails at construction, never at the first later call (Go `NewSandbox(...)` and Rust
+  `Sandbox::new(...)` return the error; Go, Rust, Java and TypeScript take the optional members as one `<Type>Options`
+  value after the required ones, Python and C# as named arguments).
 - **Calls take what they need.** Required members are positional (rules 4, 20); optional ones are named arguments in
   Python, TypeScript and C#, and a request literal in Go, Java and Rust only when one is actually set (rule 16).
 - **No empty objects.** Stateless classes are called statically: `Security.sanitize`, `CodeEvaluator.eval`,
@@ -45,7 +48,7 @@ import json
 import sys
 
 from ish import (
-    A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
+    A2aRouter, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
     DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
     McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
@@ -218,7 +221,6 @@ router = A2aRouter()
 router.register_endpoint("planner")
 planner = Tool("planner", "Plans a trip.", "", lambda message, cancellation: "planned")
 render(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [planner]))
-render(AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]))
 render(McpServer(server_name="weather").serve_stdio([weather]))
 render(McpClient(command="npx -y mcp-server-time").tools())
 render(AguiEvent(event_type="token", data={"text": "Hi"}).sse())
@@ -255,7 +257,7 @@ finally:
 ```ts
 // Every public symbol of the proposed ish API in one script (TypeScript).
 import {
-  A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
+  A2aRouter, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
   AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
   DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
   McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan, ProviderKind,
@@ -400,7 +402,6 @@ const router = new A2aRouter();
 router.registerEndpoint("planner");
 const planner = new Tool("planner", "Plans a trip.", "", () => "planned");
 render(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [planner]));
-render(new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]));
 render(new McpServer({ server_name: "weather" }).serveStdio([weather]));
 render(new McpClient({ command: "npx -y mcp-server-time" }).tools());
 render(new AguiEvent({ event_type: "token", data: { text: "Hi" } }).sse());
@@ -574,9 +575,12 @@ func main() {
 	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Function: fetchPage, ReadOnly: new(true), IsAsync: true}
 
 	// ---- 2. The agent: one value; objects and strings are members -----------------------
-	context, memory, plan, events := &ish.Context{}, &ish.Memory{}, &ish.Plan{}, &ish.EventBus{}
-	sandbox := &ish.Sandbox{RootDir: new("./work")}
-	persistence := &ish.Persistence{Path: "ish.db"}
+	context := must(ish.NewContext(ish.ContextOptions{}))
+	memory := must(ish.NewMemory(ish.MemoryOptions{}))
+	plan := must(ish.NewPlan())
+	events := must(ish.NewEventBus(ish.EventBusOptions{}))
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("./work")}))
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "ish.db"}))
 
 	agent := ish.Agent{
 		Name:         new("assistant"),
@@ -622,39 +626,39 @@ func main() {
 	render(must(plan.Markdown()))
 	must(events.Subscribe("orders.*"))
 	must(events.Publish("orders.created", map[string]any{"id": 1}))
-	skills := &ish.Skills{}
+	skills := must(ish.NewSkills())
 	must(skills.AddSearchPath("./skills"))
 	render(must(skills.Activate("data-analyst")).Content)
 
 	// ---- 4. Documents and notes ---------------------------------------------------------
-	render(must((&ish.DocumentIndex{Source: "./docs/guide.md"}).Search("install")))
-	pad := &ish.Scratchpad{}
+	render(must(must(ish.NewDocumentIndex("./docs/guide.md", ish.DocumentIndexOptions{})).Search("install")))
+	pad := must(ish.NewScratchpad(ish.ScratchpadOptions{}))
 	check(pad.Set("draft", "v1"))
 	render(must(pad.Get("draft")))
-	render(must((&ish.AgentsMd{Path: "AGENTS.md"}).Load()))
+	render(must(must(ish.NewAgentsMd(ish.AgentsMdOptions{Path: "AGENTS.md"})).Load()))
 
 	// ---- 5. Data, security and policy ----------------------------------------------------
-	objects := &ish.ObjectTable{}
+	objects := must(ish.NewObjectTable(ish.ObjectTableOptions{}))
 	render(must(objects.Get(must(objects.Store("large tool output")))))
-	blobs := &ish.BlobTable{}
+	blobs := must(ish.NewBlobTable(ish.BlobTableOptions{}))
 	render(must(blobs.Get(must(blobs.Store("report body")).Reference)))
-	masker := &ish.SecretMasker{}
+	masker := must(ish.NewSecretMasker(ish.SecretMaskerOptions{}))
 	must(masker.Register("sk-live-123"))
 	render(must(masker.Mask("key is sk-live-123")))
 	render(must(ish.Security.SanitizeWith("mail me at ann@example.com", types.SecuritySanitizeRequest{MaskPii: new(true)})))
-	render(must((&ish.DataPolicy{}).Check("fetch_page", "send_email")))
-	render(must((&ish.Permissions{}).Check("/etc/hosts")))
-	render(must((&ish.Guardrail{DeniedCommands: []string{"rm -rf"}}).Check("rm -rf /")))
-	render(must((&ish.CycleDetector{}).Record("get_weather")))
+	render(must(must(ish.NewDataPolicy(ish.DataPolicyOptions{})).Check("fetch_page", "send_email")))
+	render(must(must(ish.NewPermissions(ish.PermissionsOptions{})).Check("/etc/hosts")))
+	render(must(must(ish.NewGuardrail(ish.GuardrailOptions{DeniedCommands: []string{"rm -rf"}})).Check("rm -rf /")))
+	render(must(must(ish.NewCycleDetector(ish.CycleDetectorOptions{})).Record("get_weather")))
 	render(must(ish.CodeEvaluator.Eval("2 + 2")))
 
 	// ---- 6. Workflows, jobs and durable state --------------------------------------------
-	graph := &ish.Graph{Entry: new("plan")}
+	graph := must(ish.NewGraph(ish.GraphOptions{Entry: new("plan")}))
 	must(graph.AddNode("plan", planStep))
 	must(graph.AddNodeWith("book", planStep, types.WorkflowGraphAddNodeRequest{RequiresApproval: true}))
 	must(graph.AddEdge("plan", "book"))
 	must(graph.AddEdge("book", "END"))
-	workflow := &ish.Workflow{WorkflowID: "trip-1"}
+	workflow := must(ish.NewWorkflow("trip-1", ish.WorkflowOptions{}))
 	paused := must(workflow.RunGraph(graph, map[string]any{"city": "Oslo"}))
 	render(paused.Status)
 	if paused.Status != types.GraphRunStatusPendingApproval || paused.SnapshotID == nil {
@@ -663,31 +667,30 @@ func main() {
 	check(workflow.Approve(*paused.SnapshotID))
 	check(persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
 		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}))
-	render(must((&ish.ApprovalSession{Persistence: persistence, SnapshotID: "snapshot-1"}).Inspect()).Blocked)
+	render(must(must(ish.NewApprovalSession(persistence, "snapshot-1", ish.ApprovalSessionOptions{})).Inspect()).Blocked)
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
-	fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: research}}}
+	fleet := must(ish.NewFleet([]ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: research}}, ish.FleetOptions{}))
 	render(must(fleet.Launch("researcher", "Rust FFI")))
 	must(fleet.Drain())
 	render(must(fleet.List()))
 
 	// ---- 7. Messaging and protocols ------------------------------------------------------
-	mailbox := &ish.Mailbox{}
+	mailbox := must(ish.NewMailbox(ish.MailboxOptions{}))
 	must(mailbox.Send("jobs", map[string]any{"id": 1}))
 	render(must(mailbox.Pop()))
-	durable := &ish.Mailbox{Path: new("./mailbox.db")}
+	durable := must(ish.NewMailbox(ish.MailboxOptions{Path: new("./mailbox.db")}))
 	must(durable.Send("jobs", map[string]any{"id": 2}))
 	render(must(durable.Pop()))
-	router := &ish.A2aRouter{}
+	router := must(ish.NewA2aRouter(ish.A2aRouterOptions{}))
 	must(router.RegisterEndpoint("planner"))
 	planner := ish.Tool{Name: "planner", Description: "Plans a trip.", Function: func(map[string]any, *ish.Cancellation) (any, error) { return "planned", nil }}
 	render(must(router.Send(types.A2aMessageInput{Sender: "me", Recipient: "planner", Action: new("plan"), Payload: map[string]any{}},
 		[]ish.Tool{planner})))
-	render(must((&ish.AcpServer{}).ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{weather})))
-	render(must((&ish.McpServer{ServerName: "weather"}).ServeStdio([]ish.Tool{weather})))
-	render(must((&ish.McpClient{Command: new("npx -y mcp-server-time")}).Tools()))
+	render(must(must(ish.NewMcpServer(ish.McpServerOptions{ServerName: "weather"})).ServeStdio([]ish.Tool{weather})))
+	render(must(must(ish.NewMcpClient(ish.McpClientOptions{Command: new("npx -y mcp-server-time")})).Tools()))
 	render(must(ish.AguiEvent{EventType: new(types.AguiEventTypeToken), Data: map[string]any{"text": "Hi"}}.Sse()))
-	render(must((&ish.AguiStream{}).Emit("token")))
+	render(must(must(ish.NewAguiStream()).Emit("token")))
 	render(must(ish.Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")))
 
 	// ---- 8. Servers, evaluation and observability ----------------------------------------
@@ -695,16 +698,16 @@ func main() {
 		response, err := agent.Run(fmt.Sprint(args["prompt"]))
 		return response.Content, err
 	}}
-	render(must((&ish.HttpServer{Tools: []ish.Tool{serve}}).Start()))
-	render(must((&ish.ControlPlaneServer{Port: 8787}).Status()))
+	render(must(must(ish.NewHttpServer([]ish.Tool{serve}, ish.HttpServerOptionsInit{})).Start()))
+	render(must(must(ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 8787})).Status()))
 	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, "4")))
 	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: new("4")}}))
 	must(run.RecordCase("4"))
 	render(must(run.Finish()))
 	render(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
 		Instructions: "Pick the intent.", Choices: []string{"refund", "question"}}})))
-	render(must((&ish.Metrics{}).Snapshot()))
-	render(must((&ish.OtelExporter{ServiceName: "demo", ExportToMemory: true}).ExportedSpans()))
+	render(must(must(ish.NewMetrics()).Snapshot()))
+	render(must(must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: "demo", ExportToMemory: true})).ExportedSpans()))
 
 	// ---- 9. Errors -------------------------------------------------------------------------
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
@@ -799,8 +802,8 @@ var page = new AsyncTool("fetch_page", "Fetch a web page.", "url: string", Fetch
 
 // ---- 2. The agent: one value; objects and strings are members ---------------------------
 var (context, memory, plan, events) = (new Context(), new Memory(), new Plan(), new EventBus());
-var sandbox = new Sandbox { RootDir = "./work" };
-var persistence = new Persistence { Path = "ish.db" };
+var sandbox = new Sandbox(rootDir: "./work");
+var persistence = new Persistence(path: "ish.db");
 
 var agent = new Agent
 {
@@ -850,7 +853,7 @@ Render(new DocumentIndex("./docs/guide.md").Search("install"));
 var pad = new Scratchpad();
 pad.Set("draft", "v1");
 Render(pad.Get("draft"));
-Render(new AgentsMd { Path = "AGENTS.md" }.Load());
+Render(new AgentsMd(path: "AGENTS.md").Load());
 
 // ---- 5. Data, security and policy -------------------------------------------------------
 var objects = new ObjectTable();
@@ -863,12 +866,12 @@ Render(masker.Mask("key is sk-live-123"));
 Render(Security.Sanitize("mail me at ann@example.com", maskPii: true));
 Render(new DataPolicy().Check("fetch_page", "send_email"));
 Render(new Permissions().Check("/etc/hosts"));
-Render(new Guardrail { DeniedCommands = ["rm -rf"] }.Check("rm -rf /"));
+Render(new Guardrail(deniedCommands: ["rm -rf"]).Check("rm -rf /"));
 Render(new CycleDetector().Record("get_weather"));
 Render(CodeEvaluator.Eval("2 + 2"));
 
 // ---- 6. Workflows, jobs and durable state -----------------------------------------------
-var graph = new Graph { Entry = "plan" };
+var graph = new Graph(entry: "plan");
 graph.AddNode("plan", PlanStep);
 graph.AddNode("book", PlanStep, requiresApproval: true);
 graph.AddEdge("plan", "book");
@@ -891,16 +894,15 @@ Render(fleet.List());
 var mailbox = new Mailbox();
 mailbox.Send("jobs", new { id = 1 });
 Render(mailbox.Pop());
-var durable = new Mailbox { Path = "./mailbox.db" };
+var durable = new Mailbox(path: "./mailbox.db");
 durable.Send("jobs", new { id = 2 });
 Render(durable.Pop());
 var router = new A2aRouter();
 router.RegisterEndpoint("planner");
 var planner = new Tool("planner", "Plans a trip.", "", (JsonObject args, Cancellation c) => (object)"planned");
 Render(router.Send(new() { Sender = "me", Recipient = "planner", Action = "plan", Payload = new { } }, [planner]));
-Render(new AcpServer().ServeRpc("""{"jsonrpc": "2.0", "id": 1, "method": "initialize"}""", [weather]));
-Render(new McpServer { ServerName = "weather" }.ServeStdio([weather]));
-Render(new McpClient { Command = "npx -y mcp-server-time" }.Tools());
+Render(new McpServer(serverName: "weather").ServeStdio([weather]));
+Render(new McpClient(command: "npx -y mcp-server-time").Tools());
 Render(new AguiEvent { EventType = "token", Data = new { text = "Hi" } }.Sse());
 Render(new AguiStream().Emit("token"));
 Render(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
@@ -908,7 +910,7 @@ Render(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 // ---- 8. Servers, evaluation and observability -------------------------------------------
 var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (JsonObject args, Cancellation c) => (object)agent.Run((string)args["prompt"]!).Content);
 Render(new HttpServer([serve]).Start());
-Render(new ControlPlaneServer { Port = 8787 }.Status());
+Render(new ControlPlaneServer(port: 8787).Status());
 Render(Evaluation.EvaluateCase(new { input = "2+2", expected_output_contains = "4" }, "4"));
 EvalRun run = Evaluation.PrepareRun([new() { Input = "2+2", ExpectedOutputContains = "4" }]);
 run.RecordCase("4");
@@ -916,7 +918,7 @@ Render(run.Finish());
 Render(Decisions.Decide("I want a refund.",
     [new() { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
 Render(new Metrics().Snapshot());
-Render(new OtelExporter { ServiceName = "demo", ExportToMemory = true }.ExportedSpans());
+Render(new OtelExporter(serviceName: "demo", exportToMemory: true).ExportedSpans());
 
 // ---- 9. Errors --------------------------------------------------------------------------
 var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) => "deleted", requiresApproval: true);
@@ -1016,9 +1018,9 @@ public final class Tour {
         var page = new AsyncTool("fetch_page", "Fetch a web page.", "url: string", Tour::fetchPage).withReadOnly(true);
 
         // ---- 2. The agent: one value; objects and strings are members -------------------
-        var context = new Context(); var memory = new Memory(); var plan = new Plan(); var events = new EventBus();
-        var sandbox = new Sandbox().withRootDir("./work");
-        var persistence = new Persistence().withPath("ish.db");
+        var context = new Context(new ContextOptions()); var memory = new Memory(new MemoryOptions()); var plan = new Plan(); var events = new EventBus(new EventBusOptions());
+        var sandbox = new Sandbox(new SandboxOptions().withRootDir("./work"));
+        var persistence = new Persistence(new PersistenceOptions().withPath("ish.db"));
 
         var agent = new Agent()
             .withName("assistant")
@@ -1065,71 +1067,70 @@ public final class Tour {
         render(skills.activate("data-analyst").getContent());
 
         // ---- 4. Documents and notes -----------------------------------------------------
-        render(new DocumentIndex("./docs/guide.md").search("install"));
-        var pad = new Scratchpad();
+        render(new DocumentIndex("./docs/guide.md", new DocumentIndexOptions()).search("install"));
+        var pad = new Scratchpad(new ScratchpadOptions());
         pad.set("draft", "v1");
         render(pad.get("draft"));
-        render(new AgentsMd().withPath("AGENTS.md").load());
+        render(new AgentsMd(new AgentsMdOptions().withPath("AGENTS.md")).load());
 
         // ---- 5. Data, security and policy -----------------------------------------------
-        var objects = new ObjectTable();
+        var objects = new ObjectTable(new ObjectTableOptions());
         render(objects.get(objects.store("large tool output")));
-        var blobs = new BlobTable();
+        var blobs = new BlobTable(new BlobTableOptions());
         render(blobs.get(blobs.store("report body").getReference()));
-        var masker = new SecretMasker();
+        var masker = new SecretMasker(new SecretMaskerOptions());
         masker.register("sk-live-123");
         render(masker.mask("key is sk-live-123"));
         render(Security.sanitize("mail me at ann@example.com", new SecuritySanitizeRequest().withMaskPii(true)));
-        render(new DataPolicy().check("fetch_page", "send_email"));
-        render(new Permissions().check("/etc/hosts"));
-        render(new Guardrail().withDeniedCommands(List.of("rm -rf")).check("rm -rf /"));
-        render(new CycleDetector().record("get_weather"));
+        render(new DataPolicy(new DataPolicyOptions()).check("fetch_page", "send_email"));
+        render(new Permissions(new PermissionsOptions()).check("/etc/hosts"));
+        render(new Guardrail(new GuardrailOptions().withDeniedCommands(List.of("rm -rf"))).check("rm -rf /"));
+        render(new CycleDetector(new CycleDetectorOptions()).record("get_weather"));
         render(CodeEvaluator.eval("2 + 2"));
 
         // ---- 6. Workflows, jobs and durable state ---------------------------------------
-        var graph = new Graph().withEntry("plan");
+        var graph = new Graph(new GraphOptions().withEntry("plan"));
         graph.addNode("plan", Tour::planStep);
         graph.addNode("book", Tour::planStep, new WorkflowGraphAddNodeRequest().withRequiresApproval(true));
         graph.addEdge("plan", "book");
         graph.addEdge("book", "END");
-        var workflow = new Workflow("trip-1");
+        var workflow = new Workflow("trip-1", new WorkflowOptions());
         var paused = workflow.runGraph(graph, Map.of("city", "Oslo"));
         render(paused.getStatus());
         if (!GraphRunStatus.PENDING_APPROVAL.equals(paused.getStatus())) throw new IllegalStateException("the run did not pause for approval");
         workflow.approve(java.util.Objects.requireNonNull(paused.getSnapshotId()));
         persistence.saveSnapshot("snapshot-1", Map.of("snapshot_id", "snapshot-1", "status", "pending_approval",
             "pending_actions", List.of(Map.of("id", "call-1", "name", "delete_files", "arguments", Map.of("path", "/tmp/demo")))));
-        render(new ApprovalSession(persistence, "snapshot-1").inspect().getBlocked());
+        render(new ApprovalSession(persistence, "snapshot-1", new ApprovalSessionOptions()).inspect().getBlocked());
         new SideEffect(persistence).execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY,
             (args, c) -> Map.of("sent", true));
-        var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)));
+        var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)), new FleetOptions());
         render(fleet.launch("researcher", "Rust FFI"));
         fleet.drain();
         render(fleet.list());
 
         // ---- 7. Messaging and protocols -------------------------------------------------
-        var mailbox = new Mailbox();
+        var mailbox = new Mailbox(new MailboxOptions());
         mailbox.send("jobs", Map.of("id", 1));
         render(mailbox.pop());
-        var durable = new Mailbox().withPath("./mailbox.db");
+        var durable = new Mailbox(new MailboxOptions().withPath("./mailbox.db"));
         durable.send("jobs", Map.of("id", 2));
         render(durable.pop());
-        var router = new A2aRouter();
+        var router = new A2aRouter(new A2aRouterOptions());
         router.registerEndpoint("planner");
         var planner = new Tool("planner", "Plans a trip.", "", (ObjectNode args, Cancellation c) -> "planned");
         render(router.send(new A2aMessageInput().withSender("me").withRecipient("planner").withAction("plan")
             .withPayload(Map.of()), List.of(planner)));
-        render(new AcpServer().serveRpc("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"initialize\"}", List.of(weather)));
-        render(new McpServer().withServerName("weather").serveStdio(List.of(weather)));
-        render(new McpClient().withCommand("npx -y mcp-server-time").tools());
+        render(new McpServer(new McpServerOptions().withServerName("weather")).serveStdio(List.of(weather)));
+        render(new McpClient(new McpClientOptions().withCommand("npx -y mcp-server-time")).tools());
         render(new AguiEvent().withEventType(AguiEventType.TOKEN).withData(Map.of("text", "Hi")).sse());
         render(new AguiStream().emit(AguiEventType.TOKEN));
         render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 
         // ---- 8. Servers, evaluation and observability -----------------------------------
         var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (ObjectNode args, Cancellation c) -> agent.run(args.get("prompt").asText()).getContent());
-        render(new HttpServer(List.of(serve)).start());
-        render(new ControlPlaneServer().withPort(8787).status());
+        render(new HttpServer(List.of(serve), new HttpServerOptionsInit()).start());
+        render(new ControlPlaneServer(new ControlPlaneServerOptions().withPort(8787)).status());
         render(Evaluation.evaluateCase(Map.of("input", "2+2", "expected_output_contains", "4"), "4"));
         EvalRun run = Evaluation.prepareRun(List.of(new EvalCase().withInput("2+2").withExpectedOutputContains("4")));
         run.recordCase("4");
@@ -1137,7 +1138,7 @@ public final class Tour {
         render(Decisions.decide("I want a refund.", List.of(new DecisionQuestion().withType("choice").withName("intent")
             .withInstructions("Pick the intent.").withChoices(List.of("refund", "question")))));
         render(new Metrics().snapshot());
-        render(new OtelExporter().withServiceName("demo").withExportToMemory(true).exportedSpans());
+        render(new OtelExporter(new OtelExporterOptions().withServiceName("demo").withExportToMemory(true)).exportedSpans());
 
         // ---- 9. Errors ------------------------------------------------------------------
         var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) -> "deleted").withRequiresApproval(true);
@@ -1160,12 +1161,15 @@ use ish_harness::errors::Error;
 use ish_harness::types::{A2aMessageInput, AgentRunRequest, AguiEventType, DecisionQuestion, EvalCase, PlanStepUpdate, GraphRunStatus, SecuritySanitizeRequest, WorkflowGraphAddNodeRequest,
                          SideEffectCapabilityTier};
 use ish_harness::{
-    A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
-    AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
-    DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
-    McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
-    ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
-    Tool, Trace, Web, Workflow,
+    A2aRouter, A2aRouterOptions, Agent, AgentRunResponse, AgentStream, AgentsMd, AgentsMdOptions, AguiEvent, AguiStream,
+    ApprovalSession, ApprovalSessionOptions, AsyncSubagent, AsyncTool, BlobTable, BlobTableOptions, Cancellation, CodeEvaluator,
+    Context, ContextOptions, ControlPlaneServer, ControlPlaneServerOptions, CycleDetector, CycleDetectorOptions, DataPolicy,
+    DataPolicyOptions, Decisions, DocumentIndex, DocumentIndexOptions, EvalRun, Evaluation, EventBus, EventBusOptions, Fleet,
+    FleetOptions, Graph, GraphOptions, Guardrail, GuardrailOptions, HttpServer, HttpServerOptionsInit, Mailbox, MailboxOptions,
+    McpClient, McpClientOptions, McpServer, McpServerOptions, Memory, MemoryOptions, Metrics, Model, ModelConfig, ObjectTable,
+    ObjectTableOptions, OtelExporter, OtelExporterOptions, Permissions, PermissionsOptions, Persistence, PersistenceOptions,
+    Plan, ProviderKind, RemoteAgent, Sandbox, SandboxOptions, Scratchpad, ScratchpadOptions, SecretMasker, SecretMaskerOptions,
+    Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace, Web, Workflow, WorkflowOptions,
 };
 use serde_json::{json, Map, Value};
 
@@ -1251,9 +1255,9 @@ async fn main() -> Result<(), Error> {
     let page = AsyncTool::new("fetch_page", "Fetch a web page.", "url: string", fetch_page).read_only(true);
 
     // ---- 2. The agent: one value; objects and strings are members -----------------------
-    let (context, memory, plan, events) = (Context::new(), Memory::new(), Plan::new(), EventBus::new());
-    let sandbox = Sandbox::new().root_dir("./work");
-    let persistence = Persistence::new().path("ish.db");
+    let (context, memory, plan, events) = (Context::new(ContextOptions::new())?, Memory::new(MemoryOptions::new())?, Plan::new()?, EventBus::new(EventBusOptions::new())?);
+    let sandbox = Sandbox::new(SandboxOptions::new().root_dir("./work"))?;
+    let persistence = Persistence::new(PersistenceOptions::new().path("ish.db"))?;
 
     let agent = Agent::new()
         .name("assistant")
@@ -1294,69 +1298,68 @@ async fn main() -> Result<(), Error> {
     render(plan.markdown()?);
     events.subscribe("orders.*")?;
     events.publish("orders.created", json!({"id": 1}))?;
-    let skills = Skills::new();
+    let skills = Skills::new()?;
     skills.add_search_path("./skills")?;
     render(skills.activate("data-analyst")?.content);
 
     // ---- 4. Documents and notes ---------------------------------------------------------
-    render(DocumentIndex::new("./docs/guide.md").search("install")?);
-    let pad = Scratchpad::new();
+    render(DocumentIndex::new("./docs/guide.md", DocumentIndexOptions::new())?.search("install")?);
+    let pad = Scratchpad::new(ScratchpadOptions::new())?;
     pad.set("draft", "v1")?;
     render(pad.get("draft")?);
-    render(AgentsMd::new().path("AGENTS.md").load()?);
+    render(AgentsMd::new(AgentsMdOptions::new().path("AGENTS.md"))?.load()?);
 
     // ---- 5. Data, security and policy ----------------------------------------------------
-    let objects = ObjectTable::new();
+    let objects = ObjectTable::new(ObjectTableOptions::new())?;
     render(objects.get(&objects.store("large tool output")?)?);
-    let blobs = BlobTable::new();
+    let blobs = BlobTable::new(BlobTableOptions::new())?;
     render(blobs.get(&blobs.store("report body")?.reference)?);
-    let masker = SecretMasker::new();
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
     masker.register("sk-live-123")?;
     render(masker.mask("key is sk-live-123")?);
     render(Security::sanitize_with("mail me at ann@example.com", SecuritySanitizeRequest::new().mask_pii(true))?);
-    render(DataPolicy::new().check("fetch_page", "send_email")?);
-    render(Permissions::new().check("/etc/hosts")?);
-    render(Guardrail::new().denied_commands(["rm -rf"]).check("rm -rf /")?);
-    render(CycleDetector::new().record("get_weather")?);
+    render(DataPolicy::new(DataPolicyOptions::new())?.check("fetch_page", "send_email")?);
+    render(Permissions::new(PermissionsOptions::new())?.check("/etc/hosts")?);
+    render(Guardrail::new(GuardrailOptions::new().denied_commands(["rm -rf"]))?.check("rm -rf /")?);
+    render(CycleDetector::new(CycleDetectorOptions::new())?.record("get_weather")?);
     render(CodeEvaluator::eval("2 + 2")?);
 
     // ---- 6. Workflows, jobs and durable state --------------------------------------------
-    let graph = Graph::new().entry("plan");
+    let graph = Graph::new(GraphOptions::new().entry("plan"))?;
     graph.add_node("plan", plan_step)?;
     graph.add_node_with("book", plan_step, WorkflowGraphAddNodeRequest::new().requires_approval(true))?;
     graph.add_edge("plan", "book")?;
     graph.add_edge("book", "END")?;
-    let workflow = Workflow::new("trip-1");
+    let workflow = Workflow::new("trip-1", WorkflowOptions::new())?;
     let paused = workflow.run_graph(&graph, json!({"city": "Oslo"}))?;
     render(&paused.status);
     assert!(paused.status == GraphRunStatus::PENDING_APPROVAL, "the run did not pause for approval");
     workflow.approve(paused.snapshot_id.as_deref().expect("a paused run has a snapshot_id"))?;
     persistence.save_snapshot("snapshot-1", json!({"snapshot_id": "snapshot-1", "status": "pending_approval",
         "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]}))?;
-    render(ApprovalSession::new(&persistence, "snapshot-1").inspect()?.blocked);
+    render(ApprovalSession::new(&persistence, "snapshot-1", ApprovalSessionOptions::new())?.inspect()?.blocked);
     SideEffect::new(&persistence).execute("intent-1", "step-1", "send_email",
         SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: Cancellation| Ok(json!({"sent": true})))?;
-    let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)]);
+    let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)], FleetOptions::new())?;
     render(fleet.launch("researcher", "Rust FFI")?);
     fleet.drain()?;
     render(fleet.list()?);
 
     // ---- 7. Messaging and protocols ------------------------------------------------------
-    let mailbox = Mailbox::new();
+    let mailbox = Mailbox::new(MailboxOptions::new())?;
     mailbox.send("jobs", json!({"id": 1}))?;
     render(mailbox.pop()?);
-    let durable = Mailbox::new().path("./mailbox.db");
+    let durable = Mailbox::new(MailboxOptions::new().path("./mailbox.db"))?;
     durable.send("jobs", json!({"id": 2}))?;
     render(durable.pop()?);
-    let router = A2aRouter::new();
+    let router = A2aRouter::new(A2aRouterOptions::new())?;
     router.register_endpoint("planner")?;
     let planner = Tool::new("planner", "Plans a trip.", "", |_: Args, _: Cancellation| Ok("planned"));
     render(router.send(A2aMessageInput::new().sender("me").recipient("planner").action("plan").payload(json!({})), [&planner])?);
-    render(AcpServer::new().serve_rpc(r#"{"jsonrpc": "2.0", "id": 1, "method": "initialize"}"#, [&weather])?);
-    render(McpServer::new().server_name("weather").serve_stdio([&weather])?);
-    render(McpClient::new().command("npx -y mcp-server-time").tools()?);
+    render(McpServer::new(McpServerOptions::new().server_name("weather"))?.serve_stdio([&weather])?);
+    render(McpClient::new(McpClientOptions::new().command("npx -y mcp-server-time"))?.tools()?);
     render(AguiEvent::new().event_type(AguiEventType::TOKEN).data(json!({"text": "Hi"})).sse()?);
-    render(AguiStream::new().emit(AguiEventType::TOKEN)?);
+    render(AguiStream::new()?.emit(AguiEventType::TOKEN)?);
     render(Trace::parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")?);
 
     // ---- 8. Servers, evaluation and observability ----------------------------------------
@@ -1364,16 +1367,16 @@ async fn main() -> Result<(), Error> {
     let serve = Tool::new("run", "Run the agent on a prompt.", "prompt: string", move |args: Args, _: Cancellation| {
         Ok(served.run(args["prompt"].as_str().unwrap_or_default())?.content)
     });
-    render(HttpServer::new([&serve]).start()?);
-    render(ControlPlaneServer::new().port(8787).status()?);
+    render(HttpServer::new([&serve], HttpServerOptionsInit::new())?.start()?);
+    render(ControlPlaneServer::new(ControlPlaneServerOptions::new().port(8787))?.status()?);
     render(Evaluation::evaluate_case(json!({"input": "2+2", "expected_output_contains": "4"}), "4")?);
     let run: EvalRun = Evaluation::prepare_run([EvalCase::new().input("2+2").expected_output_contains("4")])?;
     run.record_case("4")?;
     render(run.finish()?);
     let question = DecisionQuestion::new().r#type("choice").name("intent").instructions("Pick the intent.").choices(["refund", "question"]);
     render(Decisions::decide("I want a refund.", [question])?);
-    render(Metrics::new().snapshot()?);
-    render(OtelExporter::new().service_name("demo").export_to_memory(true).exported_spans()?);
+    render(Metrics::new()?.snapshot()?);
+    render(OtelExporter::new(OtelExporterOptions::new().service_name("demo").export_to_memory(true))?.exported_spans()?);
 
     // ---- 9. Errors -------------------------------------------------------------------------
     let delete_files = Tool::new("delete_files", "Delete files.", "path: string", |_: Args, _: Cancellation| Ok("deleted"))

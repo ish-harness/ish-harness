@@ -190,6 +190,8 @@ class Emitter(ClassesMixin):
             for member, spec in v["details"].items():
                 ts0 = [x for x in (spec["type"] if isinstance(spec["type"], list) else [spec["type"]]) if x != "null"]
                 one0 = spec.get("x-ish-type") or (self.DETAIL_TYPES[ts0[0]] if len(ts0) == 1 else "unknown")
+                if spec.get("x-ish-list") and spec.get("x-ish-type"):
+                    one0 += "[]"
                 fields.append(f"  /** The `{member}` details member. */\n  {prop(member)}?: {one0};\n")
             if fields:
                 out.append(doc(f"The details members of a {cls} error.") + f"export type {cls}Details = {{\n" + "".join(fields) + "};\n\n")
@@ -394,11 +396,15 @@ export const operations = new Operations();
         classes, enums, types_, runtime = self.top_split()
         assert set(runtime) <= {"Cancellation", "ModelChunks"}, runtime
         valued = {n for n in types_ if self.T[n].get("string_shorthand")}  # a type with a constructor of its own is a value as well
+        inits = sorted(self.init_name(n) for n, c in self.d["classes"].items()
+                       if c["kind"] == "handle" and c.get("constructible") and not c.get("internal") and (c.get("creator") or {}).get("kind") in ("operation", "entry")
+                       and any(not m.get("positional") and not m.get("host") for m in c.get("members", [])))
         lines = [
             BANNER,
             "// The ISH Harness TypeScript SDK: the typed public API over the Rust core, generated from the one SDK description\n",
             "// (sdks/generator/describe/api.json). There is no client: the native library loads on first use.\n",
             f'export {{ {", ".join(sorted(classes))} }} from "./classes.js";\n',
+            (f'export type {{ {", ".join(inits)} }} from "./classes.js";\n' if inits else ""),
             (f'export {{ {", ".join(enums)} }} from "./types.js";\n' if enums else ""),
             (f'export type {{ {", ".join(t for t in types_ if t not in valued)} }} from "./types.js";\n' if types_ else ""),
             (f'export {{ {", ".join(sorted(valued))} }} from "./types.js";\n' if valued else ""),

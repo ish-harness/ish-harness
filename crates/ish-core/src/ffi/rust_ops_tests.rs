@@ -545,7 +545,6 @@ fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
         ("mcp.transport.start_stdio", "timeout", json!(30)),
         ("model.decide", "timeout", json!(60)),
         ("model.decide", "max_tokens", json!(1024)),
-        ("model.decide", "temperature", json!(0)),
         ("otel.build_span", "duration_ms", json!(50)),
         ("persistence.await_durable_ack", "timeout_ms", json!(5000)),
         ("persistence.create", "sqlite_busy_timeout_ms", json!(5000)),

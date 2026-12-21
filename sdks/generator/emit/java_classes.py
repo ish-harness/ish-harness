@@ -1,6 +1,6 @@
 """Java emission of the classes (api.json `classes`): the public handle, value and static classes and the typed operation layer.
 
-Every class is a value built from its members (rule 19): its handle is made by Rust on the first call that needs it. The bespoke calls
+Every class is built from its members (rule 19); a handle class makes its handle in its constructor (eager). The bespoke calls
 (Agent, the retained entry points, the graph run, the connector) are in java_calls.py.
 """
 
@@ -59,6 +59,8 @@ class ClassesMixin(CallsMixin):
                 continue
             pkg = self.package_of(name)
             out[(f"{pkg}/" if pkg else "") + f"{name}.java"] = self.class_java(c)
+            if self.options_name(c):
+                out[(f"{pkg}/" if pkg else "") + f"{self.options_name(c)}.java"] = self.options_java(c)
         out["Operations.java"] = self.operations_java()
         out["Agents.java"] = self.agents_java()
         out.update(self.routes_files())
@@ -70,11 +72,30 @@ class ClassesMixin(CallsMixin):
     def creator_kind(self, c: dict) -> str:
         return (c.get("creator") or {}).get("kind", "none")
 
+    def eager(self, c: dict) -> bool:
+        """Whether a caller constructs the class and Rust makes its handle in the constructor (kind handle, constructible, an operation or entry creator)."""
+        return c["kind"] == "handle" and c.get("constructible", True) and not c.get("extends") and self.creator_kind(c) in ("operation", "entry")
+
+    def options_name(self, c: dict) -> str | None:
+        """The name of the options class of an eager handle: `<Type>Options`, `<Type>OptionsInit` when that is a schema type; None without optional members."""
+        if not self.eager(c) or not [m for m in c.get("members", []) if not m.get("positional")]:
+            return None
+        name = c["name"] + "Options"
+        return name + "Init" if name in self.T else name
+
+    def options_java(self, c: dict) -> str:
+        n = self.options_name(c)
+        opt = [m for m in c.get("members", []) if not m.get("positional")]
+        comps = [(self.member_ty(m), ident(m["name"]), m.get("doc", ""), "null") for m in opt]
+        enums = frozenset(k for k, v in self.T.items() if v["kind"] == "enum")
+        return (head(self.package_of(c["name"])) + ALL_IMPORTS + javadoc(f"The optional members of {c['name']}, passed to its constructor (an empty {n} keeps every default).")
+                + f"public final class {n} {{\n" + constructors(n, comps, [], value_semantics=False, enums=enums) + "}\n")
+
     def class_java(self, c: dict) -> str:
         if c.get("extends"):
             return self.subclass_java(c)
         if c["kind"] == "stream":
-            return self.stream_java()
+            return self.stream_java() if c["name"] == "AgentStream" else self.pull_stream_java(c)
         n, kind = c["name"], c["kind"]
         creator = c.get("creator") or {"kind": "none"}
         owns = creator["kind"] in ("operation", "entry")
@@ -95,7 +116,9 @@ class ClassesMixin(CallsMixin):
         else:
             answered = {ident(m["name"]): f"Wire.get(data, {lit(s['field'])}, {self.dec(m['type'])})"
                         for s in c.get("shadowed_properties", []) for m in c["members"] if m["name"] == s["name"]}
-            body.append(constructors(n, comps, positional, value_semantics=kind == "value" and not has_handle, enums=frozenset(k for k, v in self.T.items() if v["kind"] == "enum"), answered=answered) + "\n")
+            eager = self.eager(c)
+            body.append(constructors(n, comps, positional, value_semantics=kind == "value" and not has_handle, enums=frozenset(k for k, v in self.T.items() if v["kind"] == "enum"), answered=answered,
+                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c)) + "\n")
         body.append(self.class_extras(c))
         if kind != "static":
             body.append(self.wire_method(c))
@@ -137,15 +160,16 @@ class ClassesMixin(CallsMixin):
         if c.get("close"):
             close = ("  /** Releases the handle if Rust made it. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  @Override\n  public void close() {\n    cell.close();\n  }\n\n"
                      "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n")
-        handle_id = ("  /** The handle id: Rust makes the handle from the members of this value on the first call that needs it. */\n  @Override\n  public String handleId() {\n    return cell.id();\n  }\n\n")
+        handle_id = ("  /** The handle id: Rust made the handle from the members of this class when it was constructed. */\n  @Override\n  public String handleId() {\n    return cell.id();\n  }\n\n")
         if not c.get("constructible", True):
             return (f"  private final HandleCell cell;\n  private volatile JsonNode created;\n\n"
                     f"  private {n}(String handle) {{\n    this.cell = HandleCell.of(handle, {lit(n)});\n  }}\n\n  private {n}(HandleCell attached) {{\n    this.cell = attached;\n  }}\n\n"
                     f"  /** The class over a handle Rust already made (the answer of the call that returns it). */\n  static {n} attach(String handle) {{\n    return new {n}(handle);\n  }}\n\n"
+                    + (f"  /** The class over a handle Rust already made, with the answer that made it (its properties read it). */\n  static {n} attach(String handle, JsonNode answer) {{\n    {n} made = new {n}(handle);\n    made.created = answer;\n    return made;\n  }}\n\n" if c.get("properties") else "") +
                     f"  /** The class over a handle another object owns: it never releases it (a request decoded from JSON). */\n  static {n} borrow(String handle) {{\n    return new {n}(HandleCell.borrowed(handle, {lit(n)}));\n  }}\n\n"
                     + handle_id + close)
         served = "  private final Map<String, Session.Route> served = new java.util.concurrent.ConcurrentHashMap<>();\n" if any(p.get("registers") for m in c["methods"] for p in m["params"]) else ""
-        return (f"  private HandleCell cell = new HandleCell(this::create, {lit(n)});\n  private volatile JsonNode created;\n{served}\n"
+        return (f"  private final HandleCell cell;\n  private volatile JsonNode created;\n{served}\n"
                 f"  private {n}(HandleCell attached) {{\n    this.cell = attached;\n  }}\n\n"
                 f"  /** The class over a handle Rust already made (the answer of the call that returns it). */\n  static {n} attach(String handle) {{\n    return new {n}(HandleCell.of(handle, {lit(n)}));\n  }}\n\n"
                 f"  /** The class over a handle another object owns: it never releases it (a request decoded from JSON). */\n  static {n} borrow(String handle) {{\n    return new {n}(HandleCell.borrowed(handle, {lit(n)}));\n  }}\n\n"
@@ -188,7 +212,7 @@ class ClassesMixin(CallsMixin):
     # ---- methods ----
     def method_java(self, c: dict, m: dict) -> str:
         kind = m["call"]["kind"]
-        if c["name"] == "Agent" and kind in ("agent_run", "agent_stream", "self_request"):
+        if c["name"] == "Agent" and (kind in ("agent_run", "agent_stream") or (kind == "self_request" and not m["request"])):
             return self.agent_methods(c, m)
         if kind in ("operation", "handlers", "callback", "graph_run", "self_request"):
             return self.call_method(c, m)
@@ -210,14 +234,20 @@ class ClassesMixin(CallsMixin):
             return t["name"], self.dec_call(t, "data"), t["name"]
         if k == "object":
             cls = r["class"]
-            return cls, f"{cls}.attach(Wire.get(data, {lit(r.get('handle_field') or 'handle')}, Wire::asString))", cls
+            made = f"Wire.get(data, {lit(r.get('handle_field') or 'handle')}, Wire::asString)"
+            c = self.classes[cls]
+            return cls, f"{cls}.attach({made}, data)" if c.get("properties") and not c.get("constructible", True) else f"{cls}.attach({made})", cls
         raise SystemExit(f"unknown result {r}")
 
     def request_body(self, c: dict, m: dict, has_options: bool) -> list[str]:
         """The statements that make `body`, the request object: the options, the positional members, the constants, the instance's handle and its carried members."""
         call, req = m["call"], m["request"]
         lines = []
-        if call["kind"] == "self_request":
+        if call["kind"] == "self_request" and call.get("members_key"):
+            # the agent definition goes under its own key, as `validate` sends it; the options value carries the rest of the request
+            lines.append(f"    ObjectNode body = {'Wire.bodyOf(options, given -> ' + self.encode_call({'k': 'type', 'name': req}, 'given') + ')' if has_options else 'Wire.object()'};\n"
+                         f"    body.set({lit(call['members_key'])}, Ish.layer(wire()));\n")
+        elif call["kind"] == "self_request":
             given = f"options == null ? null : Wire.body({self.encode_call({'k': 'type', 'name': req}, 'options')})" if has_options else "null"
             lines.append(f"    ObjectNode body = Wire.body(Ish.layer(wire(), {given}));\n")
         elif req and has_options:

@@ -1,3 +1,6 @@
+mod sessions;
+pub use sessions::ServerSessionFactory;
+
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
@@ -113,7 +116,14 @@ pub struct AppState {
     pub core: Arc<dyn CoreHost>,
     /// CORS, rate limits, blob directory and provider keys, resolved once at start.
     pub settings: ResolvedSettings,
+    /// The session routes (`/api/sessions/...`) over the session store at `<data dir>/sessions.db`.
+    pub sessions: ish_engine::http_api::SessionApi,
+    /// The background jobs the sessions report (a tool registers a job here).
+    pub jobs: Arc<ish_engine::session::ProcessJobs>,
 }
+
+/// File name of the session store, next to the control-plane database.
+pub const SESSION_STORE_FILE: &str = "sessions.db";
 
 /// Default per-tenant request limit per minute when rate limiting is on.
 pub const DEFAULT_RATE_LIMIT: usize = 10_000;
@@ -240,9 +250,9 @@ impl ResolvedSettings {
     }
 }
 
-struct WorkspaceTool {
-    name: &'static str,
-    sandbox: ish_caps::os_sandbox::LocalSandbox,
+pub(crate) struct WorkspaceTool {
+    pub(crate) name: &'static str,
+    pub(crate) sandbox: ish_caps::os_sandbox::LocalSandbox,
 }
 
 #[async_trait::async_trait]
@@ -313,11 +323,11 @@ fn json_response(
         .header("content-type", "application/json; charset=utf-8")
         .header(
             "access-control-allow-methods",
-            "GET, POST, OPTIONS, PUT, DELETE",
+            "GET, POST, OPTIONS, PUT, PATCH, DELETE",
         )
         .header(
             "access-control-allow-headers",
-            "Content-Type, Authorization, X-Ish-Tenant, X-Ish-Key",
+            "Content-Type, Authorization, X-Ish-Tenant, X-Ish-Key, Last-Event-ID",
         )
         .body(full_body(body))
         .unwrap()
@@ -819,12 +829,13 @@ fn append_persistent_audit_event(state: &AppState, event_type: &str, details: Va
         hasher.update(seq.to_be_bytes());
         hasher.update(event_type.as_bytes());
         hasher.update(now.to_bits().to_be_bytes());
-        hasher.update(details.to_string().as_bytes());
+        let details_text = ish_data_plane::canonical_json::to_string(&details);
+        hasher.update(details_text.as_bytes());
         let entry_hash = hex::encode(hasher.finalize());
 
         if tx.execute(
             "INSERT INTO audit_merkle_chain (sequence, timestamp, event_type, prev_hash, entry_hash, payload_json, hash_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 2)",
-            params![seq, now, event_type, last_hash, entry_hash, details.to_string()],
+            params![seq, now, event_type, last_hash, entry_hash, details_text],
         ).is_ok() {
             return tx.commit().is_ok();
         }
@@ -930,11 +941,11 @@ pub async fn handle_request(
             .status(StatusCode::OK)
             .header(
                 "access-control-allow-methods",
-                "GET, POST, OPTIONS, PUT, DELETE",
+                "GET, POST, OPTIONS, PUT, PATCH, DELETE",
             )
             .header(
                 "access-control-allow-headers",
-                "Content-Type, Authorization, X-Ish-Tenant, X-Ish-Key",
+                "Content-Type, Authorization, X-Ish-Tenant, X-Ish-Key, Last-Event-ID",
             )
             .body(empty_body())
             .unwrap());
@@ -1073,6 +1084,28 @@ pub async fn handle_request(
                 ));
             }
             body_bytes.extend_from_slice(data);
+        }
+    }
+
+    if path == "/api/sessions" || path.starts_with("/api/sessions/") {
+        if !is_system_admin(&auth) {
+            return Ok(json_response(
+                StatusCode::FORBIDDEN,
+                json!({"ok":false,"error":"System administrator access required"}),
+            ));
+        }
+        if let Some(response) = sessions::handle(
+            &state,
+            &auth,
+            &method,
+            &path,
+            &uri_query,
+            &headers,
+            body_bytes.clone(),
+        )
+        .await
+        {
+            return Ok(response);
         }
     }
 
@@ -2069,8 +2102,6 @@ pub async fn handle_request(
                 init_sqlite_audit_table(&conn);
                 let scores:Vec<Value> = conn.prepare("SELECT score_id,name,value,comment,created_at,value_json FROM studio_scores WHERE trace_id=?1 ORDER BY created_at DESC").ok().and_then(|mut s|s.query_map([trace_id.as_str()],|r|{let legacy=r.get::<_,Option<f64>>(2)?.map(|value|json!(value));let value=r.get::<_,Option<String>>(5)?.and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).or(legacy);Ok(json!({"score_id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"value":value,"comment":r.get::<_,Option<String>>(3)?,"created_at":r.get::<_,f64>(4)?}))}).ok().map(|rows|rows.flatten().collect())).unwrap_or_default();
                 trace_obj["scores"] = json!(scores);
-                let session_messages:Vec<Value> = conn.prepare("SELECT m.role,m.content,m.tool_calls_json,m.tool_call_id,m.name,m.created_at FROM session_messages m JOIN studio_trace_sessions t ON t.session_id=m.session_id WHERE t.trace_id=?1 ORDER BY m.created_at").ok().and_then(|mut s|s.query_map([trace_id.as_str()],|r|Ok(json!({"role":r.get::<_,Option<String>>(0)?,"content":r.get::<_,Option<String>>(1)?,"tool_calls":r.get::<_,Option<String>>(2)?,"tool_call_id":r.get::<_,Option<String>>(3)?,"name":r.get::<_,Option<String>>(4)?,"created_at":r.get::<_,Option<f64>>(5)?}))).ok().map(|r|r.flatten().collect())).unwrap_or_default();
-                trace_obj["session_messages"] = json!(session_messages);
                 let checkpoint=conn.query_row("SELECT revision,sequence,status,state_json,state_sha256,updated_at FROM runner_checkpoints WHERE run_id=?1",[trace_id],|r|Ok(json!({"revision":r.get::<_,i64>(0)?,"sequence":r.get::<_,i64>(1)?,"status":r.get::<_,String>(2)?,"state":r.get::<_,String>(3)?,"state_sha256":r.get::<_,String>(4)?,"updated_at":r.get::<_,f64>(5)?}))).ok();
                 trace_obj["checkpoint"] = json!(checkpoint);
                 trace_obj["final_output"] = trace_obj["spans"]
@@ -2343,93 +2374,6 @@ pub async fn handle_request(
         ));
     }
 
-    if path == "/api/sessions" && method == Method::GET {
-        if !is_system_admin(&auth) {
-            return Ok(json_response(
-                StatusCode::FORBIDDEN,
-                json!({"ok":false,"error":"System administrator access required"}),
-            ));
-        }
-        let sessions = if let Some(conn) = get_db_conn(&state) {
-            let mut s=conn.prepare("SELECT session_id,COUNT(*),MAX(created_at) FROM session_messages GROUP BY session_id ORDER BY MAX(created_at) DESC").ok();
-            s.as_mut().and_then(|s|s.query_map([],|r|Ok(json!({"session_id":r.get::<_,String>(0)?,"message_count":r.get::<_,i64>(1)?,"updated_at":r.get::<_,Option<f64>>(2)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        return Ok(json_response(
-            StatusCode::OK,
-            json!({"ok":true,"sessions":sessions}),
-        ));
-    }
-    if path.starts_with("/api/sessions/") && path.ends_with("/fork") && method == Method::POST {
-        if !is_system_admin(&auth) {
-            return Ok(json_response(
-                StatusCode::FORBIDDEN,
-                json!({"ok":false,"error":"System administrator access required"}),
-            ));
-        }
-        let source_id = decoded_path_segment(&path, "/api/sessions/", "/fork");
-        let forked_id = uuid::Uuid::new_v4().to_string();
-        if let Some(conn) = get_db_conn(&state) {
-            let copied = conn.execute(
-                "INSERT INTO session_messages(session_id,role,content,tool_calls_json,tool_call_id,name,created_at) SELECT ?1,role,content,tool_calls_json,tool_call_id,name,created_at FROM session_messages WHERE session_id=?2",
-                params![forked_id, source_id],
-            ).unwrap_or(0);
-            if copied == 0 {
-                return Ok(json_response(
-                    StatusCode::NOT_FOUND,
-                    json!({"ok":false,"error":"Session not found or empty"}),
-                ));
-            }
-            append_persistent_audit_event(
-                &state,
-                "SESSION_FORKED",
-                json!({"source_session_id":source_id,"session_id":forked_id,"message_count":copied,"tenant":auth.tenant}),
-            );
-            return Ok(json_response(
-                StatusCode::CREATED,
-                json!({"ok":true,"source_session_id":source_id,"session_id":forked_id,"message_count":copied}),
-            ));
-        }
-        return Ok(json_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"ok":false,"error":"Session storage unavailable"}),
-        ));
-    }
-    if path.starts_with("/api/sessions/") && method == Method::GET {
-        if !is_system_admin(&auth) {
-            return Ok(json_response(
-                StatusCode::FORBIDDEN,
-                json!({"ok":false,"error":"System administrator access required"}),
-            ));
-        }
-        let id = decoded_path_segment(&path, "/api/sessions/", "");
-        let messages = if let Some(conn) = get_db_conn(&state) {
-            let mut s=conn.prepare("SELECT role,content,tool_calls_json,tool_call_id,name,created_at FROM session_messages WHERE session_id=?1 ORDER BY created_at").ok();
-            s.as_mut().and_then(|s|s.query_map([id.as_str()],|r|Ok(json!({"role":r.get::<_,Option<String>>(0)?,"content":r.get::<_,Option<String>>(1)?,"tool_calls":r.get::<_,Option<String>>(2)?,"tool_call_id":r.get::<_,Option<String>>(3)?,"name":r.get::<_,Option<String>>(4)?,"created_at":r.get::<_,Option<f64>>(5)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let traces = if let Some(conn) = get_db_conn(&state) {
-            conn.prepare("SELECT t.trace_id,t.agent_name,t.input_prompt,t.start_time,t.end_time,t.status FROM traces t JOIN studio_trace_sessions s ON s.trace_id=t.trace_id WHERE s.session_id=?1 ORDER BY t.start_time")
-                .ok()
-                .and_then(|mut statement| statement.query_map([id.as_str()], |row| Ok(json!({
-                    "trace_id": row.get::<_, String>(0)?,
-                    "agent_name": row.get::<_, Option<String>>(1)?,
-                    "input_prompt": row.get::<_, Option<String>>(2)?,
-                    "start_time": row.get::<_, Option<f64>>(3)?,
-                    "end_time": row.get::<_, Option<f64>>(4)?,
-                    "status": row.get::<_, Option<String>>(5)?,
-                }))).ok().map(|rows| rows.flatten().collect::<Vec<_>>()))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        return Ok(json_response(
-            StatusCode::OK,
-            json!({"ok":true,"session_id":id,"messages":messages,"traces":traces}),
-        ));
-    }
     if path == "/api/blobs" && method == Method::GET {
         if !is_system_admin(&auth) {
             return Ok(json_response(
@@ -2835,7 +2779,7 @@ pub async fn handle_request(
         ));
     }
 
-    if (path == "/api/chat" || path == "/api/chat/stream") && method == Method::POST {
+    if path == "/api/chat" && method == Method::POST {
         if !is_system_admin(&auth) {
             return Ok(json_response(
                 StatusCode::FORBIDDEN,
@@ -2871,10 +2815,7 @@ pub async fn handle_request(
             .get("model")
             .and_then(Value::as_str)
             .unwrap_or("gpt-4o-mini");
-        let temp = val
-            .get("temperature")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.2);
+        let temp = val.get("temperature").and_then(Value::as_f64);
         let api_key = val
             .get("api_key")
             .and_then(Value::as_str)
@@ -2907,7 +2848,11 @@ pub async fn handle_request(
                     json!({"ok":false,"error":"Supported providers: mock, openai-compatible, anthropic, gemini"}),
                 ));
             }
-            let config = json!({"provider":normalized_provider,"model":model_name,"api_key":key,"base_url":val.get("base_url"),"temperature":temp,"max_output_tokens":val.get("max_output_tokens")});
+            let mut config = json!({"provider":normalized_provider,"model":model_name,"api_key":key,"base_url":val.get("base_url"),"max_output_tokens":val.get("max_output_tokens")});
+            // A sampling override is sent only when the request sets one.
+            if let Some(temp) = temp {
+                config["temperature"] = json!(temp);
+            }
             match ish_models::model_backend_from_config(&config, None) {
                 Ok(backend) => backend,
                 Err(error) => {
@@ -3039,95 +2984,14 @@ pub async fn handle_request(
                 ))
             }
         };
-        let mut history: Vec<ish_data_plane::types::ChatMessage> = if let Some(conn) =
-            get_db_conn(&state)
-        {
-            let mut s=conn.prepare("SELECT role,content,tool_calls_json,tool_call_id,name FROM session_messages WHERE session_id=?1 ORDER BY created_at").ok();
-            s.as_mut()
-                .and_then(|s| {
-                    s.query_map([&session], |r| {
-                        Ok(ish_data_plane::types::ChatMessage {
-                            role: r.get::<_, String>(0)?,
-                            content: r.get(1)?,
-                            tool_calls: r
-                                .get::<_, Option<String>>(2)?
-                                .and_then(|raw| serde_json::from_str(&raw).ok()),
-                            tool_call_id: r.get(3)?,
-                            name: r.get(4)?,
-                        })
-                    })
-                    .ok()
-                    .map(|rows| rows.flatten().collect())
-                })
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        if path.ends_with("/stream") {
-            use http_body_util::{BodyExt, StreamBody};
-            use hyper::body::Frame;
-            let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<hyper::body::Bytes>();
-            let trace_id = trace.clone();
-            let session_id = session.clone();
-            tokio::spawn(async move {
-                let mut emit = |event: ish_data_plane::types::StreamEvent| {
-                    let data = serde_json::to_value(&event).unwrap_or_else(|_| json!({}));
-                    let frame =
-                        ish_data_plane::http_wire::format_sse_frame(Some(&event.event_type), &data)
-                            .unwrap_or_default();
-                    let _ = tx.send(hyper::body::Bytes::from(frame));
-                };
-                let result = agent
-                    .runner()
-                    .run_with_session_history_streaming(
-                        trace_id.clone(),
-                        Some(agent.system_prompt().into()),
-                        prompt,
-                        Some(history),
-                        Some(session_id.clone()),
-                        &mut emit,
-                        tokio_util::sync::CancellationToken::new(),
-                    )
-                    .await;
-                match result {
-                    Ok(output) => {
-                        let body = json!({"ok":true,"session_id":session_id,"trace_id":trace_id,"content":output.content,"usage":{"total_tokens":output.total_tokens,"total_cost_usd":output.total_cost_usd}});
-                        let frame =
-                            ish_data_plane::http_wire::format_sse_frame(Some("done"), &body)
-                                .unwrap_or_default();
-                        let _ = tx.send(hyper::body::Bytes::from(frame));
-                    }
-                    Err(error) => {
-                        let body = json!({"ok":false,"error":error,"session_id":session_id,"trace_id":trace_id});
-                        let frame =
-                            ish_data_plane::http_wire::format_sse_frame(Some("error"), &body)
-                                .unwrap_or_default();
-                        let _ = tx.send(hyper::body::Bytes::from(frame));
-                    }
-                }
-            });
-            let stream = futures::stream::unfold(rx, |mut rx| async move {
-                rx.recv()
-                    .await
-                    .map(|chunk| (Ok::<_, Infallible>(Frame::data(chunk)), rx))
-            });
-            let body = StreamBody::new(stream).boxed();
-            return Ok(Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", "text/event-stream; charset=utf-8")
-                .header("cache-control", "no-cache")
-                .body(body)
-                .unwrap());
-        }
         let mut events = Vec::new();
         let result = agent
             .runner()
-            .run_with_session_history_streaming(
+            .run_with_history_streaming_cancellable(
                 trace.clone(),
                 Some(agent.system_prompt().into()),
                 prompt,
-                Some(std::mem::take(&mut history)),
-                Some(session.clone()),
+                None,
                 &mut |event| events.push(event),
                 tokio_util::sync::CancellationToken::new(),
             )
@@ -3323,6 +3187,38 @@ pub fn start_control_plane(
     config: ControlPlaneConfig,
     core: Arc<dyn CoreHost>,
 ) -> Result<ServerHandle, ControlPlaneError> {
+    start_control_plane_with_state(config, core).map(|(handle, _)| handle)
+}
+
+/// [`start_control_plane`], also returning the shared state (the session host and its jobs).
+pub fn start_control_plane_with_state(
+    config: ControlPlaneConfig,
+    core: Arc<dyn CoreHost>,
+) -> Result<(ServerHandle, Arc<AppState>), ControlPlaneError> {
+    let settings = config.settings.resolve();
+    let database_path = if config.database_path.is_absolute() {
+        config.database_path.clone()
+    } else {
+        config.workspace.join(&config.database_path)
+    };
+    let store_path = database_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+        .join(SESSION_STORE_FILE);
+    let store = ish_engine::session::SessionStore::open(&store_path).map_err(|error| {
+        ControlPlaneError::Startup(format!("Unable to open the session store: {error}"))
+    })?;
+    let jobs = ish_engine::session::ProcessJobs::new();
+    let host = ish_engine::session::SessionHost::new(ish_engine::session::SessionHostConfig {
+        store: Arc::new(store),
+        factory: Arc::new(ServerSessionFactory::new(
+            config.workspace.clone(),
+            database_path,
+            settings.clone(),
+        )),
+        jobs: jobs.clone(),
+    });
     let state = Arc::new(AppState {
         workspace: config.workspace,
         db_path: config.database_path,
@@ -3333,7 +3229,15 @@ pub fn start_control_plane(
         tenant_quotas: RwLock::new(HashMap::new()),
         rate_limiter: RwLock::new(RateLimiter::default()),
         core,
-        settings: config.settings.resolve(),
+        settings,
+        sessions: ish_engine::http_api::SessionApi::new(
+            host,
+            ish_engine::http_api::ApiPolicy {
+                allow_agent_options: true,
+                legacy_session_routes: true,
+            },
+        ),
+        jobs,
     });
 
     if get_db_conn(&state).is_none() {
@@ -3403,26 +3307,35 @@ pub fn start_control_plane(
     let is_running = Arc::new(AtomicBool::new(true));
     let is_running_clone = Arc::clone(&is_running);
 
+    let returned_state = Arc::clone(&state);
     std::thread::Builder::new()
         .name("ish-control-plane".into())
         .spawn(move || {
+            let sessions = state.sessions.host().clone();
             let drained = rt.block_on(serve(std_listener, state, shutdown_rx));
             is_running_clone.store(false, Ordering::SeqCst);
             // Report before tearing the runtime down: dropping it waits for blocking core calls
             // (a model.decide in flight), which must not hold up `shutdown`.
             let _ = finished_tx.send(drained);
+            // End the live sessions (running turns, background jobs, session MCP servers).
+            rt.block_on(async {
+                let _ = tokio::time::timeout(Duration::from_secs(15), sessions.shutdown()).await;
+            });
             drop(rt);
         })
         .map_err(|e| ControlPlaneError::Startup(format!("Thread error: {e}")))?;
 
-    Ok(ServerHandle {
-        port: local_addr.port(),
-        local_addr,
-        started_at: Instant::now(),
-        shutdown_tx: Some(shutdown_tx),
-        finished_rx: Some(finished_rx),
-        is_running,
-    })
+    Ok((
+        ServerHandle {
+            port: local_addr.port(),
+            local_addr,
+            started_at: Instant::now(),
+            shutdown_tx: Some(shutdown_tx),
+            finished_rx: Some(finished_rx),
+            is_running,
+        },
+        returned_state,
+    ))
 }
 
 /// Accept connections until the shutdown signal, then drain open connections for the signalled
@@ -4039,7 +3952,7 @@ mod audit_chain_tests {
         let mock_model = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mock_model_addr = mock_model.local_addr().unwrap();
         let mock_model_server = tokio::spawn(async move {
-            for _ in 0..2 {
+            for _ in 0..1 {
                 let (mut socket, _) = mock_model.accept().await.unwrap();
                 let mut request = Vec::new();
                 let mut chunk = [0_u8; 2048];
@@ -4072,6 +3985,10 @@ mod audit_chain_tests {
                     serde_json::from_slice(&request[body_start..body_start + content_length])
                         .expect("valid OpenAI chat completion request");
                 assert_eq!(request_body["stream"], true);
+                assert!(
+                    request_body.get("temperature").is_none(),
+                    "no sampling override unless the request sets one: {request_body}"
+                );
                 let payload = concat!(
                     "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"local model response\"}}]}\n\n",
                     "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4,\"total_tokens\":9}}\n\n",
@@ -4100,14 +4017,6 @@ mod audit_chain_tests {
             "response: {local_chat}"
         );
         assert_eq!(local_chat["usage"]["total_tokens"], 9);
-        let local_stream = client
-            .post(format!("{base}/api/chat/stream"))
-            .bearer_auth(admin)
-            .json(&json!({"message":"stream local model","provider":"openai","model":"mock-model","api_key":"local-test-key","base_url":format!("http://{mock_model_addr}/v1"),"max_turns":1,"session_id":"local-openai-session"}))
-            .send()
-            .await
-            .unwrap();
-        assert!(local_stream.text().await.unwrap().contains("event: done"));
         mock_model_server.await.unwrap();
         let chat = client
             .post(format!("{base}/api/chat"))
@@ -4140,58 +4049,6 @@ mod audit_chain_tests {
                 .unwrap_or(0.0)
                 > 0.0
         );
-        let streamed = client
-            .post(format!("{base}/api/chat/stream"))
-            .bearer_auth(admin)
-            .json(&json!({"message":"stream","provider":"mock","session_id":"session-test"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(streamed.status(), StatusCode::OK);
-        assert!(streamed.text().await.unwrap().contains("event: done"));
-        let sessions: Value = client
-            .get(format!("{base}/api/sessions/session-test"))
-            .bearer_auth(admin)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert!(sessions["messages"].as_array().unwrap().len() >= 4);
-        assert!(sessions["traces"]
-            .as_array()
-            .is_some_and(|items| !items.is_empty()));
-        let fork: Value = client
-            .post(format!("{base}/api/sessions/session-test/fork"))
-            .bearer_auth(admin)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(fork["ok"], true);
-        assert_eq!(
-            fork["message_count"],
-            sessions["messages"].as_array().unwrap().len()
-        );
-        let fork_messages: Value = client
-            .get(format!(
-                "{base}/api/sessions/{}",
-                fork["session_id"].as_str().unwrap()
-            ))
-            .bearer_auth(admin)
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(
-            fork_messages["messages"].as_array().unwrap().len(),
-            sessions["messages"].as_array().unwrap().len()
-        );
         let key: Value = client
             .post(format!("{base}/api/auth/keys"))
             .bearer_auth(admin)
@@ -4221,15 +4078,28 @@ mod audit_chain_tests {
             .as_str()
             .unwrap();
         let developer_key = key["key"].as_str().unwrap();
-        for path in ["/api/chat", "/api/chat/stream"] {
+        let gated = client
+            .post(format!("{base}/api/chat"))
+            .bearer_auth(developer_key)
+            .json(&json!({"message":"must not read sessions or workspace","workspace_tools":true,"attach_blackboard":true,"session_id":"session-test"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(gated.status(), StatusCode::FORBIDDEN);
+        for (method, path) in [
+            (reqwest::Method::GET, "/api/sessions"),
+            (reqwest::Method::POST, "/api/sessions"),
+            (reqwest::Method::GET, "/api/sessions/any/events"),
+            (reqwest::Method::POST, "/api/sessions/any/prompt"),
+        ] {
             let gated = client
-                .post(format!("{base}{path}"))
+                .request(method, format!("{base}{path}"))
                 .bearer_auth(developer_key)
-                .json(&json!({"message":"must not read sessions or workspace","workspace_tools":true,"attach_blackboard":true,"session_id":"session-test"}))
+                .json(&json!({"text":"must not run"}))
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(gated.status(), StatusCode::FORBIDDEN);
+            assert_eq!(gated.status(), StatusCode::FORBIDDEN, "{path}");
         }
         assert_eq!(
             client
@@ -4353,6 +4223,8 @@ mod audit_chain_tests {
             rate_limiter: RwLock::new(RateLimiter::default()),
             core: Arc::new(StandaloneCoreHost),
             settings: ResolvedSettings::default(),
+            sessions: sessions::in_memory_api().0,
+            jobs: sessions::in_memory_api().1,
         };
         assert!(append_persistent_audit_event(
             &state,
@@ -4393,6 +4265,8 @@ mod audit_chain_tests {
             rate_limiter: RwLock::new(RateLimiter::default()),
             core: Arc::new(StandaloneCoreHost),
             settings: ResolvedSettings::default(),
+            sessions: sessions::in_memory_api().0,
+            jobs: sessions::in_memory_api().1,
         };
         assert!(append_persistent_audit_event(
             &state,
@@ -4526,3 +4400,6 @@ mod control_plane_lifecycle_tests {
         assert_eq!(host.abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
 }
+
+#[cfg(test)]
+mod session_tests;

@@ -511,6 +511,23 @@ class ClassBuilder:
                                   "members": [dict(x) for x in e["members"]] + [self.member(f) for f in self.fields("AgentRunRequest") if f["key"] in c["value"]["per_run"] and f["key"] != "user_prompt"]}
                 out["result"] = {"kind": "whole", "type": type_of("AgentRunResponse")} if m["name"] == "run" else {"kind": "object", "class": "AgentStream"}
                 out["response"] = "AgentRunResponse" if m["name"] == "run" else None
+            elif m["op"].startswith("session."):
+                # A session operation takes the agent definition (`agent`) beside its own members: the positional ones are the
+                # required members, the rest are options (a struct named `options` is flat, like every named option).
+                r = self.op_types[m["op"]]
+                rest = [f for f in self.fields(r["request"]) if f["key"] != "agent"]
+                order = self.required_order(r["request"], {"op": m["op"]})
+                out["call"].update({"members_key": "agent"})
+                out["request"] = r["request"]
+                out["response"] = r["response"]
+                out["params"] = [{"kind": "member", **self.member(f, positional=True, required=True)}
+                                 for f in sorted((f for f in rest if f["required"]), key=lambda f: order.index(f["key"]) if f["key"] in order else 10_000)]
+                out["options"] = {"host": [{"kind": "cancellation", "name": "cancellation", "required": False}] if self.cancellable(call) else [],
+                                  "members": self.flatten([self.member(f, positional=False, required=False) for f in rest if not f["required"]])}
+                out["cancellable"] = self.cancellable(call)
+                out["short_form"] = True
+                out["result"] = self.result_of(r["response"], {**m, "name": m["name"]}) if not m.get("ack") else {"kind": "ack"}
+                out["doc"] = self.method_doc(call, r["request"])
             else:
                 r = self.op_types[m["op"]]
                 out["response"] = r["response"]

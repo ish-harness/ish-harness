@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -447,4 +448,17 @@ func a_eventTypes(events []map[string]any) []any {
 		out = append(out, event["event_type"])
 	}
 	return out
+}
+
+// messageText is the text of a chat message: its text parts joined.
+func messageText(message types.ChatMessage) string {
+	var text []string
+	if message.Content != nil {
+		for _, part := range *message.Content {
+			if part, ok := part.(types.TextPart); ok {
+				text = append(text, part.Text)
+			}
+		}
+	}
+	return strings.Join(text, "")
 }

@@ -348,6 +348,8 @@ class Emitter(ClassesMixin):
                 ty, dec, enc = kinds[ts[0]] if len(ts) == 1 else ("JsonNode", "Wire::asJson", "Wire::same")
                 if spec.get("x-ish-type"):
                     ty, dec, enc = spec["x-ish-type"], f"{spec['x-ish-type']}Codec::decode", f"{spec['x-ish-type']}Codec::encode"
+                    if spec.get("x-ish-list"):
+                        ty, dec, enc = f"List<{ty}>", f"Wire.readList({dec})", f"Wire.listOf({enc})"
                 comps.append((ident(member), member, ty, dec, enc, spec.get("description", "")))
             if comps:
                 cdefs = [(ty, name, f"The `{key}` detail.", "null") for name, key, ty, _, _, _ in comps]

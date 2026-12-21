@@ -50,7 +50,10 @@ func TestOperationReturnsItsTypedResponse(t *testing.T) {
 
 // There is no client in 0.2.0: the closest preserved property is that a closed class answers Rust's closed-handle error, typed.
 func TestClosedClientFailsWithRustsError(t *testing.T) {
-	bus := &ish.EventBus{}
+	bus, err := ish.NewEventBus(ish.EventBusOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := bus.Subscribe("*"); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +62,7 @@ func TestClosedClientFailsWithRustsError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := bus.Publish("orders.created", map[string]any{})
+	_, err = bus.Publish("orders.created", map[string]any{})
 	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
@@ -81,7 +84,10 @@ func TestRustRefusesANonFiniteNumber(t *testing.T) {
 }
 
 func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
-	scratch := &ish.Scratchpad{}
+	scratch, err := ish.NewScratchpad(ish.ScratchpadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if id, err := scratch.ScratchpadHandle(); err != nil || id == "" {
 		t.Fatalf("handle %q %v", id, err)
 	}
@@ -90,7 +96,7 @@ func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := scratch.ScratchpadHandle()
+	_, err = scratch.ScratchpadHandle()
 	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
@@ -237,7 +243,10 @@ func TestCancellationFiresItsCallbacksOnceAndUnsubscribes(t *testing.T) {
 }
 
 func TestACancelledPollEndsWithStreamCancelled(t *testing.T) {
-	bus := &ish.EventBus{}
+	bus, err := ish.NewEventBus(ish.EventBusOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer bus.Close()
 	cancellation := ish.NewCancellation()
 	cancellation.Cancel()
@@ -262,7 +271,10 @@ func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
 	if err := zeroClass.Close(); err != nil {
 		t.Fatalf("zero class second Close: %v", err)
 	}
-	closed := &ish.Scratchpad{}
+	closed, err := ish.NewScratchpad(ish.ScratchpadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := closed.Set("k", "v"); err != nil {
 		t.Fatal(err)
 	}
@@ -271,16 +283,9 @@ func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
 		t.Fatalf("closed class Get code = %s (%v)", codeOf(t, err), err)
 	}
 
-	// Closing before the first use marks the class closed: the handle is never made and a later use is Rust's closed-handle error.
-	var early ish.Scratchpad
-	if err := early.Close(); err != nil {
-		t.Fatalf("early Close: %v", err)
-	}
-	if err := early.Close(); err != nil {
-		t.Fatalf("early second Close: %v", err)
-	}
-	if _, err := early.Get("k"); codeOf(t, err) != "handle_closed" {
-		t.Fatalf("class closed before first use: Get code = %s (%v)", codeOf(t, err), err)
+	// A zero value was never constructed: it holds no handle, so a call is Rust's closed-handle error and nothing is created behind it.
+	if _, err := zeroClass.Get("k"); codeOf(t, err) != "handle_closed" {
+		t.Fatalf("zero class Get code = %s (%v)", codeOf(t, err), err)
 	}
 
 	var nilCancel *ish.Cancellation

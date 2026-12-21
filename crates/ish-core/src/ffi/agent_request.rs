@@ -252,7 +252,11 @@ pub(super) fn plan_agent_request(
     let mut object_prompt_blocks: Vec<String> = Vec::new();
     for (member, operation, extra_payload) in [
         ("memory_handle", "memory.agent_tools", json!({})),
-        ("sandbox_handle", "sandbox.tools", json!({})),
+        (
+            "sandbox_handle",
+            "sandbox.tools",
+            without_null(json!({"tool_toggles": args.get("tool_toggles")})),
+        ),
         ("plan_handle", "plan.agent_tools", json!({})),
         (
             "event_bus_handle",

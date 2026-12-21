@@ -235,7 +235,8 @@ async fn duplicate_read_only_tool_calls_commit_in_order() {
         .await
         .unwrap();
     assert_eq!(result.tool_calls_count, 2);
-    assert_eq!(peak.load(Ordering::SeqCst), 1);
+    // Free calls, also several to the same tool, run together (A.6); the history keeps the call order.
+    assert_eq!(peak.load(Ordering::SeqCst), 2);
 }
 
 struct LargeDirectReturnTool;
@@ -257,7 +258,7 @@ impl ToolBackend for LargeDirectReturnTool {
 }
 
 #[tokio::test]
-async fn direct_return_keeps_full_answer_when_history_output_is_virtualized() {
+async fn direct_return_keeps_full_answer_in_the_tool_message() {
     let tmp = tempfile::tempdir().unwrap();
     let report = "verified specialist report ".repeat(40);
     let response = ModelResponse {
@@ -280,8 +281,6 @@ async fn direct_return_keeps_full_answer_when_history_output_is_virtualized() {
         cost_rate_provenance: None,
     };
     let config = RunnerConfig {
-        auto_virtualize: true,
-        virtualize_threshold: 20,
         blob_table: Some(BlobTable::new(Some(tmp.path()))),
         ..Default::default()
     };
@@ -303,7 +302,7 @@ async fn direct_return_keeps_full_answer_when_history_output_is_virtualized() {
         .iter()
         .find(|message| message.role == "tool")
         .unwrap();
-    assert!(tool_message.content.as_deref().unwrap().contains("$DATA:"));
+    assert!(tool_message.text().contains("verified specialist report"));
 }
 
 #[tokio::test]
@@ -437,9 +436,10 @@ async fn core_runner_hydrates_and_appends_session_history_in_rust() {
         .await
         .unwrap();
 
-    assert!(result.history.iter().any(|message| {
-        message.role == "user" && message.content.as_deref() == Some("persisted turn")
-    }));
+    assert!(result
+        .history
+        .iter()
+        .any(|message| { message.role == "user" && message.text() == "persisted turn" }));
     let saved = logger.get_session_messages("session-core").unwrap();
     assert_eq!(saved.len(), 4, "persisted + caller + current + assistant");
     assert_eq!(saved[0].1.as_deref(), Some("persisted turn"));
@@ -468,9 +468,10 @@ async fn core_runner_hydrates_and_appends_session_history_in_rust() {
         )
         .await
         .unwrap();
-    assert!(second.history.iter().any(|message| {
-        message.role == "user" && message.content.as_deref() == Some("current turn")
-    }));
+    assert!(second
+        .history
+        .iter()
+        .any(|message| { message.role == "user" && message.text() == "current turn" }));
     assert_eq!(
         logger.get_session_messages("session-core").unwrap().len(),
         6
@@ -862,7 +863,7 @@ async fn test_runner_multi_turn_loop_with_tools() {
     assert!(result
         .history
         .iter()
-        .any(|m| m.role == "tool" && m.content.as_deref() == Some("ECHO: hello from rust")));
+        .any(|m| m.role == "tool" && m.text() == "ECHO: hello from rust"));
 }
 
 #[tokio::test]
@@ -1025,9 +1026,7 @@ async fn test_runner_non_fatal_tool_error_formatting() {
         .unwrap();
     assert_eq!(res.content, "Recovered from error");
     assert!(res.history.iter().any(|m| m.role == "tool"
-        && m.content
-            .as_deref()
-            .unwrap_or("")
+        && m.text()
             .contains("Error executing tool 'soft_fail': File not found")));
 }
 
@@ -1070,7 +1069,8 @@ async fn test_runner_max_steps_exceeded() {
         .run("tr_max".into(), None, "Run infinite".into())
         .await
         .unwrap();
-    assert_eq!(res.tool_calls_count, 2);
+    // The last allowed turn asks for a summary and runs no tool (A.4): one tool run of two turns.
+    assert_eq!(res.tool_calls_count, 1);
 }
 
 #[test]
@@ -1089,131 +1089,6 @@ fn test_cycle_detector_and_guardrail_checker() {
         "content_policy"
     );
     assert!(guard.check("ls -la").is_none());
-}
-
-#[tokio::test]
-async fn test_runner_auto_virtualization_and_handle_dereferencing() {
-    use ish_core::data_plane::BlobTable;
-    use ish_core::runner::{CoreRunner, RunnerConfig, ToolBackend};
-
-    struct LargeProducerTool;
-    #[async_trait]
-    impl ToolBackend for LargeProducerTool {
-        fn name(&self) -> &str {
-            "produce_data"
-        }
-        fn description(&self) -> &str {
-            "Produces large payload"
-        }
-        async fn call(&self, _args: serde_json::Value) -> Result<String, String> {
-            Ok("X".repeat(250))
-        }
-    }
-
-    struct ConsumerTool;
-    #[async_trait]
-    impl ToolBackend for ConsumerTool {
-        fn name(&self) -> &str {
-            "consume_data"
-        }
-        fn description(&self) -> &str {
-            "Consumes dereferenced payload"
-        }
-        async fn call(&self, args: serde_json::Value) -> Result<String, String> {
-            let input = args.get("payload").and_then(|v| v.as_str()).unwrap_or("");
-            Ok(format!("RECEIVED_LEN={}", input.len()))
-        }
-    }
-
-    let tmp = tempfile::tempdir().unwrap();
-    let blob_table = BlobTable::new(Some(tmp.path()));
-
-    let responses = vec![
-        ModelResponse {
-            content: Some("Producing...".into()),
-            tool_calls: vec![ToolCall {
-                id: "c1".into(),
-                name: "produce_data".into(),
-                arguments: json!({}),
-            }],
-            prompt_tokens: 10,
-            cached_prompt_tokens: 0,
-            cache_write_tokens: 0,
-            completion_tokens: 5,
-            reasoning_tokens: 0,
-            total_tokens: 15,
-            latency_ms: 1.0,
-            provider: None,
-            model: None,
-            estimated_cost_usd: None,
-            cost_rate_provenance: None,
-        },
-        ModelResponse {
-            content: Some("Consuming via $SOURCE_DATA:produce_data...".into()),
-            tool_calls: vec![ToolCall {
-                id: "c2".into(),
-                name: "consume_data".into(),
-                arguments: json!({"payload": "$SOURCE_DATA:produce_data"}),
-            }],
-            prompt_tokens: 15,
-            cached_prompt_tokens: 0,
-            cache_write_tokens: 0,
-            completion_tokens: 5,
-            reasoning_tokens: 0,
-            total_tokens: 20,
-            latency_ms: 1.0,
-            provider: None,
-            model: None,
-            estimated_cost_usd: None,
-            cost_rate_provenance: None,
-        },
-        ModelResponse {
-            content: Some("Done!".into()),
-            tool_calls: vec![],
-            prompt_tokens: 20,
-            cached_prompt_tokens: 0,
-            cache_write_tokens: 0,
-            completion_tokens: 5,
-            reasoning_tokens: 0,
-            total_tokens: 25,
-            latency_ms: 1.0,
-            provider: None,
-            model: None,
-            estimated_cost_usd: None,
-            cost_rate_provenance: None,
-        },
-    ];
-
-    let cfg = RunnerConfig {
-        auto_virtualize: true,
-        virtualize_threshold: 100,
-        tombstone_observations: true,
-        tombstone_threshold: 20,
-        blob_table: Some(blob_table),
-        ..Default::default()
-    };
-
-    let runner = CoreRunner::with_config(
-        Arc::new(MockModel::new(responses)),
-        vec![Arc::new(LargeProducerTool), Arc::new(ConsumerTool)],
-        5,
-        ArtifactBarrierConfig::default(),
-        cfg,
-    );
-
-    let res = runner
-        .run("tr_virt".into(), None, "Run pipeline".into())
-        .await
-        .unwrap();
-    assert_eq!(res.content, "Done!");
-    assert!(res
-        .history
-        .iter()
-        .any(|m| m.role == "tool" && m.content.as_deref().unwrap_or("").contains("\"$DATA:")));
-    assert!(res
-        .history
-        .iter()
-        .any(|m| m.role == "tool" && m.content.as_deref() == Some("RECEIVED_LEN=250")));
 }
 
 #[tokio::test]
@@ -1274,11 +1149,10 @@ async fn test_runner_circuit_breaker_and_budget_enforcement() {
         .run("tr_cb".into(), None, "Test cb".into())
         .await
         .unwrap();
-    assert!(res.history.iter().any(|m| m.role == "tool"
-        && m.content
-            .as_deref()
-            .unwrap_or("")
-            .contains("[Circuit Breaker]")));
+    assert!(res
+        .history
+        .iter()
+        .any(|m| m.role == "tool" && m.text().contains("third identical call")));
 }
 
 #[test]
@@ -1343,7 +1217,7 @@ fn test_agent_resume_plan_is_shared_through_abi() {
         "trace_id": "trace_plan_test",
         "status": "pending_approval",
         "step_index": 2,
-        "history_json": r#"[{"role":"user","content":"perform action"}]"#,
+        "history_json": r#"[{"role":"user","content":[{"type":"text","text":"perform action"}]}]"#,
         "pending_actions_json": r#"[{"id":"call_1","name":"write","arguments":{"path":"file.txt"}}]"#
     });
     let approved: Value = serde_json::from_str(&ish_invoke_json(
@@ -1373,7 +1247,7 @@ fn test_agent_resume_plan_is_shared_through_abi() {
     assert_eq!(rejected["data"]["actions"].as_array().unwrap().len(), 0);
     assert_eq!(
         rejected["data"]["history"][0]["content"],
-        "Action rejected: denied"
+        json!([{"type": "text", "text": "Action rejected: denied"}])
     );
     assert_eq!(rejected["data"]["history"][0]["tool_call_id"], "call_1");
 
@@ -1855,8 +1729,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
 
     // The tool response recorded in history is a composite JSON preserving all children
     let tool_msg = result.history.iter().find(|m| m.role == "tool").unwrap();
-    let composite: serde_json::Value =
-        serde_json::from_str(tool_msg.content.as_deref().unwrap()).unwrap();
+    let composite: serde_json::Value = serde_json::from_str(&tool_msg.text()).unwrap();
     assert_eq!(composite["unfolded"], true);
     assert_eq!(composite["parent_call_id"], "call_parent_100");
     assert_eq!(composite["total_calls"], 3);
@@ -1956,8 +1829,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
         .await
         .unwrap();
     let zip_msg = res_zip.history.iter().find(|m| m.role == "tool").unwrap();
-    let zip_comp: serde_json::Value =
-        serde_json::from_str(zip_msg.content.as_deref().unwrap()).unwrap();
+    let zip_comp: serde_json::Value = serde_json::from_str(&zip_msg.text()).unwrap();
     assert_eq!(zip_comp["total_calls"], 2);
     assert_eq!(
         zip_tool.call_log.lock()[0],
@@ -2033,8 +1905,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
         .iter()
         .find(|m| m.role == "tool")
         .unwrap();
-    let partial_comp: serde_json::Value =
-        serde_json::from_str(partial_msg.content.as_deref().unwrap()).unwrap();
+    let partial_comp: serde_json::Value = serde_json::from_str(&partial_msg.text()).unwrap();
     assert_eq!(partial_comp["successful_calls"], 1);
     assert_eq!(partial_comp["failed_calls"], 1);
     assert_eq!(partial_comp["results"][0]["status"], "success");

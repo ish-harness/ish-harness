@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.Agent;
 import io.github.ishharness.AgentRunResponse;
 import io.github.ishharness.Fleet;
+import io.github.ishharness.FleetOptions;
 import io.github.ishharness.Persistence;
+import io.github.ishharness.PersistenceOptions;
 import io.github.ishharness.Sandbox;
+import io.github.ishharness.SandboxOptions;
 import io.github.ishharness.Subagent;
 import io.github.ishharness.Tool;
 import io.github.ishharness.errors.IshError;
@@ -46,8 +49,8 @@ final class Coverage020 {
   private static JsonNode runOptionsWithFiles(JsonNode tc) throws java.io.IOException {
     Path dir = Files.createTempDirectory("ish-run-options-");
     List<String> seen = new ArrayList<>(), calls = new ArrayList<>();
-    try (Persistence first = new Persistence().withPath(dir.resolve("first.db").toString());
-         Persistence second = new Persistence().withPath(dir.resolve("second.db").toString())) {
+    try (Persistence first = new Persistence(new PersistenceOptions().withPath(dir.resolve("first.db").toString()));
+         Persistence second = new Persistence(new PersistenceOptions().withPath(dir.resolve("second.db").toString()))) {
       AgentRunRequest options = Host.typed(AgentRunRequest.class, tc.path("run_options")).withResumeCheckpoint((Boolean)null);
       AgentRunResponse result = make(first, seen, calls).run(tc.path("user_prompt").asText(), options);
       boolean rejected = false;
@@ -69,7 +72,7 @@ final class Coverage020 {
 
   private static Fleet fleet() {
     return new Fleet(List.of(new Subagent("researcher", "Researches a topic.",
-        (args, cancel) -> "Notes on " + args.path("prompt").asText())));
+        (args, cancel) -> "Notes on " + args.path("prompt").asText())), new FleetOptions());
   }
 
   private static Map<String,Object> form(AsyncFleetDrainResponse d, List<AsyncJob> jobs) {
@@ -171,7 +174,7 @@ final class Coverage020 {
   static JsonNode fleetRegisteredOrder(JsonNode tc) {
     List<Subagent> subagents = new ArrayList<>();
     for (String name : List.of("zeta", "alpha", "mid")) subagents.add(new Subagent(name, "The " + name + " subagent.", (args, cancel) -> "done"));
-    try (Fleet fleet = new Fleet(subagents)) {
+    try (Fleet fleet = new Fleet(subagents, new FleetOptions())) {
       JsonNode registered = Host.invoke("async_fleet.register_subagent",
           com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("handle", fleet.handleId()).put("name", "extra"));
       return Host.toJson(Map.of("subagents", registered.path("subagents"), "registered", registered.path("registered")));
@@ -179,7 +182,7 @@ final class Coverage020 {
   }
 
   static JsonNode wasi(JsonNode tc) {
-    try (Sandbox sandbox = new Sandbox()) {
+    try (Sandbox sandbox = new Sandbox(new SandboxOptions())) {
       var profile = Map.of("required_isolation", "runtime", "limits",
           Map.of("wall_time_ms", 1000, "memory_bytes", 131072, "output_bytes", 64));
       var r = sandbox.runWasiModule(HexFormat.of().parseHex(tc.path("module_hex").asText()),

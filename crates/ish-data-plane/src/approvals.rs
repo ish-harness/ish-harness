@@ -149,7 +149,9 @@ pub fn plan_agent_resume(
         for action in &actions {
             history.push(ChatMessage {
                 role: "tool".into(),
-                content: Some(format!("Action rejected: {reason}")),
+                content: vec![crate::types::MessagePart::text(format!(
+                    "Action rejected: {reason}"
+                ))],
                 name: Some(action.name.clone()),
                 tool_calls: None,
                 tool_call_id: Some(action.id.clone()),
@@ -213,7 +215,7 @@ mod tests {
             "trace_id": "tr_1",
             "status": status,
             "step_index": 4,
-            "history_json": r#"[{"role":"user","content":"do it"}]"#,
+            "history_json": r#"[{"role":"user","content":[{"type":"text","text":"do it"}]}]"#,
             "pending_actions_json": r#"[{"id":"call_1","name":"write_file","arguments":{"path":"x"}}]"#
         })
     }
@@ -254,17 +256,14 @@ mod tests {
         assert!(plan.actions.is_empty());
         assert_eq!(plan.history.len(), 2);
         assert_eq!(plan.history[1].tool_call_id.as_deref(), Some("call_1"));
-        assert_eq!(
-            plan.history[1].content.as_deref(),
-            Some("Action rejected: not authorized")
-        );
+        assert_eq!(plan.history[1].text(), "Action rejected: not authorized");
     }
 
     #[test]
     fn consumed_or_malformed_resume_state_fails_closed() {
         let mut resumed = snapshot("resumed");
         resumed["history_json"] = json!(
-            r#"[{"role":"tool","tool_call_id":"call_1","name":"write_file","content":"done"}]"#
+            r#"[{"role":"tool","tool_call_id":"call_1","name":"write_file","content":[{"type":"text","text":"done"}]}]"#
         );
         let resumed_plan = plan_agent_resume(&resumed, true, None).unwrap();
         assert!(resumed_plan.actions.is_empty());

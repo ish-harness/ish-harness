@@ -13,7 +13,7 @@ The Maven artifact is `io.github.ish-harness:ish-harness`.
 
 ## Quick start
 
-There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; Rust creates the handle on first use. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
+There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; a handle class (`Context`, `Sandbox`, ...) makes its Rust handle in its constructor, which throws `IshError` for an invalid configuration. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```java
 import io.github.ishharness.*;
@@ -94,10 +94,10 @@ import io.github.ishharness.*;
 import java.util.List;
 import java.util.Map;
 
-var context = new Context();
-var memory = new Memory();
-var sandbox = new Sandbox().withRootDir("./work");
-var persistence = new Persistence().withPath("ish.db");
+var context = new Context(new ContextOptions());
+var memory = new Memory(new MemoryOptions());
+var sandbox = new Sandbox(new SandboxOptions().withRootDir("./work"));
+var persistence = new Persistence(new PersistenceOptions().withPath("ish.db"));
 var agent = new Agent().withModel("openai:gpt-4o").withContext(context).withMemory(memory).withSandbox(sandbox)
     .withPersistence(persistence);
 
@@ -108,8 +108,8 @@ sandbox.writeFile("notes.txt", "hello");
 System.out.println(sandbox.readFile("notes.txt"));
 
 var weather = new Tool("get_weather", "Current weather for a city.", "city: string", (args, c) -> "Sunny");
-System.out.println(new HttpServer(List.of(weather)).start());
-System.out.println(new ControlPlaneServer().withPort(8787).status());
+System.out.println(new HttpServer(List.of(weather), new HttpServerOptionsInit()).start());
+System.out.println(new ControlPlaneServer(new ControlPlaneServerOptions().withPort(8787)).status());
 ```
 
 ## Building from source

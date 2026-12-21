@@ -1,13 +1,25 @@
 pub(crate) use ish_data_plane::{abi, permissions};
 pub use os_sandbox as sandbox;
 
+pub mod coding_tools;
+pub mod file_tools;
+pub mod jobs;
 pub mod mcp;
 pub mod os_sandbox;
+pub mod output_cap;
 pub mod safe_expression;
 mod sandbox_tools;
+pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
+pub use coding_tools::{
+    coding_tool_catalog, declares_read_only, read_only_foreign_tools, MountedTools, ToolSelection,
+};
+pub use file_tools::{EditSpec, ToolOutputRecord};
 pub use os_sandbox::*;
+pub use shell::{
+    ProcessGroupLauncher, ShellCallOutcome, ShellCallRequest, ShellJob, ShellLauncher,
+};
 #[cfg(feature = "wasm")]
 pub use wasm::*;

@@ -37,6 +37,8 @@ def render(spec):
     files = emitter.render_files(description)
     # The facade construction test runs with the crate's own test command (cargo test).
     files["../tests/generated_facades.rs"] = facade_tests.rust(emitter.Emitter(description), description)
+    files["../tests/generated_handles.rs"] = facade_tests.rust_handles(emitter.Emitter(description), description)
+    files["../tests/generated_roundtrip.rs"] = facade_tests.rust_roundtrip(description)
     files["../tests/generated_unions.rs"] = facade_tests.rust_unions(description)
     files["../tests/generated_values.rs"] = facade_tests.rust_values()
     files["../tests/generated_typing.rs"] = typing_tests.rust(emitter.Emitter(description), description)

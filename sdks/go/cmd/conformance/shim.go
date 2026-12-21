@@ -467,7 +467,6 @@ var entryOnlyCalls = map[string]func(map[string]any) (any, error){
 	"a2a.message.send": func(m map[string]any) (any, error) {
 		return entryOnly[types.A2aMessageSendResponse]("a2a.message.send", m)
 	},
-	"acp.serve_rpc": func(m map[string]any) (any, error) { return entryOnly[types.AcpServeRpcResponse]("acp.serve_rpc", m) },
 	"mcp.server.handle": func(m map[string]any) (any, error) {
 		return entryOnly[types.McpServerHandleResponse]("mcp.server.handle", m)
 	},

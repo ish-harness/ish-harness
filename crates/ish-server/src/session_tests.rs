@@ -1,0 +1,944 @@
+//! The session routes through ish-server's own HTTP listener: the shared event fixture, controls,
+//! load across two server instances, `Last-Event-ID` resume, errors and authentication.
+
+use super::*;
+use ish_data_plane::events::{JobInfo, UiErrorCode};
+use ish_engine::http_api::{ApiPolicy, ApiReply, ApiRequest, SessionApi};
+use ish_engine::session::{
+    ProcessJobs, SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnBuild,
+};
+use std::collections::BTreeMap;
+
+const ADMIN: &str = "session-test-admin-key-at-least-32-characters";
+
+struct Env {
+    root: PathBuf,
+    server: ServerHandle,
+    state: Arc<AppState>,
+    base: String,
+    client: reqwest::Client,
+}
+
+impl Env {
+    fn start(root: &Path, database: &str, settings: ControlPlaneSettings) -> Self {
+        std::fs::create_dir_all(root).unwrap();
+        let (server, state) = start_control_plane_with_state(
+            ControlPlaneConfig {
+                host: "127.0.0.1".into(),
+                port: 0,
+                database_path: root.join(database),
+                workspace: root.to_path_buf(),
+                ui_dir: None,
+                admin_api_key: ADMIN.into(),
+                settings,
+            },
+            Arc::new(StandaloneCoreHost),
+        )
+        .unwrap();
+        Self {
+            root: root.to_path_buf(),
+            base: format!("http://127.0.0.1:{}", server.port),
+            server,
+            state,
+            client: reqwest::Client::new(),
+        }
+    }
+
+    fn new() -> Self {
+        let root =
+            std::env::temp_dir().join(format!("ish-session-routes-{}", uuid::Uuid::new_v4()));
+        Self::start(&root, "control.sqlite3", ControlPlaneSettings::default())
+    }
+
+    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .request(method, format!("{}{path}", self.base))
+            .bearer_auth(ADMIN)
+    }
+
+    async fn json(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
+        let mut request = self.request(method, path);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn create(&self, options: Value) -> String {
+        let (status, body) = self
+            .json("POST", "/api/sessions", Some(json!({ "options": options })))
+            .await;
+        assert_eq!(status, 200, "{body}");
+        body["session_id"].as_str().unwrap().to_string()
+    }
+
+    async fn prompt(&self, id: &str, text: &str) -> Sse {
+        let response = self
+            .request(reqwest::Method::POST, &format!("/api/sessions/{id}/prompt"))
+            .json(&json!({ "text": text }))
+            .send()
+            .await
+            .unwrap();
+        Sse::open(response)
+    }
+
+    async fn events(&self, id: &str, last_event_id: Option<u64>) -> Sse {
+        let mut request = self.request(reqwest::Method::GET, &format!("/api/sessions/{id}/events"));
+        if let Some(last) = last_event_id {
+            request = request.header("last-event-id", last.to_string());
+        }
+        Sse::open(request.send().await.unwrap())
+    }
+
+    fn stop(mut self) {
+        self.server.stop();
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Ev {
+    id: Option<u64>,
+    event: String,
+    data: Value,
+}
+
+struct Sse {
+    response: reqwest::Response,
+    buf: String,
+}
+
+impl Sse {
+    fn open(response: reqwest::Response) -> Self {
+        assert_eq!(response.status().as_u16(), 200, "stream status");
+        let headers = response.headers();
+        assert_eq!(headers["content-type"], "text/event-stream");
+        assert_eq!(headers["cache-control"], "no-cache");
+        Self {
+            response,
+            buf: String::new(),
+        }
+    }
+
+    async fn next(&mut self) -> Option<Ev> {
+        loop {
+            if let Some(end) = self.buf.find("\n\n") {
+                let block: String = self.buf.drain(..end + 2).collect();
+                let mut id = None;
+                let mut event = None;
+                let mut data = Vec::new();
+                for line in block.trim_end().lines() {
+                    if let Some(rest) = line.strip_prefix("id: ") {
+                        id = rest.parse().ok();
+                    } else if let Some(rest) = line.strip_prefix("event: ") {
+                        event = Some(rest.to_string());
+                    } else if let Some(rest) = line.strip_prefix("data: ") {
+                        data.push(rest.to_string());
+                    }
+                }
+                let Some(event) = event else { continue }; // a keepalive comment
+                let data = serde_json::from_str(&data.join("\n")).expect("data is JSON");
+                return Some(Ev { id, event, data });
+            }
+            let chunk = tokio::time::timeout(Duration::from_secs(20), self.response.chunk())
+                .await
+                .expect("a chunk in time")
+                .unwrap()?;
+            self.buf.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+
+    async fn until(&mut self, event: &str) -> Vec<Ev> {
+        let mut out = Vec::new();
+        while let Some(ev) = self.next().await {
+            let done = ev.event == event;
+            out.push(ev);
+            if done {
+                return out;
+            }
+        }
+        panic!("stream ended before '{event}': {:?}", kinds(&out));
+    }
+
+    async fn drain(&mut self) -> Vec<Ev> {
+        let mut out = Vec::new();
+        while let Some(ev) = self.next().await {
+            out.push(ev);
+        }
+        out
+    }
+}
+
+fn kinds(events: &[Ev]) -> Vec<String> {
+    events.iter().map(|e| e.event.clone()).collect()
+}
+
+fn ids(events: &[Ev]) -> Vec<u64> {
+    events.iter().map(|e| e.id.expect("id")).collect()
+}
+
+fn assert_gapless(events: &[Ev], first: u64) {
+    let want: Vec<u64> = (first..first + events.len() as u64).collect();
+    assert_eq!(ids(events), want, "gap or repeat: {:?}", kinds(events));
+    for ev in events {
+        assert_eq!(ev.data["sequence"].as_u64(), ev.id, "sequence == id");
+        assert_eq!(ev.data["kind"], ev.event.as_str(), "event == kind");
+    }
+}
+
+fn fixture_agent() -> Value {
+    json!({
+        "provider": "mock",
+        "mock_tools": ["bash"],
+        "mock_responses": [
+            {"tool_calls": [{"id": "c1", "name": "bash", "arguments": {"command": "ls"}}]},
+            {"content": "all done"}
+        ]
+    })
+}
+
+fn slow_tool_agent(delay_ms: u64) -> Value {
+    json!({
+        "provider": "mock",
+        "mock_tools": [{"name": "bash", "delay_ms": delay_ms}],
+        "mock_responses": [
+            {"tool_calls": [{"id": "c1", "name": "bash", "arguments": {"command": "ls"}}]},
+            {"content": "after"}
+        ]
+    })
+}
+
+fn find<'a>(events: &'a [Ev], kind: &str) -> &'a Ev {
+    events
+        .iter()
+        .find(|e| e.event == kind)
+        .unwrap_or_else(|| panic!("no {kind} in {:?}", kinds(events)))
+}
+
+fn engine_api(root: &Path) -> SessionApi {
+    let factory = ServerSessionFactory::new(
+        root.to_path_buf(),
+        root.join("engine.sqlite3"),
+        ResolvedSettings::default(),
+    );
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(factory),
+        jobs: ProcessJobs::new(),
+    });
+    SessionApi::new(
+        host,
+        ApiPolicy {
+            allow_agent_options: true,
+            legacy_session_routes: true,
+        },
+    )
+}
+
+async fn engine_turn(api: &SessionApi, options: Value, text: &str) -> Vec<(String, u64)> {
+    let request = |method: &str, path: &str, body: Value| ApiRequest {
+        method: method.into(),
+        path: path.into(),
+        query: None,
+        headers: vec![],
+        body: body.to_string().into_bytes(),
+    };
+    let ApiReply::Json { body, .. } = api
+        .handle(request(
+            "POST",
+            "/api/sessions",
+            json!({"options": options}),
+        ))
+        .await
+    else {
+        panic!("create answers JSON");
+    };
+    let id = body["session_id"].as_str().unwrap().to_string();
+    let ApiReply::Sse(mut stream) = api
+        .handle(request(
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            json!({"text": text}),
+        ))
+        .await
+    else {
+        panic!("prompt answers SSE");
+    };
+    let mut out = Vec::new();
+    while let Some(frame) = stream.next_frame().await {
+        out.push((frame.event.unwrap(), frame.id.unwrap()));
+    }
+    out
+}
+
+#[tokio::test]
+async fn the_event_fixture_through_the_sse_endpoint_matches_the_engine_sequence() {
+    let env = Env::new();
+    let id = env.create(json!({"agent": fixture_agent()})).await;
+    let mut stream = env.prompt(&id, "go").await;
+    let events = stream.drain().await;
+
+    let names = kinds(&events);
+    assert_eq!(names.first().map(String::as_str), Some("turn_start"));
+    assert_eq!(names.last().map(String::as_str), Some("turn_end"));
+    assert_eq!(names.iter().filter(|n| *n == "turn_end").count(), 1);
+    let position = |name: &str| {
+        names
+            .iter()
+            .position(|n| n == name)
+            .unwrap_or_else(|| panic!("{name}: {names:?}"))
+    };
+    assert!(position("tool_start") < position("tool_end"));
+    assert!(names.contains(&"token".to_string()), "{names:?}");
+    assert!(names.contains(&"usage".to_string()), "{names:?}");
+    assert_gapless(&events, 1);
+    assert_eq!(find(&events, "tool_start").data["payload"]["name"], "bash");
+    assert_eq!(
+        find(&events, "tool_end").data["payload"]["status"],
+        "completed"
+    );
+    assert_eq!(
+        events.last().unwrap().data["payload"]["stop_reason"],
+        "finished"
+    );
+    for ev in &events {
+        assert_eq!(ev.data["session_id"], id.as_str());
+    }
+
+    // the same fixture through the engine API alone gives the same (kind, sequence) list
+    let engine = engine_api(&env.root);
+    let expected = engine_turn(&engine, json!({"agent": fixture_agent()}), "go").await;
+    let got: Vec<(String, u64)> = events
+        .iter()
+        .map(|e| (e.event.clone(), e.id.unwrap()))
+        .collect();
+    assert_eq!(got, expected);
+    env.stop();
+}
+
+#[tokio::test]
+async fn cancel_ends_the_turn_cancelled_and_the_next_prompt_runs() {
+    let env = Env::new();
+    let id = env.create(json!({"agent": slow_tool_agent(60_000)})).await;
+    let mut stream = env.prompt(&id, "go").await;
+    let mut events = stream.until("tool_start").await;
+    let (status, body) = env
+        .json("POST", &format!("/api/sessions/{id}/cancel"), None)
+        .await;
+    assert_eq!((status, body), (200, json!({})));
+    events.extend(stream.drain().await);
+    assert_gapless(&events, 1);
+    let end = events.last().unwrap();
+    assert_eq!(end.event, "turn_end");
+    assert_eq!(end.data["payload"]["stop_reason"], "cancelled");
+    assert!(
+        !kinds(&events).contains(&"error".to_string()),
+        "a cancel is a result"
+    );
+
+    let mut next = env.prompt(&id, "again").await;
+    let again = next.drain().await;
+    assert_eq!(
+        again.last().unwrap().data["payload"]["stop_reason"],
+        "finished"
+    );
+    assert_gapless(&again, events.len() as u64 + 1);
+    env.stop();
+}
+
+#[tokio::test]
+async fn ask_mode_permission_answers_allow_once_and_reject_once() {
+    let env = Env::new();
+    for (option, status) in [("allow_once", "completed"), ("reject_once", "failed")] {
+        let id = env
+            .create(json!({"mode": "ask", "agent": fixture_agent()}))
+            .await;
+        let mut stream = env.prompt(&id, "go").await;
+        let mut events = stream.until("permission_requested").await;
+        let request = events.last().unwrap().data["payload"].clone();
+        assert_eq!(request["tool"], "bash");
+        let request_id = request["request_id"].as_str().unwrap().to_string();
+        let path = format!("/api/sessions/{id}/permissions/{request_id}");
+        let (code, body) = env
+            .json("POST", &path, Some(json!({"option_id": "maybe"})))
+            .await;
+        assert_eq!(
+            (code, body["code"].as_str()),
+            (400, Some("unknown_permission_option"))
+        );
+        let (code, body) = env
+            .json("POST", &path, Some(json!({"option_id": option})))
+            .await;
+        assert_eq!((code, body), (200, json!({})));
+        events.extend(stream.drain().await);
+        assert_gapless(&events, 1);
+        assert_eq!(
+            find(&events, "permission_resolved").data["payload"]["outcome"],
+            option
+        );
+        assert_eq!(
+            find(&events, "tool_end").data["payload"]["status"],
+            status,
+            "{option}"
+        );
+        assert_eq!(
+            events.last().unwrap().data["payload"]["stop_reason"],
+            "finished"
+        );
+    }
+    env.stop();
+}
+
+#[tokio::test]
+async fn mode_and_config_controls_answer_with_their_error_codes() {
+    let env = Env::new();
+    let id = env.create(json!({})).await;
+    let base = format!("/api/sessions/{id}");
+
+    let (status, body) = env
+        .json(
+            "PUT",
+            &format!("{base}/mode"),
+            Some(json!({"mode": "readonly"})),
+        )
+        .await;
+    assert_eq!((status, body), (200, json!({"mode": "readonly"})));
+    let (status, body) = env
+        .json(
+            "PUT",
+            &format!("{base}/mode"),
+            Some(json!({"mode": "yolo"})),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (400, Some("invalid_option_value"))
+    );
+
+    let (status, body) = env.json("GET", &format!("{base}/config"), None).await;
+    assert_eq!(status, 200);
+    let model = body["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["key"] == "model")
+        .expect("the model option");
+    assert_eq!(model["value_type"], "string");
+    let (status, body) = env
+        .json(
+            "PATCH",
+            &format!("{base}/config"),
+            Some(json!({"key": "model", "value": "other-model"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["option"]["value"], "other-model");
+    let (_, body) = env.json("GET", &format!("{base}/config"), None).await;
+    assert!(body["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["key"] == "model" && o["value"] == "other-model"));
+    let (status, body) = env
+        .json(
+            "PATCH",
+            &format!("{base}/config"),
+            Some(json!({"key": "nope", "value": "x"})),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (400, Some("unknown_option"))
+    );
+    let (status, body) = env
+        .json(
+            "PATCH",
+            &format!("{base}/config"),
+            Some(json!({"key": "model", "value": 5})),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (400, Some("invalid_option_value"))
+    );
+    env.stop();
+}
+
+#[tokio::test]
+async fn jobs_are_listed_and_ended_and_an_unknown_job_is_404() {
+    let env = Env::new();
+    let id = env.create(json!({})).await;
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    env.state.jobs.started(
+        &id,
+        JobInfo {
+            job_id: "j1".into(),
+            pid: child.id() as i64,
+            command: "sleep 60".into(),
+            started_at: 1,
+            state: "running".into(),
+            exit_code: None,
+            tracking: None,
+        },
+    );
+    let base = format!("/api/sessions/{id}");
+    let (status, body) = env.json("GET", &format!("{base}/jobs"), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["jobs"][0]["job_id"], "j1");
+    assert_eq!(body["jobs"][0]["command"], "sleep 60");
+    let (status, body) = env.json("DELETE", &format!("{base}/jobs/nope"), None).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (404, Some("job_not_found"))
+    );
+    let reaper = std::thread::spawn(move || child.wait());
+    let (status, body) = env.json("DELETE", &format!("{base}/jobs/j1"), None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["job_id"], "j1");
+    reaper.join().unwrap().unwrap();
+    let (_, body) = env.json("GET", &format!("{base}/jobs"), None).await;
+    assert_eq!(body, json!({"jobs": []}));
+    env.stop();
+}
+
+#[tokio::test]
+async fn a_second_server_over_the_same_store_loads_and_replays_a_session() {
+    let root = std::env::temp_dir().join(format!("ish-session-load-{}", uuid::Uuid::new_v4()));
+    let first = Env::start(&root, "first.sqlite3", ControlPlaneSettings::default());
+    let id = first.create(json!({"agent": fixture_agent()})).await;
+    let written = first.prompt(&id, "go").await.drain().await;
+    assert_gapless(&written, 1);
+
+    let second = Env::start(&root, "second.sqlite3", ControlPlaneSettings::default());
+    // not live in the second server yet, but stored: the events route replays from the store
+    let replay = second.events(&id, None).await.drain().await;
+    assert_eq!(kinds(&replay), kinds(&written));
+
+    let (status, body) = second
+        .json("POST", &format!("/api/sessions/{id}/load"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["session_id"], id.as_str());
+    assert_eq!(body["last_sequence"].as_u64(), Some(written.len() as u64));
+    let mut live = second.events(&id, None).await;
+    let loaded = live.until("turn_end").await;
+    assert_eq!(kinds(&loaded)[..written.len()], kinds(&written)[..]);
+    assert_eq!(ids(&loaded), ids(&written));
+    let (status, body) = second
+        .json("POST", "/api/sessions/unknown/load", None)
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (404, Some("session_not_found"))
+    );
+    second.stop();
+    first.stop();
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
+    let env = Env::new();
+    let id = env.create(json!({"agent": slow_tool_agent(400)})).await;
+    let mut stream = env.prompt(&id, "go").await;
+    let before = stream.until("tool_start").await;
+    drop(stream); // the client leaves mid-turn
+    let last = *ids(&before).last().unwrap();
+    let mut resumed = env.events(&id, Some(last)).await;
+    let after = resumed.until("turn_end").await;
+    let mut all = before.clone();
+    all.extend(after);
+    assert_gapless(&all, 1);
+    // the same log, read from the start
+    let full = env.events(&id, None).await.until("turn_end").await;
+    assert_eq!(ids(&full), ids(&all));
+    assert_eq!(kinds(&full), kinds(&all));
+    env.stop();
+}
+
+#[tokio::test]
+async fn every_route_under_an_unknown_session_is_404_session_not_found() {
+    let env = Env::new();
+    let routes: Vec<(&str, &str, Option<Value>)> = vec![
+        (
+            "POST",
+            "/api/sessions/nope/prompt",
+            Some(json!({"text": "x"})),
+        ),
+        ("POST", "/api/sessions/nope/load", None),
+        ("GET", "/api/sessions/nope/events", None),
+        ("POST", "/api/sessions/nope/cancel", None),
+        (
+            "POST",
+            "/api/sessions/nope/permissions/r1",
+            Some(json!({"option_id": "allow_once"})),
+        ),
+        (
+            "PUT",
+            "/api/sessions/nope/mode",
+            Some(json!({"mode": "ask"})),
+        ),
+        ("GET", "/api/sessions/nope/config", None),
+        (
+            "PATCH",
+            "/api/sessions/nope/config",
+            Some(json!({"key": "model", "value": "x"})),
+        ),
+        ("GET", "/api/sessions/nope/jobs", None),
+        ("DELETE", "/api/sessions/nope/jobs/j1", None),
+        ("DELETE", "/api/sessions/nope", None),
+        ("GET", "/api/sessions/nope", None),
+        ("POST", "/api/sessions/nope/fork", None),
+    ];
+    for (method, path, body) in routes {
+        let (status, reply) = env.json(method, path, body).await;
+        assert_eq!(status, 404, "{method} {path}: {reply}");
+        assert_eq!(
+            reply["code"], "session_not_found",
+            "{method} {path}: {reply}"
+        );
+    }
+    env.stop();
+}
+
+#[tokio::test]
+async fn the_legacy_routes_list_show_and_fork_on_the_new_store_with_exact_matching() {
+    let env = Env::new();
+    let id = env.create(json!({"agent": fixture_agent()})).await;
+    env.prompt(&id, "go").await.drain().await;
+
+    let (status, body) = env.json("GET", "/api/sessions", None).await;
+    assert_eq!(status, 200);
+    let row = &body["sessions"][0];
+    assert_eq!(row["session_id"], id.as_str());
+    for key in [
+        "created_ms",
+        "updated_ms",
+        "title",
+        "last_sequence",
+        "closed_reason",
+    ] {
+        assert!(row.get(key).is_some(), "{key}: {row}");
+    }
+    let (status, body) = env.json("GET", &format!("/api/sessions/{id}"), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["session_id"], id.as_str());
+    assert!(body["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["kind"] == "turn_start"));
+    let (status, body) = env
+        .json("POST", &format!("/api/sessions/{id}/fork"), None)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_ne!(body["session_id"], id.as_str());
+    let (_, listed) = env.json("GET", "/api/sessions", None).await;
+    assert_eq!(listed["sessions"].as_array().unwrap().len(), 2);
+
+    // exact matching: /config and /jobs are their own routes, extra segments are no route
+    let (status, body) = env
+        .json("GET", &format!("/api/sessions/{id}/config"), None)
+        .await;
+    assert_eq!(status, 200);
+    assert!(body["options"].is_array() && body.get("events").is_none());
+    let (status, body) = env
+        .json("GET", &format!("/api/sessions/{id}/jobs"), None)
+        .await;
+    assert_eq!((status, body), (200, json!({"jobs": []})));
+    let (status, body) = env
+        .json("GET", &format!("/api/sessions/{id}/extra"), None)
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (404, Some("invalid_request"))
+    );
+    let (status, body) = env.json("GET", &format!("/api/sessions/{id}/"), None).await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (404, Some("invalid_request"))
+    );
+    let (status, _) = env.json("GET", "/api/sessionsx", None).await;
+    assert_eq!(status, 404);
+    // closing is DELETE /api/sessions/{id}
+    let (status, body) = env
+        .json("DELETE", &format!("/api/sessions/{id}"), None)
+        .await;
+    assert_eq!((status, body), (200, json!({})));
+    env.stop();
+}
+
+#[tokio::test]
+async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_never_stored() {
+    let env = Env::new();
+    // accepted by ish-server, rejected by a server without the policy
+    let id = env
+        .create(json!({"agent": {"provider": "mock", "model": "m"}}))
+        .await;
+    assert!(!id.is_empty());
+    let plain = SessionApi::new(
+        env.state.sessions.host().clone(),
+        ApiPolicy {
+            allow_agent_options: false,
+            legacy_session_routes: false,
+        },
+    );
+    let ApiReply::Json { status, body } = plain
+        .handle(ApiRequest {
+            method: "POST".into(),
+            path: "/api/sessions".into(),
+            body: json!({"options": {"agent": {"model": "m"}}})
+                .to_string()
+                .into_bytes(),
+            ..ApiRequest::default()
+        })
+        .await
+    else {
+        panic!("JSON");
+    };
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (400, Some("invalid_request"))
+    );
+
+    let secret = "sk-this-must-never-be-stored";
+    for member in ["api_key", "apiKey", "key"] {
+        let (status, body) = env
+            .json(
+                "POST",
+                "/api/sessions",
+                Some(json!({"options": {"agent": {"provider": "openai", member: secret}}})),
+            )
+            .await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (400, Some("invalid_request")),
+            "{member}"
+        );
+        assert!(!body.to_string().contains(secret));
+    }
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"agent": {"flavour": 1}}})),
+        )
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (400, Some("invalid_request"))
+    );
+    let (_, listed) = env.json("GET", "/api/sessions", None).await;
+    assert_eq!(
+        listed["sessions"].as_array().unwrap().len(),
+        1,
+        "nothing else was created"
+    );
+    let store = std::fs::read(env.root.join(SESSION_STORE_FILE)).unwrap();
+    assert!(!store.windows(secret.len()).any(|w| w == secret.as_bytes()));
+
+    // the factory refuses it too when a turn is built
+    let factory = ServerSessionFactory::new(
+        env.root.clone(),
+        env.root.join("x.sqlite3"),
+        ResolvedSettings::default(),
+    );
+    let config = BTreeMap::new();
+    let agent = json!({"provider": "mock", "api_key": secret});
+    let error = factory
+        .build_turn(&TurnBuild {
+            session_id: "s",
+            mode: ish_data_plane::events::Mode::Auto,
+            config: &config,
+            cwd: None,
+            agent: Some(&agent),
+            client: None,
+        })
+        .err()
+        .expect("a key member is an error");
+    assert_eq!(error.code, UiErrorCode::InvalidRequest);
+    assert!(!error.message.contains(secret));
+    env.stop();
+}
+
+#[tokio::test]
+async fn a_provider_without_a_server_key_is_auth_required_in_the_stream() {
+    let env = Env::new();
+    let id = env
+        .create(json!({"agent": {"provider": "anthropic", "model": "m"}}))
+        .await;
+    let events = env.prompt(&id, "go").await.drain().await;
+    let error = find(&events, "error");
+    assert_eq!(error.data["payload"]["code"], "auth_required");
+    assert_eq!(
+        events.last().unwrap().data["payload"]["stop_reason"],
+        "error"
+    );
+    env.stop();
+}
+
+#[tokio::test]
+async fn a_provider_turn_uses_the_server_key_and_the_model_option_and_sends_no_temperature() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (seen_tx, seen_rx) = tokio::sync::oneshot::channel::<(String, Value)>();
+    let model_server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        let mut chunk = [0_u8; 2048];
+        let (body_start, length, head) = loop {
+            let count = socket.read(&mut chunk).await.unwrap();
+            assert_ne!(count, 0);
+            request.extend_from_slice(&chunk[..count]);
+            if let Some(index) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&request[..index]).to_string();
+                let length = head
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap();
+                break (index + 4, length, head);
+            }
+        };
+        while request.len() < body_start + length {
+            let count = socket.read(&mut chunk).await.unwrap();
+            request.extend_from_slice(&chunk[..count]);
+        }
+        let body: Value =
+            serde_json::from_slice(&request[body_start..body_start + length]).unwrap();
+        let _ = seen_tx.send((head, body));
+        let payload = concat!(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hello from the stub\"}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4,\"total_tokens\":9}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+            payload.len()
+        );
+        socket.write_all(response.as_bytes()).await.unwrap();
+    });
+
+    let root = std::env::temp_dir().join(format!("ish-session-provider-{}", uuid::Uuid::new_v4()));
+    let mut settings = ControlPlaneSettings::default();
+    settings
+        .provider_api_keys
+        .insert("openai".into(), "server-side-test-key".into());
+    let env = Env::start(&root, "control.sqlite3", settings);
+    let id = env
+        .create(json!({"agent": {
+            "provider": "openai", "model": "agent-model",
+            "base_url": format!("http://{address}/v1"), "max_turns": 1
+        }}))
+        .await;
+    let (status, _) = env
+        .json(
+            "PATCH",
+            &format!("/api/sessions/{id}/config"),
+            Some(json!({"key": "model", "value": "option-model"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let events = env.prompt(&id, "hi").await.drain().await;
+    assert_eq!(
+        events.last().unwrap().data["payload"]["stop_reason"],
+        "finished",
+        "{:?}",
+        kinds(&events)
+    );
+    assert!(events
+        .iter()
+        .any(|e| e.event == "token" && e.data.to_string().contains("hello from the stub")));
+    let (head, body) = seen_rx.await.unwrap();
+    assert!(head.to_lowercase().contains("bearer server-side-test-key"));
+    assert_eq!(
+        body["model"], "option-model",
+        "the config option applies to the next turn"
+    );
+    assert!(
+        body.get("temperature").is_none(),
+        "no default temperature: {body}"
+    );
+    model_server.await.unwrap();
+    env.stop();
+}
+
+#[tokio::test]
+async fn session_routes_require_authentication() {
+    let env = Env::new();
+    for (method, path) in [
+        (reqwest::Method::POST, "/api/sessions"),
+        (reqwest::Method::GET, "/api/sessions"),
+        (reqwest::Method::GET, "/api/sessions/x/events"),
+        (reqwest::Method::POST, "/api/sessions/x/prompt"),
+    ] {
+        let response = env
+            .client
+            .request(method.clone(), format!("{}{path}", env.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{method} {path}"
+        );
+        let response = env
+            .client
+            .request(method, format!("{}{path}", env.base))
+            .bearer_auth("not-the-admin-key-not-the-admin-key-0000")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{path} bad key"
+        );
+    }
+    env.stop();
+}
+
+#[tokio::test]
+async fn the_removed_streaming_chat_route_is_gone_and_chat_still_answers() {
+    let env = Env::new();
+    let (status, _) = env
+        .json(
+            "POST",
+            "/api/chat/stream",
+            Some(json!({"message": "x", "provider": "mock"})),
+        )
+        .await;
+    assert_eq!(status, 404);
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/chat",
+            Some(json!({"message": "x", "provider": "mock", "session_id": "s"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["ok"], true);
+    // /api/chat keeps no history: a second call under the same session id starts fresh
+    let (status, _) = env
+        .json(
+            "POST",
+            "/api/chat",
+            Some(json!({"message": "y", "provider": "mock", "session_id": "s"})),
+        )
+        .await;
+    assert_eq!(status, 200);
+    env.stop();
+}

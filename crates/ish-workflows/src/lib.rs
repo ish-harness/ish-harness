@@ -114,7 +114,7 @@ impl RetryPolicy {
 pub fn step_replay_key(name: &str, position: usize, input_json: &str) -> Result<String, String> {
     let input: Value = serde_json::from_str(input_json)
         .map_err(|e| format!("invalid workflow step input: {e}"))?;
-    let canonical = serde_json::to_vec(&input).map_err(|e| e.to_string())?;
+    let canonical = ish_data_plane::canonical_json::to_vec(&input).map_err(|e| e.to_string())?;
     let digest = Sha256::digest(canonical);
     Ok(format!(
         "{}#{}:{}",
@@ -136,7 +136,8 @@ pub fn step_execution_cache_key(
 ) -> Result<String, String> {
     let input: Value = serde_json::from_str(input_json)
         .map_err(|e| format!("invalid workflow step input: {e}"))?;
-    let canonical = serde_json::to_vec(&(name, step_key, input)).map_err(|e| e.to_string())?;
+    let canonical = ish_data_plane::canonical_json::to_vec(&(name, step_key, input))
+        .map_err(|e| e.to_string())?;
     let digest = Sha256::digest(canonical);
     Ok(format!(
         "workflow_step_cache_v1:{}",

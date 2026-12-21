@@ -14,7 +14,7 @@ pub fn encode_mailbox_payload(payload: &Value) -> String {
     payload
         .as_str()
         .map(str::to_owned)
-        .unwrap_or_else(|| payload.to_string())
+        .unwrap_or_else(|| ish_data_plane::canonical_json::to_string(payload))
 }
 
 pub const DEFAULT_EVENT_SOURCE: &str = "system";

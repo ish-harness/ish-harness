@@ -81,11 +81,14 @@ def setter(name: str) -> str:
 
 
 def constructors(name: str, comps: list[tuple[str, str, str, str | None]], positional: list[str] | None = None, indent: str = "  ",
-                 value_semantics: bool = True, setter_return: str | None = None, enums: frozenset[str] = frozenset(), nonnull: frozenset[str] = frozenset(), aside: bool = False, answered: dict[str, str] | None = None) -> str:
+                 value_semantics: bool = True, setter_return: str | None = None, enums: frozenset[str] = frozenset(), nonnull: frozenset[str] = frozenset(), aside: bool = False, answered: dict[str, str] | None = None,
+                 handle_tail: str | None = None, options_type: str | None = None) -> str:
     """The members and construction of a generated class: private members (null: not set, and not sent) and
     - a public constructor taking the `positional` members (a class whose required members are positional, rule 4), or the no-argument one;
     - `withX(value)` for every other member: it sets the member on the same object and returns it (Java has no named arguments);
     - `getX()` for every member (null when not set; for a member in `answered`, the Java expression of the creator's answer it reads instead);
+    - for a class that makes a handle (`handle_tail` is the Java code that runs last in the constructor and makes it): the constructor takes the positional members
+      and, when the class has optional members, one `options_type` value holding them; the class has no `withX` setters (the options class has them);
     - equals, hashCode and toString over the members when `value_semantics` (a plain data value; a class that owns a handle compares by identity).
     `comps` holds (type, name, doc, empty): `empty` is the Java expression a collection member starts as (or "null"/None)."""
     positional = positional or []
@@ -104,14 +107,23 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], posit
     out = "".join(f"{indent}private {t} {n}" + ("" if e in (None, "null") else f" = {e}") + ";\n" for t, n, _, e in comps)
     # what the codec keeps beside a decoded value (explicit nulls, members the SDK fills): private, never a member, never shown
     out += (f"{indent}private final Wire.Beside aside = new Wire.Beside();\n" if aside else "") + "\n"
-    if positional:
+    if handle_tail is not None:
+        rest = [n for _, n, _, _ in comps if n not in positional]
+        params = [f"{prim.get(by_name[n][0], by_name[n][0])} {n}" for n in positional] + ([f"{options_type} options"] if options_type else [])
+        sets = "".join(f"{indent}  this.{n} = {n};\n" for n in positional)
+        if options_type:
+            sets += f"{indent}  {options_type} given = options == null ? new {options_type}() : options;\n" + "".join(f"{indent}  this.{n} = given.{getter(n)}();\n" for n in rest)
+        doc = [(n, by_name[n][1]) for n in positional] + ([("options", "the optional members (always passed; an empty one keeps every default)")] if options_type else [])
+        out += (doc_block(f"Makes a {name}: Rust makes its handle now, so an invalid configuration fails here (IshError).", doc)
+                + f"{indent}public {name}({', '.join(params)}) {{\n{sets}{handle_tail}{indent}}}\n\n")
+    elif positional:
         head = ", ".join(f"{prim.get(by_name[n][0], by_name[n][0])} {n}" for n in positional)
         sets = "".join(f"{indent}  this.{n} = {n};\n" for n in positional)
         out += doc_block(f"A {name} with its required members.", [(n, by_name[n][1]) for n in positional]) + f"{indent}public {name}({head}) {{\n{sets}{indent}}}\n\n"
     else:
         out += doc_block(f"A {name} with no member set: an unset member is not sent, and Rust refuses a request that lacks a required one.", []) + f"{indent}public {name}() {{\n{indent}}}\n\n"
     for t, n, d, e in comps:
-        if n in positional:
+        if n in positional or handle_tail is not None:
             continue
         out += (f"{indent}/**\n{indent} * Sets {n} on this {name}." + (f" {_esc(d)}" if _esc(d) else "") + f"\n{indent} * @param value the new {n}\n"
                 f"{indent} * @return this {name}\n{indent} */\n{indent}public {ret} {setter(n)}({t} value) {{\n"

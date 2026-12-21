@@ -2319,7 +2319,7 @@ mod tests {
         assert_eq!(
             response["frames"],
             json!([
-                "event: agent/done\ndata: {\"n\":1,\"topic\":\"agent/done\"}\n\n",
+                "event: agent/done\ndata: {\"topic\":\"agent/done\",\"n\":1}\n\n",
                 "event: event\ndata: {\"n\":2}\n\n",
             ])
         );
@@ -2351,7 +2351,7 @@ mod tests {
         let response = serve(&nd, get("/stream?format=ndjson"));
         assert_eq!(
             response["body"],
-            "{\"error\":\"boom\",\"event\":\"error\"}\n"
+            "{\"event\":\"error\",\"error\":\"boom\"}\n"
         );
         assert_eq!(nd.names(), ["stream"]);
     }
@@ -2829,7 +2829,7 @@ mod tests {
         );
         assert_eq!(
             response["frames"],
-            json!(["event: delta\ndata: {\"data\":{\"text\":\"hi\"},\"event\":\"delta\",\"event_id\":\"e1\",\"sequence\":3}\n\n"])
+            json!(["event: delta\ndata: {\"event\":\"delta\",\"data\":{\"text\":\"hi\"},\"event_id\":\"e1\",\"sequence\":3}\n\n"])
         );
         let host = producer(vec![event], Ok(()));
         let plain = serve(&host, get("/stream?prompt=p"));

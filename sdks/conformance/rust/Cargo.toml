@@ -1,6 +1,6 @@
 [package]
 name = "ish_conformance_runner"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 publish = false
 
@@ -10,10 +10,12 @@ publish = false
 panic = "abort"
 
 [features]
-# `--no-default-features --features wasm` builds the runner the `library: without_server` cases use.
-default = ["server", "wasm"]
+# `--no-default-features --features wasm,native-tls` builds the runner the `library: without_server` cases use. The TLS stack is a feature of
+# every crate that makes HTTPS calls (B.0): the runner links the same one the SDKs and the shared library are built with (`native-tls`).
+default = ["server", "wasm", "native-tls"]
 server = ["ish-harness/server", "ish-core/server"]
 wasm = ["ish-harness/wasm", "ish-core/wasm"]
+native-tls = ["ish-harness/native-tls", "ish-core/native-tls"]
 
 [dependencies]
 async-trait = "0.1"

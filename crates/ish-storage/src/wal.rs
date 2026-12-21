@@ -1038,8 +1038,8 @@ impl SqliteWalLogger {
         // serializations produced different checkpoint state for the same
         // logical value (notably for floating-point numbers).
         let canonical_state = serde_json::from_str::<serde_json::Value>(state_json)
-            .map_err(|error| format!("runner checkpoint state is invalid JSON: {error}"))?
-            .to_string();
+            .map_err(|error| format!("runner checkpoint state is invalid JSON: {error}"))
+            .map(|value| ish_data_plane::canonical_json::to_string(&value))?;
         self.write_runner_checkpoint(
             run_id,
             Some(expected_revision),

@@ -13,7 +13,7 @@ fn graph(
     function: impl Fn(Map<String, Json>, Cancellation) -> Result<Json, Error> + Send + Sync + 'static,
     items: usize,
 ) -> Graph {
-    let graph = Graph::new().entry("node").max_steps(5);
+    let graph = Graph::new(GraphOptions::new().entry("node").max_steps(5)).unwrap();
     let request = if items == 0 {
         WorkflowGraphAddNodeRequest::new().kind(NodeKind::STEP)
     } else {
@@ -47,7 +47,7 @@ fn a_blocking_call_never_overlaps_its_handlers_and_the_async_form_does() {
     for asynchronous in [false, true] {
         let (running, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let graph = graph(counting(running, peak.clone()), 4);
-        let workflow = Workflow::new("w");
+        let workflow = Workflow::new("w", WorkflowOptions::new()).unwrap();
         if asynchronous {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -85,7 +85,7 @@ fn an_asynchronous_handler_in_a_blocking_call_is_refused_before_it_is_invoked() 
         },
     );
     assert!(later.is_async());
-    let router = A2aRouter::new();
+    let router = A2aRouter::new(A2aRouterOptions::new()).unwrap();
     router.register_endpoint("later").unwrap();
     let message = || {
         A2aMessageInput::new()

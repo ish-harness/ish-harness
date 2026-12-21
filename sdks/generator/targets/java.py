@@ -170,6 +170,9 @@ def render(spec):
     plan = typing_tests.plan(description)
     test = "src/test/java/io/github/ishharness/"
     files[test + "GeneratedClassTest.java"] = java_tests.classes(description)
+    files[test + "GeneratedEagerTest.java"] = java_tests.eager_handles(description)
+    files[test + "GeneratedErrorDetailsTest.java"] = java_tests.error_details(description)
+    files[test + "GeneratedRoundTripTest.java"] = java_tests.round_trips(description)
     files[test + "GeneratedUnionTest.java"] = java_tests.unions(description, facade_tests.union_cases(description))
     files[test + "GeneratedNativeExtractionTest.java"] = java_tests.extraction()
     files[test + "GeneratedLibraryLookupTest.java"] = java_tests.lookup(description)

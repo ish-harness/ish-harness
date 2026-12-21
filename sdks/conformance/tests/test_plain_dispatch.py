@@ -15,7 +15,7 @@ SOURCES = {
 HANDLER_CALL = {"python": re.compile(r"\b(?:run_handlers|call_host|call_host_async)\("), "go": re.compile(r"\bcore\.CallHandlers\[")}
 PLAIN_CALL = {"python": re.compile(r"\brun_operation\("), "go": re.compile(r"\bcore\.CallCancellable\[")}
 # 0.2.0: an operation runs with host handlers exactly when the description marks it `entry_only` (its C entry takes the handlers:
-# agent.run, data_policy.engine.*, mcp.server.*, a2a.message.send, acp.serve_rpc); every other cancellable operation is plain.
+# agent.run, data_policy.engine.*, mcp.server.*, a2a.message.send); every other cancellable operation is plain.
 
 
 def handler_free_cancellable() -> list[str]:

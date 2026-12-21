@@ -15,10 +15,10 @@ command into a filesystem or network sandbox.
 
 ## CLI permission modes
 
-Choose a permission mode when starting `ish-code code` or `ish-code run`:
+Choose a permission mode when starting `ish code` or `ish code run`:
 
 ```bash
-ish-code code --workspace ./repo --mode ask
+ish code --workspace ./repo --mode ask
 ```
 
 - **`ask`**: Prompts before mutating files or running shell commands.
@@ -30,9 +30,8 @@ can approve them.
 
 ## Workspace file tools
 
-- `read_file`, `write_file`, `edit_file`, `delete_file`, `list_dir`, `glob`
-  and `grep` resolve paths inside the configured workspace root.
-- The ordinary `execute` tool only sets the working directory and limits the
+- `read`, `write`, `edit`, `grep` and `glob` resolve paths inside the configured workspace root.
+- The `bash` tool only sets the working directory and limits the
   run. The process can still read other host files and use the network.
 - For stronger isolation create the `Sandbox` with `kernel_isolation` set
   (a `Sandbox` member, in every SDK). For untrusted code, use a container

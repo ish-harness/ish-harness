@@ -37,6 +37,9 @@ pub fn step(step: &Value) -> Option<Result<Value, InvokeError>> {
     if step.get("lazy_close").is_some() {
         return Some(lazy_close());
     }
+    if step.get("storage_directory").is_some() {
+        return Some(storage_directory());
+    }
     step.get("token_release")
         .map(|spec| token_release(spec["scenario"].as_str().unwrap_or_default()))
 }
@@ -132,11 +135,12 @@ fn handler_overlap(spec: &Value) -> Result<Value, InvokeError> {
                 overlap_handler(overlap.clone(), json!("done")),
             )]);
             let worker = host::subagent("worker", handlers["worker"].clone());
-            let mut fleet = ish_harness::Fleet::new([worker]);
+            let mut options = ish_harness::FleetOptions::new();
             if let Some(bound) = spec["max_concurrency"].as_i64() {
-                fleet = fleet.max_concurrency(bound);
+                options = options.max_concurrency(bound);
             }
-            reported_bound = json!(fleet.max_concurrency);
+            reported_bound = json!(options.max_concurrency);
+            let fleet = ish_harness::Fleet::new([worker], options).map_err(failed)?;
             for index in 0..items {
                 fleet
                     .launch("worker", format!("p{index}"))
@@ -295,15 +299,33 @@ fn open_stream(failing: bool) -> Result<ish_harness::AgentStream, Error> {
     host::open_stream(json!({"user_prompt": "go"}), handlers, None)
 }
 
-/// `lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next.
+/// `lazy_close`: a class closed before its first use is closed (closing twice is fine), and whatever calls it next fails with `handle_closed`.
 fn lazy_close() -> Result<Value, InvokeError> {
-    let metrics = ish_harness::Metrics::new();
+    let metrics = ish_harness::Metrics::new().map_err(failed)?;
     let first = metrics.close();
     let used = metrics.snapshot();
     let second = metrics.close();
     Ok(
         json!({"first_close_ok": first.is_ok(), "use_code": code_of(&used), "second_close_ok": second.is_ok()}),
     )
+}
+
+/// `storage_directory`: a Context built over a storage directory answers it from `storage_directory()` right after construction, and one
+/// built without a storage directory answers none.
+fn storage_directory() -> Result<Value, InvokeError> {
+    let directory = std::env::var("ISH_CONFORMANCE_STORAGE_DIR").unwrap_or_default();
+    let with_storage = ish_harness::Context::new(ish_harness::ContextOptions::new().storage_dir(directory.clone())).map_err(failed)?;
+    let without_storage = ish_harness::Context::new(ish_harness::ContextOptions::new()).map_err(failed)?;
+    let found = with_storage.storage_directory().map_err(failed)?;
+    let none = without_storage.storage_directory().map_err(failed)?;
+    let _ = with_storage.close();
+    let _ = without_storage.close();
+    // Rust answers the canonical path: absolute, and the directory it made carries the name asked for.
+    let named = found.as_deref().is_some_and(|found| {
+        let found = std::path::Path::new(found);
+        found.is_absolute() && found.file_name() == std::path::Path::new(&directory).file_name()
+    });
+    Ok(json!({"directory": named, "no_directory": none.is_none()}))
 }
 
 /// `token_release`: the end of a stream, and a close that fails in Rust, leave no native token behind.

@@ -218,7 +218,7 @@ pub async fn run_prefetch(
     let initial_source_data = history
         .iter()
         .filter(|message| message.role == "tool")
-        .filter_map(|message| Some((message.name.clone()?, message.content.clone()?)))
+        .filter_map(|message| Some((message.name.clone()?, message.text())))
         .collect();
     Ok(Some(SpeculativeResult {
         history,
@@ -277,7 +277,8 @@ mod tests {
             tools: &[Value],
         ) -> Result<ModelResponse, String> {
             assert!(history.iter().any(|message| {
-                message.role == "user" && message.content.as_deref() == Some("task")
+                message.role == "user"
+                    && Some(message.text()).filter(|t| !t.is_empty()).as_deref() == Some("task")
             }));
             assert_eq!(tools.len(), 1, "only eligible read-only tools are exposed");
             self.generate(history).await
@@ -424,7 +425,12 @@ mod tests {
         assert_eq!(result.history[0].role, "assistant");
         assert_eq!(result.history[0].tool_calls.as_ref().unwrap().len(), 1);
         assert_eq!(result.history[1].role, "tool");
-        assert_eq!(result.history[1].content.as_deref(), Some("found"));
+        assert_eq!(
+            Some(result.history[1].text())
+                .filter(|t| !t.is_empty())
+                .as_deref(),
+            Some("found")
+        );
         assert_eq!(result.agent_result.total_tokens, 5);
     }
 
@@ -575,7 +581,8 @@ mod tests {
         assert_eq!(result.model_usages.len(), 2);
         let primary_history = primary.0.lock().unwrap();
         assert!(primary_history.iter().any(|message| {
-            message.role == "tool" && message.content.as_deref() == Some("found")
+            message.role == "tool"
+                && Some(message.text()).filter(|t| !t.is_empty()).as_deref() == Some("found")
         }));
         assert_eq!(
             *events.lock().unwrap(),

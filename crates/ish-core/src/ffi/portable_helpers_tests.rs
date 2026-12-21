@@ -126,7 +126,8 @@ fn pure_helpers_match_the_functions_they_wrap() {
     let messages = call(
         "runner.transcript.new_run_messages",
         json!({
-            "history": [{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}],
+            "history": [{"role": "system", "content": [{"type": "text", "text": "s"}]},
+                        {"role": "user", "content": [{"type": "text", "text": "hi"}]}],
             "previous_history": [], "user_prompt": "hi"
         }),
     )

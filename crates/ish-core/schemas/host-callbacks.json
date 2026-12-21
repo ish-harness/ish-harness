@@ -394,7 +394,6 @@
               "mcp.server.handle",
               "mcp.server.serve_stdio",
               "a2a.message.send",
-              "acp.serve_rpc",
               "data_policy.engine.check",
               "data_policy.engine.sanitize",
               "data_policy.engine.unmask"
@@ -586,44 +585,6 @@
           },
           "handler_result": {
             "any": "any JSON value; returned as `result`"
-          }
-        },
-        "acp.serve_rpc": {
-          "request_operation": "acp.serve_rpc",
-          "description": "acp.handle_rpc, then the host agent turn when Rust asks for one, then the acp.complete_turn response shape.",
-          "dispatch": {
-            "by": "fixed",
-            "fixed_names": [
-              "agent_prompt"
-            ],
-            "registered_field": "registered_handlers",
-            "missing_handler_error": "no callback registered for ACP handler 'agent_prompt'",
-            "missing_handler_delivery": "call_error",
-            "description": "The host is called only when the request needs an agent turn. A failing handler fails the call with the handler's error text."
-          },
-          "handler_args_schema": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "title": "acp.serve_rpc handler arguments",
-            "type": "object",
-            "required": [
-              "prompt",
-              "session_id"
-            ],
-            "properties": {
-              "prompt": {
-                "type": "string"
-              },
-              "session_id": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "additionalProperties": false
-          },
-          "handler_result": {
-            "string": "the agent's answer as a JSON string; any other JSON type is an error"
           }
         },
         "data_policy.engine.check": {

@@ -75,10 +75,10 @@ COMMON_SUBSTITUTIONS = [
 SUBSTITUTIONS: dict[str, list[tuple[str, str, int | None]]] = {
     "python": [(r"HttpServer\(\[serve\]\)", "HttpServer([serve], port=0)", 1)],
     "typescript": [(r"new HttpServer\(\[serve\]\)", "new HttpServer([serve], { port: 0 })", 1)],
-    "go": [(r"&ish\.HttpServer\{Tools: \[\]ish\.Tool\{serve\}\}", "&ish.HttpServer{Tools: []ish.Tool{serve}, Port: new(0)}", 1)],
-    "csharp": [(r"new HttpServer\(\[serve\]\)", "new HttpServer([serve]) { Port = 0 }", 1)],
-    "java": [(r"new HttpServer\(List\.of\(serve\)\)", "new HttpServer(List.of(serve)).withPort(0)", 1)],
-    "rust": [(r"HttpServer::new\(\[&serve\]\)", "HttpServer::new([&serve]).port(0)", 1)],
+    "go": [(r"ish\.NewHttpServer\(\[\]ish\.Tool\{serve\}, ish\.HttpServerOptionsInit\{\}\)", "ish.NewHttpServer([]ish.Tool{serve}, ish.HttpServerOptionsInit{Port: new(0)})", 1)],
+    "csharp": [(r"new HttpServer\(\[serve\]\)", "new HttpServer([serve], port: 0)", 1)],
+    "java": [(r"new HttpServer\(List\.of\(serve\), new HttpServerOptionsInit\(\)\)", "new HttpServer(List.of(serve), new HttpServerOptionsInit().withPort(0))", 1)],
+    "rust": [(r"HttpServer::new\(\[&serve\], HttpServerOptionsInit::new\(\)\)", "HttpServer::new([&serve], HttpServerOptionsInit::new().port(0))", 1)],
 }
 
 SKILL = "---\nname: data-analyst\ndescription: Analyse tabular data\n---\n# Data analyst\nInspect the columns first.\n"

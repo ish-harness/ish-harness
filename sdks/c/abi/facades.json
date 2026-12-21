@@ -213,13 +213,6 @@
       "request_field": "handle",
       "class": "A2aRouter"
     },
-    "acp": {
-      "creator": "acp.create",
-      "close": "handle.close",
-      "owned_prefix": "acp.",
-      "request_field": "handle",
-      "class": "AcpServer"
-    },
     "async_fleet": {
       "creator": null,
       "creator_entry": "ish_ffi_async_jobs_open_fleet",
@@ -243,6 +236,28 @@
       "request_field": "run_handle",
       "class": "EvalRun",
       "response_field": "run_handle"
+    },
+    "agent_session": {
+      "creator": "session.start",
+      "close": "handle.close",
+      "owned_prefix": "session.",
+      "request_field": "handle",
+      "class": "AgentSession"
+    },
+    "agent_http_server": {
+      "creator": "session.serve_http",
+      "close": "handle.close",
+      "owned_prefix": "session.http.",
+      "request_field": "handle",
+      "class": "AgentHttpServer"
+    },
+    "session_events": {
+      "creator": "session.events",
+      "close": "handle.close",
+      "owned_prefix": "session.events.",
+      "request_field": "stream",
+      "response_field": "stream",
+      "class": "SessionEventStream"
     }
   },
   "member_renames": {
@@ -388,43 +403,6 @@
       "excluded": {},
       "doc": "An agent-to-agent message log and router: endpoints are tools served by the host."
     },
-    "AcpServer": {
-      "kind": "handle",
-      "internal": false,
-      "prefixes": [
-        "acp."
-      ],
-      "handle_kind": "acp",
-      "methods": [
-        {
-          "op": "acp.complete_turn",
-          "name": "complete_turn"
-        },
-        {
-          "op": "acp.session_status",
-          "name": "session_status"
-        },
-        {
-          "name": "serve_rpc",
-          "op": "acp.serve_rpc",
-          "functions": [
-            {
-              "name": "tools",
-              "kind": "tools",
-              "required": true
-            }
-          ]
-        }
-      ],
-      "internal_methods": [
-        {
-          "op": "acp.handle_rpc",
-          "name": "handle_rpc"
-        }
-      ],
-      "excluded": {},
-      "doc": "An Agent Client Protocol server: Rust owns the session state, the host serves the tools."
-    },
     "Agent": {
       "kind": "value",
       "internal": false,
@@ -458,6 +436,39 @@
           "name": "validate",
           "call": "self_request",
           "op": "agent.options.validate"
+        },
+        {
+          "name": "start_session",
+          "call": "self_request",
+          "op": "session.start",
+          "returns": {
+            "class": "AgentSession",
+            "field": "handle"
+          }
+        },
+        {
+          "name": "load_session",
+          "call": "self_request",
+          "op": "session.load",
+          "returns": {
+            "class": "AgentSession",
+            "field": "handle"
+          }
+        },
+        {
+          "name": "serve_acp",
+          "call": "self_request",
+          "op": "session.serve_acp",
+          "ack": true
+        },
+        {
+          "name": "serve_http",
+          "call": "self_request",
+          "op": "session.serve_http",
+          "returns": {
+            "class": "AgentHttpServer",
+            "field": "handle"
+          }
         }
       ],
       "internal_methods": [],
@@ -2173,6 +2184,22 @@
         {
           "op": "sandbox.tools",
           "name": "agent_tools"
+        },
+        {
+          "op": "sandbox.bash",
+          "name": "tool_bash"
+        },
+        {
+          "op": "sandbox.read",
+          "name": "tool_read"
+        },
+        {
+          "op": "sandbox.edit",
+          "name": "tool_edit"
+        },
+        {
+          "op": "sandbox.write",
+          "name": "tool_write"
         }
       ],
       "excluded": {},
@@ -3081,6 +3108,113 @@
       ],
       "excluded": {},
       "doc": ""
+    },
+    "AgentSession": {
+      "kind": "handle",
+      "internal": false,
+      "prefixes": [
+        "session."
+      ],
+      "handle_kind": "agent_session",
+      "methods": [
+        {
+          "op": "session.prompt",
+          "name": "prompt",
+          "returns": {
+            "class": "AgentStream",
+            "field": "stream"
+          }
+        },
+        {
+          "op": "session.prompt_parts",
+          "name": "prompt_parts",
+          "returns": {
+            "class": "AgentStream",
+            "field": "stream"
+          }
+        },
+        {
+          "op": "session.cancel",
+          "name": "cancel",
+          "ack": true
+        },
+        {
+          "op": "session.answer_permission",
+          "name": "answer_permission",
+          "ack": true
+        },
+        {
+          "op": "session.set_mode",
+          "name": "set_mode"
+        },
+        {
+          "op": "session.set_config",
+          "name": "set_config"
+        },
+        {
+          "op": "session.config",
+          "name": "config"
+        },
+        {
+          "op": "session.jobs",
+          "name": "jobs"
+        },
+        {
+          "op": "session.end_job",
+          "name": "end_job"
+        },
+        {
+          "op": "session.events",
+          "name": "events",
+          "returns": {
+            "class": "SessionEventStream",
+            "field": "stream"
+          }
+        }
+      ],
+      "internal_methods": [],
+      "excluded": {},
+      "constructible": false,
+      "properties": {
+        "id": "session_id"
+      },
+      "doc": "A running or loaded session of an agent: a durable event log, turns, controls that act on a running turn, modes, config options and background jobs. Agent.start_session and Agent.load_session return it; closing it ends the session in the host (its stored log stays loadable)."
+    },
+    "AgentHttpServer": {
+      "kind": "handle",
+      "internal": false,
+      "prefixes": [
+        "session.http."
+      ],
+      "handle_kind": "agent_http_server",
+      "methods": [
+        {
+          "op": "session.http.address",
+          "name": "address"
+        }
+      ],
+      "internal_methods": [],
+      "excluded": {},
+      "constructible": false,
+      "doc": "The session routes of an agent over HTTP with Server-Sent Events, returned by Agent.serve_http; closing it stops the listener and frees the port."
+    },
+    "SessionEventStream": {
+      "kind": "stream",
+      "internal": false,
+      "prefixes": [
+        "session.events."
+      ],
+      "handle_kind": "session_events",
+      "methods": [
+        {
+          "op": "session.events.advance",
+          "name": "next"
+        }
+      ],
+      "internal_methods": [],
+      "excluded": {},
+      "constructible": false,
+      "doc": "A pull stream over a session's event log: stored events after a sequence, then live ones, as CoreEvent records, until the session closes."
     }
   }
 }

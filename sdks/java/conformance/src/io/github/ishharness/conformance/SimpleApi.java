@@ -186,7 +186,7 @@ final class SimpleApi {
           agent = agent.withTools(tools);
         }
         case "context" -> {
-          Context context = new Context();
+          Context context = new Context(new ContextOptions());
           for (Iterator<Map.Entry<String, JsonNode>> set = entry.getValue().path("set").fields(); set.hasNext();) {
             Map.Entry<String, JsonNode> value = set.next();
             context.set(value.getKey(), Host.MAPPER.convertValue(value.getValue(), Object.class));
@@ -487,7 +487,7 @@ final class SimpleApi {
 
   private static Sandbox sandboxOf(JsonNode testCase) {
     String root = storage(testCase);
-    return root.isEmpty() ? new Sandbox() : new Sandbox().withRootDir(root);
+    return root.isEmpty() ? new Sandbox(new SandboxOptions()) : new Sandbox(new SandboxOptions().withRootDir(root));
   }
 
   /** `facade_required_positional`. ObjectTable.store takes no positional text in the Java SDK (its text and data members are
@@ -496,13 +496,13 @@ final class SimpleApi {
     Sandbox sandbox = sandboxOf(testCase);
     String written = sandbox.writeFile("notes.txt", "hello");
     String read = sandbox.readFile("notes.txt");
-    ObjectTable table = new ObjectTable();
+    ObjectTable table = new ObjectTable(new ObjectTableOptions());
     String reference = table.store("large tool output");
-    SecretMasker masker = new SecretMasker();
+    SecretMasker masker = new SecretMasker(new SecretMaskerOptions());
     masker.register("sk-live-123");
-    Mailbox mailbox = new Mailbox();
+    Mailbox mailbox = new Mailbox(new MailboxOptions());
     Long sent = mailbox.send("jobs", Map.of("id", 1));
-    DataPolicy policy = new DataPolicy();
+    DataPolicy policy = new DataPolicy(new DataPolicyOptions());
     DataPolicyEngineCheckResponse allowed = policy.check("fetch_page", "send_email");
     ObjectNode out = obj();
     out.put("write_file_ok", written != null);
@@ -542,17 +542,17 @@ final class SimpleApi {
   private static JsonNode facadeBareResult(JsonNode testCase) {
     Sandbox sandbox = sandboxOf(testCase);
     sandbox.writeFile("notes.txt", "hello");
-    BlobTable blobs = new BlobTable();
+    BlobTable blobs = new BlobTable(new BlobTableOptions());
     JsonNode stored = Host.toJson(blobs.store("report body"));
     blobs.close();
     ArrayNode members = Host.F.arrayNode();
     new TreeSet<String>(iterableKeys(stored)).stream().filter(key -> !key.equals("extra")).forEach(members::add);
     ObjectNode out = obj();
     out.put("read_file", typeName(sandbox.readFile("notes.txt")));
-    SecretMasker masker = new SecretMasker();
+    SecretMasker masker = new SecretMasker(new SecretMaskerOptions());
     out.put("mask", typeName(masker.mask("abc")));
     masker.close();
-    Mailbox mailbox = new Mailbox();
+    Mailbox mailbox = new Mailbox(new MailboxOptions());
     out.put("mailbox_pop_empty", typeName(mailbox.pop()));
     mailbox.close();
     out.set("blob_store_members", members);
@@ -602,17 +602,17 @@ final class SimpleApi {
       throw new IllegalStateException(error);
     }
     String path = directory.resolve("mailbox.db").toString();
-    Mailbox memory = new Mailbox();
+    Mailbox memory = new Mailbox(new MailboxOptions());
     String withoutPath = mailboxFamily(() -> memory.send("jobs", Map.of("id", 1)));
     memory.close();
-    Mailbox memoryAgain = new Mailbox();
+    Mailbox memoryAgain = new Mailbox(new MailboxOptions());
     boolean survived = memoryAgain.pop() != null;
     memoryAgain.close();
-    Mailbox durable = new Mailbox().withPath(path);
+    Mailbox durable = new Mailbox(new MailboxOptions().withPath(path));
     String withPath = mailboxFamily(() -> durable.send("jobs", Map.of("id", 2)));
     durable.send("jobs", Map.of("id", 3));
     durable.close();
-    Mailbox reopened = new Mailbox().withPath(path);
+    Mailbox reopened = new Mailbox(new MailboxOptions().withPath(path));
     MailboxMessage first = reopened.pop();
     MailboxMessage second = reopened.pop();
     MailboxMessage third = reopened.pop();
@@ -628,7 +628,7 @@ final class SimpleApi {
   }
 
   private static JsonNode sideEffectIdempotency(JsonNode testCase) {
-    Persistence persistence = new Persistence().withMode(WalMode.of("memory"));
+    Persistence persistence = new Persistence(new PersistenceOptions().withMode(WalMode.of("memory")));
     SideEffect effect = new SideEffect(persistence);
     AtomicInteger calls = new AtomicInteger();
     BiFunction<ObjectNode, Cancellation, Object> send = (arguments, cancellation) -> {
@@ -656,20 +656,20 @@ final class SimpleApi {
       called.add(name);
       return Map.of("city", "Oslo", "days", 3);
     };
-    Graph graph = new Graph().withEntry("plan");
+    Graph graph = new Graph(new GraphOptions().withEntry("plan"));
     graph.addNode("plan", step.apply("plan"));
     graph.addNode("book", step.apply("book"));
     graph.addEdge("plan", "book");
     graph.addEdge("book", "END");
     Boolean valid = graph.validate().getValid();
     JsonNode response;
-    try (Workflow trip = new Workflow("trip-1")) {
+    try (Workflow trip = new Workflow("trip-1", new WorkflowOptions())) {
       response = Host.toJson(trip.runGraph(graph, Map.of("city", "Oslo")));
     }
     graph.close();
     ObjectNode unknownNodeError = Host.F.objectNode();
     try {
-      Graph unknown = new Graph().withEntry("plan");
+      Graph unknown = new Graph(new GraphOptions().withEntry("plan"));
       unknown.addNode("plan", step.apply("plan"));
       unknown.addEdge("plan", "missing");
       try {
@@ -677,7 +677,7 @@ final class SimpleApi {
       } catch (IshError ignored) {
         // Rust's runner ignores the validation outcome and still runs the graph.
       }
-      try (Workflow trip = new Workflow("trip-2"); Graph kept = unknown) {
+      try (Workflow trip = new Workflow("trip-2", new WorkflowOptions()); Graph kept = unknown) {
         trip.runGraph(unknown, Map.of("city", "Oslo"));
       }
     } catch (IshError error) {
@@ -736,7 +736,7 @@ final class SimpleApi {
     cancelled.cancel();
     ObjectNode withCancelled = code(() -> agent.run(promptOf(testCase), new AgentRunRequest().withCancellation(cancelled)));
     List<Object> invoked = java.util.Collections.synchronizedList(new ArrayList<>());
-    DataPolicy policy = new DataPolicy();
+    DataPolicy policy = new DataPolicy(new DataPolicyOptions());
     policy.check("fetch_page", "send_email", new DataPolicyEngineCheckRequest().withEngine((request, cancellation) -> {
       invoked.add(request);
       return Map.of("allowed", true);
@@ -800,17 +800,17 @@ final class SimpleApi {
     } catch (IOException error) {
       throw new IllegalStateException(error);
     }
-    DocumentIndex index = new DocumentIndex("");
-    ObjectNode indexError = firstUse(() -> index.search("install"));
-    Sandbox sandbox = new Sandbox().withRootDir(notADirectory.toString());
-    ObjectNode sandboxError = firstUse(() -> sandbox.writeFile("a.txt", "x"));
+    DocumentIndex[] index = new DocumentIndex[1];
+    ObjectNode indexError = firstUse(() -> index[0] = new DocumentIndex("", new DocumentIndexOptions()));
+    Sandbox[] sandbox = new Sandbox[1];
+    ObjectNode sandboxError = firstUse(() -> sandbox[0] = new Sandbox(new SandboxOptions().withRootDir(notADirectory.toString())));
     Agent agent = new Agent().withModel("openai:gpt-4o").withModelConfig(Map.of("provider", "openai_chat", "name", "gpt-4o"));
     ObjectNode agentError = firstUse(agent::validate);
     ObjectNode out = obj();
-    ObjectNode documentIndex = out.putObject("document_index").put("constructed", true);
+    ObjectNode documentIndex = out.putObject("document_index").put("constructed", indexError.get("code").isNull());
     documentIndex.set("code", indexError.get("code"));
     documentIndex.set("message_names", names("source", indexError));
-    ObjectNode sandboxOut = out.putObject("sandbox").put("constructed", true);
+    ObjectNode sandboxOut = out.putObject("sandbox").put("constructed", sandboxError.get("code").isNull());
     sandboxOut.set("code", sandboxError.get("code"));
     sandboxOut.set("message_names", names("root_dir", sandboxError));
     ObjectNode agentOut = out.putObject("agent_validate");

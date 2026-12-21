@@ -40,7 +40,9 @@
           "description": "The tool call the run paused on, as an approved_actions entry (name, arguments and the model's call id). Sent when Rust paused the run; a host-raised approval legitimately omits it, so it is optional."
         },
         "history": {
-          "type": "array"
+          "type": "array",
+          "x-ish-type": "list<ChatMessage>",
+          "description": "The conversation up to the paused call, as the run's history."
         },
         "source_data": {
           "type": "object"
@@ -707,6 +709,100 @@
       "type": "Unclassified",
       "description": "A failure Rust has no more specific code for. Rust sends it so that every failure envelope carries a non-empty `code`; hosts never default it. The error text is Rust's.",
       "details": {}
+    },
+    "context_overflow": {
+      "type": "ContextOverflow",
+      "description": "The run ended because a request could not fit the model's window after compaction and overflow recovery. The error names the sizes. Raised as an error, not as a result with a stop reason.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ]
+    },
+    "job_not_found": {
+      "type": "JobNotFound",
+      "description": "end_job named a background job id the session does not know.",
+      "details": {
+        "job_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "session_not_found": {
+      "type": "SessionNotFound",
+      "description": "A session operation named a session id the session host does not know (never started, or deleted).",
+      "details": {}
+    },
+    "unknown_option": {
+      "type": "UnknownOption",
+      "description": "set_config named a config key the session does not have. details.options lists the keys it has.",
+      "details": {
+        "options": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "invalid_option_value": {
+      "type": "InvalidOptionValue",
+      "description": "A session control got a value its option or mode does not allow (set_config or set_mode). details: key and allowed_values for a config option, allowed_values for a mode.",
+      "details": {
+        "key": {
+          "type": "string"
+        },
+        "allowed_values": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "unknown_permission_option": {
+      "type": "UnknownPermissionOption",
+      "description": "answer_permission named an option id the permission request does not offer. details: request_id and the offered options.",
+      "details": {
+        "request_id": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "invalid_request": {
+      "type": "InvalidRequest",
+      "description": "A session operation or an HTTP session route was refused: a malformed or conflicting request, a prompt while a turn runs, or a session that is closed.",
+      "details": {}
+    },
+    "auth_required": {
+      "type": "AuthRequired",
+      "description": "The agent's provider needs a credential none of the environment variables the agent reads is set for. details.variables lists the variable names.",
+      "details": {
+        "variables": {
+          "type": "array"
+        }
+      },
+      "required": []
+    },
+    "interrupted": {
+      "type": "Interrupted",
+      "description": "A turn ended because the process or session was interrupted before it finished.",
+      "details": {
+        "stop_reason": {
+          "type": "string"
+        },
+        "event": {
+          "type": "object"
+        }
+      },
+      "required": []
     }
   },
   "host_codes": {

@@ -255,18 +255,7 @@ fn model_generate_returns_one_raw_completion() {
                 }
             }
         }
-        let body = json!({
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": "raw reply"},
-                         "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 3, "completion_tokens": 2}
-        })
-        .to_string();
-        let _ = write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            body.len(),
-            body
-        );
+        let _ = stream.write_all(super::sse_fixtures::chat_reply("raw reply", 3, 2).as_bytes());
     });
     let request = json!({
         "model_config": {"provider": "openai_chat", "name": "fixture",
@@ -719,7 +708,8 @@ fn token_ids_are_checked_and_a_spawned_call_holds_its_token() {
     assert_eq!(ish_ffi_cancellation_token_release(live), 0); // the run still holds the token
     let out: Value =
         serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(30)).unwrap()).unwrap();
-    assert_eq!(out["code"], "stream_cancelled", "{out}");
+    // A token cancelled before the run starts returns a result with stop reason `cancelled` (D.6).
+    assert_eq!(out["data"]["stop_reason"], "cancelled", "{out}");
 }
 
 /// Notices and requests of one completion fleet, in arrival order: (id, name, args).

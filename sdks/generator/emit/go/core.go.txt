@@ -1074,57 +1074,6 @@ func Names[F any](table map[string]F) []string {
 	return names
 }
 
-// ---- the handle of a value class: created on first use ---------------------------------------------------------------------
-
-// Lazy is the handle of a class built as a value: Rust creates it on the first call that needs it (rule 19), and every later call reuses it.
-// A Lazy is never copied after first use.
-type Lazy struct {
-	mu     sync.Mutex
-	cell   *HandleCell
-	closed bool
-}
-
-// ID is the handle id, created by `create` the first time (under the lock, so concurrent first calls create it once). A class that was closed (even before its first use)
-// answers Rust's closed-handle error.
-func (l *Lazy) ID(label string, owned bool, create func() (string, error)) (string, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.cell == nil {
-		if l.closed {
-			return "", Require("handle", "closed", &label)
-		}
-		id, err := create()
-		if err != nil {
-			return "", err
-		}
-		l.cell = NewHandleCell(id, owned, label)
-	}
-	return l.cell.ID()
-}
-
-// Adopt sets the handle of a class built over a handle Rust already made (EvalRun over `run_handle`); the class owns and releases it.
-func (l *Lazy) Adopt(label, id string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.cell = NewHandleCell(id, true, label)
-}
-
-// Created reports whether the handle exists (a close of a class that never made one does nothing).
-func (l *Lazy) Created() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.cell != nil
-}
-
-// Close releases the handle when the class created it. Idempotent; the zero value holds none.
-func (l *Lazy) Close() error {
-	l.mu.Lock()
-	cell := l.cell
-	l.closed = true
-	l.mu.Unlock()
-	return cell.Close()
-}
-
 // ---- operations and layers -------------------------------------------------------------------------------------------
 
 // Call runs one operation and decodes its answer.
@@ -1375,6 +1324,37 @@ func HandleField(raw Raw, field string) (string, error) {
 	return id, nil
 }
 
+// Opened is the handle id the answer holds under field; when into is not nil the answer is also decoded into a new value it points to.
+func Opened[T any](raw Raw, field string, into **T) (string, error) {
+	id, err := HandleField(raw, field)
+	if err != nil || into == nil {
+		return id, err
+	}
+	*into = new(T)
+	return id, DecodeInto(raw, *into)
+}
+
+// Pulled is whether the next item of a pull stream was taken and the consumer wants more: false at the end, on an error or when the consumer stops.
+func Pulled[T any](next func() (*T, error), yield func(T) bool) bool {
+	item, err := next()
+	if err != nil || item == nil {
+		return false
+	}
+	return yield(*item)
+}
+
+// layerOf is a layer built from some members of a value; its error surfaces where the layer is used.
+type layerOf struct {
+	members map[string]any
+	err     error
+}
+
+// MembersLayer is the layer of the named members of value (see Members); a failure to read them surfaces from SelfPayload.
+func MembersLayer(value any, keys ...string) any {
+	members, err := Members(value, keys...)
+	return layerOf{members, err}
+}
+
 // NullMembers is the members among keys that raw holds as an explicit null (see wire.NullMembers).
 func NullMembers(raw []byte, keys []string) map[string]bool { return wire.NullMembers(raw, keys) }
 
@@ -1562,6 +1542,15 @@ func SelfPayload(value any, objects func() (map[string]any, error), membersKey s
 	return Layer(nested(own, membersKey), layer, top)
 }
 
+// Nested is the layer that holds options under key: nil when no member of the options is set (the call then sends none).
+func Nested(key string, options any) any {
+	members, err := memberObject(options)
+	if err != nil || len(members) == 0 {
+		return nil
+	}
+	return map[string]any{key: members}
+}
+
 func nested(own map[string]json.RawMessage, key string) any {
 	if key == "" {
 		return own
@@ -1572,6 +1561,9 @@ func nested(own map[string]json.RawMessage, key string) any {
 func optionsLayer(options any) (any, error) {
 	if options == nil {
 		return nil, nil
+	}
+	if l, ok := options.(layerOf); ok {
+		return l.members, l.err
 	}
 	layer, err := WithMembers(options, nil)
 	return layer, err

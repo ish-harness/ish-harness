@@ -26,7 +26,7 @@ from client_name import client_type, resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
 RESERVED_NAMES = {"ClientOptions", "Error", "Cancellation", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
-                  "AsyncDelegationFleet", "AgentHttpServer"}
+                  "AsyncDelegationFleet"}
 INTERNAL = {"route", "work", "session", "envelope", "handleCell", "handleState", "tokenState", "awaitable", "ptr", "spawn", "widen", "encode", "decode"}
 
 
@@ -315,7 +315,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         out = []
         for cls in self.handle_classes():
             out.append(f"// {cls} is the handle interface of ish.{cls}, accepted by members of that type.\n"
-                       f"type {cls} interface {{\n\t// {cls}Handle is the handle id of the object, created first when it has none.\n\t{cls}Handle() (string, error)\n}}\n\n")
+                       f"type {cls} interface {{\n\t// {cls}Handle is the handle id of the object.\n\t{cls}Handle() (string, error)\n}}\n\n")
         return "".join(out)
 
     def enum_go(self, t: dict) -> str:

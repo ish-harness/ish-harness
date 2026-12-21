@@ -525,7 +525,6 @@ mod cancellable_tests {
             declared,
             [
                 "a2a.message.send",
-                "acp.serve_rpc",
                 "agent.run",
                 "data_policy.engine.check",
                 "data_policy.engine.sanitize",

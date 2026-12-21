@@ -484,7 +484,7 @@ pub fn append_resume_action_results(
         };
         history.push(ChatMessage {
             role: "tool".into(),
-            content: Some(content),
+            content: vec![crate::types::MessagePart::text(content)],
             name: Some(name.to_owned()),
             tool_calls: None,
             tool_call_id: Some(id.to_owned()),
@@ -556,7 +556,7 @@ mod resume_history_tests {
     #[test]
     fn resume_history_formats_warning_results_and_unknown_tools_in_rust() {
         let history = append_resume_action_results(
-            &json!([{"role":"assistant","content":"Continue"}]),
+            &json!([{"role":"assistant","content":[{"type":"text","text":"Continue"}]}]),
             Some("[ENVIRONMENT DRIFT WARNING: 2 files modified.]"),
             &[
                 json!({"id":"call_1","name":"write_file","content":"written"}),
@@ -567,12 +567,18 @@ mod resume_history_tests {
         let value = serde_json::to_value(history).unwrap();
         assert_eq!(
             value[1]["content"],
-            "[ENVIRONMENT DRIFT WARNING: 2 files modified.]"
+            json!([{"type":"text","text":"[ENVIRONMENT DRIFT WARNING: 2 files modified.]"}])
         );
         assert_eq!(value[2]["role"], "tool");
         assert_eq!(value[2]["tool_call_id"], "call_1");
-        assert_eq!(value[2]["content"], "written");
-        assert_eq!(value[3]["content"], "Unknown tool 'missing'");
+        assert_eq!(
+            value[2]["content"],
+            json!([{"type":"text","text":"written"}])
+        );
+        assert_eq!(
+            value[3]["content"],
+            json!([{"type":"text","text":"Unknown tool 'missing'"}])
+        );
     }
 
     #[test]
@@ -755,7 +761,7 @@ fn build_approval_snapshot(
     }) {
         history.push(ChatMessage {
             role: "assistant".into(),
-            content: Some(String::new()),
+            content: Vec::new(),
             name: None,
             tool_calls: Some(vec![action.clone()]),
             tool_call_id: None,

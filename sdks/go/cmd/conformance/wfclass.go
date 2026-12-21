@@ -29,8 +29,8 @@ func keptWorkflow(handle string) *ish.Workflow {
 		return workflow
 	}
 	workflow := &ish.Workflow{}
-	field := reflect.ValueOf(workflow).Elem().FieldByName("lazy")
-	(*core.Lazy)(unsafe.Pointer(field.UnsafeAddr())).Adopt("Workflow", handle)
+	field := reflect.ValueOf(workflow).Elem().FieldByName("cell")
+	*(**core.HandleCell)(unsafe.Pointer(field.UnsafeAddr())) = core.NewHandleCell(handle, true, "Workflow")
 	keptWorkflows[handle] = workflow
 	return workflow
 }
@@ -79,15 +79,19 @@ func wfNode(graph *ish.Graph, node any, handlers wfHandlers) error {
 
 // wfGraphOf is the graph of a spec (entry, nodes, edges, conditional and parallel edges, reducers), built through the class.
 func wfGraphOf(spec map[string]any, handlers wfHandlers) (*ish.Graph, error) {
-	graph := &ish.Graph{}
+	options := ish.GraphOptions{}
 	if entry, ok := spec["entry"].(string); ok {
-		graph.Entry = &entry
+		options.Entry = &entry
 	}
 	if steps, ok := asInt64(spec["max_steps"]); ok {
-		graph.MaxSteps = new(int(steps))
+		options.MaxSteps = new(int(steps))
 	}
 	if compensate, ok := spec["compensate_on_failure"].(bool); ok && compensate {
-		graph.CompensateOnFailure = true
+		options.CompensateOnFailure = true
+	}
+	graph, err := ish.NewGraph(options)
+	if err != nil {
+		return nil, err
 	}
 	fail := func(err error) (*ish.Graph, error) {
 		_ = graph.Close()

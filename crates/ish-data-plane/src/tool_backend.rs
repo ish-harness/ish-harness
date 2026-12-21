@@ -152,6 +152,38 @@ pub struct ToolCallContext<'a> {
     pub parent_span_id: Option<&'a str>,
 }
 
+/// A tool result as typed parts plus what the tool left on disk. `raw_output_path` names the file
+/// holding every byte of the uncapped output when the tool wrote one (a capped `bash` or search
+/// result, and every `bash` call); `truncated` says the parts' text is a cut of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolOutput {
+    pub parts: Vec<crate::types::MessagePart>,
+    pub raw_output_path: Option<std::path::PathBuf>,
+    pub truncated: bool,
+    /// Characters of the inline view the cut left out (0 when not truncated).
+    pub omitted_chars: u64,
+    /// Size of the raw output file in bytes (0 without one).
+    pub raw_bytes: u64,
+}
+
+impl ToolOutput {
+    /// One text part, no raw-output file.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            parts: vec![crate::types::MessagePart::text(text)],
+            ..Default::default()
+        }
+    }
+
+    /// These parts, no raw-output file.
+    pub fn from_parts(parts: Vec<crate::types::MessagePart>) -> Self {
+        Self {
+            parts,
+            ..Default::default()
+        }
+    }
+}
+
 #[async_trait]
 pub trait ToolBackend: Send + Sync {
     fn name(&self) -> &str;
@@ -187,6 +219,19 @@ pub trait ToolBackend: Send + Sync {
         } else {
             self.call_classified(arguments).await
         }
+    }
+    /// Invoke with runtime context and return the result as typed parts (text and images). The
+    /// default wraps the text result of [`ToolBackend::call_with_runtime_context`] in one text
+    /// part; a tool that returns images (the built-in `read` on an image file) overrides this and
+    /// returns its text through `call` too.
+    async fn call_parts(
+        &self,
+        arguments: serde_json::Value,
+        context: ToolCallContext<'_>,
+    ) -> Result<ToolOutput, ToolCallError> {
+        self.call_with_runtime_context(arguments, context)
+            .await
+            .map(ToolOutput::text)
     }
     /// Opt in to Rust-owned preparation/before-hook/callback ordering. The
     /// default keeps existing backends on the original single-call contract.

@@ -15,6 +15,8 @@ OPTIONAL_TYPES = {"string": "*string", "integer": "*int64", "number": "*float64"
 
 def detail_type(spec: dict, required: bool) -> str:
     if spec.get("x-ish-type"):
+        if spec.get("x-ish-list"):  # a list of that struct, like every other typed list (an optional list is a pointer to the slice)
+            return ("[]" if required else "*[]") + "types." + spec["x-ish-type"]
         return "*types." + spec["x-ish-type"]
     kinds = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
     kinds = [k for k in kinds if k != "null"]

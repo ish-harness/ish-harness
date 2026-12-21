@@ -290,11 +290,15 @@ mod tests {
         let requests = requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert_eq!(
-            requests[0].messages.last().unwrap().content.as_deref(),
+            Some(requests[0].messages.last().unwrap().text())
+                .filter(|t| !t.is_empty())
+                .as_deref(),
             Some("Rust callback run")
         );
         assert_eq!(
-            requests[1].messages.last().unwrap().content.as_deref(),
+            Some(requests[1].messages.last().unwrap().text())
+                .filter(|t| !t.is_empty())
+                .as_deref(),
             Some("Rust callback stream")
         );
         assert!(requests.iter().all(|request| request.tools.is_empty()));

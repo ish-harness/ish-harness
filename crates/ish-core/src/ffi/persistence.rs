@@ -16,6 +16,23 @@ fn optional_usize(args: &Value, field: &str, default: usize) -> Result<usize, St
     }
 }
 
+fn db_paths() -> &'static dashmap::DashMap<String, std::path::PathBuf> {
+    static PATHS: std::sync::OnceLock<dashmap::DashMap<String, std::path::PathBuf>> =
+        std::sync::OnceLock::new();
+    PATHS.get_or_init(dashmap::DashMap::new)
+}
+
+/// The SQLite file of a persistence handle (none for an in-memory store or an unknown handle): the
+/// location the session store of an agent that uses the persistence lives in.
+pub(super) fn db_path_of(handle: &str) -> Option<std::path::PathBuf> {
+    db_paths().get(handle).map(|path| path.clone())
+}
+
+/// Forget the file of a released persistence handle.
+pub(super) fn forget_db_path(handle: &str) {
+    db_paths().remove(handle);
+}
+
 /// `persistence.create`: open a SQLite WAL store (in memory without a path) and register it.
 fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
     let path = args.get("path").and_then(Value::as_str);
@@ -52,6 +69,9 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
         .and_then(|mode| mode.as_str().map(str::to_owned))
         .unwrap_or_default();
     let sqlite = db_path.as_ref().and(logger.sqlite_settings());
+    if let Some(path) = &db_path {
+        db_paths().insert(id.clone(), path.clone());
+    }
     reg.persistence.insert(id.clone(), logger);
     Ok(json!({
         "handle": id,

@@ -286,6 +286,8 @@ class Emitter(ClassesMixin, AgentMixin):
                 ty = DETAIL_KINDS[ts[0]] if single else "JsonElement"
                 if spec.get("x-ish-type"):
                     ty = self.qn(spec["x-ish-type"]) if spec["x-ish-type"] in self.T else DETAIL_X.get(spec["x-ish-type"], "JsonElement")
+                    if spec.get("x-ish-list") and spec["x-ish-type"] in self.T:
+                        ty = f"IReadOnlyList<{ty}>"
                 name = pascal(dname)
                 if name in members:
                     raise SystemExit(f"{c} details has two members named {name}")

@@ -1,17 +1,20 @@
-//! Coding-specific workspace agent assembly. This module intentionally lives
-//! in the `ish-code` application crate, outside the portable harness SDKs.
-use ish_context::{AgentsMdMemory, ContextStore, SkillCatalog};
-use ish_engine::{
-    Agent, AgentBuilder, AsyncDelegationFleet, ContextOffloadConfig, ModelBackend, PlanState,
-    RunnerConfig, ToolBackend,
-};
+//! Coding agent assembly for `ish code`.
+//!
+//! The agent is the engine's `coding` preset (`ish_engine::presets`): the tools `bash`, `read`, `edit` and `write`, the
+//! preset prompt plus the workspace's instruction files, no turn cap, and no planner, subagents, skills or
+//! context-store tools unless asked for. The preset's configuration, prompt and tool names come from ish-engine; the
+//! tools are ish-caps' (`LocalSandbox::coding_tools`); this crate adds only the terminal approval prompt of the
+//! interactive `ask` mode.
+use ish_caps::coding_tools::ToolSelection;
+use ish_context::{ContextStore, SkillCatalog};
+use ish_engine::presets::{assemble_prompt, read_workspace_instructions, Preset};
+use ish_engine::{Agent, AgentBuilder, ModelBackend, PlanState, RunnerConfig, ToolBackend};
 use ish_storage::{OverflowPolicy, SqliteWalLogger, WalMode};
 use serde_json::{json, Value};
 use std::{
     ops::Deref,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 #[derive(Clone, Debug)]
@@ -19,12 +22,25 @@ pub struct CodingAgentOptions {
     pub mode: String,
     pub planner: bool,
     pub subagents: bool,
-    pub max_turns: usize,
+    pub skills: bool,
+    /// Attach the context store's tools (`tool_toggles.context`). Off by default.
+    pub context_tools: bool,
+    /// `None`: no turn cap.
+    pub max_turns: Option<usize>,
     pub context_window_tokens: Option<usize>,
-    pub context_offload_bytes: usize,
+    /// The reply limit the caller set (`--max-output-tokens`), reserved when the window is checked.
+    pub max_output_tokens: Option<usize>,
+    /// The host's statement that the run is inside an isolated container (`--isolated`).
+    pub isolated: bool,
+    /// Model accepts images (`--images`, the model table). `None`: unknown, so off.
+    pub images: Option<bool>,
     pub extra_instructions: Option<String>,
     pub database: Option<String>,
 }
+
+// ish-setting: preset
+// ish-setting: optional_tools
+const PRESET: Preset = Preset::Coding;
 
 pub struct CodingAgent {
     pub agent: Agent,
@@ -32,6 +48,9 @@ pub struct CodingAgent {
     pub context: ContextStore,
     pub skills: SkillCatalog,
     pub plan: Option<PlanState>,
+    /// The job supervisor behind `bash`: background jobs are listed and ended through it.
+    pub jobs: ish_caps::jobs::JobController,
+    launcher: Arc<ish_caps::jobs::SupervisorLauncher>,
 }
 
 impl Deref for CodingAgent {
@@ -42,6 +61,11 @@ impl Deref for CodingAgent {
 }
 
 impl CodingAgent {
+    /// Calls started from now on belong to `run_id`.
+    pub fn set_run_id(&self, run_id: &str) {
+        self.launcher.set_run_id(Some(run_id.to_string()));
+    }
+
     /// Expands safe `@path` mentions from the configured workspace into the
     /// prompt. References that are missing or resolve outside the workspace
     /// remain literal so the agent can explain them without granting access.
@@ -84,11 +108,15 @@ impl Default for CodingAgentOptions {
     fn default() -> Self {
         Self {
             mode: "auto".into(),
-            planner: true,
-            subagents: true,
-            max_turns: 25,
+            planner: false,
+            subagents: false,
+            skills: false,
+            context_tools: false,
+            max_turns: None,
             context_window_tokens: None,
-            context_offload_bytes: 10_240,
+            max_output_tokens: None,
+            isolated: false,
+            images: None,
             extra_instructions: None,
             database: None,
         }
@@ -121,14 +149,31 @@ pub fn create_coding_agent(
     }
     .to_string();
     let workspace_text = workspace.to_string_lossy().into_owned();
-    let sandbox = Arc::new(ish_caps::LocalSandbox::new(&workspace_text));
-    let mut config = RunnerConfig {
-        agent_name: "ish_coder".into(),
-        max_turns: options.max_turns,
-        context_window_tokens: options.context_window_tokens,
-        resolve_source_data_in_rust: true,
-        ..RunnerConfig::default()
-    };
+    let base_sandbox = ish_caps::LocalSandbox::new(&workspace_text).with_isolated(options.isolated);
+    // The launcher is built here, not by the sandbox, so the run's id can be set on it and the run's
+    // background jobs found again at the end.
+    let launcher = Arc::new(ish_caps::jobs::SupervisorLauncher::new(
+        ish_caps::jobs::JobsConfig::new(base_sandbox.output_dir.join("jobs"), options.isolated),
+    ));
+    let jobs = launcher.controller();
+    let sandbox = Arc::new(base_sandbox.with_shell_launcher(launcher.clone()));
+    // ish-setting: max_turns
+    let mut settings = json!({"preset": PRESET.as_str()});
+    if let Some(turns) = options.max_turns {
+        settings["max_turns"] = json!(turns);
+    }
+    if let Some(window) = options.context_window_tokens {
+        settings["context_window_tokens"] = json!(window);
+    }
+    if let Some(limit) = options.max_output_tokens {
+        settings["context_max_output_tokens"] = json!(limit);
+    }
+    let mut config = RunnerConfig::from_json(&settings.to_string());
+    if let Some(error) = config.guardrail_config_error.clone() {
+        return Err(format!("ModelConfigurationError: {error}"));
+    }
+    config.agent_name = "ish_coder".into();
+    config.resolve_source_data_in_rust = true;
     if let Some(path) = options.database.as_deref() {
         config.wal_logger = Some(SqliteWalLogger::open_with_options(
             Some(path),
@@ -137,14 +182,6 @@ pub fn create_coding_agent(
             OverflowPolicy::Block,
         )?);
     }
-    config.context_offload = (options.context_offload_bytes > 0).then(|| ContextOffloadConfig {
-        max_bytes: options.context_offload_bytes,
-        offload_dir: workspace
-            .join(".ish/artifacts")
-            .to_string_lossy()
-            .into_owned(),
-        preview_chars: 120,
-    });
     let context = ContextStore::new();
     context.set(
         "workspace",
@@ -161,55 +198,69 @@ pub fn create_coding_agent(
         None,
     );
 
-    let mut tools = workspace_tools(Arc::clone(&sandbox), &mode);
+    let mut tools = workspace_tools(&sandbox, &mode)?;
     let plan = options.planner.then(PlanState::new);
     if let Some(state) = plan.clone() {
         tools.push(Arc::new(CodingPlanTool { state }));
     }
-    let catalog = SkillCatalog::new();
-    for relative in [".agents/skills", ".ish/skills", "skills"] {
-        let path = workspace.join(relative);
-        if path.exists() {
-            let _ = catalog.add_search_path(&path.to_string_lossy());
+    if options.subagents {
+        // One `task` tool; each child works read-only with `read`, `grep` and `glob`. The engine reports each
+        // finished child as a `subagent` event, which the trajectory nests under the call.
+        let read_only = sandbox
+            .coding_tools(&ToolSelection {
+                read_only_mode: true,
+                ..ToolSelection::default()
+            })
+            .tools;
+        let names: Vec<Value> = read_only.iter().map(|t| json!(t.name())).collect();
+        let definitions = json!([
+            {"name": "explorer", "description": "Reads the workspace and reports what it finds.",
+             "instructions": "You are the read-only explorer subagent. Inspect the requested workspace and report findings; do not modify files.",
+             "tools": names},
+            {"name": "verifier", "description": "Checks a claim against the workspace and reports.",
+             "instructions": "You are the read-only verifier subagent. Check the requested claim against the workspace and report; do not modify files.",
+             "tools": names},
+        ]);
+        let dispatch = ish_engine::subagents::build_dispatch_tool(
+            &definitions,
+            &model,
+            &read_only,
+            &config,
+            0,
+            Vec::new(),
+            3,
+            false,
+            0,
+        )?;
+        if let Some(dispatch) = dispatch {
+            tools.push(dispatch);
         }
     }
-    let mut instructions = String::from("You are an expert coding agent. Work only within the supplied workspace and inspect files before changing them.");
-    for relative in ["AGENTS.md", "CLAUDE.md", ".agents/AGENTS.md"] {
-        let path = workspace.join(relative);
-        if path.is_file() {
-            let memory = AgentsMdMemory::new(&path.to_string_lossy());
-            let text = memory.load();
-            if !text.trim().is_empty() {
-                instructions.push_str("\n\n");
-                instructions.push_str(&text);
+    let catalog = SkillCatalog::new();
+    if options.skills {
+        for relative in [".agents/skills", ".ish/skills", "skills"] {
+            let path = workspace.join(relative);
+            if path.exists() {
+                let _ = catalog.add_search_path(&path.to_string_lossy());
             }
         }
     }
-    if let Some(extra) = options
-        .extra_instructions
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        instructions.push_str("\n\n");
-        instructions.push_str(extra.trim());
-    }
+    let workspace_files = read_workspace_instructions(&workspace);
+    let instructions = assemble_prompt(
+        PRESET,
+        options.extra_instructions.as_deref(),
+        &workspace_files,
+    );
     let mut builder = AgentBuilder::new(Arc::clone(&model))
         .config(config)
         .name("ish_coder")
         .instructions(instructions)
-        .context(context.clone())
-        .skills(catalog.clone(), Some(8))
         .tools(tools);
-    if options.subagents {
-        let fleet = Arc::new(AsyncDelegationFleet::new(None)?);
-        for name in ["explorer", "verifier"] {
-            let child = AgentBuilder::new(Arc::clone(&model)).name(name)
-                .instructions(format!("You are the read-only {name} subagent. Inspect the requested workspace and report findings; do not modify files."))
-                .tool(Arc::new(CodingWorkspaceTool::new(Arc::clone(&sandbox), "read_file", false)))
-                .build()?;
-            fleet.register_subagent(Arc::new(child))?;
-        }
-        builder = builder.async_subagents(fleet);
+    if options.context_tools {
+        builder = builder.context(context.clone());
+    }
+    if options.skills {
+        builder = builder.skills(catalog.clone(), Some(8));
     }
     let agent = builder.build()?;
     Ok(CodingAgent {
@@ -218,199 +269,118 @@ pub fn create_coding_agent(
         context,
         skills: catalog,
         plan,
+        jobs,
+        launcher,
     })
 }
 
-fn workspace_tools(sandbox: Arc<ish_caps::LocalSandbox>, mode: &str) -> Vec<Arc<dyn ToolBackend>> {
-    let mut names = vec!["read_file", "ls", "glob", "grep", "eval_code"];
-    if mode != "readonly" {
-        names.extend(["write_file", "edit_file", "delete", "execute"]);
-    }
-    names
+/// The preset's tools bound to `sandbox`, from ish-caps. Read-only mode mounts `read`, `grep` and `glob`; in `ask`
+/// mode every `bash`, `write` and `edit` call goes through the terminal approval prompt first.
+fn workspace_tools(
+    sandbox: &Arc<ish_caps::LocalSandbox>,
+    mode: &str,
+) -> Result<Vec<Arc<dyn ToolBackend>>, String> {
+    // ish-setting: tools
+    let selection = ToolSelection {
+        read_only_mode: mode == "readonly",
+        ..ToolSelection::default()
+    };
+    let mut mounted = sandbox.coding_tools(&selection).tools;
+    sandbox.mount_output_reader(&mut mounted);
+    Ok(mounted
         .into_iter()
-        .map(|name| {
-            Arc::new(CodingWorkspaceTool::new(
-                Arc::clone(&sandbox),
-                name,
-                mode == "ask" && matches!(name, "write_file" | "edit_file" | "delete" | "execute"),
-            )) as Arc<dyn ToolBackend>
+        .map(|tool| {
+            if mode == "ask" && matches!(tool.name(), "bash" | "write" | "edit") {
+                Arc::new(ApprovedTool {
+                    inner: tool,
+                    sandbox: Arc::clone(sandbox),
+                }) as Arc<dyn ToolBackend>
+            } else {
+                tool
+            }
         })
-        .collect()
+        .collect())
 }
 
-struct CodingWorkspaceTool {
+/// Asks the person at the terminal before a mutating call runs.
+struct ApprovedTool {
+    inner: Arc<dyn ToolBackend>,
     sandbox: Arc<ish_caps::LocalSandbox>,
-    name: &'static str,
-    approval: bool,
 }
-impl CodingWorkspaceTool {
-    fn new(sandbox: Arc<ish_caps::LocalSandbox>, name: &'static str, approval: bool) -> Self {
-        Self {
-            sandbox,
-            name,
-            approval,
-        }
-    }
-}
+
 #[async_trait::async_trait]
-impl ToolBackend for CodingWorkspaceTool {
+impl ToolBackend for ApprovedTool {
     fn name(&self) -> &str {
-        self.name
+        self.inner.name()
     }
     fn description(&self) -> &str {
-        match self.name {
-            "read_file" => "Read a workspace file",
-            "write_file" => "Write a workspace file",
-            "edit_file" => "Replace text in a workspace file",
-            "ls" => "List workspace files",
-            "glob" => "Find workspace files by glob",
-            "grep" => "Search workspace file contents",
-            "delete" => "Delete a file or directory recursively within the workspace.",
-            "execute" => "Execute a shell command in the workspace directory.",
-            _ => "Evaluate a deterministic safe expression",
-        }
+        self.inner.description()
     }
     fn schema_json(&self) -> Option<Value> {
-        Some(match self.name {
-            "read_file" => {
-                json!({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":1,"default":1},"limit":{"type":"integer","minimum":1,"default":2000}},"required":["path"]})
-            }
-            "write_file" => {
-                json!({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]})
-            }
-            "edit_file" => {
-                json!({"type":"object","properties":{"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"}},"required":["path","target","replacement"]})
-            }
-            "delete" => {
-                json!({"type":"object","properties":{"path":{"type":"string"},"recursive":{"type":"boolean","default":true}},"required":["path"]})
-            }
-            "ls" => json!({"type":"object","properties":{"path":{"type":"string"}}}),
-            "glob" => {
-                json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string"}},"required":["pattern"]})
-            }
-            "grep" => {
-                json!({"type":"object","properties":{"query":{"type":"string"},"path":{"type":"string","default":"."},"case_sensitive":{"type":"boolean","default":true}},"required":["query"]})
-            }
-            "execute" => {
-                json!({"type":"object","properties":{"command":{"type":"string"},"timeout":{"type":"number","minimum":0.001,"default":30}},"required":["command"]})
-            }
-            _ => {
-                json!({"type":"object","properties":{"code":{"type":"string"}},"required":["code"]})
-            }
-        })
-    }
-    async fn call(&self, args: Value) -> Result<String, String> {
-        if self.approval && !confirm_mutation(self, &args) {
-            return Ok("Operation declined by the user.".into());
-        }
-        let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or("");
-        match self.name {
-            "read_file" => self.sandbox.read_file(
-                text("path"),
-                args["offset"].as_u64().unwrap_or(1) as usize,
-                args["limit"].as_u64().unwrap_or(2000) as usize,
-            ),
-            "write_file" => self.sandbox.write_file(text("path"), text("content")),
-            "edit_file" => {
-                self.sandbox
-                    .edit_file(text("path"), text("target"), text("replacement"))
-            }
-            "delete" => self
-                .sandbox
-                .delete(text("path"), args["recursive"].as_bool().unwrap_or(true)),
-            "ls" => self.sandbox.ls(if text("path").is_empty() {
-                "."
-            } else {
-                text("path")
-            }),
-            "glob" => self.sandbox.glob(
-                text("pattern"),
-                if text("path").is_empty() {
-                    "."
-                } else {
-                    text("path")
-                },
-            ),
-            "grep" => self.sandbox.grep(
-                text("query"),
-                if text("path").is_empty() {
-                    "."
-                } else {
-                    text("path")
-                },
-                args["case_sensitive"].as_bool().unwrap_or(true),
-            ),
-            "execute" => {
-                let seconds = args["timeout"].as_f64().unwrap_or(30.0);
-                if !seconds.is_finite() || seconds <= 0.0 {
-                    return Err("timeout must be a positive finite number".into());
-                }
-                let result = self.sandbox.execute_process(
-                    text("command"),
-                    Duration::try_from_secs_f64(seconds)
-                        .map_err(|e| format!("Invalid timeout: {e}"))?,
-                    ish_caps::ProcessLimits::default(),
-                )?;
-                if result.timed_out {
-                    Ok(format!("Error: Command timed out after {seconds} seconds."))
-                } else {
-                    let mut parts = Vec::new();
-                    if !result.stdout.is_empty() {
-                        parts.push(result.stdout);
-                    }
-                    if !result.stderr.is_empty() {
-                        parts.push(format!("[stderr]: {}", result.stderr));
-                    }
-                    parts.push(format!("[exit_code: {}]", result.exit_code.unwrap_or(-1)));
-                    Ok(parts.join("\n"))
-                }
-            }
-            _ => Ok(ish_caps::safe_expression::evaluate(text("code"))),
-        }
+        self.inner.schema_json()
     }
     fn read_only(&self) -> bool {
-        !matches!(self.name, "write_file" | "edit_file" | "delete" | "execute")
+        self.inner.read_only()
     }
     fn mutates(&self) -> bool {
-        !self.read_only()
+        self.inner.mutates()
     }
-    fn requires_approval(&self) -> Result<bool, String> {
-        // `ish-code` handles approvals in its terminal tool adapter so it can
-        // show a preview and continue the same run after the user responds.
-        Ok(false)
+    fn parallel_safe(&self) -> bool {
+        false
+    }
+    async fn call(&self, args: Value) -> Result<String, String> {
+        if !confirm_mutation(self.inner.name(), &self.sandbox, &args) {
+            return Ok("Operation declined by the user.".into());
+        }
+        self.inner.call(args).await
     }
 }
 
-fn confirm_mutation(tool: &CodingWorkspaceTool, args: &Value) -> bool {
+fn edits_of(args: &Value) -> Vec<(String, String)> {
+    args.get("edits")
+        .and_then(Value::as_array)
+        .map(|edits| {
+            edits
+                .iter()
+                .map(|edit| {
+                    let text = |key: &str| edit.get(key).and_then(Value::as_str).unwrap_or("");
+                    (
+                        text("old_string").to_string(),
+                        text("new_string").to_string(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn confirm_mutation(tool: &str, sandbox: &ish_caps::LocalSandbox, args: &Value) -> bool {
     use std::io::{BufRead, IsTerminal, Write};
 
     if !std::io::stdin().is_terminal() {
         return false;
     }
     let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
-    let preview = match tool.name {
-        "write_file" => {
-            let old = tool.sandbox.read_file(path, 1, 2_000).unwrap_or_default();
+    let preview = match tool {
+        "write" => {
+            let old = sandbox.read_file(path, 1, 2_000).unwrap_or_default();
             let new = args.get("content").and_then(Value::as_str).unwrap_or("");
             unified_preview(path, &old, new)
         }
-        "edit_file" => {
-            let old = tool.sandbox.read_file(path, 1, 2_000).unwrap_or_default();
-            let target = args.get("target").and_then(Value::as_str).unwrap_or("");
-            let replacement = args
-                .get("replacement")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            unified_preview(path, &old, &old.replacen(target, replacement, 1))
+        "edit" => {
+            let old = sandbox.read_file(path, 1, 2_000).unwrap_or_default();
+            let new = edits_of(args)
+                .into_iter()
+                .fold(old.clone(), |text, (from, to)| text.replacen(&from, &to, 1));
+            unified_preview(path, &old, &new)
         }
-        "delete" => format!("Delete `{path}` recursively."),
-        "execute" => format!(
+        "bash" => format!(
             "Execute in workspace: {}",
             args.get("command").and_then(Value::as_str).unwrap_or("")
         ),
-        _ => format!("Run {} with arguments: {args}", tool.name),
+        _ => format!("Run {tool} with arguments: {args}"),
     };
-    eprintln!("\nApproval required for {}:\n{}", tool.name, preview);
+    eprintln!("\nApproval required for {tool}:\n{preview}");
     eprint!("Proceed? [y/N] ");
     let _ = std::io::stderr().flush();
     let mut answer = String::new();
@@ -499,8 +469,6 @@ mod preview_tests {
             Arc::new(ish_models::MockModel::new(Vec::new())),
             &root,
             CodingAgentOptions {
-                planner: false,
-                subagents: false,
                 ..CodingAgentOptions::default()
             },
         )

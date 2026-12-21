@@ -14,7 +14,7 @@ interrupted run can resume cleanly.
 
 ## `/undo`
 
-Inside the `ish-code` interactive session, `/undo` restores the Git workspace
+Inside the `ish code` interactive session, `/undo` restores the Git workspace
 state captured just before the latest agent turn. It uses `git stash` and
 leaves the checkpoint stash in place.
 
@@ -25,7 +25,7 @@ leaves the checkpoint stash in place.
 
 ## Programmatic checkpoints and state recovery
 
-Workspace undo lives in `ish-code`. Run checkpoints live in the Rust core and
+Workspace undo lives in `ish code`. Run checkpoints live in the Rust core and
 are stored in SQLite WAL storage:
 
 1. Give the `Agent` a `Persistence` store and pass `checkpoint_run_id` to `run`: the run writes its checkpoints under that id.

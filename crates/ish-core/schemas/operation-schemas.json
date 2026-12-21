@@ -2,7 +2,7 @@
   "abi_version": "5.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 484,
+  "covered_operation_count": 498,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -766,261 +766,6 @@
       ],
       "internal": true
     },
-    "acp.complete_turn": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.complete_turn request payload",
-        "type": "object",
-        "required": [
-          "response"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "description": "Ignored by Rust; accepted so the call can be made through an acp handle."
-          },
-          "id": {
-            "description": "The JSON-RPC request id: a number or a string."
-          },
-          "request": {
-            "type": "string"
-          },
-          "response": {},
-          "session_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "error": {
-            "type": [
-              "string",
-              "object",
-              "null"
-            ],
-            "description": "The agent turn failed: the host's failure report, an object {type, message, code?, details?} or plain text (the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.complete_turn response data",
-        "type": "object",
-        "required": [
-          "jsonrpc",
-          "id"
-        ],
-        "properties": {
-          "jsonrpc": {
-            "const": "2.0"
-          },
-          "id": {},
-          "result": {
-            "type": "object",
-            "properties": {
-              "response": {},
-              "sessionId": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "description": "The completed turn; absent when the turn failed.",
-            "title": "AcpTurnResult"
-          },
-          "error": {
-            "type": "object",
-            "required": [
-              "code",
-              "message"
-            ],
-            "properties": {
-              "code": {
-                "type": "integer"
-              },
-              "message": {
-                "type": "string"
-              },
-              "data": {}
-            },
-            "description": "JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).",
-            "title": "AcpError"
-          }
-        },
-        "additionalProperties": false
-      },
-      "required_order": [
-        "response"
-      ]
-    },
-    "acp.create": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.create request payload",
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.create response data",
-        "type": "object",
-        "properties": {
-          "handle": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "handle"
-        ],
-        "additionalProperties": false
-      },
-      "required_order": []
-    },
-    "acp.handle_rpc": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.handle_rpc request payload",
-        "type": "object",
-        "properties": {
-          "handle": {
-            "type": "string"
-          },
-          "request": {
-            "type": "string",
-            "description": "JSON-RPC 2.0 request line"
-          }
-        },
-        "required": [
-          "handle",
-          "request"
-        ],
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.handle_rpc response data",
-        "type": "object",
-        "properties": {
-          "needs_agent_prompt": {
-            "type": "boolean"
-          },
-          "response": {
-            "description": "JSON-RPC response object, or the request id when needs_agent_prompt"
-          },
-          "id": {
-            "description": "Request id when needs_agent_prompt, else null"
-          },
-          "session_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "prompt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "needs_agent_prompt",
-          "response",
-          "id",
-          "prompt"
-        ],
-        "additionalProperties": false
-      },
-      "required_order": [
-        "request"
-      ]
-    },
-    "acp.serve_rpc": {
-      "cancellable": true,
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.serve_rpc request payload",
-        "type": "object",
-        "required": [
-          "handle",
-          "request"
-        ],
-        "properties": {
-          "handle": {
-            "type": "string",
-            "minLength": 1,
-            "description": "ACP session manager handle."
-          },
-          "request": {
-            "type": "string",
-            "description": "JSON-RPC 2.0 request line."
-          },
-          "registered_handlers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.serve_rpc response data",
-        "type": "object",
-        "required": [
-          "response"
-        ],
-        "properties": {
-          "response": {
-            "description": "The JSON-RPC response to write: Rust's own answer, the completed agent turn, or a JSON-RPC error (code -32603) when the agent_prompt handler failed."
-          }
-        },
-        "additionalProperties": false
-      },
-      "required_order": [
-        "request"
-      ]
-    },
-    "acp.session_status": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.session_status request payload",
-        "type": "object",
-        "properties": {
-          "handle": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": [
-          "handle",
-          "session_id"
-        ],
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH acp.session_status response data",
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
-      "required_order": [
-        "session_id"
-      ]
-    },
     "agent.host_runner.prepare": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1639,9 +1384,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -1710,7 +1459,88 @@
             "minimum": 1
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": [
         "snapshot"
@@ -1790,14 +1620,18 @@
             "description": "Agent-callable workflows: tool descriptors of the same shape as `tools`. Each becomes a model tool of entity type workflow (lifecycle observers see workflow events)."
           },
           "max_turns": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "maximum": 256,
-            "default": 20
+            "default": 20,
+            "description": "Most model turns; omitted keeps the Rust default (20), and null with preset `coding` means no cap. When set, the last allowed turn tells the model to stop using tools and summarise."
           },
           "preset": {
             "type": "string",
-            "description": "Shared agent configuration preset. Currently supported preset: nano."
+            "description": "Shared agent configuration preset: `coding` (lean tool set and short prompt) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default."
           },
           "sovereign": {
             "type": "boolean",
@@ -1910,9 +1744,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -2091,61 +1929,10 @@
             "description": "What a failed host tool callback does. \"report\" (the default): the model sees \"Error executing tool '<name>': <message>\" (an unfolded child counts as a failed call) and the run continues; Rust still ends the run for a fatal failure (a reported code approval_required, data_plane_policy_violation, host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle, subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or stream_cancelled). \"raise\": every host tool failure ends the run with code host_callback_failed (a fatal code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's error as the cause.",
             "title": "ToolErrorPolicy"
           },
-          "auto_virtualize": {
-            "type": "boolean",
-            "default": false
-          },
-          "virtualize_threshold": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 600
-          },
-          "context_offload": {
-            "type": [
-              "boolean",
-              "object",
-              "null"
-            ],
-            "description": "Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.",
-            "properties": {
-              "max_bytes": {
-                "type": "integer",
-                "minimum": 0,
-                "default": 10240
-              },
-              "offload_dir": {
-                "type": "string",
-                "default": ".offload"
-              },
-              "preview_chars": {
-                "type": "integer",
-                "minimum": 0,
-                "default": 500
-              }
-            },
-            "additionalProperties": false
-          },
-          "tombstone_observations": {
-            "type": "boolean",
-            "default": false
-          },
-          "tombstone_threshold": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 150
-          },
-          "context_compaction": {
-            "type": "boolean",
-            "default": false
-          },
-          "compaction_turn_threshold": {
-            "type": "integer",
-            "minimum": 0,
-            "default": 20
-          },
           "enable_circuit_breaker": {
             "type": "boolean",
-            "default": false
+            "default": true,
+            "description": "The stuck guard: after circuit_breaker_threshold identical tool calls in a row the model gets one nudge in the tool result; it never stops the run."
           },
           "skip_rust_deref": {
             "type": "boolean",
@@ -2405,6 +2192,98 @@
               "null"
             ],
             "minimum": 1
+          },
+          "compaction": {
+            "type": "boolean",
+            "default": true,
+            "description": "Compact the history when the next request would come within the margin of no longer fitting (T = W - R - M), and recover from a context-overflow error. Omitted keeps the Rust default (on)."
+          },
+          "compaction_ceiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Optional fixed ceiling K in tokens: compaction triggers at min(W - R - M, K). Omitted/null keeps the Rust default (off)."
+          },
+          "tool_toggles": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
+            "properties": {
+              "ls": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `ls` tool."
+              },
+              "eval_code": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `eval_code` tool."
+              },
+              "delete": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `delete` tool."
+              },
+              "planner": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `planner` tool."
+              },
+              "subagents": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `subagents` tool."
+              },
+              "skills": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `skills` tool."
+              },
+              "grep": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `grep` tool."
+              },
+              "glob": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `glob` tool."
+              },
+              "context": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `context` tool."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ToolToggles"
+          },
+          "finish_gate": {
+            "type": "boolean",
+            "default": false,
+            "description": "After the model's first final answer, ask once to check every stated requirement before finishing."
           },
           "skill_catalog_handle": {
             "type": [
@@ -2789,7 +2668,37 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+              },
+              "headers_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+              },
+              "idle_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+              },
+              "preserve_thinking": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+              },
+              "images": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
               },
               "retry_backoff_base": {
                 "type": [
@@ -2836,13 +2745,13 @@
                 "type": "string"
               },
               "temperature": {
-                "type": "number",
-                "default": 0.7
+                "type": "number"
               },
               "retry_attempts": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 10
+                "maximum": 10,
+                "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
               },
               "prompt_cost_per_million_tokens": {
                 "type": [
@@ -2873,7 +2782,8 @@
                 "minimum": 0
               },
               "anthropic_prompt_caching": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Anthropic cache_control breakpoints; omitted keeps the Rust default (on for Anthropic, unset elsewhere)."
               },
               "extra_headers": {
                 "type": [
@@ -2934,7 +2844,37 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                      "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+                    },
+                    "headers_timeout": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+                    },
+                    "idle_timeout": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+                    },
+                    "preserve_thinking": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+                    },
+                    "images": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
                     },
                     "retry_backoff_base": {
                       "type": [
@@ -2985,12 +2925,14 @@
                     },
                     "timeout": {
                       "type": "number",
-                      "minimum": 0
+                      "minimum": 0,
+                      "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
                     },
                     "retry_attempts": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 10
+                      "maximum": 10,
+                      "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
                     },
                     "prompt_cost_per_million_tokens": {
                       "type": [
@@ -3025,7 +2967,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Provider reasoning effort (for example low, medium, high)."
+                "description": "Provider reasoning effort. Chat Completions and Responses pass any string through; Gemini and Anthropic accept none, off, default, minimal, low, medium, high, xhigh and max, and any other value is a configuration error."
               },
               "timeout": {
                 "type": [
@@ -3033,7 +2975,7 @@
                   "null"
                 ],
                 "minimum": 0,
-                "description": "Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120."
+                "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
               },
               "store": {
                 "type": [
@@ -3176,6 +3118,85 @@
             },
             "additionalProperties": true,
             "description": "One agent tool: a host tool (name, description, parameters as the short form or schema as a full JSON Schema) the host's function serves. An entry with `operation` is a tool Rust runs itself (internal)."
+          },
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
           }
         }
       },
@@ -3195,7 +3216,10 @@
           "total_cost_usd",
           "reasoning_tokens",
           "cost_estimate_complete",
-          "verification"
+          "verification",
+          "warnings",
+          "stop_reason",
+          "background_jobs"
         ],
         "properties": {
           "trace_id": {
@@ -3214,9 +3238,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -3348,7 +3376,60 @@
             "type": "array",
             "items": {
               "type": "object",
+              "description": "One model call's usage, as the provider reported it.",
+              "required": [
+                "prompt_tokens",
+                "completion_tokens",
+                "total_tokens"
+              ],
               "properties": {
+                "prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens of the call, cached ones included."
+                },
+                "cached_prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens served from the provider's prompt cache.",
+                  "default": 0
+                },
+                "cache_write_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens written to the provider's prompt cache.",
+                  "default": 0
+                },
+                "completion_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Completion tokens of the call, reasoning tokens included."
+                },
+                "reasoning_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Completion tokens spent on reasoning, where the provider reports them separately.",
+                  "default": 0
+                },
+                "total_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Total tokens the provider reported for the call."
+                },
+                "latency_ms": {
+                  "type": "number",
+                  "minimum": 0,
+                  "default": 0,
+                  "description": "Wall-clock time of the call in milliseconds."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The provider that served the call."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model that served the call."
+                },
                 "estimated_cost_usd": {
                   "type": [
                     "number",
@@ -3389,12 +3470,217 @@
           "warnings": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "A stable code; `host` for an entry of the request's host_warnings."
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "title": "Warning"
             },
-            "description": "The request's host_warnings (an empty array when none)."
+            "description": "The run's warnings: its `warning` events, and each of the request's host_warnings entries as code `host` (an empty array when none)."
+          },
+          "stop_reason": {
+            "type": "string",
+            "enum": [
+              "end_turn",
+              "empty_final",
+              "max_turns",
+              "length_error",
+              "refusal",
+              "cancelled"
+            ],
+            "title": "StopReason",
+            "description": "Why the run ended: the model finished (end_turn), ended on an empty reply twice (empty_final), reached max_turns, was cut at the length limit (length_error), refused (refusal) or the caller cancelled (cancelled)."
+          },
+          "background_jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "call_id",
+                "pid",
+                "command",
+                "started_at",
+                "state",
+                "tracking",
+                "unattributed"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "call_id": {
+                  "type": "string",
+                  "description": "The tool call that started the job."
+                },
+                "run_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pgid": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "command": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Start time in milliseconds since the Unix epoch."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "exited",
+                    "orphaned"
+                  ],
+                  "title": "JobState"
+                },
+                "exit_code": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The exit code of an exited job; null while it runs or when the platform cannot report it."
+                },
+                "signal": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The signal ish sent, if any."
+                },
+                "tracking": {
+                  "type": "string",
+                  "enum": [
+                    "subreaper",
+                    "session",
+                    "job_object",
+                    "process_group"
+                  ],
+                  "title": "JobTracking",
+                  "description": "How the job's processes are followed: Linux supervisor `subreaper`; macOS `session`; Windows `job_object`; without a supervisor `process_group` (only processes that stay in the call's group are listed, and no job survives an ish restart as a listed job)."
+                },
+                "unattributed": {
+                  "type": "boolean"
+                },
+                "log_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "title": "Job"
+            },
+            "description": "Every background job started in the run, with its state."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": []
     },
@@ -3656,7 +3942,10 @@
           "total_cost_usd",
           "reasoning_tokens",
           "cost_estimate_complete",
-          "verification"
+          "verification",
+          "warnings",
+          "stop_reason",
+          "background_jobs"
         ],
         "properties": {
           "trace_id": {
@@ -3675,9 +3964,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -3809,7 +4102,60 @@
             "type": "array",
             "items": {
               "type": "object",
+              "description": "One model call's usage, as the provider reported it.",
+              "required": [
+                "prompt_tokens",
+                "completion_tokens",
+                "total_tokens"
+              ],
               "properties": {
+                "prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens of the call, cached ones included."
+                },
+                "cached_prompt_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens served from the provider's prompt cache.",
+                  "default": 0
+                },
+                "cache_write_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Prompt tokens written to the provider's prompt cache.",
+                  "default": 0
+                },
+                "completion_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Completion tokens of the call, reasoning tokens included."
+                },
+                "reasoning_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Completion tokens spent on reasoning, where the provider reports them separately.",
+                  "default": 0
+                },
+                "total_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Total tokens the provider reported for the call."
+                },
+                "latency_ms": {
+                  "type": "number",
+                  "minimum": 0,
+                  "default": 0,
+                  "description": "Wall-clock time of the call in milliseconds."
+                },
+                "provider": {
+                  "type": "string",
+                  "description": "The provider that served the call."
+                },
+                "model": {
+                  "type": "string",
+                  "description": "The model that served the call."
+                },
                 "estimated_cost_usd": {
                   "type": [
                     "number",
@@ -3850,12 +4196,217 @@
           "warnings": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "A stable code; `host` for an entry of the request's host_warnings."
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "title": "Warning"
             },
-            "description": "The request's host_warnings (an empty array when none)."
+            "description": "The run's warnings: its `warning` events, and each of the request's host_warnings entries as code `host` (an empty array when none)."
+          },
+          "stop_reason": {
+            "type": "string",
+            "enum": [
+              "end_turn",
+              "empty_final",
+              "max_turns",
+              "length_error",
+              "refusal",
+              "cancelled"
+            ],
+            "title": "StopReason",
+            "description": "Why the run ended: the model finished (end_turn), ended on an empty reply twice (empty_final), reached max_turns, was cut at the length limit (length_error), refused (refusal) or the caller cancelled (cancelled)."
+          },
+          "background_jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "call_id",
+                "pid",
+                "command",
+                "started_at",
+                "state",
+                "tracking",
+                "unattributed"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "call_id": {
+                  "type": "string",
+                  "description": "The tool call that started the job."
+                },
+                "run_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pgid": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "command": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Start time in milliseconds since the Unix epoch."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "exited",
+                    "orphaned"
+                  ],
+                  "title": "JobState"
+                },
+                "exit_code": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The exit code of an exited job; null while it runs or when the platform cannot report it."
+                },
+                "signal": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The signal ish sent, if any."
+                },
+                "tracking": {
+                  "type": "string",
+                  "enum": [
+                    "subreaper",
+                    "session",
+                    "job_object",
+                    "process_group"
+                  ],
+                  "title": "JobTracking",
+                  "description": "How the job's processes are followed: Linux supervisor `subreaper`; macOS `session`; Windows `job_object`; without a supervisor `process_group` (only processes that stay in the call's group are listed, and no job survives an ish restart as a listed job)."
+                },
+                "unattributed": {
+                  "type": "boolean"
+                },
+                "log_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "title": "Job"
+            },
+            "description": "Every background job started in the run, with its state."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": [
         "stream"
@@ -4635,9 +5186,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -4737,7 +5292,88 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4757,9 +5393,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -4810,7 +5450,88 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": [
         "history",
@@ -4936,9 +5657,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -5019,7 +5744,88 @@
             "x-ish-type": "json"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5090,9 +5896,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -5143,7 +5953,88 @@
             }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5330,9 +6221,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -5383,7 +6278,88 @@
             }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5519,9 +6495,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -5612,7 +6592,88 @@
             "x-ish-type": "json"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5686,9 +6747,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -5739,7 +6804,88 @@
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": true,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8508,9 +9654,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -8576,7 +9726,88 @@
             "default": 20
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -13004,9 +14235,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -13159,7 +14394,88 @@
               "execution_error"
             ]
           }
-        ]
+        ],
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21944,7 +23260,37 @@
                     "null"
                   ],
                   "exclusiveMinimum": 0,
-                  "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                  "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+                },
+                "headers_timeout": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "exclusiveMinimum": 0,
+                  "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+                },
+                "idle_timeout": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "exclusiveMinimum": 0,
+                  "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+                },
+                "preserve_thinking": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+                },
+                "images": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
                 },
                 "retry_backoff_base": {
                   "type": [
@@ -21995,13 +23341,15 @@
                 },
                 "timeout": {
                   "type": "number",
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
                 },
                 "retry_attempts": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 10,
-                  "default": 3
+                  "default": 3,
+                  "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
                 },
                 "prompt_cost_per_million_tokens": {
                   "type": [
@@ -22044,6 +23392,36 @@
             "exclusiveMinimum": 0,
             "description": "TCP connect timeout in seconds; omitted/null keeps the Rust default (15).",
             "default": 15
+          },
+          "headers_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+          },
+          "idle_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+          },
+          "preserve_thinking": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+          },
+          "images": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
           },
           "retry_backoff_base": {
             "type": [
@@ -22161,7 +23539,7 @@
               "number",
               "null"
             ],
-            "default": 0
+            "description": "Sampling temperature; omitted/null sends none."
           },
           "anthropic_version": {
             "type": [
@@ -22287,9 +23665,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -22353,7 +23735,88 @@
             "description": "Request timeout in seconds; overrides a single provider's timeout."
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -22461,7 +23924,37 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+            "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+          },
+          "headers_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+          },
+          "idle_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+          },
+          "preserve_thinking": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+          },
+          "images": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
           },
           "retry_backoff_base": {
             "type": [
@@ -22519,7 +24012,8 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
           },
           "prompt_cost_per_million_tokens": {
             "type": [
@@ -22573,7 +24067,7 @@
               "string",
               "null"
             ],
-            "description": "Optional provider option; must be a boolean or null (anything else is a TypeError)."
+            "description": "Anthropic cache_control breakpoints; omitted keeps the Rust default (on for Anthropic, unset elsewhere)."
           },
           "stream_options_include_usage": {
             "type": [
@@ -22615,7 +24109,37 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+            "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+          },
+          "headers_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+          },
+          "idle_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+          },
+          "preserve_thinking": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+          },
+          "images": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
           },
           "retry_backoff_base": {
             "type": [
@@ -22654,7 +24178,8 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
           },
           "prompt_cost_per_million_tokens": {
             "type": [
@@ -22707,7 +24232,7 @@
               "string",
               "null"
             ],
-            "description": "Optional provider option; must be a boolean or null (anything else is a TypeError)."
+            "description": "Anthropic cache_control breakpoints; omitted keeps the Rust default (on for Anthropic, unset elsewhere)."
           },
           "stream_options_include_usage": {
             "type": [
@@ -22764,41 +24289,6 @@
         "properties": {
           "provider": {
             "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "required_order": [
-        "model"
-      ],
-      "internal": true
-    },
-    "model.supports_temperature": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH model.supports_temperature request payload",
-        "type": "object",
-        "required": [
-          "model"
-        ],
-        "properties": {
-          "model": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH model.supports_temperature response data",
-        "type": "object",
-        "required": [
-          "supported"
-        ],
-        "properties": {
-          "supported": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -24491,9 +25981,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -24549,6 +26043,87 @@
               "type": "object",
               "x-ish-type": "json"
             }
+          }
+        },
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
           }
         }
       },
@@ -27295,9 +28870,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -27365,7 +28944,88 @@
             "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -27385,9 +29045,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -27438,7 +29102,88 @@
             }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": [
         "history"
@@ -27464,9 +29209,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -27527,7 +29276,88 @@
             "type": "string"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -27547,9 +29377,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -27600,7 +29434,88 @@
             }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": [
         "history"
@@ -27733,6 +29648,26 @@
             "type": "boolean",
             "default": false,
             "description": "Network access of kernel-isolated commands (sandbox.execute's network overrides it)."
+          },
+          "isolated": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when ish runs inside a container or VM that exists for this task. When true the shell inherits the process environment (minus ish's credentials), ish's file tools accept absolute paths outside the workspace and background jobs outlive the run; when false (the default) the shell gets an allowlist and file tools stay in the workspace."
+          },
+          "read_only": {
+            "type": "boolean",
+            "default": false,
+            "description": "Read-only mode: the sandbox's agent tools are `read`, `grep` and `glob` only (no `bash`, `edit`, `write` or `delete`)."
+          },
+          "secret_env_vars": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of environment variables ish reads secrets from; they are kept out of the shell's environment. Omitted/null keeps none."
           }
         },
         "additionalProperties": false
@@ -28047,8 +29982,9 @@
             "type": "string",
             "description": "Sandbox handle from sandbox.create"
           },
-          "query": {
-            "type": "string"
+          "pattern": {
+            "type": "string",
+            "description": "Regular expression to search for."
           },
           "path": {
             "type": "string",
@@ -28061,7 +29997,7 @@
         },
         "required": [
           "handle",
-          "query"
+          "pattern"
         ],
         "additionalProperties": false
       },
@@ -28080,7 +30016,7 @@
         "additionalProperties": false
       },
       "required_order": [
-        "query"
+        "pattern"
       ]
     },
     "sandbox.ls": {
@@ -28452,6 +30388,80 @@
           "handle": {
             "type": "string",
             "description": "Sandbox handle to bind each tool to (written into the tool's base_payload)."
+          },
+          "tool_toggles": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Which of the built-in tools the preset leaves off to include (`ls`, `eval_code`, `delete`, `grep`, `glob`); the other members do not apply to a sandbox. A read-only sandbox mounts `read`, `grep` and `glob` only.",
+            "properties": {
+              "ls": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `ls` tool."
+              },
+              "eval_code": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `eval_code` tool."
+              },
+              "delete": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `delete` tool."
+              },
+              "planner": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `planner` tool."
+              },
+              "subagents": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `subagents` tool."
+              },
+              "skills": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `skills` tool."
+              },
+              "grep": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `grep` tool."
+              },
+              "glob": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `glob` tool."
+              },
+              "context": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "The built-in `context` tool."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ToolToggles"
           }
         }
       },
@@ -28717,6 +30727,234 @@
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH sandbox.write_file response data",
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "path",
+        "content"
+      ]
+    },
+    "sandbox.bash": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.bash request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Sandbox handle from sandbox.create"
+          },
+          "command": {
+            "type": "string",
+            "description": "The bash command."
+          },
+          "timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Seconds before the call is stopped; omitted/null uses the sandbox's default timeout."
+          },
+          "cwd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Folder to run in; omitted/null is the workspace."
+          }
+        },
+        "required": [
+          "handle",
+          "command"
+        ],
+        "additionalProperties": false,
+        "description": "The agent's `bash` tool: run a bash command in the workspace (stdin empty, stdout and stderr merged). Output over 12,000 characters shows its first 4,000 and last 8,000 and names a file holding all of it. Not available in a read-only sandbox."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.bash response data",
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "command"
+      ]
+    },
+    "sandbox.read": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.read request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Sandbox handle from sandbox.create"
+          },
+          "path": {
+            "type": "string"
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "default": 1,
+            "description": "1-based first line."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Maximum number of lines (at most 2,000 lines or 51,200 bytes per call)."
+          },
+          "byte_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "default": 0,
+            "description": "Byte offset inside line `offset`, to continue a very long line."
+          }
+        },
+        "required": [
+          "handle",
+          "path"
+        ],
+        "additionalProperties": false,
+        "description": "The agent's `read` tool: a text file with line numbers from 1; ends with `continue with offset=N` when more remains. An image file returns its description line."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.read response data",
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "path"
+      ]
+    },
+    "sandbox.edit": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.edit request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Sandbox handle from sandbox.create"
+          },
+          "path": {
+            "type": "string"
+          },
+          "edits": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "old_string": {
+                  "type": "string"
+                },
+                "new_string": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "old_string",
+                "new_string"
+              ],
+              "additionalProperties": false,
+              "title": "FileEdit",
+              "description": "One replacement: `old_string` is replaced by `new_string`."
+            },
+            "description": "Replacements applied together (all or none) to the file."
+          }
+        },
+        "required": [
+          "handle",
+          "path",
+          "edits"
+        ],
+        "additionalProperties": false,
+        "description": "The agent's `edit` tool: replace exact strings in a file; success shows the changed lines, failure names every edit not found and leaves the file unchanged. Not available in a read-only sandbox."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.edit response data",
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "path",
+        "edits"
+      ]
+    },
+    "sandbox.write": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.write request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Sandbox handle from sandbox.create"
+          },
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "path",
+          "content"
+        ],
+        "additionalProperties": false,
+        "description": "The agent's `write` tool: write a file with the given content, creating parent folders and replacing an existing file. Not available in a read-only sandbox."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.write response data",
         "type": "object",
         "properties": {
           "output": {
@@ -31287,6 +33525,9 @@
             "title": "SkillRecord"
           }
         },
+        "required": [
+          "content"
+        ],
         "additionalProperties": false
       },
       "required_order": [
@@ -34610,7 +36851,8 @@
               "null"
             ],
             "minimum": 0,
-            "maximum": 10
+            "maximum": 10,
+            "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
           },
           "max_output_tokens": {
             "type": [
@@ -34624,13 +36866,15 @@
               "number",
               "null"
             ],
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
           },
           "reasoning_effort": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Provider reasoning effort. Chat Completions and Responses pass any string through; Gemini and Anthropic accept none, off, default, minimal, low, medium, high, xhigh and max, and any other value is a configuration error."
           },
           "store": {
             "type": [
@@ -34642,7 +36886,8 @@
             "type": [
               "boolean",
               "null"
-            ]
+            ],
+            "description": "Anthropic cache_control breakpoints; omitted keeps the Rust default (on for Anthropic, unset elsewhere)."
           },
           "stream_options_include_usage": {
             "type": [
@@ -34698,7 +36943,37 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+            "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+          },
+          "headers_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+          },
+          "idle_timeout": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+          },
+          "preserve_thinking": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+          },
+          "images": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
           },
           "retry_backoff_base": {
             "type": [
@@ -34751,7 +37026,37 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+              },
+              "headers_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+              },
+              "idle_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+              },
+              "preserve_thinking": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+              },
+              "images": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
               },
               "retry_backoff_base": {
                 "type": [
@@ -34798,13 +37103,13 @@
                 "type": "string"
               },
               "temperature": {
-                "type": "number",
-                "default": 0.7
+                "type": "number"
               },
               "retry_attempts": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 10
+                "maximum": 10,
+                "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
               },
               "prompt_cost_per_million_tokens": {
                 "type": [
@@ -34835,7 +37140,8 @@
                 "minimum": 0
               },
               "anthropic_prompt_caching": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Anthropic cache_control breakpoints; omitted keeps the Rust default (on for Anthropic, unset elsewhere)."
               },
               "extra_headers": {
                 "type": [
@@ -34896,7 +37202,37 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."
+                      "description": "TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (30)."
+                    },
+                    "headers_timeout": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+                    },
+                    "idle_timeout": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+                    },
+                    "preserve_thinking": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Keep the model's reasoning for the whole session. On Chat Completions it sends `chat_template_kwargs: {\"preserve_thinking\": true}` for self-hosted servers whose chat template reads it; on other providers it is a configuration error when true. Omitted/null keeps the Rust default (off)."
+                    },
+                    "images": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Whether the model accepts images: true sends image parts, false turns them into text notes; omitted/null takes the model-limits table's answer for the model, else off."
                     },
                     "retry_backoff_base": {
                       "type": [
@@ -34947,12 +37283,14 @@
                     },
                     "timeout": {
                       "type": "number",
-                      "minimum": 0
+                      "minimum": 0,
+                      "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
                     },
                     "retry_attempts": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 10
+                      "maximum": 10,
+                      "description": "Retries after a retryable failure; omitted keeps the Rust default (5)."
                     },
                     "prompt_cost_per_million_tokens": {
                       "type": [
@@ -34987,7 +37325,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Provider reasoning effort (for example low, medium, high)."
+                "description": "Provider reasoning effort. Chat Completions and Responses pass any string through; Gemini and Anthropic accept none, off, default, minimal, low, medium, high, xhigh and max, and any other value is a configuration error."
               },
               "timeout": {
                 "type": [
@@ -34995,7 +37333,7 @@
                   "null"
                 ],
                 "minimum": 0,
-                "description": "Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120."
+                "description": "Optional total deadline of a provider request in seconds; omitted/null means no total deadline (the connect, headers and idle limits apply)."
               },
               "store": {
                 "type": [
@@ -35208,9 +37546,13 @@
                 },
                 "content": {
                   "type": [
-                    "string",
+                    "array",
                     "null"
-                  ]
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/ContentPart"
+                  },
+                  "description": "The message's parts; null for an assistant message that only calls tools."
                 },
                 "name": {
                   "type": [
@@ -35302,7 +37644,88 @@
           }
         },
         "additionalProperties": false,
-        "description": "approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished."
+        "description": "approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished.",
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -38170,6 +40593,1297 @@
         "request"
       ],
       "internal": true
+    },
+    "session.start": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.start request payload",
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "ask",
+                  "readonly"
+                ],
+                "title": "SessionMode",
+                "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The working directory the session's tools resolve relative paths against."
+              },
+              "mcp_servers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "transport"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The server's name; the session names its tools after it."
+                    },
+                    "transport": {
+                      "type": "string",
+                      "enum": [
+                        "stdio",
+                        "http",
+                        "sse"
+                      ],
+                      "title": "McpTransport",
+                      "description": "stdio starts `command`; http and sse connect to `url`."
+                    },
+                    "command": {
+                      "type": "string",
+                      "description": "The program to start (stdio)."
+                    },
+                    "args": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Arguments of `command` (stdio)."
+                    },
+                    "env": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "value"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "title": "NameValue",
+                        "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
+                      },
+                      "description": "Environment variables of the started program (stdio)."
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "The server's URL (http and sse)."
+                    },
+                    "headers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "value"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false,
+                        "title": "NameValue",
+                        "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
+                      },
+                      "description": "HTTP headers sent to the server (http and sse)."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "McpServerSpec",
+                  "description": "An MCP server a session starts and owns, scoped to that session: stdio (`command`, `args`, `env`), http or sse (`url`, `headers`)."
+                },
+                "description": "MCP servers started for the session and closed with it."
+              }
+            },
+            "additionalProperties": false,
+            "title": "AgentSessionOptions",
+            "description": "The options of a new session; every member left out takes Rust's default (mode auto, no working directory, no MCP server)."
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "additionalProperties": false,
+        "description": "Start a session on an agent: a durable event log, controls that act on a running turn, modes, config options, background jobs and session-scoped MCP servers. The agent's host (one per agent definition and store) is created on first use."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.start response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "The session handle."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The session's id, which load_session takes in a later process."
+          },
+          "last_sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The sequence of the last event in the session's log (0 for a new session)."
+          }
+        },
+        "required": [
+          "handle",
+          "session_id",
+          "last_sequence"
+        ],
+        "additionalProperties": false,
+        "description": "An opened session: its handle, id and the sequence of the last event of its log."
+      },
+      "required_order": [
+        "agent"
+      ]
+    },
+    "session.load": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.load request payload",
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of a stored session."
+          },
+          "mcp_servers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "transport"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The server's name; the session names its tools after it."
+                },
+                "transport": {
+                  "type": "string",
+                  "enum": [
+                    "stdio",
+                    "http",
+                    "sse"
+                  ],
+                  "title": "McpTransport",
+                  "description": "stdio starts `command`; http and sse connect to `url`."
+                },
+                "command": {
+                  "type": "string",
+                  "description": "The program to start (stdio)."
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Arguments of `command` (stdio)."
+                },
+                "env": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "title": "NameValue",
+                    "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
+                  },
+                  "description": "Environment variables of the started program (stdio)."
+                },
+                "url": {
+                  "type": "string",
+                  "description": "The server's URL (http and sse)."
+                },
+                "headers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "value"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "title": "NameValue",
+                    "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
+                  },
+                  "description": "HTTP headers sent to the server (http and sse)."
+                }
+              },
+              "additionalProperties": false,
+              "title": "McpServerSpec",
+              "description": "An MCP server a session starts and owns, scoped to that session: stdio (`command`, `args`, `env`), http or sse (`url`, `headers`)."
+            },
+            "x-ish-empty-is-a-value": true,
+            "description": "Absent: the servers the session saved restart. An empty list: none. A list: it replaces the saved servers and is saved."
+          }
+        },
+        "required": [
+          "agent",
+          "session_id"
+        ],
+        "additionalProperties": false,
+        "description": "Load a stored session of this agent's store (one that is live is returned as it is) and continue its event log."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.load response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "The session handle."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The session's id, which load_session takes in a later process."
+          },
+          "last_sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The sequence of the last event in the session's log (0 for a new session)."
+          }
+        },
+        "required": [
+          "handle",
+          "session_id",
+          "last_sequence"
+        ],
+        "additionalProperties": false,
+        "description": "An opened session: its handle, id and the sequence of the last event of its log."
+      },
+      "required_order": [
+        "agent",
+        "session_id"
+      ]
+    },
+    "session.prompt": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.prompt request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "text": {
+            "type": "string",
+            "description": "The prompt text."
+          }
+        },
+        "required": [
+          "handle",
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with invalid_request while a turn runs."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.prompt response data",
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string",
+            "description": "The agent stream handle."
+          }
+        },
+        "required": [
+          "stream"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "text"
+      ]
+    },
+    "session.prompt_parts": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.prompt_parts request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ContentPart"
+            },
+            "description": "The prompt's parts: text and image parts; a reasoning part is refused with invalid_request."
+          }
+        },
+        "required": [
+          "handle",
+          "parts"
+        ],
+        "additionalProperties": false,
+        "description": "Start a turn with content parts and return its event stream, as session.prompt.",
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.prompt_parts response data",
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string",
+            "description": "The agent stream handle."
+          }
+        },
+        "required": [
+          "stream"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "parts"
+      ]
+    },
+    "session.events": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.events request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "after_sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Replay the stored events after this sequence, then follow live ones; omitted: only live events."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "Open an event stream over the session's log: events after `after_sequence` from the store, then live events, until the session closes."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.events response data",
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string",
+            "description": "The session event stream handle."
+          }
+        },
+        "required": [
+          "stream"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": []
+    },
+    "session.events.advance": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.events.advance request payload",
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session event stream handle."
+          }
+        },
+        "required": [
+          "stream"
+        ],
+        "additionalProperties": false,
+        "description": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed)."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.events.advance response data",
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "event_id",
+              "session_id",
+              "sequence",
+              "kind",
+              "payload",
+              "time_ms"
+            ],
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "description": "Stable id: the session id, a colon and the sequence as 16 hex digits."
+              },
+              "session_id": {
+                "type": "string"
+              },
+              "sequence": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Session-scoped and gapless: starts at 1 and continues across turns and process restarts."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "turn_start",
+                  "token",
+                  "thought",
+                  "tool_start",
+                  "tool_update",
+                  "tool_end",
+                  "plan",
+                  "usage",
+                  "permission_requested",
+                  "permission_resolved",
+                  "mode_changed",
+                  "config_changed",
+                  "available_commands",
+                  "background_job_started",
+                  "background_job_ended",
+                  "compaction",
+                  "stream_retry",
+                  "warning",
+                  "error",
+                  "turn_end",
+                  "session_closed"
+                ],
+                "title": "CoreEventKind",
+                "description": "The kind of event (the SSE `event:` name)."
+              },
+              "payload": {
+                "type": "object",
+                "x-ish-type": "json_object",
+                "description": "The payload is a JSON object whose members depend on `kind`: turn_start {turn_id, prompt}; token {text, attempt?}; thought {text, attempt?}; tool_start {id, name, kind, arguments, locations}; tool_update {id, ...progress}; tool_end {id, name, status, kind, content?, locations}; plan {entries: [{content, priority, status}]}; usage the run's model usage; permission_requested {request_id, tool_call_id, name, arguments, options: [{option_id, name, kind}]}; permission_resolved {request_id, tool_call_id, option_id, outcome}; mode_changed {mode}; config_changed {key, value, options}; available_commands {commands}; background_job_started {job_id, pid, command, started_at, state}; background_job_ended {job_id, exit_code, signal}; compaction the compaction report; stream_retry {attempt}; warning {code, message}; error {code, message}; turn_end {turn_id, stop_reason, result, message?}; session_closed {reason}."
+              },
+              "time_ms": {
+                "type": "integer",
+                "description": "Unix milliseconds when the event was recorded."
+              },
+              "parent_tool_call_id": {
+                "type": "string",
+                "description": "Set on an event a subagent produced: the parent's tool call that started it."
+              },
+              "child_sequence": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The subagent's own event number (gapless per subagent) of a forwarded event."
+              }
+            },
+            "additionalProperties": false,
+            "title": "CoreEvent",
+            "description": "One event of a session, as stored, replayed and streamed: the same record over ACP, SSE and the SDK streams."
+          }
+        },
+        "additionalProperties": false
+      },
+      "required_order": [
+        "stream"
+      ],
+      "internal": true
+    },
+    "session.cancel": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.cancel request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "Cancel the running turn: it ends with stop reason cancelled. Nothing happens when no turn runs."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.cancel response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required_order": []
+    },
+    "session.answer_permission": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.answer_permission request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "request_id": {
+            "type": "string",
+            "description": "The request_id of a permission_requested event."
+          },
+          "option_id": {
+            "type": "string",
+            "enum": [
+              "allow_once",
+              "allow_always",
+              "reject_once",
+              "reject_always"
+            ],
+            "title": "PermissionOptionId",
+            "description": "The option the request offered."
+          }
+        },
+        "required": [
+          "handle",
+          "request_id",
+          "option_id"
+        ],
+        "additionalProperties": false,
+        "description": "Answer a permission request: the paused turn resumes in the same stream. allow_always and reject_always are kept for the session."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.answer_permission response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required_order": [
+        "request_id",
+        "option_id"
+      ]
+    },
+    "session.set_mode": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.set_mode request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "ask",
+              "readonly"
+            ],
+            "title": "SessionMode",
+            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing."
+          }
+        },
+        "required": [
+          "handle",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "description": "Change the session's mode; it acts on the running turn too."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.set_mode response data",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "ask",
+              "readonly"
+            ],
+            "title": "SessionMode",
+            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing."
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "mode"
+      ]
+    },
+    "session.config": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.config request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "The session's config options with their current values."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.config response data",
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "name",
+                "value_type",
+                "value"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The option's display name."
+                },
+                "description": {
+                  "type": "string"
+                },
+                "value_type": {
+                  "type": "string",
+                  "enum": [
+                    "enum",
+                    "bool",
+                    "string"
+                  ],
+                  "title": "ConfigValueType",
+                  "description": "How a value is checked: enum against allowed_values, bool, string."
+                },
+                "value": {
+                  "description": "The current value."
+                },
+                "allowed_values": {
+                  "type": "array",
+                  "items": {
+                    "x-ish-type": "json"
+                  },
+                  "description": "The values an `enum` option accepts."
+                }
+              },
+              "additionalProperties": false,
+              "title": "ConfigOption",
+              "description": "One session config option with its current value (for example the model or the thinking effort)."
+            }
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": []
+    },
+    "session.set_config": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.set_config request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "description": "The new value; it must fit the option's type and allowed values."
+          }
+        },
+        "required": [
+          "handle",
+          "key",
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "Set a config option; the next turn uses it. Fails with unknown_option or invalid_option_value."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.set_config response data",
+        "type": "object",
+        "properties": {
+          "option": {
+            "type": "object",
+            "required": [
+              "key",
+              "name",
+              "value_type",
+              "value"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "The option's display name."
+              },
+              "description": {
+                "type": "string"
+              },
+              "value_type": {
+                "type": "string",
+                "enum": [
+                  "enum",
+                  "bool",
+                  "string"
+                ],
+                "title": "ConfigValueType",
+                "description": "How a value is checked: enum against allowed_values, bool, string."
+              },
+              "value": {
+                "description": "The current value."
+              },
+              "allowed_values": {
+                "type": "array",
+                "items": {
+                  "x-ish-type": "json"
+                },
+                "description": "The values an `enum` option accepts."
+              }
+            },
+            "additionalProperties": false,
+            "title": "ConfigOption",
+            "description": "One session config option with its current value (for example the model or the thinking effort)."
+          }
+        },
+        "required": [
+          "option"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "key",
+        "value"
+      ]
+    },
+    "session.jobs": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.jobs request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "The background jobs of the session this process knows."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.jobs response data",
+        "type": "object",
+        "properties": {
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "call_id",
+                "pid",
+                "command",
+                "started_at",
+                "state",
+                "tracking",
+                "unattributed"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "call_id": {
+                  "type": "string",
+                  "description": "The tool call that started the job."
+                },
+                "run_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pid": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pgid": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "command": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Start time in milliseconds since the Unix epoch."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "exited",
+                    "orphaned"
+                  ],
+                  "title": "JobState"
+                },
+                "exit_code": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The exit code of an exited job; null while it runs or when the platform cannot report it."
+                },
+                "signal": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The signal ish sent, if any."
+                },
+                "tracking": {
+                  "type": "string",
+                  "enum": [
+                    "subreaper",
+                    "session",
+                    "job_object",
+                    "process_group"
+                  ],
+                  "title": "JobTracking",
+                  "description": "How the job's processes are followed: Linux supervisor `subreaper`; macOS `session`; Windows `job_object`; without a supervisor `process_group` (only processes that stay in the call's group are listed, and no job survives an ish restart as a listed job)."
+                },
+                "unattributed": {
+                  "type": "boolean"
+                },
+                "log_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "title": "Job"
+            }
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": []
+    },
+    "session.end_job": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.end_job request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "job_id"
+        ],
+        "additionalProperties": false,
+        "description": "End a background job (a signal to its process group) and wait for it to exit. Fails with job_not_found."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.end_job response data",
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The job's exit code; null when the platform cannot report it."
+          },
+          "signal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The signal ish sent, if any."
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "job_id"
+      ]
+    },
+    "session.serve_acp": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.serve_acp request payload",
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+          },
+          "auth_env_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Credential variable names added to the ones the agent's provider reads (the `authMethods` of ACP `initialize`)."
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "additionalProperties": false,
+        "description": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.serve_acp response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "required_order": [
+        "agent"
+      ]
+    },
+    "session.serve_http": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.serve_http request payload",
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+          },
+          "options": {
+            "$ref": "#/$defs/session_http_server_options",
+            "description": "The server options (an empty object keeps every default)."
+          }
+        },
+        "required": [
+          "agent"
+        ],
+        "additionalProperties": false,
+        "description": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, request_timeout_seconds (the head timeout) and keepalive_seconds apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token.",
+        "$defs": {
+          "session_http_server_options": {
+            "title": "session_http_server_options",
+            "type": "object",
+            "description": "The options of a session HTTP server; every omitted field takes Rust's default.",
+            "properties": {
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token (refused with invalid_request otherwise)."
+              },
+              "port": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Port to bind; default 0 picks a free port (see AgentHttpServer.address).",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              "auth_token": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Bearer token every request must carry; null: no authentication (loopback only)."
+              },
+              "max_body_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Request body limit in bytes; default 8388608. 0 is literal and refuses every non-empty body.",
+                "minimum": 0
+              },
+              "request_timeout_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "How long a client may take to send a request head and, separately, its body; also the idle time of a kept-alive connection; default 30, at least 0.1."
+              },
+              "keepalive_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Idle time on an event stream before a keepalive comment is written; default 15, null or 0 select it."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.serve_http response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "The server handle."
+          },
+          "host": {
+            "type": "string",
+            "description": "The bound IP address."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The bound port."
+          },
+          "url": {
+            "type": "string",
+            "description": "http://host:port of the bound socket."
+          }
+        },
+        "required": [
+          "handle",
+          "host",
+          "port",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [
+        "agent"
+      ]
+    },
+    "session.http.address": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.http.address request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The server handle."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "The bound address of a session HTTP server."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.http.address response data",
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "The bound IP address."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "url": {
+            "type": "string",
+            "description": "http://host:port of the bound socket."
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": []
     }
   },
   "extra_members": "Every request object whose schema does not set additionalProperties false accepts an `extra` object, at any depth. Rust writes each key of `extra` beside the object's known members before the request is checked and drops `extra`; a key that is already a member is refused with invalid_argument naming it. SDKs send `extra` as given."

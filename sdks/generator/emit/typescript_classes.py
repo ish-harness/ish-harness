@@ -1,9 +1,9 @@
-"""TypeScript emission of the classes (src/classes.ts): handle classes (values with a lazy handle), static classes, value classes
+"""TypeScript emission of the classes (src/classes.ts): handle classes (created eagerly), static classes, value classes
 (Agent, Tool, Subagent, Model, ...) and the agent stream, all from the `classes` of the SDK description.
 
-Every class is a value until first use (rule 19): its constructor stores the members it was given and never calls Rust; the first
-method (or property) that needs the handle runs the creator once. Required members are positional parameters, optional ones are
-the trailing options object (rules 4, 16, 23); a single-member response is returned bare (rule 5)."""
+A constructible handle class runs its creator in the constructor (it throws Rust's error at construction) and keeps the handle id and
+the creator's response; no method creates anything. Required members are positional parameters, optional ones are the trailing
+options object (rules 4, 16, 23); a single-member response is returned bare (rule 5)."""
 
 from __future__ import annotations
 
@@ -93,7 +93,12 @@ class ClassesMixin(AgentMixin):
         if r["kind"] == "whole":
             return self.tty(r["type"]), f"response as {rs}", False
         if r["kind"] == "object":
-            return r["class"], f"adopted<{r['class']}>({r['class']}, filled(response, {lit(r.get('handle_field') or 'handle')}) as string)", False
+            cls = self.d["classes"][r["class"]]
+            field = lit(r.get("handle_field") or "handle")
+            if cls["kind"] == "stream":
+                return r["class"], f"{self.stream_adopt(r['class'])}(handleOf(filled(response, {field})))", False
+            kept = ", response" if cls.get("properties") else ""
+            return r["class"], f"adopted<{r['class']}>({r['class']}, filled(response, {field}) as string{kept})", False
         f = self.field_of(resp, r["field"])
         optional = r.get("nullable") or (f is not None and not f.get("required")) or (f is not None and f.get("nullable"))
         ty = self.member_ty(f) if f is not None else self.tty(r["type"])
@@ -431,12 +436,11 @@ class ClassesMixin(AgentMixin):
                  f"    const session = new Session(core(), new Map(), tableRoute(handlers), [{lit(cr['close_notice'])}]);\n"
                  f"    const response = retain({lit(cr['completion_entry'])}, request, session) as unknown as {cr['response']};\n"
                  f"    this.created = response;\n    return handleOf(filled(response, {lit(cr['handle_response_field'])}));\n")
-        return (f"  private create(): string {{\n{body}  }}\n\n"
-                f"  private async createAsync(): Promise<string> {{\n    return offload(() => this.create());\n  }}\n\n")
+        return f"  private create(): string {{\n{body}  }}\n\n"
 
     # ---- handle classes ----
     def close_methods(self) -> str:
-        return ("  /** Releases the handle, if one was created. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  close(): void {\n    this[CELL].close();\n  }\n\n"
+        return ("  /** Releases the handle. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  close(): void {\n    this[CELL].close();\n  }\n\n"
                 "  /** The asynchronous counterpart of `close`. */\n  async closeAsync(): Promise<void> {\n    await this[CELL].closeAsync();\n  }\n\n"
                 "  /** Disposes the object synchronously. */\n  [Symbol.dispose](): void {\n    this.close();\n  }\n\n"
                 "  /** Disposes the object asynchronously. */\n  async [Symbol.asyncDispose](): Promise<void> {\n    await this.closeAsync();\n  }\n\n")
@@ -471,9 +475,9 @@ class ClassesMixin(AgentMixin):
         if cr["kind"] == "entry":
             return self.entry_create(c)
         out = []
-        for is_async in (False, True):
-            aw = "await " if is_async else ""
-            suffix = "Async" if is_async else ""
+        for is_async in (False,):
+            aw = ""
+            suffix = ""
             alts = cr.get("alternatives") or []
             body = self.creator_request(c, is_async)
             for alt in alts:
@@ -493,7 +497,7 @@ class ClassesMixin(AgentMixin):
                 body += head
             resp = cr["response"]
             body += f"    const response = {aw}callOp{suffix}({lit(cr['op'])}, request) as {resp};\n    this.created = response;\n    return handleOf(filled(response, {lit(cr.get('handle_response_field') or 'handle')}));\n"
-            out.append(f"  private {'async ' if is_async else ''}create{suffix}(): {'Promise<string>' if is_async else 'string'} {{\n{body}  }}\n\n")
+            out.append(f"  private create(): string {{\n{body}  }}\n\n")
         return "".join(out)
 
     def handle_class_ts(self, c: dict) -> str:
@@ -506,7 +510,7 @@ class ClassesMixin(AgentMixin):
         out.append(doc(c.get("doc", "")) + f"export class {n} {{\n")
         out.append("  \n  readonly [CELL]: HandleCell;\n")
         out.append(f"  private readonly m: {self.members_type(c)};\n")
-        if cr["kind"] in ("operation", "entry") and c.get("constructible", True):
+        if cr["kind"] in ("operation", "entry") and (c.get("constructible", True) or props):
             out.append(f"  private created: {cr['response']} | undefined = undefined;\n")
         if any(p.get("registers") for m in c["methods"] for p in m["params"]):
             out.append("  private readonly served = new Map<string, ToolHandler>();\n")
@@ -514,9 +518,12 @@ class ClassesMixin(AgentMixin):
         if c.get("constructible", True):
             known = ", ".join(lit(m["name"]) for m in c.get("members", []) if not m.get("positional"))
             refuse = f"    rejectUnknown(options, [{known}]);\n" if known else ""
-            out.append(f"  constructor({plist}) {{\n{refuse}    this.m = {stored};\n    this[CELL] = new HandleCell({lit(n)}, () => this.create(), () => this.createAsync(), \"handle\");\n  }}\n\n")
+            if borrowed:
+                out.append(f"  constructor({plist}) {{\n{refuse}    this.m = {stored};\n    this[CELL] = new HandleCell({lit(n)}, \"handle\");\n  }}\n\n")
+            else:
+                out.append(f"  /** Creates the object now (Rust's creator runs here and its error is thrown here). */\n  constructor({plist}) {{\n{refuse}    this.m = {stored};\n    this[CELL] = HandleCell.of({lit(n)}, this.create(), \"handle\");\n  }}\n\n")
         else:
-            out.append(f"  private constructor() {{\n    this.m = {{}};\n    this[CELL] = new HandleCell({lit(n)}, undefined, undefined, \"handle\");\n  }}\n\n")
+            out.append(f"  private constructor() {{\n    this.m = {{}};\n    this[CELL] = new HandleCell({lit(n)}, \"handle\");\n  }}\n\n")
         if borrowed:
             member = cr["member"]
             out.append(f"  \n  [HANDLE](): string {{\n    return this.m.{prop(member)}[HANDLE]();\n  }}\n\n"
@@ -551,7 +558,7 @@ class ClassesMixin(AgentMixin):
         ty = self.tty(p["type"])
         name = prop(p["name"])  # a property: the wire name, like every member
         read = f"this.created?.{prop(p['field'])}" if prop(p["field"]) == p["field"] else f"this.created?.[{lit(p['field'])}]"
-        return (f"  /** `{p['field']}` of the creator's answer (the handle is created first). */\n  get {name}(): {ty} | undefined {{\n    this[CELL].id();\n    return ({read}) ?? undefined;\n  }}\n\n")
+        return (f"  /** `{p['field']}` of the creator's answer, or undefined when it holds none. */\n  {name}(): {ty} | undefined {{\n    this[CELL].id();\n    return ({read}) ?? undefined;\n  }}\n\n")
 
     # ---- static classes ----
     def static_class_ts(self, c: dict) -> str:

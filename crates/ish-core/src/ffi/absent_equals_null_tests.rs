@@ -84,16 +84,6 @@ fn an_a2a_message_without_correlation_id_is_one_with_null() {
 }
 
 #[test]
-fn acp_complete_turn_without_session_id_is_one_with_null() {
-    absent_is_null(
-        "acp.complete_turn",
-        "",
-        "session_id",
-        |_| json!({"id": 1, "response": "x"}),
-    );
-}
-
-#[test]
 fn events_operations_without_their_nullable_member_answer_as_with_null() {
     absent_is_null(
         "events.inbox",

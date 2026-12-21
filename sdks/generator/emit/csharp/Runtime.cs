@@ -588,7 +588,7 @@ internal static class Runtime
         return HostErrors.StateUnexpected<T>(subject, state);
     }
 
-    /// <summary>The bit a blocking call or-s into the handler mask: Rust then serves its handlers one at a time (describe/runtime.json session.blocking_call_mask).</summary>
+    /// <summary>The bit a blocking call or-s into the handler mask: Rust then serves its handlers one at a time (the blocking call mask of describe/runtime.json).</summary>
     internal const uint BlockingCallMask = %%blocking_mask%%u;
 
     /// <summary>Starts a completion entry point under the token of `cancel` (none: no token); the response envelope arrives with the session's __ish_done notice.</summary>

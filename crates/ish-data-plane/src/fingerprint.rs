@@ -39,7 +39,7 @@ fn strip_credentials(value: &mut Value) {
 pub fn hash_json_without_credentials(value: &Value) -> String {
     let mut sanitized = value.clone();
     strip_credentials(&mut sanitized);
-    crate::crypto::hash_sha256(sanitized.to_string().as_bytes())
+    crate::crypto::hash_sha256(crate::canonical_json::to_string(&sanitized).as_bytes())
 }
 
 /// Create a stable checkpoint fingerprint from a model config or explicit ID.

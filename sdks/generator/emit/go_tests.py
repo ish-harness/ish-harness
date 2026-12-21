@@ -33,6 +33,8 @@ class TestsMixin:
                 methods += self.method_forms(c, m)
             if c["kind"] == "handle" and c.get("close"):
                 methods += ["Close", "CloseAsync"]
+            if c["kind"] == "stream":
+                methods += ["Events", "Close", "CloseAsync"]
             if c["kind"] == "handle" and c.get("handle_kind"):
                 methods.append(n + "Handle")
             if c["kind"] == "static":

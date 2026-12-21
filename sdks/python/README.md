@@ -151,7 +151,7 @@ JSON numbers cross exactly, including integers beyond 2^53. `NaN` and `Infinity`
 
 ## State, policy and servers
 
-Every class is a value built from its members; Rust creates the handle on first use, so construction cannot fail. Required members are positional and optional ones are keyword arguments. Stateless classes are called statically (`Security.sanitize`, `CodeEvaluator.eval`, `Evaluation.evaluate_case`, `Decisions.decide`, `Web.fetch_page`, `Trace.parse`). Each class owns its handle and has an idempotent `close()`.
+Every class is built from its members; a class that owns a handle runs its Rust creator in the constructor, so an invalid configuration raises at construction (and `storage_directory()` and the other creator answers are methods). Required members are positional and optional ones are keyword arguments. Stateless classes are called statically (`Security.sanitize`, `CodeEvaluator.eval`, `Evaluation.evaluate_case`, `Decisions.decide`, `Web.fetch_page`, `Trace.parse`). Each class owns its handle and has an idempotent `close()`.
 
 ```python
 from ish import Agent, Context, Memory, Persistence, Sandbox, Scratchpad, Security

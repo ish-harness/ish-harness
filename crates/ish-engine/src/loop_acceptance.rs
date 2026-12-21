@@ -1,0 +1,935 @@
+//! Loop-level acceptance cases for the 0.2.1 engine items (plan A.2, A.4,
+//! A.6, A.7, A.8, A.9, A.10, A.11), run against scripted stub models that
+//! record every request.
+
+use crate::barrier::ArtifactBarrierConfig;
+use crate::types::{ChatMessage, ModelResponse, StopReason, ToolCall};
+use crate::{CoreRunner, ModelBackend, RunnerConfig, ToolBackend};
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
+
+/// `Some(text)` for a message with text, else `None`.
+pub(crate) trait TextOpt {
+    fn text_opt(&self) -> Option<String>;
+}
+
+impl TextOpt for ChatMessage {
+    fn text_opt(&self) -> Option<String> {
+        Some(self.text()).filter(|t| !t.is_empty())
+    }
+}
+
+type RequestHook = Box<dyn Fn(usize) + Send + Sync>;
+type Script = dyn Fn(usize, &[ChatMessage]) -> ModelResponse + Send + Sync;
+
+/// A model that answers from a function of (request number, history) and
+/// records every request exactly as the loop sent it.
+struct Scripted {
+    script: Box<Script>,
+    requests: Mutex<Vec<(Vec<ChatMessage>, Vec<Value>)>>,
+    on_request: Mutex<Option<RequestHook>>,
+}
+
+impl Scripted {
+    fn new(
+        script: impl Fn(usize, &[ChatMessage]) -> ModelResponse + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            script: Box::new(script),
+            requests: Mutex::new(Vec::new()),
+            on_request: Mutex::new(None),
+        })
+    }
+    fn count(&self) -> usize {
+        self.requests.lock().len()
+    }
+}
+
+#[async_trait]
+impl ModelBackend for Scripted {
+    async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
+        self.generate_with_tools(history, &[]).await
+    }
+    async fn generate_with_tools(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+    ) -> Result<ModelResponse, String> {
+        let n = {
+            let mut requests = self.requests.lock();
+            requests.push((history.to_vec(), tools.to_vec()));
+            requests.len() - 1
+        };
+        if let Some(hook) = self.on_request.lock().as_ref() {
+            hook(n);
+        }
+        Ok((self.script)(n, history))
+    }
+}
+
+fn reply(content: Option<&str>, calls: Vec<ToolCall>) -> ModelResponse {
+    ModelResponse {
+        content: content.map(str::to_string),
+        tool_calls: calls,
+        prompt_tokens: 10,
+        cached_prompt_tokens: 0,
+        cache_write_tokens: 0,
+        completion_tokens: 5,
+        reasoning_tokens: 0,
+        total_tokens: 15,
+        latency_ms: 0.0,
+        provider: None,
+        model: None,
+        estimated_cost_usd: Some(0.0),
+        cost_rate_provenance: None,
+    }
+}
+
+fn call(id: &str, name: &str, arguments: Value) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        name: name.into(),
+        arguments,
+    }
+}
+
+/// A tool that records when each call starts and ends and can mutate state.
+struct Probe {
+    name: &'static str,
+    read_only: bool,
+    parallel: bool,
+    mutates: bool,
+    log: Arc<Mutex<Vec<String>>>,
+    in_flight: Arc<AtomicUsize>,
+    max_in_flight: Arc<AtomicUsize>,
+    delay_ms: u64,
+    value: Arc<Mutex<String>>,
+}
+
+impl Probe {
+    fn new(name: &'static str, read_only: bool, parallel: bool, mutates: bool) -> Self {
+        Self {
+            name,
+            read_only,
+            parallel,
+            mutates,
+            log: Arc::new(Mutex::new(Vec::new())),
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            max_in_flight: Arc::new(AtomicUsize::new(0)),
+            delay_ms: 20,
+            value: Arc::new(Mutex::new("v0".into())),
+        }
+    }
+    fn sharing(&self, name: &'static str, read_only: bool, parallel: bool, mutates: bool) -> Self {
+        Self {
+            name,
+            read_only,
+            parallel,
+            mutates,
+            log: self.log.clone(),
+            in_flight: self.in_flight.clone(),
+            max_in_flight: self.max_in_flight.clone(),
+            delay_ms: self.delay_ms,
+            value: self.value.clone(),
+        }
+    }
+}
+
+#[async_trait]
+impl ToolBackend for Probe {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn description(&self) -> &str {
+        "probe"
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "command": {"type": "string"},
+                "content": {"type": "string"}
+            },
+            "required": []
+        }))
+    }
+    fn read_only(&self) -> bool {
+        self.read_only
+    }
+    fn parallel_safe(&self) -> bool {
+        self.parallel
+    }
+    fn mutates(&self) -> bool {
+        self.mutates
+    }
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        let label = format!(
+            "{}:{}",
+            self.name,
+            arguments
+                .get("path")
+                .or_else(|| arguments.get("command"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+        );
+        self.log.lock().push(format!("start {label}"));
+        let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(now, Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+        let out = if self.mutates {
+            let content = arguments
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or("edited")
+                .to_string();
+            *self.value.lock() = content.clone();
+            format!("wrote {content}")
+        } else {
+            format!("saw {}", self.value.lock())
+        };
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        self.log.lock().push(format!("end {label}"));
+        Ok(out)
+    }
+}
+
+fn runner(
+    model: Arc<Scripted>,
+    tools: Vec<Arc<dyn ToolBackend>>,
+    max_turns: usize,
+    config: RunnerConfig,
+) -> CoreRunner {
+    CoreRunner::with_config(
+        model,
+        tools,
+        max_turns,
+        ArtifactBarrierConfig::default(),
+        config,
+    )
+}
+
+// ---------------------------------------------------------------- Replies
+
+#[tokio::test]
+async fn five_malformed_calls_are_each_answered_and_the_sixth_runs() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let log = tool.log.clone();
+    let model = Scripted::new(|n, _| match n {
+        0..=4 => reply(
+            None,
+            vec![call(&format!("c{n}"), "read", json!("{not json"))],
+        ),
+        5 => reply(None, vec![call("c5", "read", json!({"path": "a.txt"}))]),
+        _ => reply(Some("done"), vec![]),
+    });
+    let result = runner(model.clone(), vec![tool], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.content, "done");
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    let errors = result
+        .history
+        .iter()
+        .filter(|m| m.role == "tool" && m.text().contains("not valid JSON"))
+        .count();
+    assert_eq!(errors, 5, "each malformed call is answered");
+    assert_eq!(
+        log.lock().iter().filter(|l| l.starts_with("start")).count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn unknown_tool_and_bad_arguments_are_answered_and_the_run_continues() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![call("u", "no_such_tool", json!({}))]),
+        1 => reply(None, vec![call("b", "read", json!({"path": 5}))]),
+        _ => reply(Some("fine"), vec![]),
+    });
+    let result = runner(model, vec![tool], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.content, "fine");
+    let tools: Vec<String> = result
+        .history
+        .iter()
+        .filter(|m| m.role == "tool")
+        .map(|m| m.text())
+        .collect();
+    assert_eq!(tools.len(), 2);
+    assert!(
+        tools[0].contains("no_such_tool") && tools[0].contains("read"),
+        "{}",
+        tools[0]
+    );
+    assert!(tools[1].contains("path"), "{}", tools[1]);
+}
+
+#[tokio::test]
+async fn argument_aliases_from_the_model_are_accepted() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let log = tool.log.clone();
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![call("a", "read", json!({"file_path": "x.txt"}))]),
+        _ => reply(Some("ok"), vec![]),
+    });
+    let result = runner(model, vec![tool], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.content, "ok");
+    assert_eq!(log.lock()[0], "start read:x.txt");
+}
+
+#[tokio::test]
+async fn empty_reply_asks_once_then_ends_with_empty_final() {
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![]),
+        _ => reply(Some(""), vec![]),
+    });
+    let result = runner(model.clone(), vec![], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::EmptyFinal);
+    assert_eq!(model.count(), 2);
+    for message in &result.history {
+        if message.role == "assistant" {
+            assert!(
+                message.text_opt().is_some_and(|text| !text.is_empty()),
+                "no empty assistant text is ever recorded"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn empty_then_answer_finishes_normally() {
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(None, vec![]),
+        _ => reply(Some("the answer"), vec![]),
+    });
+    let result = runner(model, vec![], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.content, "the answer");
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+}
+
+// ---------------------------------------------------------------- Turn cap
+
+#[tokio::test]
+async fn the_last_allowed_turn_asks_for_a_summary_and_runs_no_tool() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let log = tool.log.clone();
+    let model = Scripted::new(|n, history| {
+        let told = history.iter().any(|m| {
+            m.text_opt()
+                .is_some_and(|c| c.contains(crate::replies::TURN_CAP_PROMPT))
+        });
+        if told {
+            reply(
+                Some("summary of the work"),
+                vec![call(&format!("z{n}"), "read", json!({"path": "p"}))],
+            )
+        } else {
+            reply(
+                None,
+                vec![call(
+                    &format!("c{n}"),
+                    "read",
+                    json!({"path": format!("p{n}")}),
+                )],
+            )
+        }
+    });
+    let result = runner(model.clone(), vec![tool], 3, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::MaxTurns);
+    assert_eq!(result.content, "summary of the work");
+    assert_eq!(model.count(), 3);
+    assert_eq!(
+        log.lock().iter().filter(|l| l.starts_with("start")).count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn coding_preset_has_no_turn_cap_and_a_sixty_turn_run_completes() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let config = RunnerConfig::from_json(r#"{"preset":"coding"}"#);
+    assert_eq!(config.max_turns, usize::MAX);
+    let model = Scripted::new(|n, _| {
+        if n < 60 {
+            reply(
+                None,
+                vec![call(
+                    &format!("c{n}"),
+                    "read",
+                    json!({"path": format!("f{n}")}),
+                )],
+            )
+        } else {
+            reply(Some("finished"), vec![])
+        }
+    });
+    let result = runner(model.clone(), vec![tool], config.max_turns, config)
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    assert_eq!(result.tool_calls_count, 60);
+    assert_eq!(model.count(), 61);
+}
+
+#[tokio::test]
+async fn a_caller_cap_of_thirty_stops_at_thirty_with_max_turns() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let model = Scripted::new(|n, _| {
+        reply(
+            None,
+            vec![call(
+                &format!("c{n}"),
+                "read",
+                json!({"path": format!("f{n}")}),
+            )],
+        )
+    });
+    let result = runner(model.clone(), vec![tool], 30, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::MaxTurns);
+    assert_eq!(model.count(), 30);
+}
+
+#[tokio::test]
+async fn cancel_at_turn_forty_ends_with_cancelled_as_a_result() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let token = CancellationToken::new();
+    let model = Scripted::new(|n, _| {
+        reply(
+            None,
+            vec![call(
+                &format!("c{n}"),
+                "read",
+                json!({"path": format!("f{n}")}),
+            )],
+        )
+    });
+    let cancel = token.clone();
+    *model.on_request.lock() = Some(Box::new(move |n| {
+        if n == 39 {
+            cancel.cancel();
+        }
+    }));
+    let result = runner(
+        model.clone(),
+        vec![tool],
+        usize::MAX,
+        RunnerConfig::default(),
+    )
+    .run_with_source_data_parented_cancellable(
+        "t".into(),
+        None,
+        "go".into(),
+        Default::default(),
+        Some(token),
+        None,
+        None,
+    )
+    .await
+    .expect("cancel is a result");
+    assert_eq!(result.stop_reason, StopReason::Cancelled);
+}
+
+// ---------------------------------------------------------------- Stuck guard and finish gate
+
+#[tokio::test]
+async fn stuck_guard_nudges_once_per_repeated_call_and_never_ends_the_run() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let model = Scripted::new(|n, _| match n {
+        0..=5 => reply(
+            None,
+            vec![call(&format!("c{n}"), "read", json!({"path": "same"}))],
+        ),
+        6..=8 => reply(
+            None,
+            vec![call(&format!("d{n}"), "read", json!({"path": "other"}))],
+        ),
+        _ => reply(Some("done"), vec![]),
+    });
+    let result = runner(model, vec![tool], 30, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.content, "done");
+    let nudged: Vec<usize> = result
+        .history
+        .iter()
+        .filter(|m| m.role == "tool")
+        .enumerate()
+        .filter(|(_, m)| m.text().contains(crate::stuck::STUCK_NUDGE))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        nudged,
+        vec![2, 8],
+        "one nudge for each repeated call, in the tool result"
+    );
+}
+
+#[tokio::test]
+async fn the_same_call_with_a_different_result_each_time_gets_no_nudge() {
+    let tool = Arc::new(Probe::new("edit", false, false, true));
+    let model = Scripted::new(|n, _| {
+        if n < 6 {
+            reply(
+                None,
+                vec![call(
+                    &format!("c{n}"),
+                    "edit",
+                    json!({"path": "f", "content": format!("v{n}")}),
+                )],
+            )
+        } else {
+            reply(Some("done"), vec![])
+        }
+    });
+    let result = runner(model, vec![tool], 30, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert!(!result
+        .history
+        .iter()
+        .any(|m| m.text().contains(crate::stuck::STUCK_NUDGE)));
+}
+
+#[tokio::test]
+async fn finish_gate_is_off_by_default_and_asks_exactly_once_when_on() {
+    let script = |n: usize, _: &[ChatMessage]| reply(Some(&format!("answer {n}")), vec![]);
+    let off = Scripted::new(script);
+    runner(off.clone(), vec![], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(off.count(), 1);
+
+    let on = Scripted::new(script);
+    let config = RunnerConfig {
+        finish_gate: true,
+        ..RunnerConfig::default()
+    };
+    let result = runner(on.clone(), vec![], 20, config)
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(on.count(), 2);
+    assert_eq!(result.content, "answer 1");
+    let gates = result
+        .history
+        .iter()
+        .filter(|m| {
+            Some(m.text()).filter(|t| !t.is_empty()).as_deref()
+                == Some(crate::replies::FINISH_GATE_PROMPT)
+        })
+        .count();
+    assert_eq!(gates, 1);
+}
+
+// ---------------------------------------------------------------- Concurrency
+
+#[tokio::test]
+async fn parallel_safe_reads_run_together_and_results_keep_call_order() {
+    let read = Arc::new(Probe::new("read", true, true, false));
+    let max = read.max_in_flight.clone();
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(
+            None,
+            vec![
+                call("a", "read", json!({"path": "one"})),
+                call("b", "read", json!({"path": "two"})),
+                call("c", "read", json!({"path": "three"})),
+            ],
+        ),
+        _ => reply(Some("ok"), vec![]),
+    });
+    let result = runner(model, vec![read], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert!(
+        max.load(Ordering::SeqCst) >= 2,
+        "calls overlapped with the stuck guard on"
+    );
+    let ids: Vec<String> = result
+        .history
+        .iter()
+        .filter(|m| m.role == "tool")
+        .filter_map(|m| m.tool_call_id.clone())
+        .collect();
+    assert_eq!(ids, vec!["a", "b", "c"]);
+}
+
+#[tokio::test]
+async fn write_then_edit_same_path_run_in_call_order() {
+    let write = Probe::new("write", false, true, true);
+    let edit = write.sharing("edit", false, true, true);
+    let log = write.log.clone();
+    let max = write.max_in_flight.clone();
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(
+            None,
+            vec![
+                call("w", "write", json!({"path": "f", "content": "first"})),
+                call("e", "edit", json!({"path": "f", "content": "second"})),
+            ],
+        ),
+        _ => reply(Some("ok"), vec![]),
+    });
+    let tools: Vec<Arc<dyn ToolBackend>> = vec![Arc::new(write), Arc::new(edit)];
+    runner(model, tools, 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(max.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        *log.lock(),
+        vec!["start write:f", "end write:f", "start edit:f", "end edit:f"]
+    );
+}
+
+#[tokio::test]
+async fn read_edit_read_run_in_order_and_the_second_read_sees_the_edit() {
+    let read = Probe::new("read", true, true, false);
+    let edit = read.sharing("edit", false, true, true);
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(
+            None,
+            vec![
+                call("r1", "read", json!({"path": "X"})),
+                call("e", "edit", json!({"path": "X", "content": "changed"})),
+                call("r2", "read", json!({"path": "X"})),
+            ],
+        ),
+        _ => reply(Some("ok"), vec![]),
+    });
+    let tools: Vec<Arc<dyn ToolBackend>> = vec![Arc::new(read), Arc::new(edit)];
+    let result = runner(model, tools, 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    let outputs: Vec<String> = result
+        .history
+        .iter()
+        .filter(|m| m.role == "tool")
+        .map(|m| m.text())
+        .collect();
+    assert_eq!(outputs[0], "saw v0");
+    assert_eq!(outputs[2], "saw changed");
+}
+
+#[tokio::test]
+async fn two_bash_calls_run_one_after_another() {
+    let bash = Arc::new(Probe::new("bash", false, false, true));
+    let max = bash.max_in_flight.clone();
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(
+            None,
+            vec![
+                call("a", "bash", json!({"command": "one"})),
+                call("b", "bash", json!({"command": "two"})),
+            ],
+        ),
+        _ => reply(Some("ok"), vec![]),
+    });
+    runner(model, vec![bash], 20, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(max.load(Ordering::SeqCst), 1);
+}
+
+// ---------------------------------------------------------------- Cache stability
+
+#[tokio::test]
+async fn every_request_extends_the_previous_one_without_changing_it() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let model = Scripted::new(|n, _| {
+        if n < 5 {
+            reply(
+                None,
+                vec![call(
+                    &format!("c{n}"),
+                    "read",
+                    json!({"path": format!("f{n}")}),
+                )],
+            )
+        } else {
+            reply(Some("done"), vec![])
+        }
+    });
+    runner(model.clone(), vec![tool], 20, RunnerConfig::default())
+        .run("t".into(), Some("system text".into()), "go".into())
+        .await
+        .unwrap();
+    let requests = model.requests.lock();
+    assert!(requests.len() >= 6);
+    for pair in requests.windows(2) {
+        let (before, tools_before) = &pair[0];
+        let (after, tools_after) = &pair[1];
+        assert_eq!(
+            tools_before, tools_after,
+            "tool definitions never change between requests"
+        );
+        let a: Vec<Value> = before
+            .iter()
+            .map(|m| serde_json::to_value(m).unwrap())
+            .collect();
+        let b: Vec<Value> = after
+            .iter()
+            .map(|m| serde_json::to_value(m).unwrap())
+            .collect();
+        assert!(b.len() > a.len());
+        assert_eq!(&b[..a.len()], &a[..], "earlier messages are byte-identical");
+    }
+}
+
+#[test]
+fn the_prefix_check_rejects_a_changed_earlier_message() {
+    let a = vec![json!({"role":"user","content":"x"})];
+    let mut b = a.clone();
+    b[0]["content"] = json!("y");
+    b.push(json!({"role":"assistant","content":"z"}));
+    assert_ne!(&b[..a.len()], &a[..]);
+}
+
+// ---------------------------------------------------------------- Compaction
+
+fn big(n: usize) -> String {
+    "word ".repeat(n)
+}
+
+#[tokio::test]
+async fn compaction_runs_at_the_trigger_and_keeps_the_task_verbatim() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    // A 32k window with a 1,024 reply limit: T = 27,648. The model reports a
+    // prompt count that climbs past T.
+    let summaries = Arc::new(AtomicUsize::new(0));
+    let seen = summaries.clone();
+    let model = Scripted::new(move |n, history| {
+        let summarising = history.last().is_some_and(|m| {
+            Some(m.text())
+                .filter(|t| !t.is_empty())
+                .as_deref()
+                .is_some_and(|c| {
+                    c.contains("Summarise") || c.contains("summarise") || c.contains("summary")
+                })
+                && m.role == "user"
+                && n > 0
+        });
+        if summarising {
+            seen.fetch_add(1, Ordering::SeqCst);
+            let mut r = reply(Some("## Summary\nthe work so far"), vec![]);
+            r.prompt_tokens = 2_000;
+            return r;
+        }
+        let mut r = if n < 6 {
+            reply(
+                None,
+                vec![call(
+                    &format!("c{n}"),
+                    "read",
+                    json!({"path": format!("f{n}")}),
+                )],
+            )
+        } else {
+            reply(Some("done"), vec![])
+        };
+        r.prompt_tokens = 6_000 * (n as u64 + 1);
+        r
+    });
+    let config = RunnerConfig {
+        context_window_tokens: Some(32_768),
+        context_max_output_tokens: Some(1_024),
+        ..RunnerConfig::default()
+    };
+    let task = format!("the task {}", big(50));
+    let result = runner(model.clone(), vec![tool], 30, config)
+        .run("t".into(), Some("sys".into()), task.clone())
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    assert!(
+        summaries.load(Ordering::SeqCst) >= 1,
+        "a summary call was made"
+    );
+    let requests = model.requests.lock();
+    let after = requests
+        .iter()
+        .find(|(history, _)| {
+            history
+                .iter()
+                .any(|m| m.text_opt().is_some_and(|c| c.contains("the work so far")))
+        })
+        .expect("a request carries the summary");
+    assert_eq!(after.0[0].role, "system");
+    assert_eq!(
+        Some(after.0[1].text()).filter(|t| !t.is_empty()).as_deref(),
+        Some(task.as_str()),
+        "the task survives verbatim"
+    );
+}
+
+#[tokio::test]
+async fn compaction_off_never_summarises() {
+    let tool = Arc::new(Probe::new("read", true, true, false));
+    let model = Scripted::new(|n, _| {
+        let mut r = if n < 6 {
+            reply(
+                None,
+                vec![call(
+                    &format!("c{n}"),
+                    "read",
+                    json!({"path": format!("f{n}")}),
+                )],
+            )
+        } else {
+            reply(Some("done"), vec![])
+        };
+        r.prompt_tokens = 30_000;
+        r
+    });
+    let config = RunnerConfig {
+        context_window_tokens: Some(32_768),
+        compaction: false,
+        ..RunnerConfig::default()
+    };
+    let result = runner(model.clone(), vec![tool], 30, config)
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    assert_eq!(model.count(), 7);
+}
+
+// ---------------------------------------------------------------- Same defaults
+
+#[test]
+fn the_generic_default_and_the_coding_preset_differ_and_follow_the_listed_values() {
+    use crate::presets::{resolved_configuration, Preset};
+    let generic = resolved_configuration(Preset::Generic, false, false, &Default::default());
+    let coding = resolved_configuration(Preset::Coding, false, false, &Default::default());
+    let read_only = resolved_configuration(Preset::Coding, true, false, &Default::default());
+    assert_ne!(generic, coding);
+    assert_ne!(coding, read_only);
+    let names = |value: &Value| -> Vec<String> {
+        value["tools"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|t| t.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(names(&read_only), vec!["read", "grep", "glob"]);
+    for tool in ["bash", "read", "edit", "write"] {
+        assert!(names(&coding).contains(&tool.to_string()), "{tool}");
+    }
+    assert!(coding["max_turns"].is_null());
+    assert!(coding["compaction"].as_bool().unwrap());
+    let isolated = resolved_configuration(Preset::Coding, false, true, &Default::default());
+    assert_ne!(
+        coding, isolated,
+        "isolated is part of the resolved configuration"
+    );
+}
+
+// ---------------------------------------------------------------- Subagents
+
+#[tokio::test]
+async fn a_subagents_events_and_history_reach_the_parent_loop_under_the_call() {
+    let model = Scripted::new(|n, history| {
+        let is_child = history
+            .iter()
+            .any(|m| m.role == "user" && m.text().contains("do the child work"));
+        if is_child {
+            return reply(Some("child result"), vec![]);
+        }
+        match n {
+            0 => reply(
+                None,
+                vec![call(
+                    "parent-call",
+                    "task",
+                    json!({"subagent_name": "worker", "prompt": "do the child work"}),
+                )],
+            ),
+            _ => reply(Some("parent done"), vec![]),
+        }
+    });
+    let backend: Arc<dyn ModelBackend> = model.clone();
+    let dispatch = crate::subagents::build_dispatch_tool(
+        &json!([{"name": "worker"}]),
+        &backend,
+        &[],
+        &RunnerConfig::default(),
+        0,
+        Vec::new(),
+        3,
+        false,
+        0,
+    )
+    .unwrap()
+    .unwrap();
+    let mut events: Vec<crate::types::StreamEvent> = Vec::new();
+    let mut on_event = |event: crate::types::StreamEvent| events.push(event);
+    let result = runner(model, vec![dispatch], 20, RunnerConfig::default())
+        .run_with_history_streaming("t".into(), None, "go".into(), None, &mut on_event)
+        .await
+        .unwrap();
+    assert_eq!(result.content, "parent done");
+    let record = events
+        .iter()
+        .find(|event| event.event_type == "subagent")
+        .expect("a subagent event");
+    assert_eq!(record.data["parent_call_id"], "parent-call");
+    assert_eq!(record.data["name"], "worker");
+    assert_eq!(record.data["content"], "child result");
+    assert_eq!(record.data["stop_reason"], "end_turn");
+    let history = record.data["history"].as_array().unwrap();
+    assert!(history.len() >= 2);
+    // The child's own events, numbered from 0 with no gap.
+    let child_events = record.data["events"].as_array().unwrap();
+    let numbers: Vec<u64> = child_events
+        .iter()
+        .map(|event| event["sequence"].as_u64().unwrap())
+        .collect();
+    assert_eq!(numbers, (0..numbers.len() as u64).collect::<Vec<_>>());
+    assert!(child_events
+        .iter()
+        .any(|event| event["event_type"] == "done"));
+    // The event comes before the call's result is recorded as a tool end.
+    let end = events
+        .iter()
+        .position(|e| e.event_type == "tool_end")
+        .unwrap();
+    let sub = events
+        .iter()
+        .position(|e| e.event_type == "subagent")
+        .unwrap();
+    assert!(sub < end);
+}

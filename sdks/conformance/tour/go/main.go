@@ -138,9 +138,12 @@ func main() {
 	page := ish.Tool{Name: "fetch_page", Description: "Fetch a web page.", Parameters: "url: string", Function: fetchPage, ReadOnly: new(true), IsAsync: true}
 
 	// ---- 2. The agent: one value; objects and strings are members -----------------------
-	context, memory, plan, events := &ish.Context{}, &ish.Memory{}, &ish.Plan{}, &ish.EventBus{}
-	sandbox := &ish.Sandbox{RootDir: new("./work")}
-	persistence := &ish.Persistence{Path: "ish.db"}
+	context := must(ish.NewContext(ish.ContextOptions{}))
+	memory := must(ish.NewMemory(ish.MemoryOptions{}))
+	plan := must(ish.NewPlan())
+	events := must(ish.NewEventBus(ish.EventBusOptions{}))
+	sandbox := must(ish.NewSandbox(ish.SandboxOptions{RootDir: new("./work")}))
+	persistence := must(ish.NewPersistence(ish.PersistenceOptions{Path: "ish.db"}))
 
 	agent := ish.Agent{
 		Name:         new("assistant"),
@@ -186,39 +189,39 @@ func main() {
 	render(must(plan.Markdown()))
 	must(events.Subscribe("orders.*"))
 	must(events.Publish("orders.created", map[string]any{"id": 1}))
-	skills := &ish.Skills{}
+	skills := must(ish.NewSkills())
 	must(skills.AddSearchPath("./skills"))
 	render(must(skills.Activate("data-analyst")).Content)
 
 	// ---- 4. Documents and notes ---------------------------------------------------------
-	render(must((&ish.DocumentIndex{Source: "./docs/guide.md"}).Search("install")))
-	pad := &ish.Scratchpad{}
+	render(must(must(ish.NewDocumentIndex("./docs/guide.md", ish.DocumentIndexOptions{})).Search("install")))
+	pad := must(ish.NewScratchpad(ish.ScratchpadOptions{}))
 	check(pad.Set("draft", "v1"))
 	render(must(pad.Get("draft")))
-	render(must((&ish.AgentsMd{Path: "AGENTS.md"}).Load()))
+	render(must(must(ish.NewAgentsMd(ish.AgentsMdOptions{Path: "AGENTS.md"})).Load()))
 
 	// ---- 5. Data, security and policy ----------------------------------------------------
-	objects := &ish.ObjectTable{}
+	objects := must(ish.NewObjectTable(ish.ObjectTableOptions{}))
 	render(must(objects.Get(must(objects.Store("large tool output")))))
-	blobs := &ish.BlobTable{}
+	blobs := must(ish.NewBlobTable(ish.BlobTableOptions{}))
 	render(must(blobs.Get(must(blobs.Store("report body")).Reference)))
-	masker := &ish.SecretMasker{}
+	masker := must(ish.NewSecretMasker(ish.SecretMaskerOptions{}))
 	must(masker.Register("sk-live-123"))
 	render(must(masker.Mask("key is sk-live-123")))
 	render(must(ish.Security.SanitizeWith("mail me at ann@example.com", types.SecuritySanitizeRequest{MaskPii: new(true)})))
-	render(must((&ish.DataPolicy{}).Check("fetch_page", "send_email")))
-	render(must((&ish.Permissions{}).Check("/etc/hosts")))
-	render(must((&ish.Guardrail{DeniedCommands: []string{"rm -rf"}}).Check("rm -rf /")))
-	render(must((&ish.CycleDetector{}).Record("get_weather")))
+	render(must(must(ish.NewDataPolicy(ish.DataPolicyOptions{})).Check("fetch_page", "send_email")))
+	render(must(must(ish.NewPermissions(ish.PermissionsOptions{})).Check("/etc/hosts")))
+	render(must(must(ish.NewGuardrail(ish.GuardrailOptions{DeniedCommands: []string{"rm -rf"}})).Check("rm -rf /")))
+	render(must(must(ish.NewCycleDetector(ish.CycleDetectorOptions{})).Record("get_weather")))
 	render(must(ish.CodeEvaluator.Eval("2 + 2")))
 
 	// ---- 6. Workflows, jobs and durable state --------------------------------------------
-	graph := &ish.Graph{Entry: new("plan")}
+	graph := must(ish.NewGraph(ish.GraphOptions{Entry: new("plan")}))
 	must(graph.AddNode("plan", planStep))
 	must(graph.AddNodeWith("book", planStep, types.WorkflowGraphAddNodeRequest{RequiresApproval: true}))
 	must(graph.AddEdge("plan", "book"))
 	must(graph.AddEdge("book", "END"))
-	workflow := &ish.Workflow{WorkflowID: "trip-1"}
+	workflow := must(ish.NewWorkflow("trip-1", ish.WorkflowOptions{}))
 	paused := must(workflow.RunGraph(graph, map[string]any{"city": "Oslo"}))
 	render(paused.Status)
 	if paused.Status != types.GraphRunStatusPendingApproval || paused.SnapshotID == nil {
@@ -227,31 +230,30 @@ func main() {
 	check(workflow.Approve(*paused.SnapshotID))
 	check(persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
 		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}))
-	render(must((&ish.ApprovalSession{Persistence: persistence, SnapshotID: "snapshot-1"}).Inspect()).Blocked)
+	render(must(must(ish.NewApprovalSession(persistence, "snapshot-1", ish.ApprovalSessionOptions{})).Inspect()).Blocked)
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
-	fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: research}}}
+	fleet := must(ish.NewFleet([]ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: research}}, ish.FleetOptions{}))
 	render(must(fleet.Launch("researcher", "Rust FFI")))
 	must(fleet.Drain())
 	render(must(fleet.List()))
 
 	// ---- 7. Messaging and protocols ------------------------------------------------------
-	mailbox := &ish.Mailbox{}
+	mailbox := must(ish.NewMailbox(ish.MailboxOptions{}))
 	must(mailbox.Send("jobs", map[string]any{"id": 1}))
 	render(must(mailbox.Pop()))
-	durable := &ish.Mailbox{Path: new("./mailbox.db")}
+	durable := must(ish.NewMailbox(ish.MailboxOptions{Path: new("./mailbox.db")}))
 	must(durable.Send("jobs", map[string]any{"id": 2}))
 	render(must(durable.Pop()))
-	router := &ish.A2aRouter{}
+	router := must(ish.NewA2aRouter(ish.A2aRouterOptions{}))
 	must(router.RegisterEndpoint("planner"))
 	planner := ish.Tool{Name: "planner", Description: "Plans a trip.", Function: func(map[string]any, *ish.Cancellation) (any, error) { return "planned", nil }}
 	render(must(router.Send(types.A2aMessageInput{Sender: "me", Recipient: "planner", Action: new("plan"), Payload: map[string]any{}},
 		[]ish.Tool{planner})))
-	render(must((&ish.AcpServer{}).ServeRpc(`{"jsonrpc": "2.0", "id": 1, "method": "initialize"}`, []ish.Tool{weather})))
-	render(must((&ish.McpServer{ServerName: "weather"}).ServeStdio([]ish.Tool{weather})))
-	render(must((&ish.McpClient{Command: new("npx -y mcp-server-time")}).Tools()))
+	render(must(must(ish.NewMcpServer(ish.McpServerOptions{ServerName: "weather"})).ServeStdio([]ish.Tool{weather})))
+	render(must(must(ish.NewMcpClient(ish.McpClientOptions{Command: new("npx -y mcp-server-time")})).Tools()))
 	render(must(ish.AguiEvent{EventType: new(types.AguiEventTypeToken), Data: map[string]any{"text": "Hi"}}.Sse()))
-	render(must((&ish.AguiStream{}).Emit("token")))
+	render(must(must(ish.NewAguiStream()).Emit("token")))
 	render(must(ish.Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")))
 
 	// ---- 8. Servers, evaluation and observability ----------------------------------------
@@ -259,16 +261,16 @@ func main() {
 		response, err := agent.Run(fmt.Sprint(args["prompt"]))
 		return response.Content, err
 	}}
-	render(must((&ish.HttpServer{Tools: []ish.Tool{serve}}).Start()))
-	render(must((&ish.ControlPlaneServer{Port: 8787}).Status()))
+	render(must(must(ish.NewHttpServer([]ish.Tool{serve}, ish.HttpServerOptionsInit{})).Start()))
+	render(must(must(ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 8787})).Status()))
 	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, "4")))
 	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: new("4")}}))
 	must(run.RecordCase("4"))
 	render(must(run.Finish()))
 	render(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
 		Instructions: "Pick the intent.", Choices: []string{"refund", "question"}}})))
-	render(must((&ish.Metrics{}).Snapshot()))
-	render(must((&ish.OtelExporter{ServiceName: "demo", ExportToMemory: true}).ExportedSpans()))
+	render(must(must(ish.NewMetrics()).Snapshot()))
+	render(must(must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: "demo", ExportToMemory: true})).ExportedSpans()))
 
 	// ---- 9. Errors -------------------------------------------------------------------------
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,

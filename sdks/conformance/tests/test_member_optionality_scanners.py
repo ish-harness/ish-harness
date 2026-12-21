@@ -88,3 +88,26 @@ def test_only_a_wire_key_that_is_another_members_name_is_looked_up_by_name():
 def test_a_source_that_exists_but_yields_no_member_fails_the_gate_instead_of_passing(monkeypatch):
     monkeypatch.setitem(cmo.SCANNERS, "python", lambda: {})
     assert cmo.main([]) == 2
+
+
+def test_java_constructor_options_value_is_not_a_positional_member(tmp_path, monkeypatch):
+    src = (
+        "public final class DocumentIndex {\n"
+        "  public DocumentIndex(String source, DocumentIndexOptions options) {\n"
+        "  }\n"
+        "}\n"
+    )
+    (tmp_path / "DocumentIndex.java").write_text(src, encoding="utf-8")
+    monkeypatch.setattr(cmo, "generated_files", lambda sdk: [tmp_path / "DocumentIndex.java"])
+    table = cmo._java(tmp_path)
+    assert table[("DocumentIndex", "document_index")] == ["source"]
+
+
+def test_a_csharp_keyword_parameter_escaped_with_at_is_read_by_its_name():
+    import re
+
+    part = "string? @namespace = default"
+    pm = re.match(r"\s*(.+?)\s+@?(\w+)(\s*=\s*.+)?$", part)
+    assert pm and pm.group(2) == "namespace"
+    assert cmo.EAGER_OPTIONS["HttpServerOptionsInit"] == "HttpServer"  # `HttpServerOptions` is a schema type: the handle's options are `...Init`
+    assert cmo.EAGER_OPTIONS["SandboxOptions"] == "Sandbox"

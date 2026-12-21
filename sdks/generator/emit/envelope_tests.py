@@ -111,11 +111,13 @@ def go(description: dict) -> str:
 package ish_test
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 // A raw native answer is raised exactly as Rust normalises it (ish_ffi_envelope_normalize), the same in every SDK.
@@ -149,6 +151,42 @@ func TestASuccessWithoutDataAnswersNull(t *testing.T) {{
 	data, err := core.OpenEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)}, true)
 	if err != nil || string(data) != "null" {{
 		t.Fatalf("answered %q, %v; want null", data, err)
+	}}
+}}
+
+// The history of an ApprovalRequired error is a typed list of messages: decoded as ChatMessage values and encoded back unchanged.
+func TestApprovalRequiredHistoryIsATypedList(t *testing.T) {{
+	if err := core.LoadNative(); err != nil {{
+		t.Fatal(err)
+	}}
+	raw := `{{"reason":"r","history":[{{"role":"user","content":[{{"type":"text","text":"hi"}}]}},{{"role":"assistant"}}]}}`
+	var details isherrors.ApprovalRequiredDetails
+	if err := json.Unmarshal([]byte(raw), &details); err != nil {{
+		t.Fatal(err)
+	}}
+	var history []types.ChatMessage
+	if details.History != nil {{
+		history = *details.History
+	}}
+	if len(history) != 2 || history[0].Role != "user" || history[1].Role != "assistant" || history[1].Content != nil {{
+		t.Fatalf("history = %#v", history)
+	}}
+	if history[0].Content == nil || len(*history[0].Content) != 1 {{
+		t.Fatalf("content = %#v", history[0].Content)
+	}}
+	if part, ok := (*history[0].Content)[0].(types.TextPart); !ok || part.Text != "hi" {{
+		t.Fatalf("part = %#v", (*history[0].Content)[0])
+	}}
+	again, err := json.Marshal(details)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	var roundTrip isherrors.ApprovalRequiredDetails
+	if err := json.Unmarshal(again, &roundTrip); err != nil {{
+		t.Fatal(err)
+	}}
+	if roundTrip.History == nil || len(*roundTrip.History) != 2 {{
+		t.Fatalf("encoded history lost: %s", again)
 	}}
 }}
 '''
@@ -215,5 +253,17 @@ fn a_raw_native_answer_is_raised_as_rust_normalises_it() {{
 #[test]
 fn a_success_without_data_answers_null() {{
     assert_eq!(decode_envelope(Some({json.dumps(SUCCESS_WITHOUT_DATA)}.to_string())).expect("a success"), crate::runtime::Json::Null);
+}}
+
+#[test]
+fn an_approval_required_error_carries_its_history_as_a_list_of_messages() {{
+    let history = serde_json::json!([
+        {{"role": "user", "content": [{{"type": "text", "text": "hello"}}]}},
+        {{"role": "assistant", "content": null}},
+    ]);
+    let details: crate::errors::ApprovalRequiredDetails = serde_json::from_value(serde_json::json!({{"kind": "tool", "reason": "r", "history": history}})).expect("decodes");
+    let typed: &Vec<crate::types::ChatMessage> = &details.history;
+    assert_eq!(typed.len(), 2);
+    assert_eq!(serde_json::to_value(typed).expect("encodes"), history, "decode then encode leaves the history unchanged");
 }}
 '''

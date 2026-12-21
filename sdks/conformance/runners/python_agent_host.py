@@ -163,8 +163,8 @@ def mcp_server_host_tools() -> dict:
 
 
 def protocol_host_probes() -> dict:
-    """The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
-    ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap)."""
+    """The protocol probes every SDK runs through its McpServer and A2ARouter. The SDK has no A2A router
+    host method, so only the MCP probes run here (a2a_send_response is a generator gap)."""
     out: dict = {}
     dup_tools = [
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},

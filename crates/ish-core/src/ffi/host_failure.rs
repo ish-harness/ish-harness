@@ -203,6 +203,7 @@ pub(crate) fn parse_reported(
 /// The failure report of the host failure the error `text` carries: its message (`text` without
 /// markers) and its code, as a host reports it to `ish_ffi_callback_fail`. The report has no class
 /// name: Rust never surfaces the host's.
+#[cfg(test)]
 pub(crate) fn report_of(text: &str) -> String {
     let code = ish_data_plane::callback_failure::first_id(text).and_then(|id| {
         NOTED
@@ -433,8 +434,8 @@ mod tests {
             assert_eq!(built["details"]["callback_id"], json!(failure), "{built}");
             assert!(built["details"].is_object());
         }
-        // The report Rust hands back (an ACP turn) has a message and a code and no class name.
-        note(9_400_001, "handler", Some("agent_prompt"));
+        // The report Rust hands back (a failed host handler) has a message and a code and no class name.
+        note(9_400_001, "handler", Some("policy_engine"));
         let report = report_of(&tagged(9_400_001, "turn failed"));
         let report: Value = serde_json::from_str(&report).unwrap();
         assert_eq!(report, json!({"message": "turn failed", "code": null}));
@@ -693,12 +694,12 @@ mod catalogue_tests {
         use serde_json::json;
         let text = |value: &str| value.to_string();
         let errors = vec![
-            CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
+            CoreRunnerError::ApprovalRequired(Box::new(ApprovalRequiredDetails {
                 reason: text("r"),
                 snapshot_id: text("s"),
                 action: json!({"name": "t", "arguments": {}}),
                 paused_state: json!({}),
-            }),
+            })),
             CoreRunnerError::SourceRegisterResolution(SourceRegisterResolutionError::Missing {
                 reference: text("r"),
                 target_tool: text("t"),
@@ -773,6 +774,7 @@ mod catalogue_tests {
             CoreRunnerError::SessionHistory(text("m")),
             CoreRunnerError::Trace(text("m")),
             CoreRunnerError::ToolExecution(text("m")),
+            CoreRunnerError::ContextOverflow(text("m")),
             CoreRunnerError::Other(text("DataPlanePolicyViolationError: m")),
             CoreRunnerError::Other(text("MissingHandleError: m")),
             CoreRunnerError::Other(text("AmbiguityError: m")),
@@ -804,6 +806,13 @@ mod catalogue_tests {
                         "subagent_depth_exceeded",
                         "subagent_cycle",
                         "invalid_delegation",
+                        "job_not_found",
+                        // raised by the session operations (sessions_tests.rs), not by a run
+                        "unknown_option",
+                        "invalid_option_value",
+                        "unknown_permission_option",
+                        "auth_required",
+                        "interrupted",
                     ]
                     .contains(&code.as_str());
                 assert!(

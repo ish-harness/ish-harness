@@ -14,15 +14,15 @@ from __future__ import annotations
 from spec import camel, pascal
 
 # agent.run request properties a Runner is configured with, in order (Rust owns every default).
-CONFIG = ["max_turns", "artifact_barrier", "expected_artifacts", "max_artifact_retries", "auto_virtualize",
-          "virtualize_threshold", "tombstone_observations", "tombstone_threshold", "max_unfolded_calls", "context_window_tokens",
+CONFIG = ["max_turns", "artifact_barrier", "expected_artifacts", "max_artifact_retries",
+          "compaction", "compaction_ceiling", "finish_gate", "tool_toggles", "max_unfolded_calls", "context_window_tokens",
           "timeout", "resolve_source_data_in_rust", "skip_rust_deref", "structured_output_schema", "structured_output_retries",
-          "context_offload", "sanitize_literal_arguments", "lifecycle_observers", "max_cost_usd", "max_total_tokens",
+          "sanitize_literal_arguments", "lifecycle_observers", "max_cost_usd", "max_total_tokens",
           "on_budget_exceeded", "tool_errors", "enable_circuit_breaker", "circuit_breaker_threshold",
           "prompt_cost_per_million_tokens", "completion_cost_per_million_tokens", "cached_prompt_cost_per_million_tokens",
           "cache_write_cost_per_million_tokens", "cost_rate_provenance", "guardrails", "reasoning_effort", "max_depth",
           "pass_by_reference", "preset", "sovereign", "known_secrets", "speculative_draft_model", "speculative_gate",
-          "context_compaction", "compaction_turn_threshold", "agent_name"]
+          "agent_name"]
 # Host objects of the options, in order: (member, doc).
 HOST = [("model", "The model: a provider configuration or a model cascade (Rust runs it)."),
         ("model_provider", "The model the host serves (a HostModelProvider); used instead of a Rust-side provider."),

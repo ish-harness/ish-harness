@@ -754,7 +754,11 @@ impl SqliteWalLogger {
             "data_handles": data_handles,
             "updated_at": updated_at,
         });
-        self.save_snapshot(snapshot_id, &payload.to_string(), updated_at)
+        self.save_snapshot(
+            snapshot_id,
+            &ish_data_plane::canonical_json::to_string(&payload),
+            updated_at,
+        )
     }
 
     /// Retrieve persisted hibernated execution state and active data handles.

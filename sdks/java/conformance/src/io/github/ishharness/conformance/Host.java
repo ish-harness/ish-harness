@@ -73,17 +73,17 @@ public final class Host {
 
   /** A persistence store whose records the host stores: the connector members of Persistence set from a JSON object. */
   public static Persistence connector(java.util.function.Function<StorageRequest, Object> storage, JsonNode options) {
-    Persistence store = new Persistence().withStorage(storage);
-    if (options.has("mode")) store.withMode(WalMode.of(options.get("mode").asText()));
-    if (options.has("capacity")) store.withCapacity(options.get("capacity").asLong());
-    if (options.has("overflow_policy")) store.withOverflowPolicy(WalOverflowPolicy.of(options.get("overflow_policy").asText()));
-    if (options.has("workflow_adapter")) store.withWorkflowAdapter(options.get("workflow_adapter").asBoolean());
+    PersistenceOptions given = new PersistenceOptions().withStorage(storage);
+    if (options.has("mode")) given.withMode(WalMode.of(options.get("mode").asText()));
+    if (options.has("capacity")) given.withCapacity(options.get("capacity").asLong());
+    if (options.has("overflow_policy")) given.withOverflowPolicy(WalOverflowPolicy.of(options.get("overflow_policy").asText()));
+    if (options.has("workflow_adapter")) given.withWorkflowAdapter(options.get("workflow_adapter").asBoolean());
     if (options.has("connector_methods")) {
       List<StorageMethod> methods = new ArrayList<>();
       options.get("connector_methods").forEach(method -> methods.add(new StorageMethod(method.asText())));
-      store.withConnectorMethods(methods);
+      given.withConnectorMethods(methods);
     }
-    return store;
+    return new Persistence(given);
   }
 
   /** The SDK type `type` from JSON (an invalid value fails with the SDK's invalid_argument error). */
@@ -127,7 +127,6 @@ public final class Host {
   /** The entry-only operations (served through the handler-taking entry point) and their response types. */
   private static final Map<String, Class<?>> ENTRY_ONLY = Map.of(
       "a2a.message.send", A2aMessageSendResponse.class,
-      "acp.serve_rpc", AcpServeRpcResponse.class,
       "mcp.server.handle", McpServerHandleResponse.class,
       "mcp.server.serve_stdio", McpServerServeStdioResponse.class);
 
@@ -135,7 +134,7 @@ public final class Host {
    * carries one loses it in `Dispatch.typed` (handoff-0.2.0/issues-emit-java.md, "conformance runner"). */
   private static final Map<String, List<String>> DECODE_DROPS = Map.of();
 
-  /** The SDK type of an operation's request or response (`acp.complete_turn` + Request: AcpCompleteTurnRequest); null when none. */
+  /** The SDK type of an operation's request or response (`a2a.message.send` + Response: A2aMessageSendResponse); null when none. */
   private static Class<?> operationType(String operation, String suffix) {
     StringBuilder name = new StringBuilder("io.github.ishharness.types.");
     for (String part : operation.split("[._]")) {
@@ -532,16 +531,17 @@ public final class Host {
   /** The graph of a spec (entry, nodes, edges, conditional and parallel edges, reducers) built through the Graph class; the
    * handlers serve the nodes by handler name, the fallback (when given) every node of its own. */
   public static Graph graphOf(JsonNode spec, Function<String, Raw.Handler> handlers, boolean fallback) {
-    Graph graph = new Graph();
+    GraphOptions given = new GraphOptions();
     if (spec.hasNonNull("entry")) {
-      graph.withEntry(spec.get("entry").asText());
+      given.withEntry(spec.get("entry").asText());
     }
     if (spec.hasNonNull("max_steps")) {
-      graph.withMaxSteps(spec.get("max_steps").asLong());
+      given.withMaxSteps(spec.get("max_steps").asLong());
     }
     if (spec.path("compensate_on_failure").asBoolean(false)) {
-      graph.withCompensateOnFailure(true);
+      given.withCompensateOnFailure(true);
     }
+    Graph graph = new Graph(given);
     try {
       for (JsonNode node : spec.path("nodes")) {
         ObjectNode flat = node.isObject() ? ((ObjectNode) node).deepCopy() : F.objectNode();

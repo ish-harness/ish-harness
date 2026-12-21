@@ -15,17 +15,14 @@ async fn coding_agent_reads_workspace_and_respects_readonly_mode() {
         &workspace,
         CodingAgentOptions {
             mode: "readonly".into(),
-            planner: false,
-            subagents: false,
             ..CodingAgentOptions::default()
         },
     )
     .unwrap();
     let tools = agent.runner().tools.keys();
-    assert!(tools.clone().any(|tool| tool.as_str() == "read_file"));
-    assert!(tools.clone().any(|tool| tool.as_str() == "eval_code"));
-    assert!(!tools.clone().any(|tool| tool.as_str() == "write_file"));
-    assert!(!tools.clone().any(|tool| tool.as_str() == "update_plan"));
+    let mut names: Vec<_> = tools.map(String::as_str).collect();
+    names.sort();
+    assert_eq!(names, ["glob", "grep", "read"]);
     let _ = std::fs::remove_dir_all(workspace);
 }
 
@@ -40,22 +37,20 @@ fn coding_agent_modes_mount_expected_workspace_tools() {
             &workspace,
             CodingAgentOptions {
                 mode: mode.into(),
-                planner: false,
-                subagents: false,
                 ..CodingAgentOptions::default()
             },
         )
         .unwrap();
         let names: Vec<_> = agent.runner().tools.keys().map(String::as_str).collect();
-        assert!(names.contains(&"read_file"));
-        assert!(names.contains(&"write_file"));
-        assert!(names.contains(&"execute"));
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(sorted, ["bash", "edit", "read", "write"]);
     }
     let _ = std::fs::remove_dir_all(workspace);
 }
 
 #[tokio::test]
-async fn coding_agent_runs_workspace_read_and_eval_code_turns() {
+async fn coding_agent_reads_then_edits_a_workspace_file() {
     let workspace = std::env::temp_dir().join(format!("ish-code-e2e-{}", std::process::id()));
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(workspace.join("sample.txt"), "answer=42").unwrap();
@@ -79,52 +74,75 @@ async fn coding_agent_runs_workspace_read_and_eval_code_turns() {
             None,
             vec![ToolCall {
                 id: "read-1".into(),
-                name: "read_file".into(),
+                name: "read".into(),
                 arguments: json!({"path":"sample.txt"}),
             }],
         ),
         response(
             None,
             vec![ToolCall {
-                id: "eval-1".into(),
-                name: "eval_code".into(),
-                arguments: json!({"code":"6 * 7"}),
+                id: "edit-1".into(),
+                name: "edit".into(),
+                arguments: json!({"path":"sample.txt","edits":[{"old_string":"42","new_string":"43"}]}),
             }],
         ),
-        response(Some("The sample is answer=42 and 6 times 7 is 42."), vec![]),
+        response(Some("The sample said answer=42 and now says 43."), vec![]),
     ]));
     let agent = create_coding_agent(
         model,
         &workspace,
         CodingAgentOptions {
-            mode: "readonly".into(),
-            planner: false,
-            subagents: false,
             ..CodingAgentOptions::default()
         },
     )
     .unwrap();
 
     let result = agent
-        .run("Read the sample and calculate 6 times 7.")
+        .run("Read the sample and change 42 to 43.")
         .await
         .unwrap();
+    assert_eq!(result.content, "The sample said answer=42 and now says 43.");
     assert_eq!(
-        result.content,
-        "The sample is answer=42 and 6 times 7 is 42."
+        std::fs::read_to_string(workspace.join("sample.txt")).unwrap(),
+        "answer=43"
     );
     assert_eq!(result.tool_calls_count, 2);
-    assert!(result.history.iter().any(|message| {
-        message.role == "tool"
-            && message
-                .content
-                .as_deref()
-                .is_some_and(|content| content.contains("answer=42"))
-    }));
-    assert!(result.history.iter().any(|message| message.role == "tool"
-        && message
-            .content
-            .as_deref()
-            .is_some_and(|content| content.contains("42"))));
+    assert!(result
+        .history
+        .iter()
+        .any(|message| { message.role == "tool" && message.text().contains("answer=42") }));
+    let _ = std::fs::remove_dir_all(workspace);
+}
+
+#[test]
+fn old_defaults_are_gone_and_extras_are_opt_in() {
+    let defaults = CodingAgentOptions::default();
+    assert_eq!(defaults.max_turns, None);
+    assert!(
+        !defaults.planner && !defaults.subagents && !defaults.skills && !defaults.context_tools
+    );
+    let workspace = std::env::temp_dir().join(format!("ish-code-optin-{}", std::process::id()));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let model: Arc<dyn ModelBackend> = Arc::new(MockModel::new(Vec::new()));
+    let tool_names = |options: CodingAgentOptions| {
+        let agent = create_coding_agent(Arc::clone(&model), &workspace, options).unwrap();
+        let mut names: Vec<String> = agent.runner().tools.keys().cloned().collect();
+        names.sort();
+        names
+    };
+    assert_eq!(
+        tool_names(CodingAgentOptions::default()),
+        ["bash", "edit", "read", "write"]
+    );
+    let planner = tool_names(CodingAgentOptions {
+        planner: true,
+        ..CodingAgentOptions::default()
+    });
+    assert!(planner.iter().any(|n| n == "update_plan"));
+    let context = tool_names(CodingAgentOptions {
+        context_tools: true,
+        ..CodingAgentOptions::default()
+    });
+    assert!(context.len() > 4);
     let _ = std::fs::remove_dir_all(workspace);
 }

@@ -14,10 +14,10 @@ Protocol (ACP)**: newline-delimited JSON-RPC over stdio.
 
 ## Launch the ACP stdio server (CLI)
 
-`ish-code` provides an ACP server entrypoint:
+`ish code` provides an ACP server entrypoint:
 
 ```bash
-ish-code serve-acp --workspace . --model gpt-4o-mini
+ish code serve-acp --workspace . --model gpt-4o-mini
 ```
 
 ## Programmatic ACP stdio loop

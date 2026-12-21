@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { connect, createServer } from "node:net";
-import { join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -305,8 +305,7 @@ function graph_of(spec, table, fallback) {
 /** The `Workflow` of a store handle and a workflow id; it never releases the store (the runner holds the handle). */
 function workflow_of(store, request) {
   const workflow = new ish.Workflow(typeof at(request, "workflow_id") === "string" ? request.workflow_id : "");
-  workflow[CELL] = { id: () => store, idAsync: async () => store, close() {}, closeAsync: async () => {} };
-  return workflow;
+  return over_handle(workflow, store);
 }
 
 /** A store handle that runs workflow graphs and host steps, through the `Workflow` and `Graph` classes (rust/src/wf.rs). */
@@ -364,6 +363,8 @@ function side_effect_over(handle) {
 
 /** A public-API object over a handle that already exists (the runner holds the handle: the object never releases it). */
 function over_handle(object, handle) {
+  // The constructor made a handle of its own (handles are created eagerly): release it, then stand over the runner's handle.
+  object[CELL].close();
   object[CELL] = { id: () => handle, idAsync: async () => handle, close() {}, closeAsync: async () => {} };
   return object;
 }
@@ -382,7 +383,7 @@ function policy_over(handle) {
   };
 }
 
-/** An MCP server, an A2A router or an ACP server over its handle. */
+/** An MCP server or an A2A router over its handle. */
 function over(handle, methods) {
   return { handleId: () => handle, close: () => { operations.handleClose({ handle }); }, ...methods(handle) };
 }
@@ -1060,7 +1061,7 @@ function mcp_server_host_tools() {
   };
 }
 
-/** The protocol probes every SDK runs through its McpServer. The SDK has no A2A router or ACP server host method,
+/** The protocol probes every SDK runs through its McpServer. The SDK has no A2A router host method,
  * so only the MCP probes run here (as in the Rust runner). */
 function protocol_host_probes() {
   const out = {};
@@ -1634,6 +1635,22 @@ async function handler_step_lazy_close(_spec) {
   return { first_close_ok, use_code, second_close_ok: code_of(() => metrics.close()) === null };
 }
 
+/** `storage_directory`: a Context built over a storage directory answers it from `storage_directory()` right after construction, and
+ * one built without a storage directory answers none. */
+async function handler_step_storage_directory(_spec) {
+  const directory = process.env.ISH_CONFORMANCE_STORAGE_DIR;
+  const with_storage = new ish.Context({ storage_dir: directory });
+  const without_storage = new ish.Context();
+  try {
+    const found = with_storage.storage_directory(); // Rust answers the canonical path: absolute, and the directory it made carries the name asked for
+    return { directory: found !== undefined && isAbsolute(found) && basename(found) === basename(directory),
+             no_directory: without_storage.storage_directory() === undefined };
+  } finally {
+    with_storage.close();
+    without_storage.close();
+  }
+}
+
 const HANDLER_STEPS = {
   handler_overlap: handler_step_overlap,
   handler_cancel_poll: handler_step_cancel_poll,
@@ -1641,6 +1658,7 @@ const HANDLER_STEPS = {
   host_task_cancel: handler_step_host_task_cancel,
   token_release: handler_step_token_release,
   lazy_close: handler_step_lazy_close,
+  storage_directory: handler_step_storage_directory,
 };
 
 /** Calls each operation_sequence step through the SDK and records its answer. `expect_error` true records the error
@@ -2309,6 +2327,7 @@ async function facade_surface_results(kind) {
       const unregistered = run("i4-retry", "k4", "status_lookup", undefined);
       // Rust's attached store object is dropped (one release) before the explicit close.
       const store_object = new ish.Persistence();
+      store_object[CELL].close();
       store_object[CELL] = HandleCell.of("Persistence", store, "handle");
       store_object.close();
       try { close(store); } catch { /* released with the object */ }
@@ -3619,6 +3638,7 @@ async function uerrors_event_bus_wait() {
   const cancel = new ish.Cancellation();
   const canceller = sleep_ms(100).then(() => cancel.cancel());
   const facade = new ish.EventBus();
+  facade[CELL].close();
   facade[CELL] = HandleCell.of("EventBus", bus, "handle");
   const polled = await envelope_async(() => facade.pollAsync(subscription, { wait_ms: 10000, cancellation: cancel }));
   await canceller;
@@ -4203,18 +4223,17 @@ async function simple_api_results(kind, test_case) {
       };
     }
     case "first_use_error": {
-      const index = new ish.DocumentIndex("");
-      const search = caught(() => index.search("install"));
+      // A handle runs its creator in its constructor: Rust's refusal of a bad member surfaces at construction.
+      const index = caught(() => new ish.DocumentIndex(""));
       mkdirSync(storage, { recursive: true });
       const file = join(storage, "not-a-directory");
       writeFileSync(file, "a regular file");
-      const sandbox = new ish.Sandbox({ root_dir: file });
-      const write = caught(() => sandbox.writeFile("a.txt", "x"));
+      const sandbox = caught(() => new ish.Sandbox({ root_dir: file }));
       const validate = caught(() => new ish.Agent({ model: "openai:gpt-4o", model_config: { provider: "openai_chat", name: "gpt-4o" } }).validate());
       const names = (error, member) => ({ code: error?.code ?? null, message_names: error !== null && error.message.includes(member) ? member : null });
       return {
-        document_index: { constructed: true, ...names(search, "source") },
-        sandbox: { constructed: true, ...names(write, "root_dir") },
+        document_index: { constructed: index === null, ...names(index, "source") },
+        sandbox: { constructed: sandbox === null, ...names(sandbox, "root_dir") },
         agent_validate: names(validate, "model_config"),
       };
     }
@@ -5434,7 +5453,7 @@ async function run_case() {
   var sandbox_web_results = null;
   if (at(test_case, "sandbox_web") === true) {
     const sb_h = str(at(invoke("sandbox.create", { root_dir: "." }), "handle"));
-    const fs_tools = clone(arr(at(invoke("sandbox.tools", {}), "tools")));
+    const fs_tools = clone(arr(at(invoke("sandbox.tools", { tool_toggles: { ls: true, delete: true, grep: true, glob: true } }), "tools")));
     const web_tools = clone(arr(at(invoke("web.tools", {}), "tools")));
     const file_url_err = at(invoke("web.fetch_page", { url: "file:///tmp/blocked", max_chars: 64 }), "output");
     const wasi = invoke("sandbox.wasm.execute", {
@@ -5475,7 +5494,7 @@ async function run_case() {
     const edited_content = str(at(invoke("sandbox.read_file", { handle: b_h, path: "operations/docs/readme.txt", offset: 1, limit: 200 }), "output"));
     const listing = str(at(invoke("sandbox.ls", { handle: b_h, path: "operations/docs" }), "output"));
     const glob_res = str(at(invoke("sandbox.glob", { handle: b_h, pattern: "*.txt", path: "operations/docs" }), "output"));
-    const grep_res = str(at(invoke("sandbox.grep", { handle: b_h, query: "gamma", path: "operations/docs", case_sensitive: true }), "output"));
+    const grep_res = str(at(invoke("sandbox.grep", { handle: b_h, pattern: "gamma", path: "operations/docs", case_sensitive: true }), "output"));
     const proc_res = invoke("sandbox.process.execute", { handle: b_h, command: "printf sandbox-process-ok", timeout_ms: 5000 });
     const proc_sb_res = invoke("sandbox.process.execute", { handle: b_h, command: "printf sandbox-mode-parity-ok", timeout_ms: 5000, process_sandbox: true });
     invoke("handle.close", { handle: b_h });
@@ -5591,21 +5610,6 @@ async function run_case() {
     const a2a_single_cap = lim_hist.length === 1 && as_str(at(lim_hist[0], "payload", "task")) === "second";
     limited.close();
 
-    const acp = new ish.AcpServer();
-    const acp_serve = (line) => {
-      const turn = [new ish.Tool("agent_prompt", "", "", (args) => `handled: ${str(at(args, "prompt"))}`)];
-      return wire(acp.serveRpc(json_text(line), turn));
-    };
-    acp_serve({ jsonrpc: "2.0", id: 3, method: "initialize" });
-    const acp_created = acp_serve({ jsonrpc: "2.0", id: 4, method: "session/create" });
-    const sid = str(at(acp_created, "result", "sessionId"));
-    const acp_prompted = acp_serve({ jsonrpc: "2.0", id: 5, method: "session/prompt", params: { sessionId: sid, prompt: "check build" } });
-    const acp_answer = at(acp_prompted, "result", "response");
-    const acp_keys = Object.keys(obj(at(acp_prompted, "result"))).sort();
-    const acp_turn_result = { keys: acp_keys, session_id_echoed: as_str(at(acp_prompted, "result", "sessionId")) === sid };
-    const acp_status = acp.sessionStatus(sid) ?? null;
-    acp.close();
-
     for (const [et, d] of [["thought", "Analyzing"], ["token", "ok"]]) {
       invoke("agui.event.validate", { event_type: et, data: d, timestamp: now_secs() });
     }
@@ -5653,9 +5657,6 @@ async function run_case() {
       a2a_history_count: a2a_hist_len,
       a2a_unknown_recipient_rejected,
       a2a_single_capacity_override_enforced: a2a_single_cap,
-      acp_answer,
-      acp_turn_result,
-      acp_status,
       agui_events: [["thought", "Analyzing"], ["token", "ok"]],
       mcp_transport: {
         generic_request_pong: as_bool(at(st_pong, "pong")) === true,
@@ -5710,17 +5711,6 @@ async function run_case() {
     const gaps = arr(at(invoke("events.mailbox.delivery_gaps", { handle: mb_h }), "delivery_gaps"));
     const mcp_def = invoke("mcp.client.request", { id: 1, method: "tools/list", params: {} });
     const mcp_ovr = invoke("mcp.client.request", { id: "x", method: "tools/list", params: {}, protocol_version: "2026-07-28", client_name: "case-client", client_version: "2" });
-    const acp_h = str(at(invoke("acp.create", {}), "handle"));
-    const acp_c = invoke("acp.handle_rpc", { handle: acp_h, request: '{"jsonrpc":"2.0","id":1,"method":"session/create"}' });
-    const sid = str(at(acp_c, "session_id"));
-    const ready = at(invoke("acp.session_status", { handle: acp_h, session_id: sid }), "status");
-    invoke("acp.handle_rpc", {
-      handle: acp_h,
-      request: json_text({ jsonrpc: "2.0", id: 2, method: "session/cancel", params: { sessionId: sid } }),
-    });
-    const cancelled = at(invoke("acp.session_status", { handle: acp_h, session_id: sid }), "status");
-    const invalid_acp = at(invoke("acp.handle_rpc", { handle: acp_h, request: "{}" }), "response");
-
     const a2a_h = str(at(invoke("a2a.create", { max_messages: 2 }), "handle"));
     for (const v of ["first", "second", "third"]) {
       const msg = at(invoke("a2a.message.create", { handle: a2a_h, sender: "a", recipient: "b", action: "query", payload: { value: v }, correlation_id: "group" }), "message");
@@ -5747,8 +5737,6 @@ async function run_case() {
       mcp_default_version: at(mcp_def, "params", "_meta", "io.modelcontextprotocol/protocolVersion"),
       mcp_override_client: at(mcp_ovr, "params", "_meta", "io.modelcontextprotocol/clientInfo", "name"),
       mcp_id_mismatch_rejected: fails(() => invoke("mcp.client.result", { response: { jsonrpc: "2.0", id: 2, result: {} }, expected_id: 1 })),
-      acp_statuses: [ready, cancelled],
-      acp_invalid_request_code: at(invalid_acp, "error", "code"),
       a2a_retained_payload_order: retained_vals,
       a2a_correlation_count: a2a_hist.length,
       agui_sse,
@@ -5758,7 +5746,6 @@ async function run_case() {
       json_roundtrip_nested: as_bool(at(unicode_req, "params", "nested", "ok")) === true,
     };
     invoke("handle.close", { handle: a2a_h });
-    invoke("handle.close", { handle: acp_h });
     invoke("handle.close", { handle: mb_h });
     invoke("handle.close", { handle: ev_h });
   }

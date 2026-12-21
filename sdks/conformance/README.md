@@ -7,6 +7,14 @@ the same Rust core engine (`ish-core` shared library and C ABI). The runner
 captures the actual model request and checks each binding's visible result,
 lifecycle effects, and tool effects.
 
+Every case in `cases.json` declares its `level`: `sdk` (the default level of the suite: the case runs in all six SDKs
+through the shared core, and `sdks`, when written, lists all six) or `rust` (engine or tools semantics with no
+SDK-visible surface, and long real-time cases: the case lists `sdks: ["rust"]` and runs in the Rust runner alone). A case
+may name the release items it proves in `items`; [`release-items.json`](release-items.json) lists the changes of the
+current release that are gates (the A-F items of the plan's acceptance index), and
+`check_conformance_coverage.py` fails on a case without a level, on a `rust` case that lists any other SDK, on an `sdk`
+case that skips an SDK, and on a release item that no case names.
+
 The machine-readable contract and scope classification are in
 [`capabilities.json`](capabilities.json); deterministic inputs and expected
 outputs are in [`cases.json`](cases.json). The runner fails if an SDK cannot be
@@ -107,10 +115,10 @@ strict run must complete all 1019 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
-The strict gate also runs a generated ABI validation sweep over all 484
+The strict gate also runs a generated ABI validation sweep over all 498
 operations in the C ABI manifest, covering empty, null, array, string,
 and unknown-field payloads plus wrong-type values for every typed top-level
-request property in the 484 published request schemas. The 2026-12-04 historical full report
+request property in the 498 published request schemas. The 2026-12-04 historical full report
 recorded 2,574 validation probes per SDK; the probe total depends on the ABI
 manifest and schema catalog, so use the generated report for the current total. All six SDKs must return
 the same normalized validation outcomes; missing schema entries, omitted
@@ -273,6 +281,21 @@ Then, with the sibling copies pointed at those packages:
 A per-repository, per-language PASS/FAIL table is printed and the exit status is non-zero on any failure; every command's output
 is kept under `<work>/logs`. Needs `uv`, `npm`, `go`, `dotnet`, `mvn`, JDK 25 (`JAVA_HOME`) and `cargo`; pyright and tsc are
 installed (pinned) into the scratch directory.
+
+## Rust acceptance cases and wall-clock members
+
+A case of kind `rust_tests` (level `rust`) names Rust tests, not SDK calls: `package`, an optional `test_target` (a file under `tests/`; none means
+the library's own tests), optional `features`, and the exact test names. `run.py` runs `cargo test ... -- --exact` for them and requires every
+named test to pass; `check_conformance_coverage.py` requires every named test to exist as a `#[test]` or `#[tokio::test]` function in that
+package, `expected.passed` to list exactly the named tests, and each `expected.codes` literal to appear as `"code"` in the source file of a named
+test. Release items whose behaviour lives inside Rust and cannot be reached by an SDK (the loop, the wire, the coding tools, the event log)
+are asserted this way; everything an SDK can reach is asserted through SDK-level cases.
+
+`mock_script` entries answer a streaming request as the provider's own stream frames (chat, responses, anthropic, gemini) and a non-streaming
+one as JSON, so a case writes its reply once. `trace_subsequence` lists operations that must appear, in that order, in the operation trace
+Rust wrote (`ISH_ABI_TRACE_FILE`): it asserts what Rust itself saw (eager construction), not what the SDK says it did. In an
+`operation_sequence` answer, a `latency_ms` member that is a non-negative number is compared as `"<non-negative number>"`; a missing, null or
+negative one still fails. `tool_error_code` asserts the catalogue type of a tool error through its error code.
 
 ## Comparison rule
 

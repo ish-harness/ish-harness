@@ -256,6 +256,16 @@ def class_expected(api: dict) -> dict:
     return out
 
 
+def _eager_handle(c: dict) -> bool:
+    """A handle a caller constructs directly: built eagerly by its constructor, which takes the required members then its options value."""
+    return c.get("kind") == "handle" and bool(c.get("constructible")) and (c.get("creator") or {}).get("kind") in ("operation", "entry")
+
+
+_API = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
+EAGER_OPTIONS = {n + ("OptionsInit" if n + "Options" in _API["types"] else "Options"): n for n, c in _API["classes"].items()
+                 if _eager_handle(c) and any(not m.get("positional") for m in c.get("members", []))}
+
+
 def scan_class_members() -> dict[str, dict]:
     res: dict[str, dict] = {s: {} for s in ("typescript", "go", "csharp", "java", "rust")}
     # Go: struct <Class> with json tags
@@ -283,7 +293,7 @@ def scan_class_members() -> dict[str, dict]:
         ctor = re.search(r"^    public " + m.group(1) + r"\(([^)]*)\)", m.group(2), re.M)
         if ctor:
             for part in re.split(r",\s*(?![^<]*>)", ctor.group(1)):
-                pm = re.match(r"\s*(.+?)\s+(\w+)(\s*=\s*.+)?$", part)
+                pm = re.match(r"\s*(.+?)\s+@?(\w+)(\s*=\s*.+)?$", part)  # `@namespace`: a C# keyword escaped as an identifier
                 if pm:
                     res["csharp"][(m.group(1), snake(pm.group(2)))] = "required" if not pm.group(3) else ("optional" if pm.group(1).endswith("?") else "plain")
     for m in re.finditer(r"public (?:sealed )?(?:class|record) (\w+)[^\n]*\n\{(.*?)^\}", cs, re.S | re.M):
@@ -297,10 +307,12 @@ def scan_class_members() -> dict[str, dict]:
             for fm in re.finditer(r"^  private ([\w<>\[\], ?.]+) (\w+);$", src, re.M):
                 res["java"][(path.stem, snake(fm.group(2)))] = "required" if fm.group(1) in {"int", "long", "double", "boolean"} else "optional"
     # Rust: pub struct <Class> in classes.rs: Option = optional, other = plain
+    # an eager handle holds none of its members: they are the fields of its `<Type>Options` (`<Type>OptionsInit` where that is a schema type)
     rs = all_text("rust")
     for m in re.finditer(r"^pub struct (\w+) \{(.*?)^\}", rs, re.S | re.M):
+        owner = EAGER_OPTIONS.get(m.group(1), m.group(1))
         for fm in re.finditer(r"^    pub (?:r#)?(\w+): ([^,\n]+),", m.group(2), re.M):
-            res["rust"][(m.group(1), fm.group(1))] = "optional" if fm.group(2).startswith("Option<") else "plain"
+            res["rust"][(owner, fm.group(1))] = "optional" if fm.group(2).startswith("Option<") else "plain"
     return res
 
 
@@ -468,6 +480,8 @@ def _java(root: Path) -> dict:
         src = path.read_text(encoding="utf-8")
         for fm in re.finditer(r"^  public (?:static )?(?:<[^>]+> )?(?:([\w<>\[\], ?.]+) )?(\w+)\(" + PAREN + r"\)\s*(?:throws [\w, ]+)?\{", src, re.M):
             names = [part.split()[-1] for part in split_params(fm.group(3))]
+            if names[-1:] == ["options"]:
+                names = names[:-1]  # the options value (a constructor's `<Type>Options`, a method's request) is not a positional member
             key = (path.stem, snake(fm.group(2)))
             RETS.setdefault(("java", path.stem, snake(fm.group(2))), (fm.group(1) or "").strip())
             if key not in res or len(names) < len(res[key]):
@@ -560,9 +574,9 @@ def check_positional(api: dict) -> dict[str, list[tuple]]:
                 own = (me.get("call") or {}).get("handle_field")
                 if own and norm(own) in [norm(n) for n in got]:
                     out[sdk].append((f"{cname}.{me['name']}", "handle", "filled by the class", f"parameter {own}"))
-            # constructors: positional members, in order
+            # constructors: positional members, in order (then the options value, which the scan of each language leaves out)
             pos = [m["name"] for m in cls["members"] if m.get("positional")]
-            if pos and cls.get("constructible", True) and sdk != "go":  # Go builds classes as struct literals: no positional constructor
+            if pos and cls.get("constructible", True) and (sdk != "go" or _eager_handle(cls)):  # a Go value class is a struct literal; a handle is `NewType(required..., opts)`
                 if sdk == "csharp" or sdk == "java":
                     got = table.get((cname, snake(cname)))
                 elif sdk == "go":

@@ -9,7 +9,6 @@ var _ *types.AgentRunResponse
 // filledTypes maps the name of every type Rust answers with that has a member the SDK fills to a new value of it.
 var filledTypes = map[string]func() any{
 	"A2aCreateResponse":                  func() any { return new(types.A2aCreateResponse) },
-	"AcpCreateResponse":                  func() any { return new(types.AcpCreateResponse) },
 	"AgentsMdCreateResponse":             func() any { return new(types.AgentsMdCreateResponse) },
 	"AguiStreamCreateResponse":           func() any { return new(types.AguiStreamCreateResponse) },
 	"ApprovalResumeSessionBeginResponse": func() any { return new(types.ApprovalResumeSessionBeginResponse) },
@@ -49,6 +48,9 @@ var filledTypes = map[string]func() any{
 	"SandboxCreateResponse":              func() any { return new(types.SandboxCreateResponse) },
 	"ScratchpadCreateResponse":           func() any { return new(types.ScratchpadCreateResponse) },
 	"SecurityMaskerCreateResponse":       func() any { return new(types.SecurityMaskerCreateResponse) },
+	"SessionLoadResponse":                func() any { return new(types.SessionLoadResponse) },
+	"SessionServeHttpResponse":           func() any { return new(types.SessionServeHttpResponse) },
+	"SessionStartResponse":               func() any { return new(types.SessionStartResponse) },
 	"SkillBinding":                       func() any { return new(types.SkillBinding) },
 	"SkillsCreateResponse":               func() any { return new(types.SkillsCreateResponse) },
 	"WorkflowGraphCreateResponse":        func() any { return new(types.WorkflowGraphCreateResponse) },

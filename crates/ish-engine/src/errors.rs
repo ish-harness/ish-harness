@@ -236,7 +236,7 @@ impl std::fmt::Display for ModelUsageError {
 /// APIs continue to format this error with the established message.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CoreRunnerError {
-    ApprovalRequired(ApprovalRequiredDetails),
+    ApprovalRequired(Box<ApprovalRequiredDetails>),
     SourceRegisterResolution(SourceRegisterResolutionError),
     ToolDispatch(ToolDispatchError),
     BudgetExceeded(BudgetExceededDetails),
@@ -256,6 +256,9 @@ pub enum CoreRunnerError {
     SessionHistory(String),
     Trace(String),
     ToolExecution(String),
+    /// The request cannot fit the context window even after compaction (A.8):
+    /// the run ends with stop reason `context_overflow`.
+    ContextOverflow(String),
     Other(String),
 }
 
@@ -296,6 +299,7 @@ impl std::fmt::Display for CoreRunnerError {
             Self::SessionHistory(message) => write!(formatter, "SessionHistoryError: {message}"),
             Self::Trace(message) => write!(formatter, "TraceError: {message}"),
             Self::ToolExecution(message) => write!(formatter, "ToolExecutionError: {message}"),
+            Self::ContextOverflow(message) => write!(formatter, "context_overflow: {message}"),
             Self::Other(message) => formatter.write_str(message),
         }
     }
@@ -471,6 +475,10 @@ impl CoreRunnerError {
             Self::ToolExecution(message) => (
                 Some("tool_execution"),
                 json!({"kind": "tool_execution", "message": message}),
+            ),
+            Self::ContextOverflow(message) => (
+                Some("context_overflow"),
+                json!({"kind": "context_overflow", "message": message}),
             ),
             Self::Other(message) => {
                 const PREFIXES: [(&str, &str, &str); 3] = [

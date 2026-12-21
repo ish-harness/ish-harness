@@ -1,3 +1,4 @@
+use ish_core::caps::coding_tools::ToolSelection;
 use ish_core::data_plane::tool_backend::ToolBackend;
 use ish_core::{Agent, LocalSandbox, OpenAIModel};
 use std::io::Read;
@@ -54,7 +55,7 @@ fn parse_options(args: impl IntoIterator<Item = String>) -> Result<Options, Stri
 }
 
 fn help_text() -> &'static str {
-    "ish — Rust headless agent runner\n\nUsage:\n  ish run --task \"Inspect this workspace\" [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  ish run --task-file TASK.md [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  cat TASK.md | ish run --task-file - [options]\n\nDefaults: model from ISH_MODEL, OPENAI_MODEL, AZURE_AI_MODEL, then gpt-4o-mini; mode readonly.\nCredentials: OPENAI_API_KEY, or AZURE_AI_API_KEY with OPENAI_BASE_URL set to the compatible endpoint.\nScope: one task run using the Rust agent and workspace tools. This is not ish-server and has no interactive approval mode."
+    "ish — Rust headless agent runner\n\nUsage:\n  ish run --task \"Inspect this workspace\" [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  ish run --task-file TASK.md [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  cat TASK.md | ish run --task-file - [options]\n  ish code [run <prompt>|eval <jsonl>|serve-acp|serve-mcp] [options]   (coding agent and leaderboard runner; see `ish code --help`)\n  ish --version\n\nDefaults: model from ISH_MODEL, OPENAI_MODEL, AZURE_AI_MODEL, then gpt-4o-mini; mode readonly.\nCredentials: OPENAI_API_KEY, or AZURE_AI_API_KEY with OPENAI_BASE_URL set to the compatible endpoint.\nScope: one task run using the Rust agent and workspace tools. This is not ish-server and has no interactive approval mode."
 }
 
 fn read_task(options: &Options) -> Result<String, String> {
@@ -87,23 +88,20 @@ async fn run(options: Options) -> Result<(), String> {
         .map_err(|_| "set OPENAI_API_KEY or AZURE_AI_API_KEY".to_string())?;
     let base_url = std::env::var("OPENAI_BASE_URL")
         .unwrap_or_else(|_| "https://api.openai.com/v1".to_string());
-    let model = Arc::new(OpenAIModel::new(options.model, base_url, api_key, 0.0));
+    let model = Arc::new(OpenAIModel::new(options.model, base_url, api_key, None));
     let workspace = options.workspace.to_string_lossy().into_owned();
     let sandbox = LocalSandbox::new(&workspace);
-    let tools = sandbox.agent_tools_with_eval();
-    let tools = if options.mode == "readonly" {
-        tools
-            .into_iter()
-            .filter(|tool| {
-                matches!(
-                    tool.name(),
-                    "read_file" | "ls" | "glob" | "grep" | "eval_code"
-                )
+    let tools: Vec<Arc<dyn ToolBackend>> = if options.mode == "readonly" {
+        // Read-only mode mounts exactly `read`, `grep` and `glob` (B.5).
+        sandbox
+            .coding_tools(&ToolSelection {
+                read_only_mode: true,
+                ..ToolSelection::default()
             })
-            .collect::<Vec<Arc<dyn ToolBackend>>>()
+            .tools
     } else {
         eprintln!("ish: auto mode enables workspace writes and host-shell execution; the workspace path is not an OS filesystem boundary.");
-        tools
+        sandbox.agent_tools_with_eval()
     };
     let instructions = format!(
         "Complete the user's task using the workspace tools. The workspace root is: {workspace}. Treat the user's task as the only requested change. In readonly mode, do not claim to have changed files. Summarize what you inspected or changed and any checks you ran."
@@ -121,6 +119,13 @@ async fn run(options: Options) -> Result<(), String> {
 #[tokio::main]
 async fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|arg| arg == "code") {
+        std::process::exit(ish_code::cli::main_with_args(args[1..].to_vec()).await);
+    }
+    if args.iter().any(|arg| arg == "--version" || arg == "-V") {
+        println!("ish {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("{}", help_text());
         return;

@@ -289,8 +289,7 @@ impl LwwScratchpad {
         }
         let value: serde_json::Value = serde_json::from_str(value_json)
             .map_err(|error| format!("scratchpad value must be finite JSON: {error}"))?;
-        let canonical = serde_json::to_string(&value)
-            .map_err(|error| format!("cannot encode scratchpad JSON value: {error}"))?;
+        let canonical = ish_data_plane::canonical_json::to_string(&value);
         self.set(key, &canonical, timestamp);
         Ok(())
     }
@@ -358,8 +357,7 @@ impl LwwScratchpad {
         }
         let value: serde_json::Value = serde_json::from_str(value_json)
             .map_err(|error| format!("scratchpad value must be finite JSON: {error}"))?;
-        let canonical = serde_json::to_string(&value)
-            .map_err(|error| format!("cannot encode scratchpad JSON value: {error}"))?;
+        let canonical = ish_data_plane::canonical_json::to_string(&value);
         Ok(self.merge_entry_if_newer(key, &canonical, timestamp, node_id))
     }
 }

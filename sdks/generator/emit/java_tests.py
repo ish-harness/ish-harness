@@ -30,13 +30,26 @@ def sample(t: dict) -> str:
     return {"string": '"x"', "integer": "1", "number": "1.0", "boolean": "true"}.get(t["k"], "null")
 
 
+def eager(c: dict) -> bool:
+    """A class a caller constructs whose constructor makes its Rust handle (the generator rule `eager_handle`)."""
+    return c["kind"] == "handle" and c.get("constructible", True) and not c.get("extends") and (c.get("creator") or {}).get("kind") in ("operation", "entry")
+
+
+def options_name(description: dict, c: dict) -> str | None:
+    """The options class of an eager handle: `<Type>Options`, `<Type>OptionsInit` when that is a schema type; None without optional members."""
+    if not any(not m.get("positional") for m in c.get("members", [])):
+        return None
+    name = c["name"] + "Options"
+    return name + "Init" if name in description["types"] else name
+
+
 def classes(description: dict) -> str:
-    """Every public class the description defines constructs (no native library is touched until a call needs one)."""
+    """Every public class that is not a handle a caller constructs builds without a native call (the eager handles are in `eager_handles`)."""
     tests = []
     for name, c in description["classes"].items():
         if c["internal"] or c.get("extends") or c["kind"] in ("static", "stream"):
             continue
-        if not c.get("constructible", True):
+        if not c.get("constructible", True) or eager(c):
             continue
         positional = [m for m in c["members"] if m.get("positional")]
         args = ", ".join(sample(m["type"]) if not m.get("host") and not m.get("handle") else "null" for m in positional)
@@ -44,7 +57,7 @@ def classes(description: dict) -> str:
         close = "    value.close();\n    value.close();\n" if c.get("close") and c["creator"]["kind"] in ("operation", "entry") else ""
         tests.append(f"  @Test\n  void {ident(name)[:1].lower() + ident(name)[1:]}Constructs() {{\n    {name} value = new {name}({args});\n    assertNotNull(value);\n{check}{close}  }}\n")
     return (HEAD + asserts("assertEquals", "assertNotNull") + "import io.github.ishharness.types.*;\nimport org.junit.jupiter.api.Test;\n\n"
-            "/** Every public class the SDK description defines constructs with its required members; a handle class that never made its handle closes without a native call. */\n"
+            "/** Every value, static and borrowing class the SDK description defines constructs with its required members and no native call. */\n"
             "class GeneratedClassTest {\n" + "\n".join(tests) + "}\n")
 
 
@@ -245,3 +258,128 @@ def nulls(description: dict) -> str:
             f"    {name} built = new {name}();\n    built.{set_(member)}((String) null);\n"
             f"    assertFalse({name}Codec.encode(built).has({json.dumps(key)}), \"a host-built request never records a null\");\n"
             "  }\n}\n")
+
+
+def eager_handles(description: dict) -> str:
+    """The handles a caller constructs make their Rust handle in the constructor: the creator operation runs there and not at the first call (read from the
+    core's ABI trace, in a child JVM because the library reads `ISH_ABI_TRACE_FILE` once), `close` is idempotent, a call on a closed handle fails with
+    `handle_closed`, and without a native library the construction itself fails (`library_not_found`). Handles with required members are built by the conformance suite."""
+    cases, refused = [], []
+    for name, c in description["classes"].items():
+        if c["internal"] or not eager(c) or not c.get("close"):
+            continue
+        positional = [m for m in c["members"] if m.get("positional")]
+        if positional:
+            if all(m["type"]["k"] == "string" and not m.get("host") and not m.get("handle") for m in positional) and c["creator"]["kind"] == "operation":
+                args = ", ".join(["null"] * len(positional) + ([f"new {options_name(description, c)}()"] if options_name(description, c) else []))
+                refused.append((name, args))
+            continue
+        opts = options_name(description, c)
+        cases.append((name, c["creator"]["op"], f"new {name}({f'new {opts}()' if opts else ''})"))
+    arms = "".join(f"      case {json.dumps(n)} -> {{\n        {n} object = {expr};\n        yield after(trace, creator, object::handleId, object::close);\n      }}\n" for n, _, expr in cases)
+    rows = "".join(f"      new String[] {{{json.dumps(n)}, {json.dumps(op)}}},\n" for n, op, _ in cases)
+    refusals = "".join(f"  @Test\n  void {n[:1].lower() + n[1:]}RefusesAMissingRequiredMemberAtConstruction() {{\n    live();\n    assertThrows(IshError.class, () -> new {n}({a}));\n  }}\n\n" for n, a in refused)
+    return (HEAD + asserts("assertEquals", "assertThrows") + "import static org.junit.jupiter.api.Assumptions.assumeTrue;\n\n"
+            "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.types.*;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.List;\n"
+            "import java.util.function.Supplier;\nimport org.junit.jupiter.api.Test;\n\n"
+            "/** A handle class is made in its constructor: Rust runs the creator operation there and not at the first call, construction throws Rust's error, `close` is idempotent and a call on a closed handle fails with handle_closed. */\n"
+            "class GeneratedEagerTest {\n"
+            f"  private static final List<String[]> CLASSES = List.of(\n{rows.rstrip().rstrip(',')}\n  );\n\n"
+            "  private static boolean live() {\n    String library = System.getenv(\"ISH_NATIVE_LIBRARY\");\n    boolean found = library != null && Files.exists(Path.of(library));\n"
+            "    assumeTrue(found, \"needs the native library (ISH_NATIVE_LIBRARY)\");\n    return found;\n  }\n\n"
+            "  /** Runs `class` in a child JVM (the library reads the trace file once) and returns what it printed: the creator count after construction, after the first use and after close, then the error code of a use after close. */\n"
+            "  private static String[] child(String name, String creator, Path trace, String library) throws Exception {\n"
+            "    ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty(\"java.home\"), \"bin\", \"java\").toString(), \"--enable-native-access=ALL-UNNAMED\", \"-cp\", System.getProperty(\"java.class.path\"),\n"
+            "        GeneratedEagerTest.class.getName(), name, creator, trace.toString());\n"
+            "    builder.environment().put(\"ISH_ABI_TRACE_FILE\", trace.toString());\n"
+            "    if (library != null) {\n      builder.environment().put(\"ISH_NATIVE_LIBRARY\", library);\n    }\n"
+            "    builder.redirectErrorStream(true);\n    Process process = builder.start();\n    String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();\n"
+            "    assertEquals(0, process.waitFor(), output);\n    return output.substring(output.lastIndexOf('\\n') + 1).split(\" \");\n  }\n\n"
+            "  @Test\n  void aHandleClassFailsAtConstructionWithoutTheNativeLibrary() throws Exception {\n    for (String[] row : CLASSES) {\n"
+            "      Path directory = Files.createTempDirectory(\"ish-eager-\");\n"
+            "      String[] answer = child(row[0], row[1], directory.resolve(\"abi.txt\"), directory.resolve(\"missing\").resolve(\"libish_core.test\").toString());\n"
+            "      assertEquals(\"library_not_found\", answer[0], row[0]);\n    }\n  }\n\n"
+            "  @Test\n  void aHandleClassRunsItsCreatorInTheConstructorClosesTwiceAndRefusesACallAfterClose() throws Exception {\n    live();\n    for (String[] row : CLASSES) {\n"
+            "      Path directory = Files.createTempDirectory(\"ish-eager-\");\n"
+            "      String[] answer = child(row[0], row[1], directory.resolve(\"abi.txt\"), null);\n"
+            "      assertEquals(List.of(\"1\", \"1\", \"1\", \"handle_closed\"), List.of(answer), row[0]);\n    }\n  }\n\n"
+            + refusals +
+            "  /** The child JVM: construct, count the creator calls in the trace, use the handle, close twice, use it again. */\n"
+            "  public static void main(String[] args) throws Exception {\n    String name = args[0];\n    String creator = args[1];\n    Path trace = Path.of(args[2]);\n"
+            "    String printed;\n    try {\n      printed = String.join(\" \", build(name, creator, trace));\n    } catch (IshError error) {\n      printed = error.getCode();\n    }\n"
+            "    System.out.println(printed);\n  }\n\n"
+            "  private static long created(Path trace, String creator) throws Exception {\n    if (!Files.exists(trace)) {\n      return 0;\n    }\n"
+            "    return Files.readAllLines(trace).stream().filter(line -> line.startsWith(creator + \"\\t\")).count();\n  }\n\n"
+            "  private static String[] after(Path trace, String creator, Supplier<String> use, Runnable close) throws Exception {\n"
+            "    String constructed = Long.toString(created(trace, creator));\n    use.get();\n    String used = Long.toString(created(trace, creator));\n"
+            "    close.run();\n    close.run();\n    String closed = Long.toString(created(trace, creator));\n    String code = \"none\";\n"
+            "    try {\n      use.get();\n    } catch (IshError error) {\n      code = error.getCode();\n    }\n    return new String[] {constructed, used, closed, code};\n  }\n\n"
+            "  private static String[] build(String name, String creator, Path trace) throws Exception {\n    return switch (name) {\n" + arms
+            + "      default -> throw new IllegalArgumentException(name);\n    };\n  }\n}\n")
+
+
+def error_details(description: dict) -> str:
+    """A typed error detail that is a list of a struct (`x-ish-list`, e.g. ApprovalRequired.history: list<ChatMessage>) is a List of that struct, and is written to the raw details as a JSON array."""
+    from java_util import pascal
+
+    tests = []
+    for cls, v in description["errors"]["classes"].items():
+        for member, spec in v["details"].items():
+            if spec.get("x-ish-list") and spec.get("x-ish-type"):
+                n, d, item = f"{pascal(cls)}Error", f"{pascal(cls)}Details", spec["x-ish-type"]
+                tests.append(f"  @Test\n  void {ident(cls)[:1].lower() + ident(cls)[1:]}{pascal(member)}IsAListOf{item}() {{\n"
+                             f"    {d} details = new {d}().{setter(ident(member))}(List.of(new {item}(), new {item}()));\n"
+                             f"    {n} error = new {n}(\"m\", details);\n"
+                             f"    assertEquals(2, error.getDetails().{getter(ident(member))}().size());\n"
+                             f"    assertTrue(error.getRawDetails().get({lit(member)}).isArray());\n"
+                             f"    assertEquals(2, error.getRawDetails().get({lit(member)}).size());\n  }}\n")
+    if not tests:
+        raise SystemExit("no typed error detail is a list of a struct")
+    return (HEAD + asserts("assertEquals", "assertTrue") + "import io.github.ishharness.errors.*;\nimport io.github.ishharness.types.*;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\n\n"
+            "/** A typed error detail that is a list of a struct is a List of it, in the typed details and in the raw ones. */\nclass GeneratedErrorDetailsTest {\n" + "\n".join(tests) + "}\n")
+
+
+ROUND_TRIPS = ("ModelUsage", "ToolToggles", "Warning", "Job", "TextPart", "ImagePart", "ReasoningPart", "ChatMessage")
+
+
+def _full(types: dict, ref: dict, depth: int = 0):
+    """A JSON value of a type with every member set."""
+    k = ref["k"]
+    if k == "string":
+        return "x"
+    if k == "integer":
+        return 3
+    if k == "number":
+        return 1.5
+    if k == "boolean":
+        return True
+    if k == "list":
+        return [_full(types, ref["of"], depth + 1)]
+    if k == "map":
+        return {}
+    if k != "type":
+        return None
+    t = types[ref["name"]]
+    if t["kind"] == "enum":
+        return t["values"][0]["value"]
+    if t["kind"] == "union":
+        return _full(types, {"k": "type", "name": t["variants"][0]}, depth + 1)
+    if t["kind"] == "struct" and depth < 4:
+        return {f["key"]: f.get("const") if f.get("const") is not None else _full(types, f["type"], depth + 1) for f in t["fields"] if not f.get("host") and not f.get("handle") and f["type"]["k"] != "json"}
+    return None
+
+
+def round_trips(description: dict) -> str:
+    """The structs the 0.2.1 description added decode and encode unchanged, with every member set (cached_prompt_tokens and the other `ModelUsage` counts read back)."""
+    tests = []
+    for name in ROUND_TRIPS:
+        ty = description["types"][name]
+        sample = _full(description["types"], {"k": "type", "name": name})
+        reads = ""
+        if name == "ModelUsage":
+            reads = "".join(f"    assertEquals({json.dumps(sample[f['key']])}L, value.{getter(ident(f['name']))}());\n" for f in ty["fields"] if f["type"]["k"] == "integer")
+        tests.append(f"  @Test\n  void {name[:1].lower() + name[1:]}RoundTrips() {{\n    JsonNode sample = Wire.parse({json.dumps(json.dumps(sample, sort_keys=True))});\n"
+                     f"    {name} value = {name}Codec.decode(sample);\n{reads}    assertEquals(sample, Wire.parse({name}Codec.encode(value).toString()));\n"
+                     "  }\n")
+    return (HEAD + asserts("assertEquals") + "import com.fasterxml.jackson.databind.JsonNode;\nimport io.github.ishharness.internal.*;\nimport io.github.ishharness.types.*;\nimport org.junit.jupiter.api.Test;\n\n"
+            "/** The structs of the 0.2.1 description decode and encode unchanged. */\nclass GeneratedRoundTripTest {\n" + "\n".join(tests) + "}\n")

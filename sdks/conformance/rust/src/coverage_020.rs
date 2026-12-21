@@ -5,7 +5,10 @@ use ish_harness::types::{
     AgentRunRequest, AgentRunResponse, AsyncFleetDrainResponse, AsyncJob, ModelResponse,
     SandboxWasmExecuteRequest, ToolCall,
 };
-use ish_harness::{Agent, Fleet, Persistence, Sandbox, Subagent, Tool};
+use ish_harness::{
+    Agent, Fleet, FleetOptions, Persistence, PersistenceOptions, Sandbox, SandboxOptions, Subagent,
+    Tool,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -16,7 +19,11 @@ fn prompt(case: &Value) -> &str {
     case["user_prompt"].as_str().unwrap_or_default()
 }
 
-fn make_agent(path: &Path, seen: Arc<Mutex<Vec<String>>>, calls: Arc<Mutex<Vec<String>>>) -> Agent {
+fn make_agent(
+    path: &Path,
+    seen: Arc<Mutex<Vec<String>>>,
+    calls: Arc<Mutex<Vec<String>>>,
+) -> Result<Agent, InvokeError> {
     let echo = Tool::new(
         "echo",
         "Execute an approved action.",
@@ -28,9 +35,10 @@ fn make_agent(path: &Path, seen: Arc<Mutex<Vec<String>>>, calls: Arc<Mutex<Vec<S
         },
     )
     .requires_approval(true);
-    Agent::new()
+    let persistence = Persistence::new(PersistenceOptions::new().path(path.to_string_lossy()))?;
+    Ok(Agent::new()
         .name("assistant")
-        .persistence(Persistence::new().path(path.to_string_lossy()))
+        .persistence(persistence)
         .tools([echo])
         .model_handler(move |request, _chunks| {
             let mut messages = seen.lock();
@@ -41,7 +49,19 @@ fn make_agent(path: &Path, seen: Arc<Mutex<Vec<String>>>, calls: Arc<Mutex<Vec<S
                         .iter()
                         .filter(|m| m.role != "system")
                         .map(|m| {
-                            format!("{}:{}", m.role, m.content.as_deref().unwrap_or_default())
+                            format!(
+                                "{}:{}",
+                                m.role,
+                                m.content
+                                    .iter()
+                                    .flatten()
+                                    .filter_map(|part| match part {
+                                        ish_harness::types::ContentPart::TextPart(text) =>
+                                            Some(text.text.as_str()),
+                                        _ => None,
+                                    })
+                                    .collect::<String>()
+                            )
                         }),
                 );
             }
@@ -54,7 +74,7 @@ fn make_agent(path: &Path, seen: Arc<Mutex<Vec<String>>>, calls: Arc<Mutex<Vec<S
                     .arguments(json!({"value": "approved"}).as_object().unwrap().clone());
                 Ok(ModelResponse::new().tool_calls([call]))
             }
-        })
+        }))
 }
 
 pub fn agent_run_options(case: &Value) -> Result<Value, InvokeError> {
@@ -65,13 +85,13 @@ pub fn agent_run_options(case: &Value) -> Result<Value, InvokeError> {
     let outcome = (|| {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let first = make_agent(&dir.join("first.db"), seen.clone(), calls.clone())
+        let first = make_agent(&dir.join("first.db"), seen.clone(), calls.clone())?
             .run_with(prompt(case), options.clone().resume_checkpoint(false))?;
         let second = make_agent(
             &dir.join("second.db"),
             Arc::new(Mutex::new(Vec::new())),
             Arc::new(Mutex::new(Vec::new())),
-        )
+        )?
         .run_with(prompt(case), options.resume_checkpoint(true));
         let rejected = second
             .err()
@@ -86,17 +106,20 @@ pub fn agent_run_options(case: &Value) -> Result<Value, InvokeError> {
     outcome
 }
 
-fn fleet() -> Fleet {
-    Fleet::new([Subagent::new(
-        "researcher",
-        "Researches a topic.",
-        |args, _| {
-            Ok(format!(
-                "Notes on {}",
-                args["prompt"].as_str().unwrap_or_default()
-            ))
-        },
-    )])
+fn fleet() -> Result<Fleet, ish_harness::errors::Error> {
+    Fleet::new(
+        [Subagent::new(
+            "researcher",
+            "Researches a topic.",
+            |args, _| {
+                Ok(format!(
+                    "Notes on {}",
+                    args["prompt"].as_str().unwrap_or_default()
+                ))
+            },
+        )],
+        FleetOptions::new(),
+    )
 }
 
 fn fleet_form(drained: AsyncFleetDrainResponse, jobs: Vec<AsyncJob>) -> Value {
@@ -106,7 +129,7 @@ fn fleet_form(drained: AsyncFleetDrainResponse, jobs: Vec<AsyncJob>) -> Value {
 }
 
 pub fn fleet_drains_to_completed(case: &Value) -> Result<Value, InvokeError> {
-    let blocking = fleet();
+    let blocking = fleet()?;
     blocking.launch("researcher", prompt(case))?;
     let b = fleet_form(blocking.drain()?, blocking.list()?);
     blocking.close()?;
@@ -116,7 +139,7 @@ pub fn fleet_drains_to_completed(case: &Value) -> Result<Value, InvokeError> {
         .build()
         .map_err(|error| InvokeError::new(error.to_string()))?;
     let a = runtime.block_on(async {
-        let asynchronous = fleet();
+        let asynchronous = fleet()?;
         asynchronous
             .launch_async("researcher", prompt(case))
             .await?;
@@ -140,7 +163,7 @@ pub fn wasi_module_bytes(case: &Value) -> Result<Value, InvokeError> {
         .map_err(|error| InvokeError::new(error.to_string()))?;
     let profile = json!({"required_isolation": "runtime",
         "limits": {"wall_time_ms": 1000, "memory_bytes": 131072, "output_bytes": 64}});
-    let result = Sandbox::new().run_wasi_module_with(
+    let result = Sandbox::new(SandboxOptions::new())?.run_wasi_module_with(
         module,
         SandboxWasmExecuteRequest::new()
             .profile(profile)
@@ -287,7 +310,7 @@ pub fn fleet_registered_order(_case: &Value) -> Result<Value, InvokeError> {
             Ok("done".to_string())
         })
     });
-    let fleet = Fleet::new(subagents);
+    let fleet = Fleet::new(subagents, FleetOptions::new())?;
     let handle = ish_harness::conformance::handle_of_fleet(&fleet)?;
     let registered = crate::host::invoke(
         "async_fleet.register_subagent",

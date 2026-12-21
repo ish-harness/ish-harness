@@ -46,10 +46,13 @@ final class HandlerSteps {
     if (step.get("lazy_close") != null) {
       return lazyClose();
     }
+    if (step.get("storage_directory") != null) {
+      return storageDirectory();
+    }
     return null;
   }
 
-  /** `lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next. */
+  /** `lazy_close`: a class closed right after construction is closed, a later use fails with handle_closed, and a second close succeeds. */
   private static JsonNode lazyClose() {
     Metrics metrics = new Metrics();
     boolean first = true;
@@ -71,6 +74,22 @@ final class HandlerSteps {
       second = false;
     }
     return obj().put("first_close_ok", first).put("use_code", code).put("second_close_ok", second);
+  }
+
+  /** `storage_directory`: a Context built over a storage directory answers it from storageDirectory() right after construction, and one built without answers none. */
+  private static JsonNode storageDirectory() {
+    String directory = System.getenv("ISH_CONFORMANCE_STORAGE_DIR");
+    Context withStorage = new Context(new ContextOptions().withStorageDir(directory));
+    Context withoutStorage = new Context(new ContextOptions());
+    try {
+      String found = withStorage.storageDirectory(); // Rust answers the canonical path: absolute, and the directory it made carries the name asked for
+      boolean named = found != null && java.nio.file.Paths.get(found).isAbsolute()
+          && java.nio.file.Paths.get(found).getFileName().equals(java.nio.file.Paths.get(directory).getFileName());
+      return obj().put("directory", named).put("no_directory", withoutStorage.storageDirectory() == null);
+    } finally {
+      withStorage.close();
+      withoutStorage.close();
+    }
   }
 
   // ---- a workflow graph run over one handler --------------------------------------------------------------------------

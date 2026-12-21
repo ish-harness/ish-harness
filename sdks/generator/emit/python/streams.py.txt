@@ -13,11 +13,11 @@ class AgentStream:
     """One Rust pull stream of an agent run: iterate it (`for event in stream`, `async for`), then `result()`; `close()` stops it early."""
 
     _stream: HandleCell
-    _session: Session
+    _session: Session | None
     _ended: bool
 
     @classmethod
-    def _start(cls, stream: str, session: Session) -> AgentStream:
+    def _start(cls, stream: str, session: Session | None = None) -> AgentStream:
         started = cls.__new__(cls)
         started._stream, started._session, started._ended = HandleCell(stream, True, "", "stream"), session, False
         return started
@@ -86,6 +86,67 @@ class AgentStream:
         return self
 
     async def __anext__(self) -> StreamEvent:
+        event = None if self._ended else await self.next_async()
+        if event is None:
+            raise StopAsyncIteration
+        return event
+
+
+class SessionEventStream:
+    """The pull stream of a session's event log (`AgentSession.events`): iterate it; it ends when the session closes. `close()` releases it."""
+
+    _stream: HandleCell
+    _ended: bool
+
+    @classmethod
+    def _start(cls, stream: str) -> SessionEventStream:
+        started = cls.__new__(cls)
+        started._stream, started._ended = HandleCell(stream, True, "", "stream"), False
+        return started
+
+    def next(self) -> types.CoreEvent | None:
+        """Takes the next event (`session.events.advance`), waiting for a live one. None once the session has closed."""
+        response = decode(types.SessionEventsAdvanceResponse, native_call(_ops.SESSION_EVENTS_ADVANCE, encode({"stream": self._stream.id()})))
+        self._ended = response.event is None
+        return response.event
+
+    async def next_async(self) -> types.CoreEvent | None:
+        """The async version of `next`."""
+        return await in_thread(self.next)
+
+    def close(self) -> None:
+        """Releases the stream (`handle.close`). Idempotent."""
+        self._stream.close()
+
+    async def close_async(self) -> None:
+        """The async version of `close`."""
+        await in_thread(self.close)
+
+    def __enter__(self) -> SessionEventStream:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> SessionEventStream:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
+
+    def __iter__(self) -> SessionEventStream:
+        return self
+
+    def __next__(self) -> types.CoreEvent:
+        event = None if self._ended else self.next()
+        if event is None:
+            raise StopIteration
+        return event
+
+    def __aiter__(self) -> SessionEventStream:
+        return self
+
+    async def __anext__(self) -> types.CoreEvent:
         event = None if self._ended else await self.next_async()
         if event is None:
             raise StopAsyncIteration

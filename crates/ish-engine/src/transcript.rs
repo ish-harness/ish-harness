@@ -27,9 +27,9 @@ pub fn new_run_history_messages(
         .filter(|message| !previous.contains(message))
         .collect();
     if !user_prompt.is_empty()
-        && !delta.iter().any(|message| {
-            message.role == "user" && message.content.as_deref() == Some(user_prompt)
-        })
+        && !delta
+            .iter()
+            .any(|message| message.role == "user" && message.text() == user_prompt)
     {
         delta.insert(0, ChatMessage::user(user_prompt));
     }
@@ -69,9 +69,9 @@ pub fn messages_after_persisted_session_prefix(
         .filter(|message| !persisted_prefix.contains(message))
         .collect();
     if !user_prompt.is_empty()
-        && !new_messages.iter().any(|message| {
-            message.role == "user" && message.content.as_deref() == Some(user_prompt)
-        })
+        && !new_messages
+            .iter()
+            .any(|message| message.role == "user" && message.text() == user_prompt)
     {
         new_messages.insert(0, ChatMessage::user(user_prompt));
     }
@@ -86,7 +86,7 @@ mod tests {
     fn tool_message() -> ChatMessage {
         ChatMessage {
             role: "assistant".into(),
-            content: None,
+            content: Vec::new(),
             name: None,
             tool_calls: Some(vec![ToolCall {
                 id: "call-1".into(),

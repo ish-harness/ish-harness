@@ -892,24 +892,21 @@ export const HANDLE = Symbol("ish.handle");
 export const HANDLE_ASYNC = Symbol("ish.handle.async");
 
 /**
- * The handle of a class. A class is a value until first use: the handle is created once, by `create`, when a method (or a class that
- * holds this object) first needs it. `close()` releases it, and, best effort, so does garbage collection.
+ * The handle of a class. A constructible class creates its handle in its constructor (`HandleCell.of`); a class an operation returns adopts
+ * the handle it was given. `close()` releases it, and, best effort, so does garbage collection.
  */
 export class HandleCell {
   private state: "unset" | "open" | "closed" = "unset";
   private owned: Owned | undefined;
-  private pending: Promise<string> | undefined;
 
   constructor(
     private readonly label: string,
-    private readonly create: (() => string) | undefined,
-    private readonly createAsync: (() => Promise<string>) | undefined,
     private readonly subject: string,
   ) {}
 
   /** A cell over a handle that already exists (a stream, a retained object, an object an operation returned); `close` releases it. */
   static of(label: string, id: string, subject: string): HandleCell {
-    const cell = new HandleCell(label, undefined, undefined, subject);
+    const cell = new HandleCell(label, subject);
     cell.adopt(id);
     return cell;
   }
@@ -926,18 +923,15 @@ export class HandleCell {
     if (this.state === "closed") requireState(core().native, this.subject, "closed", this.label || undefined);
   }
 
-  /** The handle id; created on first use; Rust's `handle_closed` error once the class is closed. */
+  /** The handle id; Rust's `handle_closed` error once the class is closed. */
   id(): string {
     this.assertOpen();
-    return this.owned?.id ?? this.adopt(this.create!());
+    return this.owned!.id;
   }
 
   /** The asynchronous counterpart of `id`. */
   async idAsync(): Promise<string> {
-    this.assertOpen();
-    if (this.owned !== undefined) return this.owned.id;
-    this.pending ??= this.createAsync!().then((id) => (this.owned?.id ?? this.adopt(id)), (error) => { this.pending = undefined; throw error; });
-    return this.pending;
+    return this.id();
   }
 
   /** Whether close() was called. */
@@ -969,9 +963,10 @@ export class HandleCell {
 }
 
 /** Gives a class that is not built by its own constructor (a stream, an object an operation returned) its handle. */
-export function adopted<T>(cls: Function, id: string): T {
-  const object = Reflect.construct(cls, []) as { [CELL]: HandleCell };
+export function adopted<T>(cls: Function, id: string, created?: unknown): T {
+  const object = Reflect.construct(cls, []) as { [CELL]: HandleCell; created?: unknown };
   object[CELL].adopt(id);
+  if (created !== undefined) object.created = created;
   return object as unknown as T;
 }
 

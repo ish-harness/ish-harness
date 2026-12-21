@@ -6,15 +6,15 @@ slug: /coding-cli/overview
 
 # ish-code Overview
 
-`ish-code` is a [standalone Rust application](https://github.com/ish-harness/ish-code) for coding tasks and IDE
+`ish code` is a [standalone Rust application](https://github.com/ish-harness/ish-code) for coding tasks and IDE
 protocol integrations. It is maintained separately from `ish-harness`, which
 provides the reusable agent runtime, SDKs, C ABI and the optional `ish-server`
 Control Plane.
 
 ## Build and configure
 
-Build `ish-code` with Rust and Cargo. Its Cargo path dependencies expect an
-`ish-harness` 0.2.0 checkout next to the `ish-code` checkout (each dependency
+Build `ish code` with Rust and Cargo. Its Cargo path dependencies expect an
+`ish-harness` 0.2.0 checkout next to the `ish code` checkout (each dependency
 names `version = "0.2.0"`). Set a model provider API key before running it:
 
 ```bash
@@ -29,15 +29,14 @@ By default, the app selects `ISH_MODEL`, then `OPENAI_MODEL`, then
 
 | Command | Use |
 | --- | --- |
-| `ish-code code` | Interactive workspace session with token streaming and slash commands |
-| `ish-code run "<prompt>"` | One-shot task for shells and CI |
+| `ish code` | Interactive workspace session with token streaming and slash commands |
+| `ish code run "<prompt>"` | One-shot task for shells and CI |
 | `ish-code eval <jsonl>` | Run a JSONL task set |
-| `ish-code serve-acp` | ACP JSON-RPC over stdio |
-| `ish-code serve-mcp` | MCP stdio server exposing a `run` tool |
+| `ish code serve-acp` | ACP JSON-RPC over stdio |
+| `ish code serve-mcp` | MCP stdio server exposing a `run` tool |
 
 Shared options include `--workspace`, `--model`, `--mode auto|ask|readonly`,
-`--output-format text|json`, `--subagents` / `--no-subagents`, `--planner` /
-`--no-planner`, `--max-turns`, and `--db`. The interactive commands are
+`--output-format text|json`, `--max-turns`, `--db`, and the opt-in `--subagents`, `--planner`, `--skills` and `--context-tools`. The interactive commands are
 `/help`, `/status`, `/clear`, `/compact`, `/undo`, `/model`, `/context`,
 `/skills`, `/plan`, `/history`, and `/exit`. `/undo` restores the previous
 working tree checkpoint in Git workspaces.

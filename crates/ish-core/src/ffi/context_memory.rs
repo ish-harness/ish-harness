@@ -290,8 +290,11 @@ fn prompt_projection_value(value: &Value, nested: bool) -> String {
         ),
         Value::Object(values) => format!(
             "{{{}}}",
+            // Keys in sorted order, whatever order the JSON map keeps.
             values
                 .iter()
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .into_iter()
                 .map(|(key, item)| format!(
                     "{}: {}",
                     prompt_projection_string(key),

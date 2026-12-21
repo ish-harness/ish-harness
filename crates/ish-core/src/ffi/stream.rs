@@ -9,8 +9,9 @@
 //!   blocks while the buffer is full (back-pressure); and it marks the stream done when it ends.
 //!   Its own result or error is the entry point's response, as without a stream.
 //! * `agent.stream.close` `{stream, failure?: {message}}` stops early: it discards the
-//!   buffered events and cancels the run (Rust-side); the run ends with `stream_cancelled`, or with
-//!   `stream_handler_failed` when `failure` (a consumer error) is given. After close, a pull blocks
+//!   buffered events and cancels the run (Rust-side); the run ends with a result of stop reason `cancelled`
+//!   (D.6: a cancelled run returns, it does not raise), or with `stream_handler_failed` when `failure`
+//!   (a consumer error) is given. After close, a pull blocks
 //!   until the run has ended and then reports the end. Close is idempotent.
 //!
 //! * `agent.stream.advance` `{stream}` -> `{"event": <event> | null}` takes the next event, one at a
@@ -26,7 +27,8 @@
 //! * `agent.stream.result` `{stream}` -> the run's response itself (the `agent.run` response type): fails with `stream_not_finished`
 //!   while the stream runs (or when it was closed before a run took it); once it ended (or was closed) it
 //!   waits for the run's outcome, which the run's entry point records on the stream: the run's result, or
-//!   its failure as this operation's error (an early stop is the run's `stream_cancelled`).
+//!   its failure as this operation's error (an early stop is the run's result with stop reason `cancelled`;
+//!   `stream_cancelled` only when the run never produced one).
 //!
 //! `handle.close` releases a stream handle (closing the stream first).
 
@@ -145,6 +147,21 @@ fn open() -> Value {
         .lock()
         .insert(handle.clone(), Arc::new(AgentStream::default()));
     json!({"stream": handle})
+}
+
+/// A stream whose producer is a Rust task of its own (a session's prompt: a pump over the turn's events), not an
+/// agent run named in a request: it is taken and started at once. Closing it stops the pump's delivery and
+/// cancels nothing.
+pub(crate) fn open_attached() -> (String, Arc<AgentStream>) {
+    let handle = format!("{STREAM_HANDLE_PREFIX}{}", uuid::Uuid::new_v4().simple());
+    let stream = Arc::new(AgentStream::default());
+    {
+        let mut state = stream.state.lock();
+        state.attached = true;
+        state.started = true;
+    }
+    streams().lock().insert(handle.clone(), stream.clone());
+    (handle, stream)
 }
 
 /// One pull of the stream, `{stream, max_events?}` -> `{"events": [...], "done": bool}` (the pull
@@ -390,6 +407,11 @@ impl AgentStream {
             run.token.cancel();
         }
         self.changed.notify_all();
+    }
+
+    /// Whether `close` was called.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.state.lock().closed
     }
 
     /// Wait until the consumer pulls for the first time (or closes the stream).

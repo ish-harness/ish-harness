@@ -1,0 +1,507 @@
+//! Configuration of a headless `ish code` run: every flag and its `ISH_*` variable (the flag wins), validation, the
+//! `--isolated` check and the model-limits lookup.
+
+use std::path::{Path, PathBuf};
+
+/// Provider wire API (`--provider-api`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderApi {
+    ChatCompletions,
+    Responses,
+    Anthropic,
+    Gemini,
+}
+
+impl ProviderApi {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "chat-completions" => Ok(Self::ChatCompletions),
+            "responses" => Ok(Self::Responses),
+            "anthropic" => Ok(Self::Anthropic),
+            "gemini" => Ok(Self::Gemini),
+            other => Err(format!(
+                "--provider-api '{other}' is not accepted; choose chat-completions, responses, anthropic or gemini"
+            )),
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "chat-completions",
+            Self::Responses => "responses",
+            Self::Anthropic => "anthropic",
+            Self::Gemini => "gemini",
+        }
+    }
+    /// The provider name `ish-models` uses.
+    pub fn provider(self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "openai_chat",
+            Self::Responses => "openai_responses",
+            Self::Anthropic => "anthropic",
+            Self::Gemini => "gemini",
+        }
+    }
+}
+
+/// How `--isolated` was requested.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IsolatedFlag {
+    Off,
+    /// `--isolated`: accepted only when a container marker is found.
+    Detect,
+    /// `--isolated=force`: for VMs the markers cannot detect.
+    Force,
+}
+
+/// The flags of one invocation, before the environment is applied.
+#[derive(Clone, Debug, Default)]
+pub struct RawFlags {
+    pub model: Option<String>,
+    pub base_url: Option<String>,
+    pub api_key_env: Option<String>,
+    pub provider_api: Option<String>,
+    pub effort: Option<String>,
+    pub context_window: Option<String>,
+    pub max_output_tokens: Option<String>,
+    pub images: Option<String>,
+    pub config_dir: Option<PathBuf>,
+    pub isolated: Option<IsolatedFlag>,
+    pub trajectory: Option<PathBuf>,
+    pub log_dir: Option<PathBuf>,
+}
+
+/// Where a model limit came from (reported in the settings record).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitSource {
+    Caller,
+    Table,
+    Unknown,
+}
+
+impl LimitSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Caller => "caller",
+            Self::Table => "table",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Resolved configuration.
+#[derive(Clone, Debug)]
+pub struct RunSettings {
+    pub model: String,
+    pub provider_api: ProviderApi,
+    pub provider_api_explicit: bool,
+    pub base_url: String,
+    pub base_url_explicit: bool,
+    pub api_key_env: Option<String>,
+    pub api_key: String,
+    /// `None`: no effort field is sent.
+    pub effort: Option<String>,
+    /// The window in force: the caller's, else the model-limits table's, else unknown.
+    pub context_window: Option<usize>,
+    pub context_window_source: LimitSource,
+    /// The reply limit in force (same order). Only the caller's value is sent to the model; the model layer applies
+    /// the table itself.
+    pub max_output_tokens: Option<u32>,
+    pub max_output_tokens_source: LimitSource,
+    pub images: bool,
+    pub images_source: LimitSource,
+    /// What the caller set (flags and variables), as the model is configured with it.
+    pub caller_context_window: Option<usize>,
+    pub caller_max_output_tokens: Option<u32>,
+    pub caller_images: Option<bool>,
+    pub config_dir: Option<PathBuf>,
+    pub isolated: bool,
+    pub trajectory: Option<PathBuf>,
+    pub log_dir: Option<PathBuf>,
+}
+
+pub const ISOLATED_TRAJECTORY: &str = "/logs/agent/trajectory.json";
+pub const ISOLATED_LOG_DIR: &str = "/logs/agent";
+
+/// Limits of a model the caller did not give: the table built into ish-models (no network); none when unknown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModelLimits {
+    pub context_window: Option<usize>,
+    pub max_output_tokens: Option<u32>,
+    pub images: Option<bool>,
+}
+
+/// The built-in table's entry for a model id. Unknown stays unknown.
+pub fn known_model_limits(model: &str) -> ModelLimits {
+    match ish_models::limits::lookup(model) {
+        Some(entry) => ModelLimits {
+            context_window: entry.context_window.map(|w| w as usize),
+            max_output_tokens: entry.reply_limit,
+            images: Some(entry.vision),
+        },
+        None => ModelLimits::default(),
+    }
+}
+
+/// Checks an effort string for the chosen provider API (A.1's rule, from ish-models). `default` and an empty value
+/// send no effort field.
+pub fn validate_effort(api: ProviderApi, effort: &str) -> Result<Option<String>, String> {
+    let effort = effort.trim();
+    if effort.is_empty() || effort == "default" {
+        return Ok(None);
+    }
+    ish_models::effort::validate(api.provider(), effort)?;
+    Ok(Some(effort.to_string()))
+}
+
+fn parse_positive(name: &str, value: &str) -> Result<u64, String> {
+    value
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| format!("{name} must be a positive integer, got '{value}'"))
+}
+
+/// `ISH_*` variable of each flag.
+fn pick(flag: &Option<String>, env: &dyn Fn(&str) -> Option<String>, var: &str) -> Option<String> {
+    flag.clone()
+        .or_else(|| env(var).filter(|value| !value.is_empty()))
+}
+
+impl RunSettings {
+    /// Resolves flags over variables over built-in knowledge. `env` reads one variable; `root` is the filesystem root
+    /// the `--isolated` markers are looked for under (`/` in production).
+    pub fn resolve(
+        raw: &RawFlags,
+        env: &dyn Fn(&str) -> Option<String>,
+        root: &Path,
+        require_key: bool,
+    ) -> Result<Self, String> {
+        let model = pick(&raw.model, env, "ISH_MODEL")
+            .or_else(|| env("OPENAI_MODEL").filter(|v| !v.is_empty()))
+            .or_else(|| env("AZURE_AI_MODEL").filter(|v| !v.is_empty()))
+            .unwrap_or_else(|| "gpt-4o-mini".into());
+        // ish-setting: wire_api
+        let provider_text = pick(&raw.provider_api, env, "ISH_PROVIDER_API");
+        let provider_api_explicit = provider_text.is_some();
+        let provider_api = match provider_text {
+            Some(text) => ProviderApi::parse(&text)?,
+            None => ProviderApi::ChatCompletions,
+        };
+        // ish-setting: base_url
+        let base_text = pick(&raw.base_url, env, "ISH_BASE_URL");
+        let base_url_explicit = base_text.is_some();
+        let base_url = match base_text {
+            Some(url) => url.trim_end_matches('/').to_string(),
+            None => ish_models::config::default_base_url_with(provider_api.provider(), env),
+        };
+        // ish-setting: api_key_env
+        let api_key_env = pick(&raw.api_key_env, env, "ISH_API_KEY_ENV");
+        let api_key = match api_key_env.as_deref() {
+            Some(name) => env(name).filter(|v| !v.is_empty()).unwrap_or_default(),
+            None => ish_models::config::default_api_key_with(provider_api.provider(), env),
+        };
+        if require_key {
+            if api_key.is_empty() {
+                if let Some(name) = api_key_env.as_deref() {
+                    return Err(format!(
+                        "--api-key-env names {name}, which is not set (the key itself is never a flag)"
+                    ));
+                }
+            }
+            if let Some(error) = ish_models::config::missing_api_key_error(
+                provider_api.provider(),
+                &base_url,
+                &api_key,
+            ) {
+                return Err(error);
+            }
+        }
+        // ish-setting: effort
+        let effort = match pick(&raw.effort, env, "ISH_EFFORT") {
+            Some(text) => validate_effort(provider_api, &text)?,
+            None => None,
+        };
+        // ish-setting: context_window
+        // ish-setting: max_output_tokens
+        // ish-setting: images
+        let table = known_model_limits(&model);
+        let caller_context_window = match pick(&raw.context_window, env, "ISH_CONTEXT_WINDOW") {
+            Some(text) => Some(parse_positive("--context-window", &text)? as usize),
+            None => None,
+        };
+        let (context_window, context_window_source) =
+            match caller_context_window.map(|w| (Some(w), LimitSource::Caller)) {
+                Some(found) => found,
+                None => match table.context_window {
+                    Some(window) => (Some(window), LimitSource::Table),
+                    None => (None, LimitSource::Unknown),
+                },
+            };
+        let caller_max_output_tokens =
+            match pick(&raw.max_output_tokens, env, "ISH_MAX_OUTPUT_TOKENS") {
+                Some(text) => {
+                    let value = parse_positive("--max-output-tokens", &text)?;
+                    Some(
+                        u32::try_from(value)
+                            .map_err(|_| "--max-output-tokens must fit in 32 bits".to_string())?,
+                    )
+                }
+                None => None,
+            };
+        let (max_output_tokens, max_output_tokens_source) = match caller_max_output_tokens {
+            Some(value) => (Some(value), LimitSource::Caller),
+            None => match table.max_output_tokens {
+                Some(limit) => (Some(limit), LimitSource::Table),
+                None => (None, LimitSource::Unknown),
+            },
+        };
+        let caller_images = match pick(&raw.images, env, "ISH_IMAGES").as_deref() {
+            Some("on") => Some(true),
+            Some("off") => Some(false),
+            Some(other) => return Err(format!("--images must be on or off, got '{other}'")),
+            None => None,
+        };
+        let (images, images_source) = match caller_images {
+            Some(on) => (on, LimitSource::Caller),
+            None => match table.images {
+                Some(images) => (images, LimitSource::Table),
+                None => (false, LimitSource::Unknown),
+            },
+        };
+        // ish-setting: isolated
+        let isolated = match raw.isolated.unwrap_or(IsolatedFlag::Off) {
+            IsolatedFlag::Off => false,
+            IsolatedFlag::Force => true,
+            IsolatedFlag::Detect => {
+                if detect_isolation_marker(root).is_none() {
+                    return Err("--isolated was given but no container marker was found (/.dockerenv, /run/.containerenv, or a docker, containerd, kubepods or podman cgroup path); use --isolated=force inside a VM ish cannot detect".into());
+                }
+                true
+            }
+        };
+        let trajectory = pick(
+            &raw.trajectory
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+            env,
+            "ISH_TRAJECTORY",
+        )
+        .map(PathBuf::from)
+        .or_else(|| isolated.then(|| PathBuf::from(ISOLATED_TRAJECTORY)));
+        let log_dir = pick(
+            &raw.log_dir
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+            env,
+            "ISH_LOG_DIR",
+        )
+        .map(PathBuf::from)
+        .or_else(|| isolated.then(|| PathBuf::from(ISOLATED_LOG_DIR)));
+        let config_dir = pick(
+            &raw.config_dir
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+            env,
+            "ISH_CONFIG_DIR",
+        )
+        .map(PathBuf::from);
+        Ok(Self {
+            model,
+            provider_api,
+            provider_api_explicit,
+            base_url,
+            base_url_explicit,
+            api_key_env,
+            api_key,
+            effort,
+            context_window,
+            context_window_source,
+            max_output_tokens,
+            max_output_tokens_source,
+            images,
+            images_source,
+            caller_context_window,
+            caller_max_output_tokens,
+            caller_images,
+            config_dir,
+            isolated,
+            trajectory,
+            log_dir,
+        })
+    }
+}
+
+/// The marker that shows the process runs in a container, looked for under `root`.
+pub fn detect_isolation_marker(root: &Path) -> Option<&'static str> {
+    if root.join(".dockerenv").exists() {
+        return Some("/.dockerenv");
+    }
+    if root.join("run/.containerenv").exists() {
+        return Some("/run/.containerenv");
+    }
+    for cgroup in ["proc/1/cgroup", "proc/self/cgroup"] {
+        if let Ok(text) = std::fs::read_to_string(root.join(cgroup)) {
+            let lower = text.to_ascii_lowercase();
+            if ["docker", "containerd", "kubepods", "podman"]
+                .iter()
+                .any(|name| lower.contains(name))
+            {
+                return Some("cgroup path");
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: std::collections::HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    #[test]
+    fn effort_is_checked_per_provider_api() {
+        assert_eq!(
+            validate_effort(ProviderApi::ChatCompletions, "extreme").unwrap(),
+            Some("extreme".into())
+        );
+        assert_eq!(
+            validate_effort(ProviderApi::Responses, "anything").unwrap(),
+            Some("anything".into())
+        );
+        for api in [ProviderApi::Anthropic, ProviderApi::Gemini] {
+            let error = validate_effort(api, "extreme").unwrap_err();
+            assert!(
+                error.contains("extreme") && error.contains("xhigh"),
+                "{error}"
+            );
+            assert_eq!(validate_effort(api, "high").unwrap(), Some("high".into()));
+            assert_eq!(validate_effort(api, "default").unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn flag_wins_over_variable() {
+        let env = env_of(&[
+            ("ISH_MODEL", "from-env"),
+            ("ISH_BASE_URL", "http://127.0.0.1:1/v1"),
+            ("ISH_EFFORT", "low"),
+            ("ISH_CONTEXT_WINDOW", "1000"),
+        ]);
+        let raw = RawFlags {
+            model: Some("from-flag".into()),
+            context_window: Some("2000".into()),
+            ..RawFlags::default()
+        };
+        let s = RunSettings::resolve(&raw, &env, Path::new("/nonexistent"), true).unwrap();
+        assert_eq!(s.model, "from-flag");
+        assert_eq!(s.context_window, Some(2000));
+        assert_eq!(s.effort.as_deref(), Some("low"));
+        assert_eq!(s.base_url, "http://127.0.0.1:1/v1");
+        assert_eq!(s.context_window_source, LimitSource::Caller);
+    }
+
+    #[test]
+    fn unknown_limits_stay_unknown() {
+        let env = env_of(&[("ISH_BASE_URL", "http://127.0.0.1:1/v1")]);
+        let raw = RawFlags {
+            model: Some("no-such-model-xyz".into()),
+            ..RawFlags::default()
+        };
+        let s = RunSettings::resolve(&raw, &env, Path::new("/nonexistent"), true).unwrap();
+        assert_eq!(s.context_window, None);
+        assert_eq!(s.max_output_tokens, None);
+        assert!(!s.images);
+        assert_eq!(s.context_window_source, LimitSource::Unknown);
+        assert_eq!(s.trajectory, None);
+        assert_eq!(s.log_dir, None);
+    }
+
+    #[test]
+    fn caller_then_table_then_unknown() {
+        let env = env_of(&[("ISH_BASE_URL", "http://127.0.0.1:1/v1")]);
+        // Whatever the built-in table knows about this model is used when the caller says nothing,
+        // and the caller's value wins over it.
+        let raw = RawFlags {
+            model: Some("gpt-4o-mini".into()),
+            ..RawFlags::default()
+        };
+        let table = known_model_limits("gpt-4o-mini");
+        let s = RunSettings::resolve(&raw, &env, Path::new("/nonexistent"), true).unwrap();
+        assert_eq!(s.context_window, table.context_window);
+        assert_eq!(s.caller_context_window, None);
+        let raw = RawFlags {
+            model: Some("gpt-4o-mini".into()),
+            context_window: Some("1234".into()),
+            max_output_tokens: Some("99".into()),
+            images: Some("on".into()),
+            ..RawFlags::default()
+        };
+        let s = RunSettings::resolve(&raw, &env, Path::new("/nonexistent"), true).unwrap();
+        assert_eq!(
+            (s.context_window, s.caller_context_window),
+            (Some(1234), Some(1234))
+        );
+        assert_eq!(s.max_output_tokens, Some(99));
+        assert!(s.images && s.caller_images == Some(true));
+        assert_eq!(s.images_source, LimitSource::Caller);
+    }
+
+    #[test]
+    fn isolated_markers_and_force() {
+        let root = std::env::temp_dir().join(format!("ish-iso-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("run")).unwrap();
+        std::fs::create_dir_all(root.join("proc/1")).unwrap();
+        let env = env_of(&[("ISH_BASE_URL", "http://127.0.0.1:1/v1")]);
+        let isolated = RawFlags {
+            isolated: Some(IsolatedFlag::Detect),
+            ..RawFlags::default()
+        };
+        assert!(RunSettings::resolve(&isolated, &env, &root, true).is_err());
+        let forced = RawFlags {
+            isolated: Some(IsolatedFlag::Force),
+            ..RawFlags::default()
+        };
+        let s = RunSettings::resolve(&forced, &env, &root, true).unwrap();
+        assert!(s.isolated);
+        assert_eq!(s.trajectory, Some(PathBuf::from(ISOLATED_TRAJECTORY)));
+        assert_eq!(s.log_dir, Some(PathBuf::from(ISOLATED_LOG_DIR)));
+        for (marker, setup) in [
+            ("dockerenv", ".dockerenv"),
+            ("containerenv", "run/.containerenv"),
+        ] {
+            std::fs::write(root.join(setup), "").unwrap();
+            assert!(
+                RunSettings::resolve(&isolated, &env, &root, true).is_ok(),
+                "{marker}"
+            );
+            std::fs::remove_file(root.join(setup)).unwrap();
+            assert!(
+                RunSettings::resolve(&isolated, &env, &root, true).is_err(),
+                "{marker}"
+            );
+        }
+        for name in ["docker", "containerd", "kubepods", "podman"] {
+            std::fs::write(
+                root.join("proc/1/cgroup"),
+                format!("0::/system.slice/{name}-abc.scope\n"),
+            )
+            .unwrap();
+            assert!(
+                RunSettings::resolve(&isolated, &env, &root, true).is_ok(),
+                "{name}"
+            );
+        }
+        std::fs::write(root.join("proc/1/cgroup"), "0::/user.slice\n").unwrap();
+        assert!(RunSettings::resolve(&isolated, &env, &root, true).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

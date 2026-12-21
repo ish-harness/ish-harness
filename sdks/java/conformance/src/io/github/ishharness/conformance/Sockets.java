@@ -109,25 +109,26 @@ public final class Sockets {
     return names;
   }
 
-  static io.github.ishharness.HttpServer openSocketServer(List<String> handlers, JsonNode options) {
+  static io.github.ishharness.HttpServer openSocketServer(List<String> handlers, JsonNode given) {
     Map<String, ToolHandler> table = socketHandlers();
     table.keySet().retainAll(handlers);
     List<Tool> tools = new java.util.ArrayList<>();
     table.forEach((name, handler) -> tools.add(AgentRun.tool(name, null, handler)));
-    io.github.ishharness.HttpServer server = new io.github.ishharness.HttpServer(tools);
-    if (options != null && !options.isNull()) {
+    HttpServerOptionsInit options = new HttpServerOptionsInit();
+    if (given != null && !given.isNull()) {
       try {
-        HttpServerOptions given = Host.typed(HttpServerOptions.class, options);
-        server.withHost(given.getHost()).withPort(given.getPort()).withAuthToken(given.getAuthToken())
-            .withMaxBodyBytes(given.getMaxBodyBytes()).withRequestTimeoutSeconds(given.getRequestTimeoutSeconds())
-            .withHandlerTimeoutMs(given.getHandlerTimeoutMs()).withKeepaliveSeconds(given.getKeepaliveSeconds())
-            .withPublicBaseUrl(given.getPublicBaseUrl()).withWebhookUrl(given.getWebhookUrl())
-            .withWebhookTimeoutSeconds(given.getWebhookTimeoutSeconds()).withWebhookMaxRedirects(given.getWebhookMaxRedirects())
-            .withStreamEvents(given.getStreamEvents()).withAllowPrivateWebhooks(given.getAllowPrivateWebhooks());
+        HttpServerOptions typed = Host.typed(HttpServerOptions.class, given);
+        options.withHost(typed.getHost()).withPort(typed.getPort()).withAuthToken(typed.getAuthToken())
+            .withMaxBodyBytes(typed.getMaxBodyBytes()).withRequestTimeoutSeconds(typed.getRequestTimeoutSeconds())
+            .withHandlerTimeoutMs(typed.getHandlerTimeoutMs()).withKeepaliveSeconds(typed.getKeepaliveSeconds())
+            .withPublicBaseUrl(typed.getPublicBaseUrl()).withWebhookUrl(typed.getWebhookUrl())
+            .withWebhookTimeoutSeconds(typed.getWebhookTimeoutSeconds()).withWebhookMaxRedirects(typed.getWebhookMaxRedirects())
+            .withStreamEvents(typed.getStreamEvents()).withAllowPrivateWebhooks(typed.getAllowPrivateWebhooks());
       } catch (IshError error) {
         throw Host.InvokeError.from(error);
       }
     }
+    io.github.ishharness.HttpServer server = new io.github.ishharness.HttpServer(tools, options);
     return server;
   }
 

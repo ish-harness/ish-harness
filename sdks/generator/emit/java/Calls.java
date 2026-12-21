@@ -20,7 +20,7 @@ final class Calls {
     }
   }
 
-  /** Starts a completion entry point on a Rust thread and returns at once; the caller waits on `session.done`. A blocking call (not the async form) is marked so Rust serves its handlers one at a time. */
+  /** Starts a completion entry point on a Rust thread and returns at once; the caller waits on the session's completion future. A blocking call (not the async form) is marked so Rust serves its handlers one at a time. */
   static void start(String entry, JsonNode payload, Session session, Cancellation cancel, int mask) {
     long token = cancel == null ? 0 : cancel.tokenId();
     session.callToken(token);

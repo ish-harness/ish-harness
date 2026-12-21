@@ -1,0 +1,481 @@
+//! The loop's per-run window state: the token ledger, the trigger, the reply
+//! limit and compaction, tied together (plan A.4, A.8). Pure apart from the
+//! summarizer passed to [`WindowRuntime::compact`].
+
+use crate::compaction::{self, CompactionError, CompactionInput, CompactionOutcome, Summarizer};
+use crate::config::{ModelLimits, RunnerConfig};
+use crate::counting::{Count, Layout, TokenLedger};
+use crate::types::{ChatMessage, Warning};
+use crate::window::{
+    self, CeilingState, ProviderFacts, ReplyLimitDecision, RequestKind, WindowParams,
+};
+
+/// Most images a history may hold before a compaction runs.
+pub const MAX_HISTORY_IMAGES: usize = 20;
+/// Most image bytes a history may hold before a compaction runs.
+pub const MAX_HISTORY_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+
+pub fn image_count(history: &[ChatMessage]) -> usize {
+    history
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .filter(|p| matches!(p, crate::types::MessagePart::Image { .. }))
+        .count()
+}
+
+/// Whether the history holds more than 20 images or more than 20 MB of image data.
+pub fn images_over_limit(history: &[ChatMessage]) -> bool {
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    for message in history {
+        for part in &message.content {
+            if let crate::types::MessagePart::Image { data, .. } = part {
+                count += 1;
+                bytes += (data.len() as u64 / 4) * 3;
+            }
+        }
+    }
+    count > MAX_HISTORY_IMAGES || bytes > MAX_HISTORY_IMAGE_BYTES
+}
+
+pub struct WindowRuntime {
+    pub ledger: TokenLedger,
+    pub layout: Option<Layout>,
+    pub params: WindowParams,
+    ceiling: CeilingState,
+    limits: ModelLimits,
+    compaction_enabled: bool,
+    after_compaction: bool,
+    started: bool,
+    tools_bytes: i64,
+    pub compactions: usize,
+    /// Images the history held right after the last compaction: only more
+    /// images than that trigger another image compaction.
+    image_floor: usize,
+}
+
+impl WindowRuntime {
+    pub fn new(config: &RunnerConfig) -> Self {
+        Self::with_limits(
+            config,
+            config.context_window_tokens.map(|v| v as u64),
+            config.context_max_output_tokens.map(|v| v as u64),
+            config.model_limits,
+        )
+    }
+
+    /// W, L and the model's counting facts as resolved for this run (the
+    /// caller's settings first, then the model's limits table).
+    pub fn with_limits(
+        config: &RunnerConfig,
+        window: Option<u64>,
+        reply_limit: Option<u64>,
+        limits: ModelLimits,
+    ) -> Self {
+        Self {
+            ledger: TokenLedger::new(limits.framing),
+            layout: None,
+            params: WindowParams::new(
+                window,
+                reply_limit,
+                config.compaction_ceiling.map(|v| v as u64),
+            ),
+            ceiling: CeilingState::default(),
+            limits,
+            compaction_enabled: config.compaction,
+            after_compaction: false,
+            started: false,
+            tools_bytes: 0,
+            compactions: 0,
+            image_floor: 0,
+        }
+    }
+
+    pub fn set_tools_bytes(&mut self, bytes: i64) {
+        self.tools_bytes = bytes;
+    }
+
+    /// Locate the mandatory part and raise the start-of-run warnings
+    /// (`small_window`, `ceiling_unattainable`).
+    pub fn start(&mut self, history: &[ChatMessage], user_prompt: &str) -> Vec<Warning> {
+        let mut warnings = Vec::new();
+        if self.started {
+            return warnings;
+        }
+        self.started = true;
+        let system_len = usize::from(history.first().is_some_and(|m| m.role == "system"));
+        let task_index = if user_prompt.is_empty() {
+            history.iter().rposition(|m| m.role == "user")
+        } else {
+            history
+                .iter()
+                .rposition(|m| m.role == "user" && m.text() == user_prompt)
+                .or_else(|| history.iter().rposition(|m| m.role == "user"))
+        };
+        self.layout = task_index
+            .filter(|i| *i >= system_len)
+            .map(|task_index| Layout {
+                system_len,
+                task_index,
+            });
+        if self.params.small_window() && self.compaction_enabled {
+            warnings.push(Warning::new(
+                "small_window",
+                format!(
+                    "the context window ({} tokens) is below 16,384: no compaction trigger, overflow recovery only",
+                    self.params.window.unwrap_or(0)
+                ),
+            ));
+        }
+        if let (Some(layout), Some(k)) = (self.layout, self.params.ceiling) {
+            // P at the start is the byte bound of system prompt and task.
+            let framing = *self.ledger.framing();
+            let mut p = crate::counting::message_upper_bound(&history[layout.task_index], &framing);
+            p += crate::counting::messages_upper_bound(&history[..layout.system_len], &framing);
+            p += self.tools_bytes;
+            if self.ceiling.check_start(Some(k), p) {
+                warnings.push(ceiling_warning(k));
+            }
+        }
+        warnings
+    }
+
+    pub fn trigger(&self) -> Option<i64> {
+        if !self.compaction_enabled {
+            return None;
+        }
+        self.params.trigger(self.ceiling.active())
+    }
+
+    /// `C` of the request that would be sent with `history`.
+    pub fn count(&self, history: &[ChatMessage]) -> Count {
+        self.ledger.current_with_tools(history, self.tools_bytes)
+    }
+
+    /// The trigger check: not on the first request of a run (nothing to
+    /// compact; a mandatory part larger than the window fails at the provider).
+    pub fn due(&self, history: &[ChatMessage]) -> bool {
+        if self.layout.is_none() || !self.ledger.has_reported() && self.ledger.entries().is_empty()
+        {
+            return false;
+        }
+        // Images: more than 20, or more than 20 MB of image data, compact as a
+        // trigger of their own (no image is ever replaced in place, A.7).
+        if self.compaction_enabled
+            && images_over_limit(history)
+            && image_count(history) > self.image_floor
+        {
+            return true;
+        }
+        match self.trigger() {
+            Some(t) => self.count(history).tokens >= t,
+            None => false,
+        }
+    }
+
+    /// What the model layer needs to apply A.4 to the next request.
+    pub fn request_values(&self, history: &[ChatMessage]) -> crate::model_adapter::RequestValues {
+        let count = self.count(history);
+        crate::model_adapter::RequestValues {
+            reply_limit: self.params.reply_limit.and_then(|l| u32::try_from(l).ok()),
+            window: self.params.window.and_then(|w| u64::try_from(w).ok()),
+            prompt_tokens: count.tokens.max(0) as u64,
+            reported: self.ledger.has_reported(),
+            first_request: self.request_kind() == RequestKind::First,
+            trigger: self.trigger().and_then(|t| u64::try_from(t).ok()),
+        }
+    }
+
+    pub fn request_kind(&self) -> RequestKind {
+        if self.after_compaction {
+            RequestKind::AfterCompaction
+        } else if self.ledger.has_reported() || !self.ledger.entries().is_empty() {
+            RequestKind::Later
+        } else {
+            RequestKind::First
+        }
+    }
+
+    /// A.4 for the next request.
+    pub fn reply_limit(&self, history: &[ChatMessage]) -> ReplyLimitDecision {
+        window::reply_limit_for_request(
+            &self.params,
+            ProviderFacts {
+                requires_reply_limit: self.limits.requires_reply_limit,
+            },
+            self.request_kind(),
+            self.count(history).tokens,
+        )
+    }
+
+    /// Record a finished request. Returns the `usage_missing` warning when the
+    /// provider repeatedly reports no usage.
+    pub fn observe(&mut self, history: &[ChatMessage], prompt_tokens: u64) -> Option<Warning> {
+        let layout = self.layout.unwrap_or(Layout {
+            system_len: 0,
+            task_index: 0,
+        });
+        let missing = self
+            .ledger
+            .observe(history, layout, Some(prompt_tokens).filter(|n| *n > 0));
+        self.after_compaction = false;
+        missing.then(|| {
+            Warning::new(
+                "usage_missing",
+                "the provider reports no prompt tokens: every request is counted from its full byte size, which can bring compaction earlier",
+            )
+        })
+    }
+
+    /// Compact `history`. `failed_count` is the failed request's `C` after an
+    /// overflow error; `deterministic_only` skips the summary call.
+    pub async fn compact(
+        &mut self,
+        history: Vec<ChatMessage>,
+        summarizer: &dyn Summarizer,
+        failed_count: Option<i64>,
+        deterministic_only: bool,
+    ) -> Result<(Vec<ChatMessage>, CompactionOutcome, Vec<Warning>), CompactionError> {
+        let layout = self.layout.ok_or_else(|| {
+            CompactionError::ContextOverflow("the history holds no task to keep".into())
+        })?;
+        let current = self.count(&history).tokens;
+        let outcome = compaction::compact(
+            CompactionInput {
+                history: &history,
+                layout,
+                window: self.params,
+                ceiling_active: self.ceiling.active(),
+                trigger: self.trigger(),
+                failed_count,
+                current_count: failed_count.unwrap_or(current),
+                tools_bytes: self.tools_bytes,
+                thinking_budget: self.limits.summary_thinking_budget as i64,
+                deterministic_only,
+            },
+            &self.ledger,
+            summarizer,
+        )
+        .await?;
+        let mut warnings = outcome.warnings.clone();
+        // The new prefix's ledger.
+        let kept: Vec<crate::counting::Entry> = {
+            let all = self.ledger.ranges(layout);
+            let kept_messages = outcome.kept_messages;
+            let first_kept_index = history.len() - kept_messages;
+            let mut entries: Vec<crate::counting::Entry> = all
+                .iter()
+                .filter(|(s, _, _)| *s >= first_kept_index && *s > layout.task_index)
+                .map(|(s, e, t)| crate::counting::Entry {
+                    messages: e - s,
+                    tokens: *t,
+                    bounded: false,
+                })
+                .collect();
+            let covered: usize = entries.iter().map(|e| e.messages).sum();
+            if covered < kept_messages {
+                // an unrecorded tail (reply and results of the triggering turn)
+                let tail = &history[history.len() - (kept_messages - covered)..];
+                entries.push(crate::counting::Entry {
+                    messages: tail.len(),
+                    tokens: crate::counting::messages_upper_bound(tail, self.ledger.framing()),
+                    bounded: true,
+                });
+            }
+            entries
+        };
+        let summary_bytes = outcome
+            .history
+            .get(outcome.layout.task_index + 1)
+            .map_or(0, crate::counting::message_text_bytes);
+        let c = self
+            .ledger
+            .rebuild_after_compaction(outcome.history.len(), kept, summary_bytes);
+        self.layout = Some(outcome.layout);
+        self.after_compaction = true;
+        self.compactions += 1;
+        self.image_floor = image_count(&outcome.history);
+        if self.ceiling.check_after_compaction(self.params.ceiling, c) {
+            warnings.push(ceiling_warning(self.params.ceiling.unwrap_or(0)));
+        }
+        Ok((outcome.history.clone(), outcome, warnings))
+    }
+
+    /// After a compaction: the room is still too small for the reply limit.
+    /// Drop the oldest kept turn; false when none is left to drop.
+    pub fn drop_oldest_kept_turn(&mut self, history: &mut Vec<ChatMessage>) -> bool {
+        let Some(layout) = self.layout else {
+            return false;
+        };
+        let ranges = self.ledger.ranges(layout);
+        // entry 0 is the summary; the oldest kept turn is entry 1
+        let Some(&(start, end, _)) = ranges.get(1) else {
+            return false;
+        };
+        history.drain(start..end);
+        let framing = *self.ledger.framing();
+        let mut entries = self.ledger.entries().to_vec();
+        entries.remove(1);
+        let kept: Vec<crate::counting::Entry> = entries.split_off(1);
+        let summary_bytes = history
+            .get(layout.task_index + 1)
+            .map_or(0, crate::counting::message_text_bytes);
+        let _ = framing;
+        self.ledger
+            .rebuild_after_compaction(history.len(), kept, summary_bytes);
+        self.after_compaction = true;
+        true
+    }
+}
+
+fn ceiling_warning(k: i64) -> Warning {
+    Warning::new(
+        "ceiling_unattainable",
+        format!("the compaction ceiling of {k} tokens cannot be met for this run; only the window trigger applies"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compaction::{SummaryCall, SummaryReply};
+    use async_trait::async_trait;
+
+    struct Ok1;
+    #[async_trait]
+    impl Summarizer for Ok1 {
+        async fn summarize(&self, _c: SummaryCall) -> SummaryReply {
+            SummaryReply {
+                text: Ok("sum".into()),
+                usage: None,
+            }
+        }
+    }
+
+    fn m(role: &str, t: &str) -> ChatMessage {
+        ChatMessage {
+            role: role.into(),
+            content: vec![crate::types::MessagePart::text(t)],
+            name: None,
+            tool_calls: None,
+            tool_call_id: None,
+        }
+    }
+
+    fn config(w: usize, l: usize, ceiling: Option<usize>) -> RunnerConfig {
+        let mut c = RunnerConfig {
+            context_window_tokens: Some(w),
+            ..RunnerConfig::default()
+        };
+        c.context_max_output_tokens = Some(l);
+        c.compaction_ceiling = ceiling;
+        c.model_limits.framing = crate::counting::Framing::verified(4, 1_600);
+        c
+    }
+
+    #[test]
+    fn first_request_has_no_trigger_check_and_c_at_t_minus_1_is_not_due() {
+        let cfg = config(32_768, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        let mut h = vec![m("system", "S"), m("user", "task")];
+        assert!(w.start(&h, "task").is_empty());
+        assert!(!w.due(&h)); // first request
+        assert_eq!(w.request_kind(), RequestKind::First);
+        w.observe(&h, 7_500);
+        h.push(m("assistant", "a"));
+        h.push(m("tool", "b"));
+        w.observe(&h, 27_647 - 13); // C = reported + additions below stays under T = 27,648
+        let count = w.count(&h).tokens;
+        assert!(count < 27_648, "{count}");
+        assert!(!w.due(&h));
+        let mut h2 = h.clone();
+        h2.push(m("assistant", &"x".repeat(100)));
+        assert!(w.due(&h2), "C = {} >= T", w.count(&h2).tokens);
+    }
+
+    #[test]
+    fn small_window_warns_and_never_triggers() {
+        let cfg = config(8_192, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        let h = vec![m("system", "S"), m("user", "task")];
+        let warnings = w.start(&h, "task");
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].code, "small_window");
+        assert_eq!(w.trigger(), None);
+        // A.4 applies min(L, W/4) on every request
+        assert_eq!(w.reply_limit(&h), ReplyLimitDecision::Send(Some(1_024)));
+    }
+
+    #[test]
+    fn ceiling_unattainable_when_the_mandatory_part_is_larger_than_k() {
+        let cfg = config(1_048_576, 8_192, Some(1_000));
+        let mut w = WindowRuntime::new(&cfg);
+        let h = vec![m("system", &"s".repeat(5_000)), m("user", "task")];
+        let warnings = w.start(&h, "task");
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|x| x.code == "ceiling_unattainable")
+                .count(),
+            1
+        );
+        // only the window trigger applies afterwards
+        assert!(w.trigger().unwrap() > 1_000_000 / 2);
+    }
+
+    #[tokio::test]
+    async fn compaction_rebuilds_the_ledger_and_the_next_request_is_after_compaction() {
+        let cfg = config(32_768, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        let mut h = vec![m("system", "S"), m("user", "task")];
+        w.start(&h, "task");
+        w.observe(&h, 1_000);
+        let mut total = 1_000;
+        for i in 0..27 {
+            h.push(m("assistant", &format!("a{i}")));
+            h.push(m("tool", &"z".repeat(4_000)));
+            total += 1_000;
+            w.observe(&h, total);
+        }
+        assert!(w.due(&h));
+        let (new_h, outcome, _) = w.compact(h.clone(), &Ok1, None, false).await.unwrap();
+        assert_eq!(
+            Some(new_h[1].text()).filter(|t| !t.is_empty()).as_deref(),
+            Some("task")
+        );
+        assert_eq!(w.request_kind(), RequestKind::AfterCompaction);
+        let c = w.count(&new_h).tokens;
+        assert_eq!(c, outcome.first_request_count);
+        assert!(
+            !w.due(&new_h),
+            "a compaction must not immediately trigger another"
+        );
+        // a following reply is recorded as a Later request
+        w.observe(&new_h, (c + 10) as u64);
+        assert_eq!(w.request_kind(), RequestKind::Later);
+    }
+
+    #[tokio::test]
+    async fn dropping_recent_turns_until_the_reply_limit_fits() {
+        let cfg = config(32_768, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        let mut h = vec![m("system", "S"), m("user", "task")];
+        w.start(&h, "task");
+        w.observe(&h, 1_000);
+        let mut total = 1_000;
+        for i in 0..24 {
+            h.push(m("assistant", &format!("a{i}")));
+            h.push(m("tool", &"z".repeat(4_000)));
+            total += 1_000;
+            w.observe(&h, total);
+        }
+        let (mut new_h, _, _) = w.compact(h, &Ok1, None, false).await.unwrap();
+        let before = new_h.len();
+        assert!(w.drop_oldest_kept_turn(&mut new_h));
+        assert_eq!(new_h.len(), before - 2);
+        assert_eq!(
+            Some(new_h[1].text()).filter(|t| !t.is_empty()).as_deref(),
+            Some("task")
+        );
+    }
+}

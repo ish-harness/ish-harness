@@ -7,7 +7,7 @@
     "response": "Responses are decoded verbatim: a member the schema requires and that is not nullable is non-optional, every other member is optional; no SDK default is ever filled in.",
     "result": "A method returns what methods[].result says: nothing for an acknowledgement (ack), the one response member for a bare result, the typed response for a whole result, or an object (a class built over the response's handle member).",
     "no_client": "There is no client: no class, method or option names one. The native library is loaded on first use (path from ISH_NATIVE_LIBRARY or the packaged default, as runtime.library says) and stays loaded until the process exits.",
-    "lazy_handle": "A handle class is a value built from its members; construction never calls Rust and cannot fail. The first call that needs the handle runs the creator once with the class's members and stores the returned handle id; close() releases it.",
+    "eager_handle": "A handle class a caller constructs directly creates its Rust handle at construction: the constructor runs the creator once with the class's members, stores the returned handle id and the creator's answer, and fails with Rust's error when the configuration is invalid. There is no separate open step and no first-use creation. Required members are positional and first, followed by one options value holding the optional members. close() releases the handle and is idempotent; any later call fails with handle_closed and a closed handle is never reused. Handles a call returns (a stream, a session) keep their factories.",
     "plain_values": "Members marked plain are plain values in Go and Rust (the empty value means not set); every other optional member is a pointer / Option (rules 13, 21)."
   },
   "client": {

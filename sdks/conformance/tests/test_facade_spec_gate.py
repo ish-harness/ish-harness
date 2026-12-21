@@ -67,8 +67,8 @@ def test_cancellation_must_come_first():
     assert any("cancellation must come first" in e for e in mutated(reorder))
 
 
-def test_top_level_has_54_names():
-    assert any("54" in e for e in mutated(lambda s: s["classes"].pop("Web")))
+def test_top_level_has_56_names():
+    assert any("56" in e for e in mutated(lambda s: s["classes"].pop("Web")))
 
 
 def test_excluded_without_reason_fails():

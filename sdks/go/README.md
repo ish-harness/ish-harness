@@ -14,7 +14,7 @@ go get github.com/ish-harness/ish-harness/sdks/go
 
 ## Quick start
 
-There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; Rust creates the handle on first use. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
+There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members. A class that holds a native object (`ish.Sandbox`, `ish.Context`, ...) is built by its constructor, which creates the object at once. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```go
 package main
@@ -82,7 +82,7 @@ func main() {
 
 ## Calls, async forms and cancellation
 
-- Every class is a value built from its members as a struct literal of plain values: `&ish.Sandbox{RootDir: new("./work")}`. An empty value means not set (`omitzero`); a member whose Rust default is not the empty value (such as `RootDir`, default `.`, or `MaxTurns`), and a number or boolean with no declared default (such as `ReadOnly`), is a pointer, written `new("./work")`, `new(12)` or `new(true)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
+- A value class (`ish.Agent`, `ish.Tool`, ...) is built from its members as a struct literal of plain values. A class that holds a native object is built by `ish.NewType(required..., opts ish.TypeOptions) (*ish.Type, error)`: required members are positional, the optional members are the fields of the options value, which is always passed (`ish.TypeOptions{}` for none), and a class with no members has a zero-argument constructor (`ish.NewMetrics()`). Construction runs Rust's create, so an invalid configuration fails there with Rust's error; `Close()` is idempotent and a later call fails with `handle_closed`. The options value is `ish.HttpServerOptionsInit` for `ish.HttpServer`, whose `...Options` name is a request type. An empty value means not set (`omitzero`); a member whose Rust default is not the empty value (such as `RootDir`, default `.`, or `MaxTurns`), and a number or boolean with no declared default (such as `ReadOnly`), is a pointer, written `new("./work")`, `new(12)` or `new(true)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
 - Every method has an `Async` twin returning an `*ish.Future[T]` (an exported generic type) whose `Wait()` returns `(T, error)`. Optional members of a call go in the `With` form, which takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`).
 - Stateless classes are package values called directly: `ish.Security`, `ish.CodeEvaluator`, `ish.Evaluation`, `ish.Decisions`, `ish.Web`, `ish.Trace` (`ish.CodeEvaluator.Eval("2 + 2")`).
 - `ish.NewCancellation()` makes a `Cancellation`; `Cancel()`, `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function) are its whole surface. It is a member of the per-run request. No public signature takes a `context.Context`.
@@ -132,9 +132,22 @@ import (
 )
 
 func main() {
-	context, memory := &ish.Context{}, &ish.Memory{}
-	sandbox := &ish.Sandbox{RootDir: new("./work")}
-	persistence := &ish.Persistence{Path: "ish.db"}
+	context, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		panic(err)
+	}
+	memory, err := ish.NewMemory(ish.MemoryOptions{})
+	if err != nil {
+		panic(err)
+	}
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: new("./work")})
+	if err != nil {
+		panic(err)
+	}
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{Path: "ish.db"})
+	if err != nil {
+		panic(err)
+	}
 	_ = ish.Agent{Model: "openai:gpt-4o", Context: context, Memory: memory, Sandbox: sandbox, Persistence: persistence}
 
 	if _, err := context.Set("plan", map[string]any{"steps": 3}); err != nil {
@@ -151,12 +164,20 @@ func main() {
 
 	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string",
 		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "Sunny", nil }}
-	started, err := (&ish.HttpServer{Tools: []ish.Tool{weather}}).Start()
+	server, err := ish.NewHttpServer([]ish.Tool{weather}, ish.HttpServerOptionsInit{})
+	if err != nil {
+		panic(err)
+	}
+	started, err := server.Start()
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(started)
-	status, err := (&ish.ControlPlaneServer{Port: 8787}).Status()
+	controlPlane, err := ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 8787})
+	if err != nil {
+		panic(err)
+	}
+	status, err := controlPlane.Status()
 	if err != nil {
 		panic(err)
 	}

@@ -372,8 +372,9 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
     if cases.len() > MAX_CASES {
         return Err(format!("Evaluation suite exceeds {MAX_CASES} cases"));
     }
-    let input = serde_json::to_vec(&normalize_integral_numbers(&Value::Array(cases.to_vec())))
-        .map_err(|error| error.to_string())?;
+    let input =
+        crate::canonical_json::to_vec(&normalize_integral_numbers(&Value::Array(cases.to_vec())))
+            .map_err(|error| error.to_string())?;
     if input.len() > MAX_INPUT_BYTES {
         return Err(format!(
             "Evaluation suite exceeds {MAX_INPUT_BYTES} input bytes"
@@ -500,7 +501,7 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
         "cases": results,
     });
     let report_sha256 = crate::crypto::hash_sha256(
-        &serde_json::to_vec(&normalize_integral_numbers(&artifact))
+        &crate::canonical_json::to_vec(&normalize_integral_numbers(&artifact))
             .map_err(|error| error.to_string())?,
     );
     artifact["report_sha256"] = Value::String(report_sha256);

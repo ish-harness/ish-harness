@@ -30,6 +30,10 @@ struct Host {
     pending_hook: Option<&'static str>,
     /// A cancellation token the first model request cancels instead of answering.
     cancel_on_model: usize,
+    /// The arguments of the scripted model's `echo` call (`{"x": 1}` when unset).
+    call_arguments: Option<Value>,
+    /// The tool the scripted model calls (`echo` when unset).
+    call_name: Option<&'static str>,
 }
 
 impl Host {
@@ -75,7 +79,8 @@ fn answer(host: &Host, name: &str, request: &Value) -> Result<String, String> {
                 json!({"content": "finished", "tool_calls": []})
             } else {
                 json!({"content": null, "tool_calls":
-                    [{"id": "call_1", "name": "echo", "arguments": {"x": 1}}]})
+                    [{"id": "call_1", "name": host.call_name.unwrap_or("echo"),
+                    "arguments": host.call_arguments.clone().unwrap_or(json!({"x": 1}))}]})
             };
             response["prompt_tokens"] = json!(host.model_tokens);
             Ok(response.to_string())
@@ -325,13 +330,13 @@ fn every_runner_error_variant_carries_kind_code_and_fields() {
     use crate::runner::SecurityPolicyViolationDetails;
     let cases: Vec<(CoreRunnerError, Option<&str>, Value)> = vec![
         (
-            CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
+            CoreRunnerError::ApprovalRequired(Box::new(ApprovalRequiredDetails {
                 reason: "r".into(),
                 snapshot_id: "s1".into(),
                 action: json!({"name": "ship"}),
                 paused_state: json!({"history": [{"role": "user", "content": "hi"}],
                                      "source_data": {"a": 1}, "inherited_source_data": {}}),
-            }),
+            })),
             Some("approval_required"),
             json!({"kind": "approval_required", "reason": "r", "snapshot_id": "s1",
                    "action": {"name": "ship"}, "history": [{"role": "user", "content": "hi"}],
@@ -474,6 +479,11 @@ fn every_runner_error_variant_carries_kind_code_and_fields() {
                    "call_count": 9, "limit": 4}),
         ),
         (
+            CoreRunnerError::ContextOverflow("request does not fit".into()),
+            Some("context_overflow"),
+            json!({"kind": "context_overflow", "message": "request does not fit"}),
+        ),
+        (
             CoreRunnerError::Other("DataPlanePolicyViolationError: nope".into()),
             Some("data_plane_policy_violation"),
             json!({"kind": "other", "error_class": "DataPlanePolicyViolationError",
@@ -514,13 +524,15 @@ fn every_runner_error_variant_carries_kind_code_and_fields() {
 
 #[test]
 fn approval_required_has_the_rust_text_and_full_details() {
-    let envelope = envelope_of(CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
-        reason: "r".into(),
-        snapshot_id: "s1".into(),
-        action: json!({"name": "ship", "arguments": {"x": 1}, "id": "c1"}),
-        paused_state: json!({"history": [{"role": "user", "content": "hi"}],
+    let envelope = envelope_of(CoreRunnerError::ApprovalRequired(Box::new(
+        ApprovalRequiredDetails {
+            reason: "r".into(),
+            snapshot_id: "s1".into(),
+            action: json!({"name": "ship", "arguments": {"x": 1}, "id": "c1"}),
+            paused_state: json!({"history": [{"role": "user", "content": "hi"}],
                              "source_data": {"doc": "d"}, "inherited_source_data": {"up": "u"}}),
-    }));
+        },
+    )));
     // One message for every SDK; the data is in the details.
     assert_eq!(envelope["error"], "Approval required: r");
     assert_eq!(envelope["code"], "approval_required");
@@ -572,7 +584,10 @@ fn mcp_agent_tools_run_through_the_transport() {
         tools[0]["description"],
         "Echo a value over the MCP transport"
     );
-    let host = Host::default();
+    let host = Host {
+        call_arguments: Some(json!({"value": 1})),
+        ..Host::default()
+    };
     let out = run(
         json!({
             "name": "mcp",
@@ -585,9 +600,9 @@ fn mcp_agent_tools_run_through_the_transport() {
         HANDLER_MODEL,
     );
     assert_eq!(out["ok"], true, "{out}");
-    // The model's {"x": 1} reached the MCP server as the call's arguments; its text came back.
+    // The model's {"value": 1} reached the MCP server as the call's arguments; its text came back.
     let last = host.requests("__ish_model").pop().unwrap();
-    assert!(last.to_string().contains("transport:None"), "{last}");
+    assert!(last.to_string().contains("transport:1"), "{last}");
     // No tool request reached the host: Rust ran the call.
     assert!(host
         .log
@@ -597,6 +612,11 @@ fn mcp_agent_tools_run_through_the_transport() {
     invoke("handle.close", json!({"handle": handle}));
 }
 
+/// A message's content as one text part.
+fn text(text: &str) -> Value {
+    json!([{"type": "text", "text": text}])
+}
+
 fn persistence_payload(host_persistence: Value) -> Value {
     json!({
         "name": "keeper",
@@ -604,7 +624,7 @@ fn persistence_payload(host_persistence: Value) -> Value {
         "user_prompt": "p",
         "trace_id": "tr_host",
         "session_id": "sess-1",
-        "history": [{"role": "user", "content": "caller turn"}],
+        "history": [{"role": "user", "content": text("caller turn")}],
         "model_config": {"provider": "openai_chat", "name": "m"},
         "tools": [{"name": "echo", "description": "d", "parameters": {"type": "object", "properties": {}}}],
         "registered_tools": ["echo"],
@@ -624,7 +644,7 @@ fn hooks(host: &Host) -> Vec<String> {
 #[test]
 fn host_persistence_hooks_run_in_the_0_1_2_order() {
     let host = Host {
-        persisted: json!([{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "before"}]),
+        persisted: json!([{"role": "user", "content": text("earlier")}, {"role": "assistant", "content": text("before")}]),
         ..Host::default()
     };
     let out = run(persistence_payload(json!(true)), &host, HANDLER_MODEL);
@@ -677,9 +697,9 @@ fn host_persistence_hooks_run_in_the_0_1_2_order() {
         .iter()
         .map(|c| (c["role"].clone(), c["content"].clone()))
         .collect();
-    assert_eq!(saved[0], (json!("user"), json!("caller turn")));
-    assert_eq!(saved[1], (json!("user"), json!("p")));
-    assert_eq!(saved[4], (json!("assistant"), json!("finished")));
+    assert_eq!(saved[0], (json!("user"), text("caller turn")));
+    assert_eq!(saved[1], (json!("user"), text("p")));
+    assert_eq!(saved[4], (json!("assistant"), text("finished")));
     assert!(calls[6..].iter().all(|c| c["session_id"] == "sess-1"));
 }
 
@@ -785,7 +805,9 @@ fn a_cancelled_stream_ends_the_host_trace_as_cancelled() {
         ish_ffi_free(response);
         ish_ffi_cancellation_token_free(token);
     }
-    assert_eq!(out["code"], "stream_cancelled", "{out}");
+    // A cancelled run returns a result with its stop reason; it does not raise (D.6).
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["data"]["stop_reason"], "cancelled", "{out}");
     let calls = host.requests("__ish_host_persistence");
     let last = calls.last().unwrap();
     assert_eq!(last["hook"], "end_trace", "{calls:?}");
@@ -831,9 +853,25 @@ fn host_warnings_come_back_as_data_on_the_run_result() {
     payload["host_warnings"] = json!(["config_text was ignored"]);
     let out = run(payload, &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
     assert_eq!(out["ok"], true, "{out}");
-    assert_eq!(out["data"]["warnings"], json!(["config_text was ignored"]));
+    // The host's warnings come first, in the run's warnings with code `host`.
+    assert_eq!(
+        out["data"]["warnings"][0],
+        json!({"code": "host", "message": "config_text was ignored"})
+    );
+    assert!(out["data"]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .skip(1)
+        .all(|warning| warning["code"] != "host"));
+    assert_eq!(out["data"]["stop_reason"], "end_turn", "{out}");
+    assert_eq!(out["data"]["background_jobs"], json!([]), "{out}");
     let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
-    assert_eq!(out["data"]["warnings"], json!([]));
+    assert!(out["data"]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|warning| warning["code"] != "host"));
     let mut bad = staged_payload();
     bad["host_warnings"] = json!([1]);
     let out = run(bad, &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
@@ -967,4 +1005,74 @@ fn the_task_handover_is_decided_from_how_the_subagent_runs() {
     )
     .unwrap();
     assert!(plain.get("run").is_none());
+}
+
+#[test]
+fn end_job_of_an_unknown_job_is_job_not_found_with_its_id() {
+    let error = ish_caps::jobs::JobError::NotFound("job_9".into()).to_string();
+    let envelope = agent_run_error_envelope(error);
+    assert_eq!(envelope["code"], "job_not_found", "{envelope}");
+    assert_eq!(
+        envelope["details"],
+        json!({"job_id": "job_9"}),
+        "{envelope}"
+    );
+}
+
+/// A command the run's bash tool left running is a background job of the run: listed in `background_jobs`, and ended with
+/// the run because the sandbox is not isolated and the run has no session (B.0).
+#[cfg(unix)]
+#[test]
+fn a_run_lists_the_background_jobs_its_sandbox_started_and_ends_them() {
+    let root = tempfile::tempdir().unwrap();
+    let created: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+        "sandbox.create",
+        &json!({"root_dir": root.path()}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(created["ok"], true, "{created}");
+    let handle = created["data"]["handle"].as_str().unwrap().to_string();
+    let host = Host {
+        call_name: Some("bash"),
+        call_arguments: Some(json!({"command": "sleep 30 & echo started"})),
+        ..Host::default()
+    };
+    let out = run(
+        json!({
+            "name": "jobs",
+            "instructions": "s",
+            "user_prompt": "p",
+            "model_config": {"provider": "openai_chat", "name": "m"},
+            "sandbox_handle": handle,
+        }),
+        &host,
+        HANDLER_MODEL,
+    );
+    assert_eq!(out["ok"], true, "{out}");
+    let jobs = out["data"]["background_jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1, "{out}");
+    assert!(
+        jobs[0]["command"].as_str().unwrap().contains("sleep"),
+        "{out}"
+    );
+    assert_eq!(jobs[0]["state"], "exited", "ended with the run: {out}");
+    assert!(
+        jobs[0].get("procs").is_none(),
+        "the process list is internal: {out}"
+    );
+    // A second run of the same sandbox lists only its own jobs.
+    let host = Host::default();
+    let out = run(
+        json!({
+            "name": "jobs",
+            "instructions": "s",
+            "user_prompt": "p",
+            "model_config": {"provider": "openai_chat", "name": "m"},
+            "sandbox_handle": handle,
+        }),
+        &host,
+        HANDLER_MODEL,
+    );
+    assert_eq!(out["data"]["background_jobs"], json!([]), "{out}");
+    let _ = crate::ffi::ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
 }

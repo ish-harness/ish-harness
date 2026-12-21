@@ -193,7 +193,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
         let opened = native_call({json.dumps(stream["op"])}, &encode(&serde_json::json!({{}}))?)?;
         let id = handle_of(opened.get("stream").and_then(Json::as_str).map(str::to_string))?;
         // The handle is held from here on: anything that fails before the stream is returned drops it, which releases it (`handle.close`).
-        let stream = Lazy::of_subject(id.clone(), "stream");
+        let stream = Held::of_subject(id.clone(), "stream");
         let (merged, hosts) = self.request_for(prompt, &request)?;
         let (mut composed, routes, mask) = compose(merged, &hosts)?;
         composed["stream_handle"] = Json::String(id);
@@ -242,6 +242,9 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
     }}
 
 ''')
+        for m in c["methods"]:
+            if m["call"]["kind"] == "self_request" and m["call"]["op"].startswith("session."):
+                out.append(self.method_rs(c, m))
         out.append("}\n\n")
         return "".join(out)
 
@@ -249,7 +252,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
         return '''/// One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration (`next_async`), `result` and `close`.
 #[derive(Clone)]
 pub struct AgentStream {
-    stream: Arc<Lazy>,
+    stream: Arc<Held>,
     _session: Arc<Session>,
     _done: Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>,
     pending: Arc<Mutex<Option<Pending>>>,
@@ -262,19 +265,24 @@ impl std::fmt::Debug for AgentStream {
 }
 
 impl AgentStream {
-    pub(crate) fn start(stream: Lazy, session: Arc<Session>, receiver: std::sync::mpsc::Receiver<String>) -> AgentStream {
+    /// The stream of a session turn over a handle Rust already started: the pull side only (no run is composed or started here).
+    pub(crate) fn opened(handle: String) -> AgentStream {
+        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, false, Vec::new()), _done: Arc::new(Mutex::new(None)), pending: Arc::new(Mutex::new(None)) }
+    }
+
+    pub(crate) fn start(stream: Held, session: Arc<Session>, receiver: std::sync::mpsc::Receiver<String>) -> AgentStream {
         AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pending: Arc::new(Mutex::new(None)) }
     }
 
     /// The native handle of the stream (the conformance runner closes it behind the stream's back).
     pub(crate) fn native_handle(&self) -> Result<String, Error> {
-        self.stream.current()
+        self.stream.id()
     }
 
     /// Takes the next event; None at the end (`agent.stream.advance`).
     #[allow(clippy::should_implement_trait)]
     pub fn next(&self) -> Result<Option<StreamEvent>, Error> {
-        let id = self.stream.current()?;
+        let id = self.stream.id()?;
         let response = native_call("agent.stream.advance", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(&self._session));
         // The end of the stream (its last event or its error) releases what the call held.
         let event = response.as_ref().ok().and_then(|response| response.get("event")).filter(|event| !event.is_null()).cloned();
@@ -293,7 +301,7 @@ impl AgentStream {
 
     /// Waits for the run and returns its response; before the end of the stream it fails with Rust's `stream_not_finished` error (`agent.stream.result`).
     pub fn result(&self) -> Result<AgentRunResponse, Error> {
-        let id = self.stream.current()?;
+        let id = self.stream.id()?;
         // Only a result that was delivered ends the call: a failure (stream_not_finished while the run goes on) leaves the session in place.
         let response = native_call("agent.stream.result", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(&self._session))?;
         self._session.end();
@@ -308,7 +316,7 @@ impl AgentStream {
 
     /// Adds `n` to the stream's outstanding demand (`agent.stream.demand`); pulls with demanded true take one unit.
     pub fn demand(&self, n: i64) -> Result<AgentStreamDemandResponse, Error> {
-        let id = self.stream.current()?;
+        let id = self.stream.id()?;
         decode(native_call("agent.stream.demand", &encode(&serde_json::json!({"stream": id, "n": n}))?)?)
     }
 
@@ -364,4 +372,89 @@ impl futures::Stream for AgentStream {
 }
 
 type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Result<StreamEvent, Error>>> + Send>>;
+'''
+
+    def session_events_rs(self) -> str:
+        c = self.d["classes"]["SessionEventStream"]
+        advance = next(m for m in c["methods"] if m["name"] == "next")
+        op, field = advance["call"]["op"], advance["call"]["handle_field"]
+        item = self.rty(advance["result"]["type"])
+        return f'''
+{doc(c["doc"])}#[derive(Clone)]
+pub struct SessionEventStream {{
+    stream: Arc<Held>,
+    pending: Arc<Mutex<Option<PendingEvent>>>,
+}}
+
+impl std::fmt::Debug for SessionEventStream {{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{
+        f.write_str("SessionEventStream")
+    }}
+}}
+
+impl SessionEventStream {{
+    /// The stream over a handle Rust already made (the answer of `AgentSession.events`).
+    pub(crate) fn opened(handle: String) -> SessionEventStream {{
+        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pending: Arc::new(Mutex::new(None)) }}
+    }}
+
+    /// The native handle of the stream.
+    pub(crate) fn handle_id(&self) -> Result<String, Error> {{
+        self.stream.id()
+    }}
+
+    /// Takes the next event (`{op}`); None once the session is closed.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&self) -> Result<Option<{item}>, Error> {{
+        let id = self.stream.id()?;
+        let response = native_call({json.dumps(op)}, &encode(&serde_json::json!({{{json.dumps(field)}: id}}))?)?;
+        response.get("event").filter(|event| !event.is_null()).cloned().map(decode).transpose()
+    }}
+
+    /// The asynchronous variant of `next`.
+    pub async fn next_async(&self) -> Result<Option<{item}>, Error> {{
+        let this = self.clone();
+        blocking(move || this.next()).await
+    }}
+
+    /// Releases the stream (`handle.close`). Idempotent.
+    pub fn close(&self) -> Result<(), Error> {{
+        self.stream.close()
+    }}
+
+    /// The asynchronous variant of `close`.
+    pub async fn close_async(&self) -> Result<(), Error> {{
+        let this = self.clone();
+        blocking(move || this.close()).await
+    }}
+}}
+
+impl Iterator for SessionEventStream {{
+    type Item = Result<{item}, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {{
+        SessionEventStream::next(self).transpose()
+    }}
+}}
+
+/// Asynchronous iteration: the stream is a `futures::Stream` of the same events.
+impl futures::Stream for SessionEventStream {{
+    type Item = Result<{item}, Error>;
+
+    fn poll_next(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {{
+        let this = self.get_mut();
+        let mut slot = held(&this.pending);
+        let pull = slot.get_or_insert_with(|| {{
+            let stream = this.clone();
+            Box::pin(async move {{ stream.next_async().await.transpose() }})
+        }});
+        let polled = pull.as_mut().poll(cx);
+        if polled.is_ready() {{
+            *slot = None;
+        }}
+        polled
+    }}
+}}
+
+type PendingEvent = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Result<{item}, Error>>> + Send>>;
 '''

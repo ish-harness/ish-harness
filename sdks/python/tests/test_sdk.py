@@ -24,11 +24,10 @@ def test_the_async_form_matches_the_blocking_form():
     assert asyncio.run(operations.crypto_sha256_async({"text": "abc"})) == operations.crypto_sha256({"text": "abc"})
 
 
-def test_a_class_is_a_value_until_its_first_call_and_close_is_idempotent():
+def test_a_handle_is_made_by_its_constructor_and_close_is_idempotent():
     context = Context()
-    assert context._cell is None
-    context.set("plan", {"steps": 3})
     assert context._cell is not None
+    context.set("plan", {"steps": 3})
     entry = context.get("plan")
     assert entry is not None and entry.value == {"steps": 3}
     context.close()
@@ -38,15 +37,33 @@ def test_a_class_is_a_value_until_its_first_call_and_close_is_idempotent():
     assert caught.value.code == "handle_closed"
 
 
-def test_closing_a_class_before_its_first_use_marks_it_closed():
+def test_a_closed_handle_is_never_made_again():
     context = Context()
+    handle = context._cell
     context.close()
     context.close()
-    assert context._cell is None
+    assert context._cell is handle
+    for _ in range(2):
+        with pytest.raises(IshError) as caught:
+            context.get("plan")
+        assert caught.value.code == "handle_closed"
+
+
+def test_a_handle_runs_its_creator_at_construction_and_not_at_first_call(monkeypatch):
+    seen = []
+    native_call = _kernel.native_call
+    monkeypatch.setattr(_kernel, "native_call", lambda operation, *rest: (seen.append(operation), native_call(operation, *rest))[1])
+    context = Context()
+    assert seen == ["context.create"]
+    seen.clear()
+    context.set("plan", 1)
+    assert "context.create" not in seen
+
+
+def test_construction_fails_for_an_invalid_configuration():
     with pytest.raises(IshError) as caught:
-        context.get("plan")
-    assert caught.value.code == "handle_closed"
-    assert context._cell is None
+        Context(document_max_read_lines=-5)
+    assert caught.value.code == "invalid_argument"
 
 
 def test_a_class_is_a_context_manager_and_has_an_async_form():
@@ -60,16 +77,16 @@ def test_a_static_class_needs_no_instance_and_a_bare_result_is_the_member():
     assert Security.sanitize("nothing to mask") == "nothing to mask"
 
 
-def test_a_handle_member_is_an_object_and_is_created_when_first_sent():
+def test_a_handle_member_is_an_object_that_is_already_made():
     context = Context()
     agent = Agent(context=context)
-    assert context._cell is None
+    assert context._cell is not None
     assert agent.context is context
 
 
 def test_a_class_property_reads_what_rust_created():
     context = Context()
-    assert isinstance(context.storage_directory, (str, type(None)))
+    assert isinstance(context.storage_directory(), (str, type(None)))
     context.close()
 
 
@@ -357,13 +374,13 @@ def test_a_persistence_with_a_storage_function_stores_its_records_in_the_host():
     store.close()
 
 
-def test_a_member_rust_resolves_is_readable_once_the_handle_exists():
+def test_a_member_rust_resolves_is_a_method_readable_once_the_handle_exists():
     sandbox = ish.Sandbox()
-    assert sandbox.root_dir
+    assert sandbox.root_dir()
     sandbox.close()
     given = ish.Sandbox(root_dir="./work")
-    assert given.root_dir == _kernel.created_response(given).root_dir
-    assert given.root_dir != "./work"
+    assert given.root_dir() == _kernel.created_response(given).root_dir
+    assert given.root_dir() != "./work"
     given.close()
 
 

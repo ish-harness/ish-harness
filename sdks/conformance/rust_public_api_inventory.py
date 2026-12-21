@@ -139,6 +139,9 @@ def extract_rows() -> tuple[list[dict], list[str]]:
             span = item.get("span") or {}
             # rustdoc writes Windows source paths with backslashes; ids and sources use POSIX paths.
             filename = str(span.get("filename", "")).replace("\\", "/")
+            if filename.startswith("/") and "/out/" in filename:
+                # Code a build script writes into OUT_DIR (an absolute, machine-specific path): name it by the file alone.
+                filename = "$OUT_DIR/" + filename.rsplit("/", 1)[-1]
             line = (span.get("begin") or [None])[0]
             signature = inner.get(kind, {})
             stable_value = json.dumps(signature, sort_keys=True, separators=(",", ":"))

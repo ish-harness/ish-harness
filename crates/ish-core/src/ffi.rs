@@ -9,7 +9,7 @@ use crate::interceptors::{
 use crate::persistence::{SharedStorageConnector, StorageConnector};
 use crate::protocols::{
     plan_http_route, validate_http_request, validate_http_request_framing,
-    validate_http_server_bind, A2AMessageLog, AcpSessionManager,
+    validate_http_server_bind, A2AMessageLog,
 };
 use crate::runner::{
     assemble_system_prompt, CoreRunner, PlanState, PreparedToolInvocation, RunnerCheckpointOptions,
@@ -323,6 +323,8 @@ mod portable_helpers;
 mod pump;
 mod required_members;
 mod runner_registers;
+#[cfg(test)]
+mod sse_fixtures;
 pub use pump::{
     ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,
     ish_ffi_pump_spawn,
@@ -333,6 +335,9 @@ mod portable_helpers_tests;
 mod rust_ops_tests;
 mod sandbox_fs;
 mod server_host;
+mod sessions;
+#[cfg(test)]
+mod sessions_tests;
 mod ssrf;
 mod storage_rules;
 mod stream;
@@ -527,6 +532,29 @@ pub fn validate_shared_agent_options(args: &Value) -> Result<(), String> {
         }
     }
     overrides::positive_usize(args, "circuit_breaker_threshold")?;
+    overrides::positive_usize(args, "compaction_ceiling")?;
+    for flag in ["compaction", "finish_gate", "enable_circuit_breaker"] {
+        if args
+            .get(flag)
+            .is_some_and(|value| !value.is_null() && !value.is_boolean())
+        {
+            return Err(invalid_argument(format!(
+                "{flag} must be a boolean or None"
+            )));
+        }
+    }
+    if let Some(toggles) = args.get("tool_toggles").filter(|value| !value.is_null()) {
+        let Some(toggles) = toggles.as_object() else {
+            return Err(invalid_argument("tool_toggles must be an object or None"));
+        };
+        for (name, value) in toggles {
+            if !value.is_null() && !value.is_boolean() {
+                return Err(invalid_argument(format!(
+                    "tool_toggles.{name} must be a boolean or None"
+                )));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1531,27 +1559,6 @@ fn host_served_operation_tools(args: &Value) -> Option<Value> {
     Some(stripped)
 }
 
-/// The JSON-RPC answer to an ACP prompt whose agent turn failed: an Internal error
-/// (-32603) naming the failure, so the host writes it and keeps serving. `error` is the host's
-/// failure report (`{message, code?, details?}`, or plain text): the message names the
-/// failure; `data` carries the host error's catalogue code (`host_callback_failed` when the host
-/// error has none), the same in every SDK. The host's class name is never surfaced.
-pub(crate) fn acp_turn_failed(id: Value, session_id: Value, error: &str) -> Value {
-    let failure = ish_data_plane::host_error::HostError::parse(error);
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": {
-            "code": -32603,
-            "message": format!("Agent turn failed: {}", failure.message),
-            "data": {
-                "sessionId": session_id,
-                "code": failure.code.as_deref().unwrap_or(ish_data_plane::host_error::HOST_CALLBACK_FAILED),
-            },
-        },
-    })
-}
-
 /// Plan a normalised `agent.run` request and apply the checks that precede the
 /// first model call: `registered_tools` and `delegation`. Shared by the C ABI,
 /// the Node addon and the Python extension.
@@ -1896,7 +1903,7 @@ mod host_tool_callback_tests {
         declared_numbers(&mut arguments, &schema);
         assert_eq!(
             arguments.to_string(),
-            r#"{"count":3,"free":5,"list":[1.0,2.5],"nested":{"x":7.0},"ratio":150.0}"#
+            r#"{"ratio":150.0,"count":3,"list":[1.0,2.5],"nested":{"x":7.0},"free":5}"#
         );
     }
 
@@ -2006,6 +2013,21 @@ mod host_tool_callback_tests {
             validate_shared_agent_options(&json!({"max_unfolded_calls": true})).unwrap_err(),
             "max_unfolded_calls must be a non-negative integer"
         );
+        for (options, member) in [
+            (json!({"compaction_ceiling": 0}), "compaction_ceiling"),
+            (json!({"compaction": "yes"}), "compaction"),
+            (json!({"finish_gate": 1}), "finish_gate"),
+            (json!({"tool_toggles": {"grep": "on"}}), "tool_toggles.grep"),
+            (json!({"tool_toggles": [true]}), "tool_toggles"),
+        ] {
+            let error = validate_shared_agent_options(&options).unwrap_err();
+            assert!(error.contains(member), "{options}: {error}");
+        }
+        assert!(validate_shared_agent_options(
+            &json!({"compaction": false, "compaction_ceiling": 225000, "finish_gate": true,
+                    "tool_toggles": {"grep": true, "glob": null}})
+        )
+        .is_ok());
     }
 
     #[test]
@@ -2389,10 +2411,10 @@ mod host_tool_callback_tests {
         assert!(!tool.available_to_model());
     }
 
-    /// The text the model reads from `read_skill` is the operation's own data: an unknown skill answers `{"content":null}` with its
-    /// unset member as `null` (0.1.8), while a host calling `skills.get` through the ABI gets the response with unset members left out.
+    /// The text the model reads from `read_skill` is the operation's own data: an unknown skill answers `{"content":null}` to the
+    /// model and through the ABI alike (`content` is a required, nullable member of the `skills.get` response).
     #[tokio::test]
-    async fn read_skill_of_an_unknown_skill_keeps_its_null_content_for_the_model() {
+    async fn read_skill_of_an_unknown_skill_answers_the_same_through_the_abi_and_the_tool() {
         let created: Value = serde_json::from_str(&ish_invoke_json("skills.create", "{}"))
             .expect("skills.create returns JSON");
         let handle = created["data"]["handle"].as_str().unwrap();
@@ -2421,9 +2443,9 @@ mod host_tool_callback_tests {
         ))
         .unwrap();
         assert_eq!(
-            abi["data"].get("content"),
-            None,
-            "the ABI response leaves the unset member out: {abi}"
+            abi["data"],
+            json!({"content": null}),
+            "the ABI answer is the tool answer: {abi}"
         );
         let _ = ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
     }
@@ -2874,6 +2896,14 @@ fn error_envelope(error: String) -> Value {
             }
         }
     }
+    if envelope["code"] == "job_not_found" {
+        if let Some(id) = envelope["error"]
+            .as_str()
+            .and_then(|text| text.strip_prefix(JOB_NOT_FOUND_PREFIX))
+        {
+            envelope["details"] = json!({"job_id": id});
+        }
+    }
     // Every failed envelope has a non-empty `error`; hosts use it verbatim.
     if envelope["error"]
         .as_str()
@@ -3017,6 +3047,9 @@ fn coded_error_envelope(error: String) -> Value {
     json!({"ok": false, "error": error})
 }
 
+/// The text of `ish_caps::jobs::JobError::NotFound`: `end_job` named a job id the session does not know.
+const JOB_NOT_FOUND_PREFIX: &str = "job not found: ";
+
 /// Machine codes for failures hosts must be able to recognise without matching message text.
 /// Every code is also listed in `schemas/error-codes.json`.
 ///
@@ -3026,6 +3059,7 @@ fn coded_error_envelope(error: String) -> Value {
 /// * `revision_conflict` (via [`coded_error`]): a context write lost an optimistic-concurrency race.
 /// * `security_policy_violation` (via [`coded_error`]): secret unmasking was refused by the security policy.
 /// * `manual_reconciliation_required`: a side effect intent is unreconciled and needs a person.
+/// * `job_not_found`: `end_job` named a background job id the session does not know (`details.job_id`).
 /// * `stream_cancelled`: the run or call was cancelled (a cancellation token fired, also before
 ///   the call started; a workflow run or step stopped by its token).
 /// * `host_callback_not_registered`: a tool or side effect needs a host callback the host did
@@ -3051,6 +3085,8 @@ fn stable_error_code(error: &str) -> Option<&'static str> {
         )
     {
         Some("stream_cancelled")
+    } else if error.starts_with(JOB_NOT_FOUND_PREFIX) {
+        Some("job_not_found")
     } else if error.starts_with("no callback registered for ") {
         Some("host_callback_not_registered")
     } else if error.starts_with(MANUAL_RECONCILIATION_PREFIX) {
@@ -3932,7 +3968,7 @@ fn run_agent(
         None => None,
     };
     validate_runner_execution_options(args.get("worker_id").unwrap_or(&Value::Null), timeout)?;
-    let warnings = host_warnings(args)?;
+    let host_warnings = host_warnings(args)?;
     let planned_run = plan_agent_run(&normalize_agent_request(args)?, reg)?;
     let args = &planned_run.request;
     let rust_owned_missing_callback_error = args
@@ -4085,16 +4121,21 @@ fn run_agent(
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    // 0 runs no model turn (an empty result), as the 0.1.2 runners did; at most 256.
-    let max_turns = match args.get("max_turns") {
-        None | Some(Value::Null) => 20,
-        Some(value) => value.as_u64().ok_or_else(|| {
-            invalid_argument(format!(
-                "max_turns must be a non-negative integer, got {value}"
-            ))
-        })?,
-    }
-    .min(256) as usize;
+    // 0 runs no model turn (an empty result), as the 0.1.2 runners did; at most 256. Absent or null keeps
+    // Rust's default: 20 turns, no cap under the `coding` preset (A.11), at most 10 under `nano`.
+    let max_turns = match args.get("max_turns").filter(|value| !value.is_null()) {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .ok_or_else(|| {
+                    invalid_argument(format!(
+                        "max_turns must be a non-negative integer, got {value}"
+                    ))
+                })?
+                .min(256) as usize,
+        ),
+    };
     let agent_name = args
         .get("name")
         .and_then(Value::as_str)
@@ -4186,6 +4227,7 @@ fn run_agent(
         }
     }
     let artifact_barrier = config.artifact_barrier.clone().unwrap_or_default();
+    let max_turns = max_turns.unwrap_or(config.max_turns);
     let runner = CoreRunner::with_config(model, tools, max_turns, artifact_barrier, config);
     let trace_id = args
         .get("trace_id")
@@ -4232,84 +4274,173 @@ fn run_agent(
         .as_ref()
         .map(|context| context.traceparent.trace_id.clone())
         .unwrap_or(trace_id);
-    let Some(host_persistence) = host_persistence else {
-        let result = run_on_shared_ffi_runtime(runner.run_with_history_events_typed(
-            trace_id,
-            system_prompt,
-            user_prompt,
+    // Background jobs the run's sandbox started are listed in the result; a run that is not isolated and has no
+    // session ends them when it ends (B.0).
+    let run_jobs = RunJobs::begin(args, reg);
+    let has_session = session_id.is_some();
+    let outcome = (|| -> Result<Value, String> {
+        let Some(host_persistence) = host_persistence else {
+            let result = run_on_shared_ffi_runtime(runner.run_with_history_events_typed(
+                trace_id,
+                system_prompt,
+                user_prompt,
+                history,
+                session_id,
+                stream_callback,
+                cancellation,
+                checkpoint,
+                parent_context,
+            ))?
+            .map_err(|error| typed_runner_error_text(&error))?;
+            return serde_json::to_value(result).map_err(|e| e.to_string());
+        };
+        // A host persistence object owns the session: the runner gets the loaded history and no
+        // session id (it has no Rust store to append to).
+        let caller_history = history.clone().unwrap_or_default();
+        let (history, persisted) = host_persistence.begin(
+            &trace_id,
+            &agent_name,
+            &user_prompt,
+            session_id.as_deref(),
             history,
-            session_id,
+        )?;
+        let history_before_run = history.clone().unwrap_or_default();
+        let streaming = stream_callback.is_some();
+        let result = run_on_shared_ffi_runtime(runner.run_with_history_events_typed(
+            trace_id.clone(),
+            system_prompt,
+            user_prompt.clone(),
+            history,
+            None,
             stream_callback,
             cancellation,
             checkpoint,
             parent_context,
         ))?
-        .map_err(|error| typed_runner_error_text(&error))?;
-        return serde_json::to_value(result)
-            .map(|result| with_warnings(result, warnings))
-            .map_err(|e| e.to_string());
-    };
-    // A host persistence object owns the session: the runner gets the loaded history and no
-    // session id (it has no Rust store to append to).
-    let caller_history = history.clone().unwrap_or_default();
-    let (history, persisted) = host_persistence.begin(
-        &trace_id,
-        &agent_name,
-        &user_prompt,
-        session_id.as_deref(),
-        history,
-    )?;
-    let history_before_run = history.clone().unwrap_or_default();
-    let streaming = stream_callback.is_some();
-    let result = run_on_shared_ffi_runtime(runner.run_with_history_events_typed(
-        trace_id.clone(),
-        system_prompt,
-        user_prompt.clone(),
-        history,
-        None,
-        stream_callback,
-        cancellation,
-        checkpoint,
-        parent_context,
-    ))?
-    .map_err(|error| {
-        let text = typed_runner_error_text(&error);
-        if streaming && stable_error_code(&text) == Some("stream_cancelled") {
+        .map_err(|error| {
+            let text = typed_runner_error_text(&error);
+            if streaming && stable_error_code(&text) == Some("stream_cancelled") {
+                host_persistence.cancelled(&trace_id);
+            }
+            text
+        })?;
+        let result = serde_json::to_value(result).map_err(|e| e.to_string())?;
+        // A run the user cancelled returns a result with stop reason `cancelled` (D.6); its trace ends as cancelled.
+        if result["stop_reason"] == "cancelled" {
             host_persistence.cancelled(&trace_id);
+            return Ok(result);
         }
-        text
-    })?;
-    let result = serde_json::to_value(result).map_err(|e| e.to_string())?;
-    host_persistence.finish(
-        &trace_id,
-        &result,
-        &history_before_run,
-        &user_prompt,
-        session_id.as_deref(),
-        &persisted,
-        &caller_history,
-    )?;
-    Ok(with_warnings(result, warnings))
+        host_persistence.finish(
+            &trace_id,
+            &result,
+            &history_before_run,
+            &user_prompt,
+            session_id.as_deref(),
+            &persisted,
+            &caller_history,
+        )?;
+        Ok(result)
+    })();
+    let background_jobs = run_jobs.finish(has_session);
+    outcome.map(|result| with_run_extras(result, &host_warnings, background_jobs))
 }
 
 /// The warnings a host reports with a run request (`host_warnings`: what `agent.host_runner.prepare` returned
-/// as `warnings`): an array of strings. Rust returns them as data on the run result (`warnings`).
-fn host_warnings(args: &Value) -> Result<Vec<Value>, String> {
+/// as `warnings`): an array of strings. Rust returns each as a run warning with code `host`.
+fn host_warnings(args: &Value) -> Result<Vec<String>, String> {
     match args.get("host_warnings") {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) if items.iter().all(Value::is_string) => Ok(items.clone()),
+        Some(Value::Array(items)) if items.iter().all(Value::is_string) => Ok(items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()),
         Some(_) => Err(invalid_argument(
             "host_warnings must be an array of strings",
         )),
     }
 }
 
-/// `result` with its `warnings` member: the host's warnings (an empty array when it reported none).
-fn with_warnings(mut result: Value, warnings: Vec<Value>) -> Value {
+/// `result` with the members only this layer knows: `warnings` (the host's warnings, code `host`, before the
+/// run's own `warning` events) and `background_jobs` (the jobs the run started).
+fn with_run_extras(
+    mut result: Value,
+    host_warnings: &[String],
+    background_jobs: Vec<Value>,
+) -> Value {
     if let Some(object) = result.as_object_mut() {
+        let mut warnings: Vec<Value> = host_warnings
+            .iter()
+            .map(|message| json!({"code": "host", "message": message}))
+            .collect();
+        if let Some(Value::Array(run)) = object.remove("warnings") {
+            warnings.extend(run);
+        }
         object.insert("warnings".into(), Value::Array(warnings));
+        object.insert("background_jobs".into(), Value::Array(background_jobs));
     }
     result
+}
+
+/// The background jobs of one run: the jobs the run's sandbox started between `begin` and `finish`.
+struct RunJobs {
+    controller: Option<ish_caps::jobs::JobController>,
+    before: std::collections::HashSet<String>,
+}
+
+impl RunJobs {
+    fn begin(args: &Value, reg: &UniversalHandleRegistry) -> Self {
+        let controller = args
+            .get("sandbox_handle")
+            .and_then(Value::as_str)
+            .and_then(|handle| reg.sandboxes.get(handle))
+            .and_then(|sandbox| sandbox.job_controller());
+        let before = match &controller {
+            Some(controller) => run_on_shared_ffi_runtime(controller.jobs())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|job| job.id)
+                .collect(),
+            None => Default::default(),
+        };
+        Self { controller, before }
+    }
+
+    /// The run ended: end its jobs unless the sandbox is isolated or a session keeps them, then list them.
+    fn finish(&self, has_session: bool) -> Vec<Value> {
+        let Some(controller) = &self.controller else {
+            return Vec::new();
+        };
+        let before = &self.before;
+        run_on_shared_ffi_runtime(async {
+            let started = |jobs: Vec<ish_caps::jobs::JobInfo>| -> Vec<ish_caps::jobs::JobInfo> {
+                jobs.into_iter()
+                    .filter(|job| !before.contains(&job.id))
+                    .collect()
+            };
+            if !controller.isolated() && !has_session {
+                for job in started(controller.jobs().await) {
+                    if job.state != ish_caps::jobs::JobState::Exited {
+                        let _ = controller.end_job(&job.id).await;
+                    }
+                }
+            }
+            started(controller.jobs().await)
+        })
+        .unwrap_or_default()
+        .iter()
+        .map(job_json)
+        .collect()
+    }
+}
+
+/// A background job as the `Job` schema types it (the process list stays internal).
+fn job_json(job: &ish_caps::jobs::JobInfo) -> Value {
+    let mut value = serde_json::to_value(job).unwrap_or(Value::Null);
+    if let Some(object) = value.as_object_mut() {
+        object.remove("procs");
+    }
+    value
 }
 
 /// `persistence.plan_run_spans`: the spans a host persistence store records for a run's new
@@ -4715,6 +4846,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
         .or_else(|| host_runner::dispatch(op, &args, reg))
         .or_else(|| control_plane::dispatch(op, &args))
         .or_else(|| stream::dispatch(op, &args))
+        .or_else(|| sessions::dispatch(op, &args))
         .or_else(|| http_listener::dispatch(op, &args))
     {
         Some(result) => result,
@@ -4971,10 +5103,6 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
                 Ok(json!({ "tools": tools }))
             }
             "host.handlers.add" => host_ops::host_handlers_add(&args),
-            "model.supports_temperature" => {
-                let model = args.get("model").and_then(Value::as_str).unwrap_or("");
-                Ok(json!({"supported": crate::models::model_supports_temperature(model)}))
-            }
             "model.cacheable_text" => {
                 let content = args.get("content").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"block": crate::models::mark_prompt_cacheable(content)}))
@@ -5960,61 +6088,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
                 log.clear();
                 Ok(json!({"cleared": true}))
             }
-            "acp.create" => {
-                let id = next_handle("acp");
-                reg.acp_managers
-                    .insert(id.clone(), AcpSessionManager::new());
-                Ok(json!({"handle": id}))
-            }
-            "acp.handle_rpc" => {
-                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let manager = reg.acp_managers.get(handle).ok_or("Invalid ACP handle")?;
-                let request = args.get("request").and_then(Value::as_str).unwrap_or("");
-                let (needs_agent_prompt, response, session_id, prompt) =
-                    manager.handle_rpc(request);
-                let response =
-                    serde_json::from_str::<Value>(&response).unwrap_or(Value::String(response));
-                let id = if needs_agent_prompt {
-                    response.clone()
-                } else {
-                    Value::Null
-                };
-                Ok(
-                    json!({"needs_agent_prompt": needs_agent_prompt, "response": response, "id": id, "session_id": session_id, "prompt": prompt}),
-                )
-            }
-            "acp.session_status" => {
-                let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let manager = reg.acp_managers.get(handle).ok_or("Invalid ACP handle")?;
-                let session_id = args.get("session_id").and_then(Value::as_str).unwrap_or("");
-                Ok(json!({"status": manager.get_session_status(session_id)}))
-            }
-            "acp.complete_turn" => {
-                let id = if let Some(request) = args.get("request").and_then(Value::as_str) {
-                    serde_json::from_str::<Value>(request)
-                        .map_err(|error| format!("Invalid ACP request: {error}"))?
-                        .get("id")
-                        .cloned()
-                        .unwrap_or(Value::Null)
-                } else {
-                    args.get("id").cloned().unwrap_or(Value::Null)
-                };
-                let session_id = args.get("session_id").cloned().unwrap_or(Value::Null);
-                match args.get("error") {
-                    Some(Value::String(error)) => {
-                        return Ok(acp_turn_failed(id, session_id, error));
-                    }
-                    Some(report @ Value::Object(_)) => {
-                        return Ok(acp_turn_failed(id, session_id, &report.to_string()));
-                    }
-                    _ => {}
-                }
-                let response = args.get("response").cloned().unwrap_or(Value::Null);
-                Ok(
-                    json!({"jsonrpc":"2.0","id":id,"result":{"response":response,"sessionId":session_id}}),
-                )
-            }
-            // 4. Plan, Skills, OTel, ACP, Eval
+            // 4. Plan, Skills, OTel, Eval
             "env.fingerprint" => {
                 let requested_dir = args
                     .get("base_dir")
@@ -6255,10 +6329,17 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
                         return Err(invalid_argument("temperature must be finite"));
                     }
                 }
-                // Transport overrides; unset keeps Rust's defaults (15 s connect timeout,
-                // 0.5 s backoff doubling up to 60 s, 16 MiB SSE lines).
+                // Transport overrides; unset keeps Rust's defaults (30 s connect timeout, 300 s wait for
+                // response headers, 1800 s between streamed chunks, 0.5 s backoff doubling up to 60 s,
+                // 16 MiB SSE lines).
                 let options = Value::Object(result.clone());
-                for field in ["connect_timeout", "retry_backoff_base", "retry_backoff_max"] {
+                for field in [
+                    "connect_timeout",
+                    "headers_timeout",
+                    "idle_timeout",
+                    "retry_backoff_base",
+                    "retry_backoff_max",
+                ] {
                     overrides::positive_f64(&options, field)?;
                 }
                 overrides::positive_usize(&options, "sse_max_line_bytes")?;
@@ -6266,6 +6347,8 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
                     "store",
                     "anthropic_prompt_caching",
                     "stream_options_include_usage",
+                    "preserve_thinking",
+                    "images",
                 ] {
                     if result
                         .get(field)
@@ -8135,9 +8218,19 @@ mod host_subagent_run_tests {
                 .unwrap_or_default()
                 .iter()
                 .filter(|message| message["role"] == "tool")
-                .filter_map(|message| message["content"].as_str().map(str::to_string))
+                .map(|message| content_text(&message["content"]))
                 .collect()
         }
+    }
+
+    /// The text of a message's content parts, joined.
+    fn content_text(content: &Value) -> String {
+        content
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|part| part["text"].as_str())
+            .collect()
     }
 
     unsafe extern "C" fn model_callback(
@@ -8227,9 +8320,7 @@ mod host_subagent_run_tests {
             !tools.contains(HOST_SUBAGENT_CALLBACK_NAME),
             "tools={tools}"
         );
-        assert!(model_request["messages"][0]["content"]
-            .as_str()
-            .unwrap()
+        assert!(content_text(&model_request["messages"][0]["content"])
             .contains("- `reviewer`: Reviews an API"));
         assert_eq!(
             *harness.tool_calls.lock(),
@@ -8605,7 +8696,7 @@ mod host_subagent_run_tests {
             true
         );
         let outcome = runner.join().unwrap();
-        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         assert!(
             harness.model_requests.lock().is_empty(),
             "a released stream's run never reached the model"
@@ -8634,7 +8725,8 @@ mod host_subagent_run_tests {
         assert!(first["data"]["event"].is_object(), "{first}");
         invoke("handle.close", json!({"handle": stream}));
         let outcome = runner.join().unwrap();
-        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        // The stream's run ends with a result of stop reason `cancelled`; it does not raise (D.6).
+        assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         assert_eq!(
             invoke("agent.stream.advance", json!({"stream": stream}))["ok"],
             false,
@@ -8706,18 +8798,18 @@ mod host_subagent_run_tests {
         let last = invoke("agent.stream.advance", json!({"stream": stream}));
         assert_eq!(last["data"], json!({}));
         let outcome = runner.join().unwrap();
-        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         invoke("handle.close", json!({"handle": stream}));
     }
 
     #[test]
-    fn a_token_cancelled_before_the_run_starts_is_stream_cancelled() {
+    fn a_token_cancelled_before_the_run_starts_returns_a_cancelled_result() {
         let harness = Harness::new(one_tool_call_script(), Box::new(|_, _| (0, "x".into())));
         let token = c_api::ish_ffi_cancellation_token_new();
         unsafe { c_api::ish_ffi_cancellation_token_cancel(token) };
         let outcome = run_v3(&json!({"user_prompt": "go"}), &harness, Some(token));
         unsafe { c_api::ish_ffi_cancellation_token_free(token) };
-        assert_eq!(outcome["code"], "stream_cancelled", "{outcome}");
+        assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         assert!(harness.model_requests.lock().is_empty());
     }
 
@@ -8755,7 +8847,7 @@ mod host_subagent_run_tests {
                 "context_tool_names": []
             })
         );
-        let raw_arguments = json!({"subagent_type": "missing", "description": "raw text"});
+        let raw_arguments = json!({"subagent_name": "missing", "prompt": "raw text"});
         let harness = Harness::new(
             vec![task_call(raw_arguments.clone())],
             Box::new(|_, _| (0, "sdk-handled".into())),
@@ -8775,8 +8867,8 @@ mod host_subagent_run_tests {
             vec![("task".to_string(), raw_arguments)]
         );
         assert_eq!(
-            harness.model_requests.lock()[0]["messages"][0]["content"],
-            planned["instructions"]
+            content_text(&harness.model_requests.lock()[0]["messages"][0]["content"]),
+            planned["instructions"].as_str().unwrap()
         );
     }
 
