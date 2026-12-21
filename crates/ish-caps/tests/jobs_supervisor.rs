@@ -851,6 +851,50 @@ async fn supervisor_unavailable_falls_back_to_process_group_control() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn fallback_job_that_leaves_the_group_after_the_call_returned_is_no_longer_listed() {
+    if !have_shell() || !have_perl() {
+        eprintln!("skipped: needs bash and perl");
+        return;
+    }
+    let mut e = env(false);
+    e.cfg.test_hooks.supervisor_unavailable = true;
+    let c = JobController::new(e.cfg.clone());
+    // The helper is still in the call's group when the call returns, and calls setsid a moment later.
+    let cmd = "perl -e 'use POSIX; select(undef,undef,undef,0.8); POSIX::setsid(); exec @ARGV' -- sleep 7771 \
+        > /dev/null 2>&1 &\necho up";
+    let out = c.run_call(req(&e, "c1", cmd, 20.0)).await.unwrap();
+    assert_eq!(out.tracking, Tracking::ProcessGroup);
+    let listed = c.jobs().await;
+    assert!(
+        listed.iter().any(|j| j.state != JobState::Exited),
+        "{listed:?}"
+    );
+    let alive = || {
+        std::process::Command::new("pgrep")
+            .args(["-f", "^sleep 7771$"])
+            .output()
+            .map(|o| !o.stdout.is_empty())
+            .unwrap_or(false)
+    };
+    for _ in 0..50 {
+        if alive() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(alive());
+    let after = c.jobs().await;
+    let _ = std::process::Command::new("pkill")
+        .args(["-f", "^sleep 7771$"])
+        .status();
+    assert!(
+        after.iter().all(|j| j.state == JobState::Exited),
+        "a process that left the group is untracked: {after:?}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn fallback_timeout_stops_the_calls_group_only() {
     if !have_shell() {
         return;

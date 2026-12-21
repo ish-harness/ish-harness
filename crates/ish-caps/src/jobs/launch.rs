@@ -251,7 +251,18 @@ pub(super) fn start(
                 Ok(())
             });
         }
-        let spawned = cmd.spawn();
+        // A just-written cache file can still be open for writing in a concurrently forking thread (its
+        // child holds the descriptor until its own exec): exec then fails with ETXTBSY for a moment.
+        let mut spawned = cmd.spawn();
+        for _ in 0..40 {
+            match &spawned {
+                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) => {
+                    std::thread::sleep(Duration::from_millis(25));
+                    spawned = cmd.spawn();
+                }
+                _ => break,
+            }
+        }
         drop(cmd);
         #[cfg(target_os = "linux")]
         {

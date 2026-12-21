@@ -1137,6 +1137,21 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
                 }
             }
         }
+        #[cfg(unix)]
+        {
+            // Group-only calls track the call's process group: a process that left it (`setsid`,
+            // `setpgid`) is no longer tracked, even though its pid and start time are unchanged.
+            let group = match &rec.backend {
+                Backend::Group { pgid } => Some(*pgid),
+                _ => None,
+            };
+            j.procs.retain(|(pid, start)| {
+                procid::info(*pid).is_some_and(|p| {
+                    !p.zombie && p.start == *start && group.is_none_or(|g| p.pgid == g)
+                })
+            });
+        }
+        #[cfg(not(unix))]
         j.procs
             .retain(|(pid, start)| procid::start_time(*pid) == Some(*start));
         if j.procs.is_empty() {

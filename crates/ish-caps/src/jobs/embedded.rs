@@ -83,7 +83,14 @@ pub fn cache_file(configured: Option<&Path>) -> std::io::Result<PathBuf> {
         }
     }
     std::fs::create_dir_all(&dir)?;
-    let tmp = dir.join(format!("{name}.{}.tmp", std::process::id()));
+    // One temporary file per call: threads of one process (and processes) write concurrently on a cold
+    // cache, and a shared name lets one truncate or rename away another's file.
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tmp = dir.join(format!(
+        "{name}.{}.{}.tmp",
+        std::process::id(),
+        WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::write(&tmp, SUPERVISOR)?;
     #[cfg(unix)]
     {
