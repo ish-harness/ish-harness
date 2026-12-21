@@ -434,7 +434,13 @@ final class SimpleApi {
     if (!model.messages.isEmpty()) {
       for (JsonNode message : model.messages.get(0)) {
         if ("system".equals(message.path("role").asText())) {
-          system = message.path("content").asText("");
+          StringBuilder joined = new StringBuilder();
+          for (JsonNode part : message.path("content")) {
+            if ("text".equals(part.path("type").asText())) {
+              joined.append(part.path("text").asText(""));
+            }
+          }
+          system = joined.toString();
           break;
         }
       }
@@ -734,7 +740,7 @@ final class SimpleApi {
     String uncancelled = agent.run(promptOf(testCase), new AgentRunRequest().withCancellation(new Cancellation())).getContent();
     Cancellation cancelled = new Cancellation();
     cancelled.cancel();
-    ObjectNode withCancelled = code(() -> agent.run(promptOf(testCase), new AgentRunRequest().withCancellation(cancelled)));
+    AgentRunResponse withCancelled = agent.run(promptOf(testCase), new AgentRunRequest().withCancellation(cancelled));
     List<Object> invoked = java.util.Collections.synchronizedList(new ArrayList<>());
     DataPolicy policy = new DataPolicy(new DataPolicyOptions());
     policy.check("fetch_page", "send_email", new DataPolicyEngineCheckRequest().withEngine((request, cancellation) -> {
@@ -766,7 +772,7 @@ final class SimpleApi {
     ObjectNode out = obj();
     out.putObject("without_options").put("content", without);
     out.putObject("with_uncancelled").put("content", uncancelled);
-    out.putObject("with_cancelled").set("code", withCancelled.get("code"));
+    out.putObject("with_cancelled").put("stop_reason", withCancelled.getStopReason().value());
     out.put("function_option_invoked", !invoked.isEmpty());
     ArrayNode members = out.putArray("host_members_sent_to_rust");
     sent.forEach(members::add);

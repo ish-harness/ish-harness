@@ -282,7 +282,7 @@ internal static partial class Runner
             case "facade_surface_prompt_context_subagent":
             {
                 var messages = Js.ArrOf(Enumerable.Range(0, 6)
-                    .Select(i => (object?)Js.Obj(("role", "user"), ("content", $"m{i}"))));
+                    .Select(i => (object?)Js.Obj(("role", "user"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", $"m{i}")))))));
                 var compacted = Host.Invoke(
                     "context.compact_messages",
                     Js.Obj(("messages", messages), ("max_messages", 3), ("keep_first", 1), ("keep_last", 2)));

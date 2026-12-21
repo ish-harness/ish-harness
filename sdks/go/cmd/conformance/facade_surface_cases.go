@@ -457,7 +457,7 @@ func fsSearchPlan(client *IshClient) (map[string]any, error) {
 func fsPromptContextSubagent(client *IshClient) (map[string]any, error) {
 	messages := []any{}
 	for i := 0; i < 6; i++ {
-		messages = append(messages, map[string]any{"role": "user", "content": fmt.Sprintf("m%d", i)})
+		messages = append(messages, map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": fmt.Sprintf("m%d", i)}}})
 	}
 	compacted, err := c_invokeAny(client, "context.compact_messages", map[string]any{"messages": messages, "max_messages": 3, "keep_first": 1, "keep_last": 2})
 	if err != nil {
@@ -565,7 +565,10 @@ func fsWebCodeTools(client *IshClient) (map[string]any, error) {
 
 func fsSideEffect(client *IshClient) (map[string]any, error) {
 	// Rust drives the side effect through the SideEffect class over a Persistence: so does Go.
-	storeObject := &ish.Persistence{}
+	storeObject, err := ish.NewPersistence(ish.PersistenceOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer storeObject.Close()
 	store, err := storeObject.PersistenceHandle()
 	if err != nil {

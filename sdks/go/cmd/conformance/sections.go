@@ -3506,10 +3506,10 @@ func runApprovalResumeRustHelpersSection(client *IshClient) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	contents, toolIDs := []string{}, []string{}
+	contents, toolIDs := []any{}, []string{}
 	for _, entry := range historyRes["history"].([]any) {
 		item := entry.(map[string]any)
-		contents = append(contents, asString(item["content"]))
+		contents = append(contents, item["content"])
 		toolIDs = append(toolIDs, asString(item["tool_call_id"]))
 	}
 	claimTokens := map[string]string{}

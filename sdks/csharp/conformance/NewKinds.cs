@@ -237,7 +237,7 @@ internal static class NewKinds
         try
         {
             act();
-            return Js.Obj(("constructed", true), ("code", null), ("message_names", null));
+            return Js.Obj(("code", null), ("message", null));
         }
         catch (IshException error)
         {
@@ -249,18 +249,15 @@ internal static class NewKinds
     {
         var dir = StorageDir();
         Directory.CreateDirectory(dir);
-        DocumentIndex? index = null;
-        var constructed = new JsonObject();
-        index = new DocumentIndex("");
-        var indexError = Failure(() => index.Search("install"));
         var notDirectory = Path.Combine(dir, "not-a-directory");
         File.WriteAllText(notDirectory, "x");
-        var sandbox = new Sandbox(rootDir: notDirectory);
-        var sandboxError = Failure(() => sandbox.WriteFile("a.txt", "x"));
+        // A handle runs its creator in its constructor: Rust's refusal of a bad member surfaces at construction.
+        var indexError = Failure(() => { using var index = new DocumentIndex(""); });
+        var sandboxError = Failure(() => { using var sandbox = new Sandbox(rootDir: notDirectory); });
         var agent = new Agent(model: "openai:gpt-4o", modelConfig: new { provider = "openai_chat", name = "gpt-4o" });
         var validateError = Failure(() => agent.Validate());
         JsonNode Shape(JsonNode error, string member) => Js.Obj(
-            ("constructed", true), ("code", Js.Clone(Js.At(error, "code"))),
+            ("constructed", Js.At(error, "code") is null), ("code", Js.Clone(Js.At(error, "code"))),
             ("message_names", (Js.Str(Js.At(error, "message")) ?? "").Contains(member, StringComparison.Ordinal) ? member : null));
         return Js.Obj(
             ("document_index", Shape(indexError, "source")),

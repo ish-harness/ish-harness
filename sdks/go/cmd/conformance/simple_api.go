@@ -511,7 +511,11 @@ func simpleAgentBorrowsContext(_ *IshClient, testCase map[string]any) (map[strin
 	if len(model.messages) > 0 {
 		for _, message := range asSlice(model.messages[0]) {
 			if m := asMap(message); asString(m["role"]) == "system" {
-				system = asString(m["content"])
+				for _, part := range asSlice(m["content"]) {
+					if p := asMap(part); asString(p["type"]) == "text" {
+						system += asString(p["text"])
+					}
+				}
 				break
 			}
 		}
@@ -1045,7 +1049,10 @@ func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[st
 	}
 	cancelled := ish.NewCancellation()
 	cancelled.Cancel()
-	_, cancelledErr := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: cancelled})
+	cancelledRun, cancelledErr := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: cancelled})
+	if cancelledErr != nil {
+		return nil, cancelledErr
+	}
 	var mu sync.Mutex
 	invoked := 0
 	optionPolicy, err := ish.NewDataPolicy(ish.DataPolicyOptions{})
@@ -1094,7 +1101,7 @@ func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[st
 	return map[string]any{
 		"without_options":           map[string]any{"content": without.Content},
 		"with_uncancelled":          map[string]any{"content": uncancelled.Content},
-		"with_cancelled":            map[string]any{"code": simpleCode(cancelledErr)["code"]},
+		"with_cancelled":            map[string]any{"stop_reason": string(cancelledRun.StopReason)},
 		"function_option_invoked":   invoked > 0,
 		"host_members_sent_to_rust": names,
 	}, nil

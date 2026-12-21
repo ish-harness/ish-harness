@@ -2245,7 +2245,7 @@ async function facade_surface_results(kind) {
       return result;
     }
     case "facade_surface_prompt_context_subagent": {
-      const messages = [0, 1, 2, 3, 4, 5].map((i) => ({ role: "user", content: `m${i}` }));
+      const messages = [0, 1, 2, 3, 4, 5].map((i) => ({ role: "user", content: [{ type: "text", text: `m${i}` }] }));
       let compacted = invoke("context.compact_messages", { messages, max_messages: 3, keep_first: 1, keep_last: 2 });
       compacted = as_object(compacted) && Object.prototype.hasOwnProperty.call(compacted, "messages") ? compacted.messages : compacted;
       return {
@@ -2325,8 +2325,7 @@ async function facade_surface_results(kind) {
       pending("i4", "k4");
       const unregistered = run("i4-retry", "k4", "status_lookup", undefined);
       // Rust's attached store object is dropped (one release) before the explicit close.
-      const store_object = new ish.Persistence();
-      store_object[CELL].close();
+      const store_object = over_handle(ish.Persistence, store);
       store_object[CELL] = HandleCell.of("Persistence", store, "handle");
       store_object.close();
       try { close(store); } catch { /* released with the object */ }
@@ -3562,10 +3561,9 @@ async function uerrors_cancel_code() {
     token,
   );
   return {
-    code: at(env, "code"),
-    error_type: uerrors_error_type(uerrors_envelope_code(env)),
+    stop_reason: at(env, "data", "stop_reason"),
     tool_saw_cancel: saw_cancel,
-    precancelled_code: at(precancelled, "code"),
+    precancelled_stop_reason: at(precancelled, "data", "stop_reason"),
   };
 }
 
@@ -3636,8 +3634,7 @@ async function uerrors_event_bus_wait() {
   // Cancelled mid-wait through the poll's Cancellation (the SDK hands its native token to the completion entry).
   const cancel = new ish.Cancellation();
   const canceller = sleep_ms(100).then(() => cancel.cancel());
-  const facade = new ish.EventBus();
-  facade[CELL].close();
+  const facade = over_handle(ish.EventBus, bus);
   facade[CELL] = HandleCell.of("EventBus", bus, "handle");
   const polled = await envelope_async(() => facade.pollAsync(subscription, { wait_ms: 10000, cancellation: cancel }));
   await canceller;
@@ -3809,7 +3806,7 @@ function scripted_host_model(seen, content = "ok") {
     seen.push(clone(request));
     const answered = arr(at(request, "messages")).some((message) => at(message, "role") === "tool");
     const tools = arr(at(request, "tools"));
-    if (!answered && tools.length > 0) return { tool_calls: [{ id: "call-1", name: str(at(tools[0], "function", "name") ?? at(tools[0], "name")), arguments: {} }] };
+    if (!answered && tools.length > 0) return { tool_calls: [{ id: "call-1", name: str(at(tools[0], "function", "name") ?? at(tools[0], "name")), arguments: { city: "x" } }] };
     return { content };
   };
 }
@@ -4203,7 +4200,7 @@ async function simple_api_results(kind, test_case) {
       const with_uncancelled = { content: at(agent.run(prompt, { cancellation: new Cancellation() }), "content") };
       const cancelled = new Cancellation();
       cancelled.cancel();
-      const with_cancelled = caught(() => agent.run(prompt, { cancellation: cancelled }));
+      const with_cancelled = agent.run(prompt, { cancellation: cancelled });
       let invoked = false;
       const policy = new ish.DataPolicy();
       policy.check("fetch_page", "send_email", { engine: () => { invoked = true; return { allowed: true }; } });
@@ -4217,7 +4214,7 @@ async function simple_api_results(kind, test_case) {
         for (const member of ["cancellation", "on_event", "model_handler", "on_lifecycle", "policy_handler", "engine", "fallback", "status_lookup"]) if (member in members) sent.add(member);
       }
       return {
-        without_options, with_uncancelled, with_cancelled: { code: with_cancelled?.code ?? null },
+        without_options, with_uncancelled, with_cancelled: { stop_reason: at(with_cancelled, "stop_reason") },
         function_option_invoked: invoked, host_members_sent_to_rust: [...sent].sort(),
       };
     }

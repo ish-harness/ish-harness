@@ -111,20 +111,21 @@ internal static partial class Runner
             .Where(entry => handlers.Contains(entry.Key))
             .Select(entry => AgentRun.ToolOf(new HostTool { Descriptor = Js.Obj(("name", entry.Key)), Handler = entry.Value }))
             .ToList();
-        var server = new HttpServer(tools);
-        if (options is JsonObject members)
+        // The server's handle is made by its constructor (handles are created eagerly), so the options go to the constructor.
+        var constructor = typeof(HttpServer).GetConstructors().Single();
+        var members = options as JsonObject;
+        var arguments = constructor.GetParameters().Select(parameter =>
         {
-            SocketSdk(() =>
-            {
-                foreach (var (key, value) in members)
-                {
-                    if (value is null) continue;
-                    var property = typeof(HttpServer).GetProperty(AgentRun.Pascal(key))!;
-                    property.SetValue(server, AgentRun.Read(value, property.PropertyType));
-                }
-                return 0;
-            });
-        }
+            if (parameter.Name == "tools") return (object?)tools;
+            var key = members?.Select(entry => entry.Key).FirstOrDefault(name => AgentRun.Pascal(name).Equals(parameter.Name, StringComparison.OrdinalIgnoreCase));
+            var value = key is null ? null : members![key];
+            return value is null ? null : AgentRun.Read(value, Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType);
+        }).ToArray();
+        var server = SocketSdk(() =>
+        {
+            try { return (HttpServer)constructor.Invoke(arguments); }
+            catch (System.Reflection.TargetInvocationException error) when (error.InnerException is IshException inner) { throw inner; }
+        });
         return server;
     }
 

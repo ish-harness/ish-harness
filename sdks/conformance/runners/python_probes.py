@@ -317,10 +317,9 @@ def cancel_code() -> dict:
     # A token already cancelled when the call starts.
     precancelled = _probe_run(_Probe(_tool_call_script("x"), lambda _a, _c: "x"), {"user_prompt": "go"}, token)
     return {
-        "code": envelope.get("code"),
-        "error_type": error_type(_envelope_code(envelope)),
+        "stop_reason": _get(envelope, "data", "stop_reason"),
         "tool_saw_cancel": saw_cancel.is_set(),
-        "precancelled_code": precancelled.get("code"),
+        "precancelled_stop_reason": _get(precancelled, "data", "stop_reason"),
     }
 
 
@@ -1480,7 +1479,7 @@ def _simple_agent_borrows_context(test_case: dict) -> dict:
     context = held[0]
     agent.run(_simple_prompt_of(test_case))
     offered = model.tools[0] if model.tools else []
-    system = next((message.get("content") for message in (model.messages[0] if model.messages else []) if message.get("role") == "system"), "")
+    system = next((host.content_text(message.get("content")) for message in (model.messages[0] if model.messages else []) if message.get("role") == "system"), "")
     del agent
     try:
         entry = context.get("plan")
@@ -1719,7 +1718,7 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     uncancelled = agent.run(_simple_prompt_of(test_case), cancellation=Cancellation()).content
     cancelled = Cancellation()
     cancelled.cancel()
-    with_cancelled = _simple_code(lambda: agent.run(_simple_prompt_of(test_case), cancellation=cancelled))
+    with_cancelled = agent.run(_simple_prompt_of(test_case), cancellation=cancelled)
     invoked = []
     DataPolicy().check("fetch_page", "send_email", engine=lambda request, _cancellation: invoked.append(request) or {"allowed": True})
     sent = set()
@@ -1734,7 +1733,7 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     return {
         "without_options": {"content": without},
         "with_uncancelled": {"content": uncancelled},
-        "with_cancelled": {"code": with_cancelled["code"]},
+        "with_cancelled": {"stop_reason": with_cancelled.stop_reason},
         "function_option_invoked": bool(invoked),
         "host_members_sent_to_rust": sorted(sent),
     }

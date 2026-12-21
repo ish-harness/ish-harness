@@ -753,7 +753,7 @@ public final class Probes {
       case "facade_surface_prompt_context_subagent": {
         List<JsonNode> messages = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-          messages.add(obj("role", "user", "content", "m" + i));
+          messages.add(obj("role", "user", "content", arr(obj("type", "text", "text", "m" + i))));
         }
         JsonNode compacted = invoke("context.compact_messages",
             obj("messages", messages, "max_messages", 3, "keep_first", 1, "keep_last", 2));

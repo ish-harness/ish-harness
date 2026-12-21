@@ -4195,7 +4195,7 @@
             },
             "body": {
               "model": "gpt-4.1",
-              "stream": false,
+              "stream": true,
               "store": true,
               "max_output_tokens": 123,
               "reasoning": {
@@ -4252,8 +4252,7 @@
             },
             "body": {
               "model": "claude-primary",
-              "max_tokens": 222,
-              "temperature": 0.7
+              "max_tokens": 222
             }
           },
           {
@@ -4264,7 +4263,6 @@
             },
             "body": {
               "model": "gpt-fallback",
-              "temperature": 0.7,
               "service_tier": "priority",
               "max_completion_tokens": 333
             }
@@ -4925,7 +4923,7 @@
             },
             "body": {
               "model": "claude-3-5-sonnet",
-              "max_tokens": 4096
+              "max_tokens": 8192
             }
           }
         ]
@@ -7065,7 +7063,7 @@
         "model_calls": 2,
         "tool_calls": 1,
         "tool_arguments": [],
-        "second_request_tool_message": "Error: Unknown subagent 'missing'. Available: reviewer",
+        "second_request_tool_message": "Error: Unknown subagent 'missing'. Available: reviewer\n\n[ish] This is your last allowed turn. Do not use any more tools. Reply with a summary of the work you did, what is finished and what is not.",
         "host_subagent_results": {
           "host_invocations": 0
         }
@@ -7284,7 +7282,7 @@
             "content_type": "application/json; charset=utf-8",
             "connection": "close"
           },
-          "approval_response_body": "{\"action\":{\"tool\":\"write\"},\"reason\":\"review\",\"resume_url\":\"/v1/approvals/s1\",\"snapshot_id\":\"s1\",\"status\":\"approval_required\"}",
+          "approval_response_body": "{\"status\":\"approval_required\",\"snapshot_id\":\"s1\",\"reason\":\"review\",\"action\":{\"tool\":\"write\"},\"resume_url\":\"/v1/approvals/s1\"}",
           "stream_sse_agent": "event: delta\ndata: {\"event_type\":\"delta\",\"text\":\"λ\"}\n\n",
           "stream_sse_bus": "event: inventory.updated\ndata: {\"topic\":\"inventory.updated\"}\n\n",
           "stream_plan_sse": {
@@ -7305,7 +7303,7 @@
           "stream_ndjson": "{\"text\":\"λ\"}\n",
           "stream_keepalive": ": keepalive\n\n",
           "stream_sse_error": "event: error\ndata: {\"error\":\"failed\"}\n\n",
-          "stream_ndjson_error": "{\"error\":\"failed\",\"event\":\"error\"}\n",
+          "stream_ndjson_error": "{\"event\":\"error\",\"error\":\"failed\"}\n",
           "response_status_path_statuses": [
             200,
             202,
@@ -7319,7 +7317,7 @@
           ],
           "response_status_path_bodies": [
             "{\"ok\":true}",
-            "{\"action\":{\"tool\":\"write\"},\"reason\":\"review\",\"resume_url\":\"/resume/s1\",\"snapshot_id\":\"s1\",\"status\":\"approval_required\"}",
+            "{\"status\":\"approval_required\",\"snapshot_id\":\"s1\",\"reason\":\"review\",\"action\":{\"tool\":\"write\"},\"resume_url\":\"/resume/s1\"}",
             "{\"error\":\"Unauthorized\"}",
             "{\"error\":\"bad\"}",
             "{\"error\":\"Request timed out\"}",
@@ -7373,10 +7371,8 @@
         "host_model_results": {
           "callback_calls": 2,
           "first_message_role": "user",
-          "first_message_content": "Return the host callback result.",
-          "second_request_tool_observations": [
-            "value:parity"
-          ],
+          "first_message_content": [{"type": "text", "text": "Return the host callback result."}],
+          "second_request_tool_observations": [[{"type": "text", "text": "value:parity"}]],
           "tool_names": [
             "lookup"
           ],
@@ -10621,10 +10617,9 @@
         "content": "ok",
         "model_calls": 1,
         "cancel_code_results": {
-          "code": "stream_cancelled",
-          "error_type": "Cancelled",
+          "stop_reason": "cancelled",
           "tool_saw_cancel": true,
-          "precancelled_code": "stream_cancelled"
+          "precancelled_stop_reason": "cancelled"
         }
       }
     },
@@ -11496,9 +11491,9 @@
           "operation": "server.json_body",
           "payload": {
             "data": {
-              "text": "λ",
-              "n": 1
-            }
+            "n": 1,
+            "text": "λ"
+          }
           }
         },
         {
@@ -12714,10 +12709,10 @@
         "model_calls": 1,
         "workflow_results": {
           "compacted_contents": [
-            "m0",
-            "[Context Compaction: 3 messages archived as 74a9de11fddc13688973b15aca4f9b5ba3806e6fb56654ed0e1c7eabb6663c9d. The caller retains the full archive and can restore it when needed.]",
-            "m4",
-            "m5"
+            [{"type": "text", "text": "m0"}],
+            [{"type": "text", "text": "[Context Compaction: 3 messages archived as ff367ad20af458fbce443059eb0a6fe2088d9ef5b6a333673b564f272369260e. The caller retains the full archive and can restore it when needed.]"}],
+            [{"type": "text", "text": "m4"}],
+            [{"type": "text", "text": "m5"}]
           ],
           "prompt": "Be brief.",
           "depth_check": {
@@ -13422,8 +13417,8 @@
             "entity_name": "gpt-4.1",
             "input_payload": [
               {
-                "role": "user",
-                "content": "Find the status."
+                "content": "Find the status.",
+                "role": "user"
               }
             ],
             "output_payload": {
@@ -15543,7 +15538,7 @@
       "kind": "basic",
       "level": "sdk",
       "temperature": null,
-      "description": "agent.run, against a scripted model, ends with a catalogue code Rust chooses from what the run met, the same in every SDK: budget_exceeded (token budget raised), model_usage_error (cached tokens without cache pricing under max_cost_usd), tool_dispatch_error (tool arguments that are not an object), tool_execution (a fatal tool failure), source_register_missing / source_register_ambiguous_local / source_register_ambiguous_inherited (a bare $SOURCE_DATA reference against no, several local or several inherited registers), host_handle_access_denied (the data-plane policy denies a register) and session_history (a session write the store rejects).",
+      "description": "agent.run, against a scripted model, ends with a catalogue code Rust chooses from what the run met, the same in every SDK: budget_exceeded (token budget raised), model_usage_error (cached tokens without cache pricing under max_cost_usd), tool_dispatch_error (an unfoldable tool called with an empty array to fan out), tool_execution (a fatal tool failure), source_register_missing / source_register_ambiguous_local / source_register_ambiguous_inherited (a bare $SOURCE_DATA reference against no, several local or several inherited registers), host_handle_access_denied (the data-plane policy denies a register) and session_history (a session write the store rejects).",
       "temporary_directory": true,
       "mock_script": [
         {
@@ -15597,7 +15592,7 @@
                       "type": "function",
                       "function": {
                         "name": "t",
-                        "arguments": "[1]"
+                        "arguments": "{\"values\": []}"
                       }
                     }
                   ]
@@ -15717,6 +15712,7 @@
                 "description": "a Rust operation tool",
                 "operation": "statistics.percentiles",
                 "base_payload": {},
+                "unfoldable": true,
                 "schema": {
                   "type": "object"
                 }
@@ -15953,7 +15949,7 @@
         }
       ],
       "expected": {
-        "request_temperature": null,
+        "request_temperatures": [null, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7],
         "content": "ok",
         "model_calls": 11,
         "operation_sequence_results": {
@@ -15968,7 +15964,7 @@
             "error_type": "ModelUsage"
           },
           "tool_dispatch_error": {
-            "error": "ToolArgumentsError: arguments for 't' must be a JSON object",
+            "error": "SchemaValidationError: Cannot unfold empty array argument for parameter 'values' in tool 't'",
             "code": "tool_dispatch_error",
             "error_type": "ToolDispatch"
           },
@@ -22209,7 +22205,7 @@
       "kind": "optional_function_option",
       "level": "sdk",
       "temperature": null,
-      "description": "An optional function (`engine`, `fallback`, `status_lookup`) and `cancellation` are named options of the call, never a placeholder in a later position and never sent to Rust: a call that omits them works, a call that gives one uses it and Rust's request carries no trace of it. Observations: (1) Agent.run(prompt) with no options; (2) Agent.run(prompt, cancellation=c) with a Cancellation that is never cancelled; (3) the same call with a Cancellation cancelled before the call, which ends with stream_cancelled; (4) a call with an optional function option (the case's host function), which the host function receives; `host_members_sent_to_rust` lists the host-side members (`cancellation`, optional functions) found in the agent.run request Rust received, read from Rust's trace.",
+      "description": "An optional function (`engine`, `fallback`, `status_lookup`) and `cancellation` are named options of the call, never a placeholder in a later position and never sent to Rust: a call that omits them works, a call that gives one uses it and Rust's request carries no trace of it. Observations: (1) Agent.run(prompt) with no options; (2) Agent.run(prompt, cancellation=c) with a Cancellation that is never cancelled; (3) the same call with a Cancellation cancelled before the call, which returns a result with stop reason cancelled; (4) a call with an optional function option (the case's host function), which the host function receives; `host_members_sent_to_rust` lists the host-side members (`cancellation`, optional functions) found in the agent.run request Rust received, read from Rust's trace.",
       "agent_definition": {
         "name": "assistant"
       },
@@ -22226,7 +22222,7 @@
             "content": "ok"
           },
           "with_cancelled": {
-            "code": "stream_cancelled"
+            "stop_reason": "cancelled"
           },
           "function_option_invoked": true,
           "host_members_sent_to_rust": []
@@ -23099,7 +23095,7 @@
           "target": "coding_tools_tests",
           "tests": [
             "paths_follow_the_isolated_setting",
-            "the_tool_lists_and_ends_a_setsid_job_through_the_supervisor"
+            "shell::the_tool_lists_and_ends_a_setsid_job_through_the_supervisor"
           ]
         }
       ],
@@ -23112,7 +23108,7 @@
           "ish-caps/jobs_supervisor::unrelated_orphan_is_never_listed_or_signalled",
           "ish-caps/jobs_supervisor::end_all_with_a_process_forking_in_a_loop_leaves_nothing",
           "ish-caps/coding_tools_tests::paths_follow_the_isolated_setting",
-          "ish-caps/coding_tools_tests::the_tool_lists_and_ends_a_setsid_job_through_the_supervisor"
+          "ish-caps/coding_tools_tests::shell::the_tool_lists_and_ends_a_setsid_job_through_the_supervisor"
         ]
       }
     },
@@ -23183,23 +23179,23 @@
           "package": "ish-caps",
           "target": "coding_tools_tests",
           "tests": [
-            "environment_credentials_and_defaults_process_group",
-            "environment_credentials_and_defaults_supervisor",
-            "exit_notes_cwd_and_variants_process_group",
-            "exit_notes_cwd_and_variants_supervisor",
-            "git_identity_fallback_is_set_only_when_none_exists_process_group",
-            "git_identity_fallback_is_set_only_when_none_exists_supervisor",
-            "timeout_stops_the_call_and_returns_its_output_process_group",
-            "timeout_stops_the_call_and_returns_its_output_supervisor",
-            "timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_process_group",
-            "timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_supervisor",
-            "background_job_output_splits_at_the_return_of_the_call_process_group",
-            "background_job_output_splits_at_the_return_of_the_call_supervisor",
-            "a_background_log_is_rotated_within_twenty_megabytes_process_group",
-            "a_background_log_is_rotated_within_twenty_megabytes_supervisor",
-            "a_server_started_with_a_redirect_returns_at_once_process_group",
-            "a_server_started_with_a_redirect_returns_at_once_supervisor",
-            "took_note_appears_at_thirty_seconds_only"
+            "shell::environment_credentials_and_defaults_process_group",
+            "shell::environment_credentials_and_defaults_supervisor",
+            "shell::exit_notes_cwd_and_variants_process_group",
+            "shell::exit_notes_cwd_and_variants_supervisor",
+            "shell::git_identity_fallback_is_set_only_when_none_exists_process_group",
+            "shell::git_identity_fallback_is_set_only_when_none_exists_supervisor",
+            "shell::timeout_stops_the_call_and_returns_its_output_process_group",
+            "shell::timeout_stops_the_call_and_returns_its_output_supervisor",
+            "shell::timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_process_group",
+            "shell::timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_supervisor",
+            "shell::background_job_output_splits_at_the_return_of_the_call_process_group",
+            "shell::background_job_output_splits_at_the_return_of_the_call_supervisor",
+            "shell::a_background_log_is_rotated_within_twenty_megabytes_process_group",
+            "shell::a_background_log_is_rotated_within_twenty_megabytes_supervisor",
+            "shell::a_server_started_with_a_redirect_returns_at_once_process_group",
+            "shell::a_server_started_with_a_redirect_returns_at_once_supervisor",
+            "shell::took_note_appears_at_thirty_seconds_only"
           ]
         },
         {
@@ -23213,23 +23209,23 @@
       ],
       "expected": {
         "passed": [
-          "ish-caps/coding_tools_tests::environment_credentials_and_defaults_process_group",
-          "ish-caps/coding_tools_tests::environment_credentials_and_defaults_supervisor",
-          "ish-caps/coding_tools_tests::exit_notes_cwd_and_variants_process_group",
-          "ish-caps/coding_tools_tests::exit_notes_cwd_and_variants_supervisor",
-          "ish-caps/coding_tools_tests::git_identity_fallback_is_set_only_when_none_exists_process_group",
-          "ish-caps/coding_tools_tests::git_identity_fallback_is_set_only_when_none_exists_supervisor",
-          "ish-caps/coding_tools_tests::timeout_stops_the_call_and_returns_its_output_process_group",
-          "ish-caps/coding_tools_tests::timeout_stops_the_call_and_returns_its_output_supervisor",
-          "ish-caps/coding_tools_tests::timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_process_group",
-          "ish-caps/coding_tools_tests::timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_supervisor",
-          "ish-caps/coding_tools_tests::background_job_output_splits_at_the_return_of_the_call_process_group",
-          "ish-caps/coding_tools_tests::background_job_output_splits_at_the_return_of_the_call_supervisor",
-          "ish-caps/coding_tools_tests::a_background_log_is_rotated_within_twenty_megabytes_process_group",
-          "ish-caps/coding_tools_tests::a_background_log_is_rotated_within_twenty_megabytes_supervisor",
-          "ish-caps/coding_tools_tests::a_server_started_with_a_redirect_returns_at_once_process_group",
-          "ish-caps/coding_tools_tests::a_server_started_with_a_redirect_returns_at_once_supervisor",
-          "ish-caps/coding_tools_tests::took_note_appears_at_thirty_seconds_only",
+          "ish-caps/coding_tools_tests::shell::environment_credentials_and_defaults_process_group",
+          "ish-caps/coding_tools_tests::shell::environment_credentials_and_defaults_supervisor",
+          "ish-caps/coding_tools_tests::shell::exit_notes_cwd_and_variants_process_group",
+          "ish-caps/coding_tools_tests::shell::exit_notes_cwd_and_variants_supervisor",
+          "ish-caps/coding_tools_tests::shell::git_identity_fallback_is_set_only_when_none_exists_process_group",
+          "ish-caps/coding_tools_tests::shell::git_identity_fallback_is_set_only_when_none_exists_supervisor",
+          "ish-caps/coding_tools_tests::shell::timeout_stops_the_call_and_returns_its_output_process_group",
+          "ish-caps/coding_tools_tests::shell::timeout_stops_the_call_and_returns_its_output_supervisor",
+          "ish-caps/coding_tools_tests::shell::timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_process_group",
+          "ish-caps/coding_tools_tests::shell::timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_supervisor",
+          "ish-caps/coding_tools_tests::shell::background_job_output_splits_at_the_return_of_the_call_process_group",
+          "ish-caps/coding_tools_tests::shell::background_job_output_splits_at_the_return_of_the_call_supervisor",
+          "ish-caps/coding_tools_tests::shell::a_background_log_is_rotated_within_twenty_megabytes_process_group",
+          "ish-caps/coding_tools_tests::shell::a_background_log_is_rotated_within_twenty_megabytes_supervisor",
+          "ish-caps/coding_tools_tests::shell::a_server_started_with_a_redirect_returns_at_once_process_group",
+          "ish-caps/coding_tools_tests::shell::a_server_started_with_a_redirect_returns_at_once_supervisor",
+          "ish-caps/coding_tools_tests::shell::took_note_appears_at_thirty_seconds_only",
           "ish-caps/lib::shell::tests::credentials_are_removed_by_name_and_by_value",
           "ish-caps/lib::shell::tests::empty_secret_values_match_nothing",
           "ish-caps/lib::shell::tests::a_non_isolated_shell_gets_the_allowlist_only"
@@ -23252,12 +23248,12 @@
           "package": "ish-caps",
           "target": "coding_tools_tests",
           "tests": [
-            "output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_process_group",
-            "output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_supervisor",
-            "a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_process_group",
-            "a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_supervisor",
-            "a_25_mb_foreground_output_is_in_the_file_and_readable_to_its_end",
-            "call_parts_returns_the_full_output_file_as_structured_data"
+            "shell::output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_process_group",
+            "shell::output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_supervisor",
+            "shell::a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_process_group",
+            "shell::a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_supervisor",
+            "shell::a_25_mb_foreground_output_is_in_the_file_and_readable_to_its_end",
+            "output_records::call_parts_returns_the_full_output_file_as_structured_data"
           ]
         },
         {
@@ -23279,12 +23275,12 @@
       ],
       "expected": {
         "passed": [
-          "ish-caps/coding_tools_tests::output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_process_group",
-          "ish-caps/coding_tools_tests::output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_supervisor",
-          "ish-caps/coding_tools_tests::a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_process_group",
-          "ish-caps/coding_tools_tests::a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_supervisor",
-          "ish-caps/coding_tools_tests::a_25_mb_foreground_output_is_in_the_file_and_readable_to_its_end",
-          "ish-caps/coding_tools_tests::call_parts_returns_the_full_output_file_as_structured_data",
+          "ish-caps/coding_tools_tests::shell::output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_process_group",
+          "ish-caps/coding_tools_tests::shell::output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_supervisor",
+          "ish-caps/coding_tools_tests::shell::a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_process_group",
+          "ish-caps/coding_tools_tests::shell::a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_supervisor",
+          "ish-caps/coding_tools_tests::shell::a_25_mb_foreground_output_is_in_the_file_and_readable_to_its_end",
+          "ish-caps/coding_tools_tests::output_records::call_parts_returns_the_full_output_file_as_structured_data",
           "ish-caps/lib::output_cap::tests::carriage_returns_collapse_and_crlf_is_a_line_end",
           "ish-caps/lib::output_cap::tests::cap_boundaries",
           "ish-caps/lib::output_cap::tests::multibyte_text_counts_scalar_values",
@@ -23463,8 +23459,8 @@
           "package": "ish-caps",
           "target": "coding_tools_tests",
           "tests": [
-            "read_on_an_image_returns_a_text_part_then_an_image_part",
-            "a_corrupt_image_is_a_tool_error"
+            "images::read_on_an_image_returns_a_text_part_then_an_image_part",
+            "images::a_corrupt_image_is_a_tool_error"
           ]
         },
         {
@@ -23484,8 +23480,8 @@
       ],
       "expected": {
         "passed": [
-          "ish-caps/coding_tools_tests::read_on_an_image_returns_a_text_part_then_an_image_part",
-          "ish-caps/coding_tools_tests::a_corrupt_image_is_a_tool_error",
+          "ish-caps/coding_tools_tests::images::read_on_an_image_returns_a_text_part_then_an_image_part",
+          "ish-caps/coding_tools_tests::images::a_corrupt_image_is_a_tool_error",
           "ish-models/reasoning_wire::images_in_tool_results_are_placed_per_provider",
           "ish-engine/stub_loop::an_image_from_a_tool_is_stored_as_a_part_and_sent_back"
         ]

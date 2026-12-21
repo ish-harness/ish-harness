@@ -136,7 +136,7 @@ final class AgentRun {
     for (JsonNode definition : request.path("subagents")) {
       definitions.add(Host.typed(SubagentDefinition.class, definition));
     }
-    built.withSubagentDefinitions(definitions);
+    if (!definitions.isEmpty()) built.withSubagentDefinitions(definitions);
     String h;
     if ((h = text(request, "blob_table_handle")) != null) built.withBlobTable(Attach.blobTable(h));
     if ((h = text(request, "object_table_handle")) != null) built.withObjectTable(Attach.objectTable(h));

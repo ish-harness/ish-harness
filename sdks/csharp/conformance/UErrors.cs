@@ -362,10 +362,9 @@ internal static class UErrors
             Js.Obj(("user_prompt", "go")),
             token);
         return Js.Obj(
-            ("code", Js.At(envelope, "code")),
-            ("error_type", ErrorType(EnvelopeCode(envelope))),
+            ("stop_reason", Js.At(Js.At(envelope, "data"), "stop_reason")),
             ("tool_saw_cancel", Volatile.Read(ref sawCancel) != 0),
-            ("precancelled_code", Js.At(precancelled, "code")));
+            ("precancelled_stop_reason", Js.At(Js.At(precancelled, "data"), "stop_reason")));
     }
 
     /// <summary>`host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides

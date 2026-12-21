@@ -494,7 +494,14 @@ fn agent_borrows_context(case: &Value) -> Result<Value, InvokeError> {
         .first()
         .and_then(Value::as_array)
         .and_then(|messages| messages.iter().find(|message| message["role"] == "system"))
-        .and_then(|message| message["content"].as_str().map(str::to_string))
+        .and_then(|message| message["content"].as_array())
+        .map(|parts| {
+            parts
+                .iter()
+                .filter(|part| part["type"] == "text")
+                .filter_map(|part| part["text"].as_str())
+                .collect::<String>()
+        })
         .unwrap_or_default();
     drop(agent);
     let (usable, value) = match context.get("plan") {
@@ -799,10 +806,12 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
         .content;
     let cancelled = Cancellation::new();
     cancelled.cancel();
-    let with_cancelled = code_of(agent.run_with(
-        prompt_of(case),
-        AgentRunRequest::new().cancellation(&cancelled),
-    ));
+    let with_cancelled = agent
+        .run_with(
+            prompt_of(case),
+            AgentRunRequest::new().cancellation(&cancelled),
+        )?
+        .stop_reason;
     let invoked = Arc::new(AtomicUsize::new(0));
     let seen = invoked.clone();
     DataPolicy::new(DataPolicyOptions::new())?.check_with(
@@ -835,7 +844,7 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
     Ok(json!({
         "without_options": {"content": without},
         "with_uncancelled": {"content": uncancelled},
-        "with_cancelled": {"code": with_cancelled["code"]},
+        "with_cancelled": {"stop_reason": with_cancelled.0},
         "function_option_invoked": invoked.load(Ordering::SeqCst) > 0,
         "host_members_sent_to_rust": sent.into_iter().collect::<Vec<_>>(),
     }))

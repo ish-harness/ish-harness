@@ -9,6 +9,39 @@ pub struct ModelCascade {
     pub providers: Vec<std::sync::Arc<dyn ModelBackend>>,
 }
 
+impl ModelCascade {
+    /// The largest reply limit any member configures: the limit the loop plans with, which no
+    /// member's own limit may be exceeded by.
+    fn largest_reply_limit(&self) -> Option<u32> {
+        self.providers
+            .iter()
+            .filter_map(|provider| provider.resolved_limits().reply_limit)
+            .max()
+    }
+
+    /// The options one member is called with. A reply limit the loop left at the cascade's
+    /// largest is replaced by the member's own configured limit; a narrower one (the loop's
+    /// room in the window) still caps the member.
+    fn options_for(
+        &self,
+        provider: &std::sync::Arc<dyn ModelBackend>,
+        options: &ModelCallOptions,
+    ) -> ModelCallOptions {
+        let mut member = options.clone();
+        member.reply_limit = match (options.reply_limit, self.largest_reply_limit()) {
+            (Some(limit), Some(largest)) if limit == largest => None,
+            (Some(limit), _) => Some(
+                provider
+                    .resolved_limits()
+                    .reply_limit
+                    .map_or(limit, |own| own.min(limit)),
+            ),
+            (None, _) => None,
+        };
+        member
+    }
+}
+
 #[async_trait]
 impl ModelBackend for ModelCascade {
     fn cost_rate_requirements(&self) -> Vec<CostRateRequirement> {
@@ -22,10 +55,13 @@ impl ModelBackend for ModelCascade {
     }
 
     fn resolved_limits(&self) -> ResolvedLimits {
-        self.providers
+        let mut limits = self
+            .providers
             .first()
             .map(|provider| provider.resolved_limits())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        limits.reply_limit = self.largest_reply_limit();
+        limits
     }
 
     async fn call(
@@ -44,7 +80,13 @@ impl ModelBackend for ModelCascade {
         let mut failures = Vec::new();
         for (index, provider) in self.providers.iter().enumerate() {
             match provider
-                .call(history, tools, schema, options, on_event)
+                .call(
+                    history,
+                    tools,
+                    schema,
+                    &self.options_for(provider, options),
+                    on_event,
+                )
                 .await
             {
                 Ok(reply) => return Ok(reply),
@@ -81,7 +123,13 @@ impl ModelBackend for ModelCascade {
         let mut failures = Vec::new();
         for (index, provider) in self.providers.iter().enumerate() {
             match provider
-                .call_messages(messages, tools, schema, options, on_event)
+                .call_messages(
+                    messages,
+                    tools,
+                    schema,
+                    &self.options_for(provider, options),
+                    on_event,
+                )
                 .await
             {
                 Ok(reply) => return Ok(reply),

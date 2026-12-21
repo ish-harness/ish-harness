@@ -402,10 +402,9 @@ public final class UErrors {
     // A token already cancelled when the call starts.
     ObjectNode precancelled = run(new Probe(toolCallScript("x"), (arguments, cancel) -> "x"), obj().put("user_prompt", "go"), token);
     ObjectNode out = obj();
-    out.set("code", at(envelope, "code"));
-    out.put("error_type", errorType(envelopeCode(envelope)));
+    out.set("stop_reason", at(envelope, "data", "stop_reason"));
     out.put("tool_saw_cancel", sawCancel.get());
-    out.set("precancelled_code", at(precancelled, "code"));
+    out.set("precancelled_stop_reason", at(precancelled, "data", "stop_reason"));
     return out;
   }
 

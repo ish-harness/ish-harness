@@ -297,10 +297,9 @@ func cancelCode() any {
 	precancelled := a_envelope(newUProbe(toolCallScript("x"), func(context.Context, any) (string, error) { return "x", nil }).
 		runRaw(ctx, map[string]any{"user_prompt": "go"}))
 	return map[string]any{
-		"code":              envelope["code"],
-		"error_type":        errorTypeOfCode(envelope["code"]),
-		"tool_saw_cancel":   sawCancel.Load(),
-		"precancelled_code": precancelled["code"],
+		"stop_reason":              asMap(envelope["data"])["stop_reason"],
+		"tool_saw_cancel":          sawCancel.Load(),
+		"precancelled_stop_reason": asMap(precancelled["data"])["stop_reason"],
 	}
 }
 

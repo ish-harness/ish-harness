@@ -397,10 +397,9 @@ pub fn cancel_code() -> Value {
         Some(&token),
     );
     json!({
-        "code": envelope["code"],
-        "error_type": error_type(envelope_code(&envelope)),
+        "stop_reason": envelope["data"]["stop_reason"],
         "tool_saw_cancel": saw_cancel.load(Ordering::SeqCst),
-        "precancelled_code": precancelled["code"],
+        "precancelled_stop_reason": precancelled["data"]["stop_reason"],
     })
 }
 

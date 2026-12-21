@@ -573,7 +573,7 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
         close(plan)
         return result
     if kind == "facade_surface_prompt_context_subagent":
-        messages = [{"role": "user", "content": f"m{i}"} for i in range(6)]
+        messages = [{"role": "user", "content": [{"type": "text", "text": f"m{i}"}]} for i in range(6)]
         compacted = invoke("context.compact_messages",
                            {"messages": messages, "max_messages": 3, "keep_first": 1, "keep_last": 2})
         if isinstance(compacted, dict) and "messages" in compacted:

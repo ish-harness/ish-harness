@@ -812,7 +812,7 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
         }
         "facade_surface_prompt_context_subagent" => {
             let messages: Vec<Value> = (0..6)
-                .map(|i| json!({"role": "user", "content": format!("m{i}")}))
+                .map(|i| json!({"role": "user", "content": [{"type": "text", "text": format!("m{i}")}]}))
                 .collect();
             let compacted = invoke(
                 "context.compact_messages",

@@ -296,7 +296,8 @@ internal static class Definition
         var system = model.Messages.Count > 0
             ? (Js.AsArray(model.Messages[0])?.Select(message => message).FirstOrDefault(message => Js.Str(Js.At(message, "role")) == "system"))
             : null;
-        var systemText = Js.Str(Js.At(system, "content")) ?? "";
+        var systemText = string.Concat((Js.AsArray(Js.At(system, "content"))?.ToList() ?? new List<JsonNode?>())
+            .Where(part => Js.Str(Js.At(part, "type")) == "text").Select(part => Js.Str(Js.At(part, "text")) ?? ""));
         var usable = true;
         JsonNode? value = null;
         try
@@ -395,7 +396,7 @@ internal static class Definition
         var uncancelled = agent.Run(prompt, cancellation: cancellation).Content;
         var cancelled = new Cancellation();
         cancelled.Cancel();
-        var withCancelled = Code(() => agent.Run(prompt, cancellation: cancelled));
+        var withCancelled = agent.Run(prompt, cancellation: cancelled);
         var invoked = false;
         using var policy = new DataPolicy();
         policy.Check("fetch_page", "send_email", engine: (request, _) => { invoked = true; return new { allowed = true }; });
@@ -412,7 +413,7 @@ internal static class Definition
         var sent = sentKeys.ToList();
         return Js.Obj(
             ("without_options", Js.Obj(("content", without))), ("with_uncancelled", Js.Obj(("content", uncancelled))),
-            ("with_cancelled", Js.Obj(("code", Js.At(withCancelled, "code")?.DeepClone()))),
+            ("with_cancelled", Js.Obj(("stop_reason", withCancelled.StopReason.Value))),
             ("function_option_invoked", invoked), ("host_members_sent_to_rust", Js.ArrOf(sent.Select(key => (object?)key))));
     }
 }
