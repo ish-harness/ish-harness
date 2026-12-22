@@ -1848,6 +1848,94 @@ mod tests {
         );
     }
 
+    /// A failed finish whose release the store refuses reports it and leaves the run open: the
+    /// finish can be repeated.
+    #[test]
+    fn a_release_that_fails_opens_the_run_again() {
+        let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let fail = failing.clone();
+        let store = connector_store(move || {
+            if fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("the store is away".into());
+            }
+            Ok(())
+        });
+        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+        let run = prepare_run(&store, &run_id)["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let finish = serde_json::json!({"run_handle": run, "status": "failed"});
+        failing.store(true, std::sync::atomic::Ordering::SeqCst);
+        let refused: serde_json::Value = serde_json::from_str(&super::super::ish_invoke_json(
+            "eval.run.finish",
+            &finish.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(refused["ok"], false, "{refused}");
+        failing.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(invoke("eval.run.finish", finish)["released"], true);
+        global_registry().persistence.remove(&store);
+    }
+
+    /// The evaluation operations that write a run call its store with no guard of the store map
+    /// held (the catalog test below cannot make their requests from the schema).
+    #[test]
+    fn saving_a_run_holds_no_guard_of_the_store_map() {
+        let cases = serde_json::json!(
+            [{"id": "c", "input": "x", "observed": {"output": "x"}, "expected": {"contains": "x"}}]
+        );
+        let artifact = invoke("eval.suite", serde_json::json!({"cases": cases}));
+        for operation in ["save", "save_claimed", "suite", "finish"] {
+            let held = Arc::new(ParkingMutex::new(Vec::new()));
+            let named = Arc::new(OnceLock::<String>::new());
+            let (record, name) = (held.clone(), named.clone());
+            let store = connector_store(move || {
+                if let Some(store) = name.get() {
+                    record.lock().push(store_map_is_held(store));
+                }
+                Ok(())
+            });
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let mut request = serde_json::json!({"handle": store, "run_id": run_id});
+            let run = (operation == "finish").then(|| {
+                let run = prepare_run(&store, &run_id)["run_handle"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                invoke(
+                    "eval.run.record_case",
+                    serde_json::json!({"run_handle": run, "agent_result": {"output": "x"}}),
+                );
+                run
+            });
+            if operation == "save_claimed" {
+                invoke("eval.run.claim", request.clone());
+            }
+            named.set(store.clone()).unwrap();
+            match operation {
+                "finish" => {
+                    invoke("eval.run.finish", serde_json::json!({"run_handle": run}));
+                }
+                "suite" => {
+                    request["cases"] = cases.clone();
+                    invoke("eval.suite", request);
+                }
+                _ => {
+                    request["artifact"] = artifact.clone();
+                    invoke(&format!("eval.run.{operation}"), request);
+                }
+            }
+            let held = held.lock().clone();
+            assert!(!held.is_empty(), "{operation} never called its store");
+            assert!(!held.contains(&true), "{operation}: {held:?}");
+            global_registry().persistence.remove(&store);
+        }
+    }
+
+    /// (After a close or a reap the run has left the registry before the release, so the run's
+    /// state is only in question for a finish.)
+    ///
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
     /// state nor a guard of the store map held: the store may call the host, whose handler may
     /// open or close another store or use the run.
