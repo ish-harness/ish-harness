@@ -42,6 +42,7 @@ const EFFORTS: [&str; 9] = [
 /// catalogs, MCP transports) the definition's string members created.
 struct HostEntry {
     host: SessionHost,
+    closing: ClosingTokens,
     _resources: agent_definition::RunResources,
     /// Every handle the definition names stays open while a session or server of it lives, even when
     /// the SDK objects that own them are collected (`handle.release`): each turn resolves them again.
@@ -49,7 +50,7 @@ struct HostEntry {
 }
 
 struct SessionEntry {
-    _host: Arc<HostEntry>,
+    host: Arc<HostEntry>,
     session: Arc<Session>,
 }
 
@@ -264,8 +265,11 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
         .collect();
     let registry: &'static UniversalHandleRegistry = super::global_registry();
     let job_controllers = sandbox_job_controllers(&prepared, registry);
-    let mut factory =
-        FnSessionFactory::new(move |build: &TurnBuild<'_>| build_turn(&prepared, registry, build));
+    let closing = ClosingTokens::default();
+    let turn_closing = closing.clone();
+    let mut factory = FnSessionFactory::new(move |build: &TurnBuild<'_>| {
+        build_turn(&prepared, registry, &turn_closing, build)
+    });
     factory.options = vec![
         ConfigOption {
             key: "model".into(),
@@ -303,6 +307,7 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
     });
     let entry = Arc::new(HostEntry {
         host,
+        closing,
         _resources: resources,
         _pins: pins,
     });
@@ -347,9 +352,10 @@ fn sandbox_job_controllers(
 fn build_turn(
     prepared: &Value,
     reg: &UniversalHandleRegistry,
+    closing: &ClosingTokens,
     build: &TurnBuild<'_>,
 ) -> Result<TurnAgent, UiError> {
-    build_turn_agent(prepared, reg, build).map_err(|message| {
+    build_turn_agent(prepared, reg, closing, build).map_err(|message| {
         let code = super::stable_error_code(&message);
         let text = message
             .strip_prefix(super::CODED_ERROR_PREFIX)
@@ -365,6 +371,7 @@ fn build_turn(
 fn build_turn_agent(
     prepared: &Value,
     reg: &UniversalHandleRegistry,
+    closing: &ClosingTokens,
     build: &TurnBuild<'_>,
 ) -> Result<TurnAgent, String> {
     let mut request = prepared.clone();
@@ -489,13 +496,8 @@ fn build_turn_agent(
     config.agent_name = agent_name;
     // Closing the session stops a pending answer of its policy engine: the engine's handler may be
     // the one closing it, and the close then need not wait for it.
-    config.data_plane_access_control = super::host_ops::kept_policy_engine(
-        args,
-        reg,
-        closing_tokens()
-            .get(build.session_id)
-            .map(|token| token.clone()),
-    );
+    config.data_plane_access_control =
+        super::host_ops::kept_policy_engine(args, reg, closing_token(closing, build.session_id));
     super::configure_agent_handles(args, reg, &mut config)?;
     let model = crate::models::model_backend_from_config(
         &model_cfg,
@@ -555,24 +557,43 @@ fn with_session(
     action(&entry.session)
 }
 
-/// Cancelled when the session open under a handle is closed through it, by session id: the host
-/// requests of its turns stop waiting (see [`build_turn_agent`]).
-fn closing_tokens() -> &'static DashMap<String, CancellationToken> {
-    static TOKENS: OnceLock<DashMap<String, CancellationToken>> = OnceLock::new();
-    TOKENS.get_or_init(DashMap::new)
+/// The closing tokens of one host's sessions, by session id: each is cancelled when the session it
+/// is for is closed through a handle, and the host requests of that session's turns stop waiting
+/// (see [`build_turn_agent`]). A session id names one live session of a host, not of the process
+/// (two hosts on one store can each have it live), and a session loaded again after it closed is
+/// another session: a token belongs to the session it was made for.
+type ClosingTokens = Arc<DashMap<String, (Weak<Session>, CancellationToken)>>;
+
+/// The closing token of the live session `id` of the host that owns `closing`.
+fn closing_token(closing: &ClosingTokens, id: &str) -> Option<CancellationToken> {
+    let entry = closing.get(id)?;
+    let (session, token) = entry.value();
+    session
+        .upgrade()
+        .is_some_and(|session| !session.is_closed())
+        .then(|| token.clone())
+}
+
+/// For a test: the closing token a turn of the session open under `handle` is given now.
+#[cfg(test)]
+pub(super) fn closing_token_of(handle: &str) -> Option<CancellationToken> {
+    let entry = sessions().get(handle)?.clone();
+    closing_token(&entry.host.closing, entry.session.id())
 }
 
 fn opened(host: Arc<HostEntry>, session: Arc<Session>, last_sequence: u64) -> Value {
     let id = session.id().to_string();
-    closing_tokens().entry(id.clone()).or_default();
+    {
+        let mut token = host
+            .closing
+            .entry(id.clone())
+            .or_insert_with(|| (Weak::new(), CancellationToken::new()));
+        if !std::ptr::eq(token.0.as_ptr(), Arc::as_ptr(&session)) {
+            *token = (Arc::downgrade(&session), CancellationToken::new());
+        }
+    }
     let handle = super::next_handle("agent_session");
-    sessions().insert(
-        handle.clone(),
-        Arc::new(SessionEntry {
-            _host: host,
-            session,
-        }),
-    );
+    sessions().insert(handle.clone(), Arc::new(SessionEntry { host, session }));
     json!({"handle": handle, "session_id": id, "last_sequence": last_sequence})
 }
 
@@ -1132,7 +1153,13 @@ pub(super) fn close_handle(handle: &str) -> bool {
         let Some((_, entry)) = sessions().remove(handle) else {
             return false;
         };
-        if let Some((_, closing)) = closing_tokens().remove(entry.session.id()) {
+        let closing = entry
+            .host
+            .closing
+            .remove_if(entry.session.id(), |_, (session, _)| {
+                std::ptr::eq(session.as_ptr(), Arc::as_ptr(&entry.session))
+            });
+        if let Some((_, (_, closing))) = closing {
             closing.cancel();
         }
         let session = entry.session.clone();

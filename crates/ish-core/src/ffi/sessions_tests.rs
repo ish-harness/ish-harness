@@ -1139,3 +1139,48 @@ fn a_prompt_that_gets_no_pump_thread_fails_and_its_turn_is_cancelled() {
     data("handle.close", json!({"handle": handle}));
     data("handle.close", json!({"handle": persistence}));
 }
+
+/// The token that stops a session's host requests when it is closed belongs to that session: closing
+/// another session with the same id (one of another host on the same store, or an earlier one that
+/// was closed and loaded again) leaves it in place and not cancelled.
+#[test]
+fn closing_a_session_leaves_the_closing_token_of_another_with_the_same_id() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let load = |agent: &Value, id: &Value| {
+        data("session.load", json!({"agent": agent, "session_id": id}))["handle"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    // Two hosts (two agent definitions) on one store, each with the session live.
+    let started = data("session.start", json!({"agent": agent}));
+    let (first, id) = (started["handle"].as_str().unwrap(), &started["session_id"]);
+    let mut other_agent = agent.clone();
+    other_agent["name"] = json!("session-test-other");
+    let other = load(&other_agent, id);
+    let token =
+        super::sessions::closing_token_of(&other).expect("an open session has a closing token");
+    data("handle.close", json!({"handle": first}));
+    assert!(!token.is_cancelled());
+    assert!(super::sessions::closing_token_of(&other).is_some());
+    data("handle.close", json!({"handle": other}));
+    assert!(token.is_cancelled());
+
+    // One host: a handle left over from a session closed through another handle, then loaded again.
+    let stale = load(&agent, id);
+    let closer = load(&agent, id);
+    data("handle.close", json!({"handle": closer}));
+    let again = load(&agent, id);
+    let token =
+        super::sessions::closing_token_of(&again).expect("an open session has a closing token");
+    data("handle.close", json!({"handle": stale}));
+    assert!(!token.is_cancelled());
+    assert!(super::sessions::closing_token_of(&again).is_some());
+    data("handle.close", json!({"handle": again}));
+    assert!(token.is_cancelled());
+    data("handle.close", json!({"handle": persistence}));
+}
