@@ -86,8 +86,10 @@ fn evaluation_run_summary(
     })
 }
 
-/// How long a claim holds with nobody releasing it: longer than any prepared run
-/// is kept, so a claim past it has no run left.
+/// How long a claim holds with nobody releasing it, so that a process that ended
+/// does not keep a run id for ever. It is as long as a prepared run is retained,
+/// and an abandoned run is only reaped when another is prepared: a run that lasts
+/// longer can lose its run id to another claim.
 pub const CLAIM_LEASE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 fn new_claim_owner() -> String {
@@ -116,8 +118,8 @@ impl SqliteWalLogger {
     /// [`Self::claim_eval_run`] for the owner `owner`. A claim already there is
     /// taken over, by compare-and-swap, when its owner is one `ended` answers
     /// for (the caller knows that run is over, whether or not its release has
-    /// reached the store), when its lease ran out (no run lasts that long: the
-    /// process that held it is gone), or when it was released.
+    /// reached the store), when its lease ran out ([`CLAIM_LEASE`]), or when it
+    /// was released.
     pub fn claim_eval_run_as(
         &self,
         run_id: &str,

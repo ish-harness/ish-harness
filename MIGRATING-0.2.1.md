@@ -86,8 +86,9 @@ The summary lists every change. Section 2 shows the construction call of each la
   are refused at load (`library_abi_mismatch`).
 - **Evaluation run claims:** closing or releasing an `EvalRun` whose claim is in a host storage connector returns without waiting for the
   store: the claim is released after the call returned (`finish` with status `failed` or `cancelled` releases it before it returns). The next
-  claim of that run in the same process takes it over, also when the release failed. A claim left by a process that ended can be claimed
-  again after 24 hours, or released with the operation `eval.run.release`.
+  claim of that run in the same process takes it over, also when the release failed. A claim lasts 24 hours: after that, a claim left by a
+  process that ended can be claimed again, and an evaluation run that takes longer can lose its run id to another claim. A claim left by
+  0.2.0 has no end: release it with the operation `eval.run.release`, which also releases any other claim at once.
 - **Packages:** the bundled Linux libraries use rustls with the system's root certificates and need glibc 2.28: OpenSSL configuration and FIPS
   mode no longer apply and TLS 1.0/1.1 are not supported. Java and Go extract the library to a per-user cache folder.
 
