@@ -157,21 +157,28 @@ pub(crate) fn fail(id: u64, error: String) -> i32 {
 
 fn finish_with(id: u64, outcome: Result<String, String>, host_failed: bool) -> i32 {
     let registry = registry();
-    let pending = registry.pending.lock();
-    match pending.get(&id) {
-        Some(slot) => {
-            let mut result = slot.result.lock();
-            if slot.completed.swap(true, Ordering::SeqCst) {
-                return COMPLETION_ALREADY_COMPLETED;
+    let slot = {
+        let pending = registry.pending.lock();
+        match pending.get(&id) {
+            Some(slot) => slot.clone(),
+            None if id == 0 || id >= registry.next.load(Ordering::SeqCst) => {
+                return COMPLETION_UNKNOWN_ID
             }
-            slot.host_failed.store(host_failed, Ordering::SeqCst);
-            *result = Some(outcome);
-            slot.ready.notify_all();
-            COMPLETION_OK
+            None => return COMPLETION_ALREADY_COMPLETED,
         }
-        None if id == 0 || id >= registry.next.load(Ordering::SeqCst) => COMPLETION_UNKNOWN_ID,
-        None => COMPLETION_ALREADY_COMPLETED,
+    };
+    #[cfg(test)]
+    super::test_pause::at("completion.finish.slot", &id.to_string());
+    // Taken without the lock of every pending request: the slot's lock is held while a chunk of
+    // this request is delivered ([`chunk`]), and no other request waits for that.
+    let mut result = slot.result.lock();
+    if slot.completed.swap(true, Ordering::SeqCst) {
+        return COMPLETION_ALREADY_COMPLETED;
     }
+    slot.host_failed.store(host_failed, Ordering::SeqCst);
+    *result = Some(outcome);
+    slot.ready.notify_all();
+    COMPLETION_OK
 }
 
 /// Bit set in the `handlers` argument of `ish_ffi_spawn_completion` and `ish_ffi_pump_spawn` by a host's
@@ -1057,6 +1064,64 @@ mod tests {
         assert_eq!(result.unwrap(), "\"done\"");
         assert_eq!(*late.lock(), Some(COMPLETION_ALREADY_COMPLETED));
         assert!(received.lock().is_empty(), "{:?}", received.lock());
+    }
+
+    /// While a chunk of one request is being delivered (a sink that waits, as a full stream makes it),
+    /// that request's completion waits for the chunk and every other request goes on.
+    #[test]
+    fn a_chunk_being_delivered_holds_up_no_other_request() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let sink: ChunkSink = Arc::new(move |_text: String| {
+            let _ = entered_tx.send(());
+            let _ = release_rx.lock().recv_timeout(Duration::from_secs(20));
+        });
+        let slow = {
+            let host = host.clone();
+            std::thread::spawn(move || {
+                with_chunk_sink(sink, || host.request_text("chunk_slow", &json!({})))
+            })
+        };
+        let other = {
+            let host = host.clone();
+            std::thread::spawn(move || host.request_text("chunk_other", &json!({})))
+        };
+        let (slow_id, other_id) = (id_of("chunk_slow"), id_of("chunk_other"));
+        let delivering = std::thread::spawn(move || chunk(slow_id, "partial".into()));
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the chunk never reached the sink");
+        // The slow request's completion arrives while its chunk is still being delivered.
+        let (at_slot_tx, at_slot_rx) = mpsc::channel();
+        let at_slot_tx = Mutex::new(at_slot_tx);
+        crate::ffi::test_pause::set("completion.finish.slot", &slow_id.to_string(), move || {
+            let _ = at_slot_tx.lock().send(());
+        });
+        let completing = std::thread::spawn(move || finish(slow_id, Ok("1".into())));
+        at_slot_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the completion waits behind the chunk's delivery for every request");
+        // Another request completes meanwhile.
+        let (done_tx, done_rx) = mpsc::channel();
+        let completing_other = std::thread::spawn(move || {
+            let _ = done_tx.send(finish(other_id, Ok("2".into())));
+        });
+        let status = done_rx.recv_timeout(Duration::from_secs(10));
+        release_tx.send(()).unwrap();
+        crate::ffi::test_pause::clear(&slow_id.to_string());
+        assert_eq!(
+            status.expect("another request's completion waited for the chunk"),
+            COMPLETION_OK
+        );
+        completing_other.join().unwrap();
+        assert_eq!(other.join().unwrap().unwrap(), "2");
+        assert_eq!(delivering.join().unwrap(), COMPLETION_OK);
+        assert_eq!(completing.join().unwrap(), COMPLETION_OK);
+        assert_eq!(slow.join().unwrap().unwrap(), "1");
     }
 
     #[test]
