@@ -200,7 +200,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
       - run: cargo build --workspace --locked
       - name: Check README code blocks compile or run against the SDKs
         if: matrix.platform == 'linux-x86_64'
