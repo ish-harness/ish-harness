@@ -1529,3 +1529,85 @@ fn a_run_payload_that_is_not_utf8_ends_the_stream_it_names() {
         let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
     }
 }
+
+/// What the host of [`a_failing_event_handler_tells_the_model_handler_in_flight_before_the_run_returns`] saw.
+#[derive(Default)]
+struct EventFailureHost {
+    model_request: Mutex<Option<u64>>,
+    /// For each cancel notice of the model request: whether the run had returned.
+    cancel_notices: Mutex<Vec<bool>>,
+    returned: std::sync::atomic::AtomicBool,
+}
+
+/// Leaves its model request unanswered after one chunk of text and fails the event of that text.
+unsafe extern "C" fn fail_the_text_event(
+    id: u64,
+    name: *const c_char,
+    args: *const c_char,
+    user_data: *mut c_void,
+) {
+    let host = &*(user_data as *const EventFailureHost);
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let args = CStr::from_ptr(args).to_string_lossy().into_owned();
+    if id == 0 {
+        if name == CANCEL_NOTICE {
+            let cancelled = serde_json::from_str::<Value>(&args).unwrap()["id"].as_u64();
+            if cancelled == *host.model_request.lock() {
+                let returned = host.returned.load(std::sync::atomic::Ordering::SeqCst);
+                host.cancel_notices.lock().push(returned);
+            }
+        }
+        return;
+    }
+    match name.as_str() {
+        "__ish_model" => {
+            *host.model_request.lock() = Some(id);
+            std::thread::spawn(move || unsafe {
+                ish_ffi_callback_chunk(id, c"partial text".as_ptr());
+            });
+        }
+        "__ish_event" => {
+            let fails = args.contains("partial text");
+            std::thread::spawn(move || unsafe {
+                if fails {
+                    ish_ffi_callback_fail(id, c"consumer broke".as_ptr());
+                } else {
+                    ish_ffi_callback_complete(id, c"null".as_ptr());
+                }
+            });
+        }
+        _ => {}
+    }
+}
+
+/// Host-served events and no caller token: when an event handler fails, the run ends with
+/// `stream_handler_failed` and the model handler still in flight hears `__ish_cancel` once, before
+/// the entry point returns (the host may release `notify` after that).
+#[test]
+fn a_failing_event_handler_tells_the_model_handler_in_flight_before_the_run_returns() {
+    // Leaked: a notify may still be returning into Rust when the test ends.
+    let host: &'static EventFailureHost = Box::leak(Box::default());
+    let payload = payload();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let runner = std::thread::spawn(move || {
+        let outcome = envelope(unsafe {
+            ish_ffi_agent_run_completion_v2(
+                payload.as_ptr(),
+                Some(fail_the_text_event),
+                host as *const EventFailureHost as *mut c_void,
+                std::ptr::null(),
+                0,
+                HANDLER_MODEL | HANDLER_EVENT,
+            )
+        });
+        host.returned
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let _ = done_tx.send(outcome);
+    });
+    let outcome = done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the run waited for a model handler that was never told of the failure");
+    runner.join().unwrap();
+    assert_eq!(outcome["code"], "stream_handler_failed", "{outcome}");
+    assert_eq!(*host.cancel_notices.lock(), vec![false]);
+}
