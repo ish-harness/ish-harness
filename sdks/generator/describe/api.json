@@ -58986,7 +58986,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The payload is a JSON object whose members depend on `kind`: turn_start {turn_id, prompt}; token {text, attempt?}; thought {text, attempt?}; tool_start {id, name, kind, arguments, locations}; tool_update {id, ...progress}; tool_end {id, name, status, kind, content?, locations}; plan {entries: [{content, priority, status}]}; usage the run's model usage; permission_requested {request_id, tool_call_id, name, arguments, options: [{option_id, name, kind}]}; permission_resolved {request_id, tool_call_id, option_id, outcome}; mode_changed {mode}; config_changed {key, value, options}; available_commands {commands}; background_job_started {job_id, pid, command, started_at, state}; background_job_ended {job_id, exit_code, signal}; compaction the compaction report; stream_retry {attempt}; warning {code, message}; error {code, message}; turn_end {turn_id, stop_reason, result, message?}; session_closed {reason}.",
+     "doc": "The payload is a JSON object whose members depend on `kind`: turn_start {turn_id, prompt}; token {text, attempt?}; thought {text, attempt?}; tool_start {id, name, kind, arguments, locations}; tool_update {id, ...progress}; tool_end {id, name, status, kind, content?, locations}; plan {entries: [{content, priority, status}]}; usage the run's model usage; permission_requested {request_id, tool_call_id, name, arguments, options: [{option_id, name, kind}]}; permission_resolved {request_id, tool_call_id, option_id, outcome}; mode_changed {mode}; config_changed {key, value, options}; available_commands {commands}; background_job_started {job_id, pid, command, started_at, state}; background_job_ended {job_id, exit_code, signal}; compaction the compaction report; stream_retry {attempt}; warning {code, message}; error {code, message}; turn_end {turn_id, stop_reason, result, message?}; session_closed {reason}. error code `mcp_tool_rejected`: a tool of a session's MCP server was left out; the payload also has server, tool and message. error code `mcp_server_failed`: a session's MCP server did not start and its tools are absent; the payload also has server and message.",
      "plain": false,
      "render": "required"
     },
@@ -129850,6 +129850,13 @@
     "A handler's cancellation primitive fires on the __ish_cancel notice for its request, and when the call's primitive fires.",
     "The SDK never interrupts a thread."
    ]
+  },
+  "event_codes": {
+   "description": "Codes of `error` events that the event payload documentation of the Rust schema does not name. Appended to that documentation in every SDK.",
+   "error": {
+    "mcp_tool_rejected": "a tool of a session's MCP server was left out; the payload also has server, tool and message",
+    "mcp_server_failed": "a session's MCP server did not start and its tools are absent; the payload also has server and message"
+   }
   },
   "json_codec": {
    "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",

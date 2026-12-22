@@ -209,6 +209,13 @@
       "The SDK never interrupts a thread."
     ]
   },
+  "event_codes": {
+    "description": "Codes of `error` events that the event payload documentation of the Rust schema does not name. Appended to that documentation in every SDK.",
+    "error": {
+      "mcp_tool_rejected": "a tool of a session's MCP server was left out; the payload also has server, tool and message",
+      "mcp_server_failed": "a session's MCP server did not start and its tools are absent; the payload also has server and message"
+    }
+  },
   "json_codec": {
     "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",
     "rules": [

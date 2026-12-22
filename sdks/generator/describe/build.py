@@ -272,6 +272,11 @@ def build() -> dict:
          "host": {"kind": "cancellation"}}]
     M.types["AgentRunRequest"]["public_options_of"] = "Agent"
 
+    # Event codes the schema's payload documentation does not name (runtime.json event_codes): appended to it.
+    codes = " ".join(f"{kind} code `{code}`: {meaning}." for kind, entries in runtime["event_codes"].items() if kind != "description" for code, meaning in entries.items())
+    payload = next(f for f in M.types["CoreEvent"]["fields"] if f["name"] == "payload")
+    payload["doc"] = f"{payload['doc']} {codes}"
+
     # How every generated SDK renders each data-type member (rules 20, 21; contract-description.md section 13):
     #  request-only types (the caller builds them): every member can be left unset, Rust refuses a missing required one; a member (required
     #    or not) is `plain` when its zero value can stand for "absent" (text, lists, maps, objects, any-JSON, enums, and numbers/bools whose
