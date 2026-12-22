@@ -212,9 +212,11 @@ impl SessionStore {
     }
 
     pub fn load_state(&self, id: &str) -> Result<Option<SessionState>, StoreError> {
-        let text: Option<String> = self
-            .conn
-            .lock()
+        Self::load_state_on(&self.conn.lock(), id)
+    }
+
+    fn load_state_on(conn: &Connection, id: &str) -> Result<Option<SessionState>, StoreError> {
+        let text: Option<String> = conn
             .query_row(
                 "SELECT state_json FROM ui_sessions WHERE id=?1",
                 [id],
@@ -260,7 +262,15 @@ impl SessionStore {
         after: u64,
         limit: usize,
     ) -> Result<Vec<CoreEvent>, StoreError> {
-        let conn = self.conn.lock();
+        Self::events_after_on(&self.conn.lock(), id, after, limit)
+    }
+
+    fn events_after_on(
+        conn: &Connection,
+        id: &str,
+        after: u64,
+        limit: usize,
+    ) -> Result<Vec<CoreEvent>, StoreError> {
         let mut statement = conn.prepare_cached(
             "SELECT sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence FROM ui_events WHERE session_id=?1 AND sequence>?2 ORDER BY sequence LIMIT ?3",
         )?;
@@ -335,16 +345,17 @@ impl SessionStore {
 
     /// Copy a session (state and log) under a new id.
     pub fn fork(&self, id: &str, new_id: &str) -> Result<bool, StoreError> {
-        let Some(mut state) = self.load_state(id)? else {
+        let now = Self::now_ms();
+        let conn = self.conn.lock();
+        let tx = conn.unchecked_transaction()?;
+        // state and log are read in the transaction that writes the copy
+        let Some(mut state) = Self::load_state_on(&tx, id)? else {
             return Ok(false);
         };
         state.closed_reason = None;
         state.jobs.clear();
-        let events = self.all_events(id)?;
-        let now = Self::now_ms();
+        let events = Self::events_after_on(&tx, id, 0, i64::MAX as usize)?;
         let state_json = serde_json::to_string(&state)?;
-        let conn = self.conn.lock();
-        let tx = conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
             params![new_id, now, state.title, state.closed_reason, state_json],
@@ -381,6 +392,7 @@ impl SessionStore {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::Arc;
 
     fn event(session: &str, sequence: u64, kind: &str) -> CoreEvent {
         CoreEvent {
@@ -428,5 +440,53 @@ mod tests {
         assert!(!store.exists("s1").unwrap());
         assert!(store.all_events("s1").unwrap().is_empty());
         assert!(store.exists("s2").unwrap());
+    }
+
+    /// A writer that changes the state and the log together in one transaction: every fork must
+    /// see a state that matches its log.
+    #[test]
+    fn fork_copies_a_consistent_state_and_log() {
+        let store = Arc::new(SessionStore::open_in_memory().unwrap());
+        let state = SessionState {
+            title: Some("0".into()),
+            ..SessionState::default()
+        };
+        store.create_session("s1", &state).unwrap();
+        let writer = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                for n in 1..=400u64 {
+                    let conn = store.conn.lock();
+                    let tx = conn.unchecked_transaction().unwrap();
+                    let next = SessionState {
+                        title: Some(n.to_string()),
+                        ..SessionState::default()
+                    };
+                    tx.execute(
+                        "UPDATE ui_sessions SET title=?2, state_json=?3 WHERE id=?1",
+                        params!["s1", next.title, serde_json::to_string(&next).unwrap()],
+                    )
+                    .unwrap();
+                    tx.execute(
+                        "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) VALUES ('s1',?1,?2,'token','{}',5,NULL,NULL)",
+                        params![n as i64, CoreEvent::event_id_for("s1", n)],
+                    )
+                    .unwrap();
+                    tx.commit().unwrap();
+                    drop(conn);
+                    std::thread::yield_now();
+                }
+            })
+        };
+        let mut forks = 0;
+        while !writer.is_finished() || forks < 50 {
+            let new_id = format!("copy-{forks}");
+            assert!(store.fork("s1", &new_id).unwrap());
+            let copy = store.load_state(&new_id).unwrap().unwrap();
+            let last = store.last_sequence(&new_id).unwrap();
+            assert_eq!(copy.title.as_deref(), Some(last.to_string().as_str()));
+            forks += 1;
+        }
+        writer.join().unwrap();
     }
 }

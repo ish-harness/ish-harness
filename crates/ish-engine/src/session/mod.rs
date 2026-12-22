@@ -125,13 +125,52 @@ pub(crate) struct HostInner {
     factory: Arc<dyn SessionFactory>,
     jobs: Arc<dyn JobHost>,
     live: Mutex<HashMap<String, Arc<Session>>>,
-    load_lock: tokio::sync::Mutex<()>,
+    /// One async lock per session id being loaded or deleted; entries are dropped when unused.
+    load_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// Many sessions, one store.
 #[derive(Clone)]
 pub struct SessionHost {
     inner: Arc<HostInner>,
+}
+
+/// Holds the load lock of one session id; the map entry goes away when no one else wants it.
+struct LoadGuard {
+    host: Arc<HostInner>,
+    id: String,
+    lock: Arc<tokio::sync::Mutex<()>>,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Drop for LoadGuard {
+    fn drop(&mut self) {
+        self.guard.take();
+        let mut locks = self.host.load_locks.lock();
+        // the map's copy and ours: nobody is waiting on it
+        if Arc::strong_count(&self.lock) == 2 {
+            locks.remove(&self.id);
+        }
+    }
+}
+
+impl HostInner {
+    /// Serialize loads and deletes of one session id; other ids are not held up.
+    async fn lock_session(self: &Arc<Self>, id: &str) -> LoadGuard {
+        let lock = self
+            .load_locks
+            .lock()
+            .entry(id.to_string())
+            .or_default()
+            .clone();
+        let guard = lock.clone().lock_owned().await;
+        LoadGuard {
+            host: self.clone(),
+            id: id.to_string(),
+            lock,
+            guard: Some(guard),
+        }
+    }
 }
 
 /// A loaded session and where its log ends.
@@ -155,7 +194,7 @@ impl SessionHost {
                 factory: config.factory,
                 jobs: config.jobs,
                 live: Mutex::new(HashMap::new()),
-                load_lock: tokio::sync::Mutex::new(()),
+                load_locks: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -234,7 +273,16 @@ impl SessionHost {
                 server.validate()?;
             }
         }
-        let _load_guard = self.inner.load_lock.lock().await;
+        let _load_guard = self.inner.lock_session(id).await;
+        self.load_session_locked(id, mcp_servers).await
+    }
+
+    /// `load_session` for a caller that already holds the load lock of `id`.
+    async fn load_session_locked(
+        &self,
+        id: &str,
+        mcp_servers: Option<Vec<McpServerSpec>>,
+    ) -> Result<LoadedSession, UiError> {
         let live = self.inner.live.lock().get(id).cloned();
         if let Some(session) = live {
             if !session.is_closed() {
@@ -323,7 +371,7 @@ impl SessionHost {
 
     /// Delete a session: it closes with reason `deleted`, then its log and state are removed.
     pub async fn delete_session(&self, id: &str) -> Result<(), UiError> {
-        let _load_guard = self.inner.load_lock.lock().await;
+        let _load_guard = self.inner.lock_session(id).await;
         let live = self.inner.live.lock().get(id).cloned();
         let session = match live {
             Some(session) => session,
@@ -331,7 +379,9 @@ impl SessionHost {
                 if !self.inner.store.exists(id).map_err(ui_store_error)? {
                     return Err(UiError::session_not_found(id));
                 }
-                self.load_session(id, Some(Vec::new())).await?.session
+                self.load_session_locked(id, Some(Vec::new()))
+                    .await?
+                    .session
             }
         };
         session.close_with("deleted").await;

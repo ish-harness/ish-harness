@@ -9,6 +9,20 @@ pub struct ModelCascade {
     pub providers: Vec<std::sync::Arc<dyn ModelBackend>>,
 }
 
+/// The error of a cascade that stops at member `index`: the window and length errors the loop
+/// acts on pass through as they are, any other terminal error is named with its provider.
+fn stopped_at(index: usize, error: ModelError) -> ModelError {
+    match error {
+        ModelError::ContextOverflow(_)
+        | ModelError::LengthError(_)
+        | ModelError::RoomTooSmall { .. } => error,
+        error => ModelError::Other(format!(
+            "Model cascade stopped at provider {}: {error}",
+            index + 1
+        )),
+    }
+}
+
 impl ModelCascade {
     /// The largest reply limit any member configures: the limit the loop plans with, which no
     /// member's own limit may be exceeded by.
@@ -93,22 +107,7 @@ impl ModelBackend for ModelCascade {
                 Err(error) if !error.is_terminal_for_cascade() => {
                     failures.push(format!("provider {}: {error}", index + 1))
                 }
-                Err(error)
-                    if matches!(
-                        error,
-                        ModelError::ContextOverflow(_)
-                            | ModelError::LengthError(_)
-                            | ModelError::RoomTooSmall { .. }
-                    ) =>
-                {
-                    return Err(error)
-                }
-                Err(error) => {
-                    return Err(ModelError::Other(format!(
-                        "Model cascade stopped at provider {}: {error}",
-                        index + 1
-                    )))
-                }
+                Err(error) => return Err(stopped_at(index, error)),
             }
         }
         Err(ModelError::Other(format!(
@@ -146,22 +145,7 @@ impl ModelBackend for ModelCascade {
                 Err(error) if !error.is_terminal_for_cascade() => {
                     failures.push(format!("provider {}: {error}", index + 1))
                 }
-                Err(error)
-                    if matches!(
-                        error,
-                        ModelError::ContextOverflow(_)
-                            | ModelError::LengthError(_)
-                            | ModelError::RoomTooSmall { .. }
-                    ) =>
-                {
-                    return Err(error)
-                }
-                Err(error) => {
-                    return Err(ModelError::Other(format!(
-                        "Model cascade stopped at provider {}: {error}",
-                        index + 1
-                    )))
-                }
+                Err(error) => return Err(stopped_at(index, error)),
             }
         }
         Err(ModelError::Other(format!(
@@ -215,12 +199,7 @@ impl ModelBackend for ModelCascade {
                 Err(error) if !error.is_terminal_for_cascade() => {
                     failures.push(format!("provider {}: {error}", index + 1))
                 }
-                Err(error) => {
-                    return Err(ModelError::Other(format!(
-                        "Model cascade stopped at provider {}: {error}",
-                        index + 1
-                    )))
-                }
+                Err(error) => return Err(stopped_at(index, error)),
             }
         }
         Err(ModelError::Other(format!(
@@ -284,12 +263,7 @@ impl ModelBackend for ModelCascade {
                 Err(error) if !error.is_terminal_for_cascade() => {
                     failures.push(format!("provider {}: {error}", index + 1))
                 }
-                Err(error) => {
-                    return Err(ModelError::Other(format!(
-                        "Model cascade stopped at provider {}: {error}",
-                        index + 1
-                    )))
-                }
+                Err(error) => return Err(stopped_at(index, error)),
             }
         }
         Err(ModelError::Other(format!(
@@ -368,6 +342,32 @@ mod tests {
                 .take()
                 .unwrap_or_else(|| Err(ModelError::Other("exhausted".into())))
         }
+
+        async fn generate_with_tools_and_schema_model_error(
+            &self,
+            _history: &[ChatMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+        ) -> Result<ModelResponse, ModelError> {
+            self.seen_limits.lock().unwrap().push(None);
+            self.result
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| Err(ModelError::Other("exhausted".into())))
+                .map(|reply| reply.response)
+        }
+
+        async fn generate_stream_with_tools_and_schema_model_error(
+            &self,
+            history: &[ChatMessage],
+            tools: &[serde_json::Value],
+            schema: Option<&serde_json::Value>,
+            _on_chunk: &mut (dyn FnMut(String) + Send),
+        ) -> Result<ModelResponse, ModelError> {
+            self.generate_with_tools_and_schema_model_error(history, tools, schema)
+                .await
+        }
     }
 
     fn ok_reply() -> ModelReply {
@@ -443,6 +443,53 @@ mod tests {
                 .unwrap_err();
             assert_eq!(got_msg, err);
             assert_eq!(second_seen_msg.lock().unwrap().len(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn cascade_preserves_loop_errors_on_the_generate_methods() {
+        for err in [
+            ModelError::ContextOverflow("too long".into()),
+            ModelError::LengthError("max tokens too large".into()),
+            ModelError::RoomTooSmall {
+                room: 100,
+                needed: 1_024,
+            },
+        ] {
+            for streaming in [false, true] {
+                let second_seen = Arc::new(Mutex::new(Vec::new()));
+                let cascade = ModelCascade {
+                    providers: vec![
+                        Arc::new(StubBackend::new(
+                            Some(8_192),
+                            Err(err.clone()),
+                            Arc::new(Mutex::new(Vec::new())),
+                        )),
+                        Arc::new(StubBackend::new(
+                            Some(8_192),
+                            Ok(ok_reply()),
+                            second_seen.clone(),
+                        )),
+                    ],
+                };
+                let got = if streaming {
+                    cascade
+                        .generate_stream_with_tools_and_schema_model_error(
+                            &[],
+                            &[],
+                            None,
+                            &mut |_| {},
+                        )
+                        .await
+                } else {
+                    cascade
+                        .generate_with_tools_and_schema_model_error(&[], &[], None)
+                        .await
+                }
+                .unwrap_err();
+                assert_eq!(got, err, "streaming: {streaming}");
+                assert_eq!(second_seen.lock().unwrap().len(), 0);
+            }
         }
     }
 

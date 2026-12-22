@@ -1408,8 +1408,12 @@ async fn gated_tool_preserves_call_parts_raw_output_path() {
     );
 }
 
-#[tokio::test]
+/// Loads on different worker threads do run in parallel: without the per-id lock two of them can
+/// both see the session as not live, and each builds its own copy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_load_session_after_restart_is_serialized() {
+    const SESSIONS: usize = 40;
+    const LOADERS: usize = 4;
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("sessions.db");
     let factory = Arc::new(TestFactory {
@@ -1423,14 +1427,16 @@ async fn concurrent_load_session_after_restart_is_serialized() {
         factory: factory.clone(),
         jobs: Arc::new(NoJobs),
     });
-    let session = host.start_session(SessionOptions::default()).await.unwrap();
-    let id = session.id().to_string();
-    session.emit(kind::TURN_START, json!({"turn_id": "t1"}));
-    session.emit(
-        kind::TOOL_START,
-        json!({"id": "c1", "name": "bash", "kind": "execute"}),
-    );
-    drop(session);
+    let mut ids = Vec::new();
+    for _ in 0..SESSIONS {
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        session.emit(kind::TURN_START, json!({"turn_id": "t1"}));
+        session.emit(
+            kind::TOOL_START,
+            json!({"id": "c1", "name": "bash", "kind": "execute"}),
+        );
+        ids.push(session.id().to_string());
+    }
     drop(host);
 
     let store = Arc::new(SessionStore::open(&db).unwrap());
@@ -1439,12 +1445,136 @@ async fn concurrent_load_session_after_restart_is_serialized() {
         factory,
         jobs: Arc::new(NoJobs),
     });
-    let (a, b) = tokio::join!(host.load_session(&id, None), host.load_session(&id, None));
-    let a = a.unwrap();
-    let b = b.unwrap();
-    assert!(Arc::ptr_eq(&a.session, &b.session));
-    let events = store.all_events(&id).unwrap();
-    let turn_ends: Vec<_> = events.iter().filter(|e| e.kind == kind::TURN_END).collect();
-    assert_eq!(turn_ends.len(), 1);
-    assert_eq!(turn_ends[0].payload["stop_reason"], "interrupted");
+    for id in &ids {
+        let barrier = Arc::new(tokio::sync::Barrier::new(LOADERS));
+        let tasks: Vec<_> = (0..LOADERS)
+            .map(|_| {
+                let host = host.clone();
+                let id = id.clone();
+                let barrier = barrier.clone();
+                tokio::spawn(async move {
+                    barrier.wait().await;
+                    host.load_session(&id, None).await.unwrap()
+                })
+            })
+            .collect();
+        let mut loaded = Vec::new();
+        for task in tasks {
+            loaded.push(task.await.unwrap());
+        }
+        for other in &loaded[1..] {
+            assert!(
+                Arc::ptr_eq(&loaded[0].session, &other.session),
+                "one id is loaded once"
+            );
+        }
+        let events = store.all_events(id).unwrap();
+        let turn_ends: Vec<_> = events.iter().filter(|e| e.kind == kind::TURN_END).collect();
+        assert_eq!(turn_ends.len(), 1);
+        assert_eq!(turn_ends[0].payload["stop_reason"], "interrupted");
+    }
+    assert!(
+        host.inner.load_locks.lock().is_empty(),
+        "no lock entry outlives its loads"
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_stored_session_that_is_not_live_does_not_deadlock() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let factory = Arc::new(TestFactory {
+        model: ScriptModel::new(vec![response(Some("ok"), vec![])]),
+        tools: vec![],
+        max_turns: 4,
+    });
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&db).unwrap()),
+        factory: factory.clone(),
+        jobs: Arc::new(NoJobs),
+    });
+    let id = host
+        .start_session(SessionOptions::default())
+        .await
+        .unwrap()
+        .id()
+        .to_string();
+    drop(host);
+
+    let store = Arc::new(SessionStore::open(&db).unwrap());
+    let host = SessionHost::new(SessionHostConfig {
+        store: store.clone(),
+        factory,
+        jobs: Arc::new(NoJobs),
+    });
+    assert!(host.session(&id).is_err(), "not live after the restart");
+    tokio::time::timeout(Duration::from_secs(5), host.delete_session(&id))
+        .await
+        .expect("delete_session hung on the load lock")
+        .unwrap();
+    for _ in 0..100 {
+        if !store.exists(&id).unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!store.exists(&id).unwrap(), "the stored session is gone");
+    assert!(host.inner.load_locks.lock().is_empty());
+}
+
+#[tokio::test]
+async fn a_slow_mcp_start_of_one_session_does_not_delay_loading_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let factory = Arc::new(TestFactory {
+        model: ScriptModel::new(vec![response(Some("ok"), vec![])]),
+        tools: vec![],
+        max_turns: 4,
+    });
+    let store = Arc::new(SessionStore::open(&db).unwrap());
+    // A's saved MCP server never answers the handshake while the process lives
+    let slow = SessionState {
+        mcp_servers: vec![McpServerSpec {
+            name: "slow".into(),
+            transport: "stdio".into(),
+            command: Some("sleep".into()),
+            args: vec!["6".into()],
+            env: vec![],
+            url: None,
+            headers: vec![],
+        }],
+        ..SessionState::default()
+    };
+    store.create_session("slow-a", &slow).unwrap();
+    store
+        .create_session("quick-b", &SessionState::default())
+        .unwrap();
+    let host = SessionHost::new(SessionHostConfig {
+        store,
+        factory,
+        jobs: Arc::new(NoJobs),
+    });
+    let loading_a = {
+        let host = host.clone();
+        tokio::spawn(async move { host.load_session("slow-a", None).await })
+    };
+    // A is in the live map before its MCP servers start
+    for _ in 0..200 {
+        if host.session("slow-a").is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(host.session("slow-a").is_ok());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!loading_a.is_finished(), "A is still starting its server");
+    tokio::time::timeout(Duration::from_secs(2), host.load_session("quick-b", None))
+        .await
+        .expect("loading B waited for A's MCP server")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), host.delete_session("quick-b"))
+        .await
+        .expect("deleting B waited for A's MCP server")
+        .unwrap();
+    loading_a.abort();
 }

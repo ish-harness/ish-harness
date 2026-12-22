@@ -717,7 +717,7 @@ impl CoreRunner {
                 let Some((new_history, archive)) = self
                     .compact_history(
                         &mut window,
-                        std::mem::take(&mut history),
+                        &history,
                         &summarizer,
                         None,
                         false,
@@ -836,7 +836,7 @@ impl CoreRunner {
                             let Some((new_history, archive)) = self
                                 .compact_history(
                                     &mut window,
-                                    std::mem::take(&mut history),
+                                    &history,
                                     &summarizer,
                                     None,
                                     false,
@@ -985,7 +985,7 @@ impl CoreRunner {
                             let Some((new_history, archive)) = self
                                 .compact_history(
                                     &mut window,
-                                    std::mem::take(&mut history),
+                                    &history,
                                     &summarizer,
                                     None,
                                     false,
@@ -1018,7 +1018,7 @@ impl CoreRunner {
                         let Some((new_history, archive)) = self
                             .compact_history(
                                 &mut window,
-                                std::mem::take(&mut history),
+                                &history,
                                 &summarizer,
                                 Some(failed_count),
                                 overflow_recoveries == 1,
@@ -2641,6 +2641,71 @@ impl CoreRunner {
     }
 }
 
+/// A summarizer that remembers the usage of every call that finished.
+struct UsageRecorder<'a> {
+    inner: &'a dyn crate::compaction::Summarizer,
+    usages: std::sync::Mutex<Vec<crate::types::ModelUsage>>,
+}
+
+#[async_trait::async_trait]
+impl crate::compaction::Summarizer for UsageRecorder<'_> {
+    async fn summarize(
+        &self,
+        call: crate::compaction::SummaryCall,
+    ) -> crate::compaction::SummaryReply {
+        let reply = self.inner.summarize(call).await;
+        if let Some(usage) = &reply.usage {
+            self.usages
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(usage.clone());
+        }
+        reply
+    }
+}
+
+type CompactionResult = Result<
+    (
+        Vec<ChatMessage>,
+        crate::compaction::CompactionOutcome,
+        Vec<Warning>,
+    ),
+    CompactionError,
+>;
+
+/// Run a compaction until it ends or `cancellation` fires. A cancelled run gives `None` and, in
+/// the second value, the usage of the summary calls that had already finished.
+async fn compact_until_cancelled(
+    window: &mut WindowRuntime,
+    history: Vec<ChatMessage>,
+    summarizer: &dyn crate::compaction::Summarizer,
+    failed_count: Option<i64>,
+    deterministic_only: bool,
+    cancellation: Option<&CancellationToken>,
+) -> (Option<CompactionResult>, Vec<crate::types::ModelUsage>) {
+    let recorder = UsageRecorder {
+        inner: summarizer,
+        usages: std::sync::Mutex::new(Vec::new()),
+    };
+    let outcome = {
+        let compact_fut = window.compact(history, &recorder, failed_count, deterministic_only);
+        if let Some(cancellation) = cancellation {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => None,
+                res = compact_fut => Some(res),
+            }
+        } else {
+            Some(compact_fut.await)
+        }
+    };
+    let finished = recorder
+        .usages
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    (outcome, finished)
+}
+
 impl CoreRunner {
     /// One compaction (A.8): the summary call(s) with the run's own model, the
     /// ledger rebuilt for the new prefix, and the events that say so. Returns
@@ -2649,7 +2714,7 @@ impl CoreRunner {
     async fn compact_history(
         &self,
         window: &mut WindowRuntime,
-        history: Vec<ChatMessage>,
+        history: &[ChatMessage],
         summarizer: &ModelSummarizer,
         failed_count: Option<i64>,
         deterministic_only: bool,
@@ -2659,15 +2724,19 @@ impl CoreRunner {
         cancellation: Option<&CancellationToken>,
     ) -> Result<Option<(Vec<ChatMessage>, Option<(String, String)>)>, CoreRunnerError> {
         let before = history.len();
-        let compact_fut = window.compact(history, summarizer, failed_count, deterministic_only);
-        let outcome = if let Some(cancellation) = cancellation {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return Ok(None),
-                res = compact_fut => res,
-            }
-        } else {
-            compact_fut.await
+        let (outcome, finished) = compact_until_cancelled(
+            window,
+            history.to_vec(),
+            summarizer,
+            failed_count,
+            deterministic_only,
+            cancellation,
+        )
+        .await;
+        let Some(outcome) = outcome else {
+            // a cancelled run keeps the usage of the summary calls that finished, and its history
+            model_usages.extend(finished);
+            return Ok(None);
         };
         let (new_history, outcome, new_warnings) = outcome.map_err(|error| match error {
             CompactionError::ContextOverflow(message) => CoreRunnerError::ContextOverflow(message),
@@ -2872,5 +2941,84 @@ fn persist_run_spans(
         if entity_type == "model" {
             current_model_span = span_id;
         }
+    }
+}
+
+#[cfg(test)]
+mod compaction_cancellation_tests {
+    use super::*;
+    use crate::compaction::{Summarizer, SummaryCall, SummaryReply, SummaryRole};
+    use crate::types::ModelUsage;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn message(role: &str, text: &str) -> ChatMessage {
+        ChatMessage {
+            role: role.into(),
+            content: vec![crate::types::MessagePart::text(text)],
+            name: None,
+            tool_calls: None,
+            tool_call_id: None,
+        }
+    }
+
+    /// The first chunk summaries finish with usage; the next one never ends and cancels the run.
+    struct CancelsAfterTwo {
+        calls: AtomicUsize,
+        cancel: CancellationToken,
+    }
+
+    #[async_trait::async_trait]
+    impl Summarizer for CancelsAfterTwo {
+        async fn summarize(&self, call: SummaryCall) -> SummaryReply {
+            assert!(matches!(call.role, SummaryRole::Chunk { .. }));
+            if self.calls.fetch_add(1, Ordering::SeqCst) >= 2 {
+                self.cancel.cancel();
+                std::future::pending::<()>().await;
+            }
+            SummaryReply {
+                text: Ok("part".into()),
+                usage: Some(ModelUsage {
+                    prompt_tokens: 100,
+                    completion_tokens: 10,
+                    total_tokens: 110,
+                    ..ModelUsage::default()
+                }),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_chunked_compaction_keeps_the_usage_of_finished_chunks() {
+        let config = RunnerConfig {
+            context_window_tokens: Some(32_768),
+            context_max_output_tokens: Some(1_024),
+            ..RunnerConfig::default()
+        };
+        let mut history = vec![message("system", "SYSTEM"), message("user", "the task")];
+        for i in 0..120 {
+            history.push(message("assistant", &format!("a{i}")));
+            history.push(message("tool", &"x".repeat(20_000)));
+        }
+        let mut window = WindowRuntime::new(&config);
+        window.start(&history, "the task");
+        window.observe(&history, 1_000_000);
+        let cancel = CancellationToken::new();
+        let summarizer = CancelsAfterTwo {
+            calls: AtomicUsize::new(0),
+            cancel: cancel.clone(),
+        };
+        let (outcome, finished) = compact_until_cancelled(
+            &mut window,
+            history,
+            &summarizer,
+            None,
+            false,
+            Some(&cancel),
+        )
+        .await;
+        assert!(outcome.is_none(), "the run was cancelled");
+        assert_eq!(summarizer.calls.load(Ordering::SeqCst), 3);
+        assert_eq!(finished.len(), 2, "two chunks finished before the cancel");
+        assert!(finished.iter().all(|usage| usage.total_tokens == 110));
     }
 }
