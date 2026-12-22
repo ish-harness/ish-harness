@@ -671,7 +671,7 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
     let stream_closed = CancellationToken::new();
     agent_stream.link_cancellation(stream_closed.clone());
     let mut cursor = turn.into_cursor();
-    std::thread::spawn(move || {
+    super::spawn_thread("ish-session-prompt", move || {
         let runtime = super::shared_ffi_runtime().handle().clone();
         let mut pins = Some(pins);
         let mut outcome: Option<Result<Value, String>> = None;
@@ -717,7 +717,12 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
         });
         agent_stream.record_outcome(&outcome);
         agent_stream.finish();
-    });
+    })
+    .inspect_err(|_| {
+        // No thread reads the turn: it is cancelled and its stream is gone.
+        entry.session.cancel();
+        stream::close_handle(&handle);
+    })?;
     Ok(json!({"stream": handle}))
 }
 

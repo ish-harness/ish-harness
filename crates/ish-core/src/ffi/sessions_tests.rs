@@ -1093,3 +1093,49 @@ fn a_waiting_event_stream_of_an_idle_session_sleeps_until_its_session_is_release
     wait_closed(&handle);
     data("handle.close", json!({"handle": persistence}));
 }
+
+/// A prompt whose pump thread cannot start fails with that error instead of panicking, and its
+/// turn is cancelled (the model here never answers, so only the cancel ends the turn).
+#[test]
+fn a_prompt_that_gets_no_pump_thread_fails_and_its_turn_is_cancelled() {
+    // Connections wait in the listener's backlog: no request is ever answered.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = json!({
+        "name": "session-test",
+        "instructions": "answer briefly",
+        "model_config": {"provider": "openai_chat", "name": "fixture",
+            "base_url": format!("http://{}/v1", silent.local_addr().unwrap()), "api_key": "fixture"},
+        "persistence_handle": persistence,
+    });
+    let handle = data("session.start", json!({"agent": agent}))["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let refused = super::test_pause::refuse_threads("ish-session-prompt");
+    let failed = failure("session.prompt", json!({"handle": handle, "text": "hi"}));
+    assert_eq!(
+        failed["error"],
+        "failed to start ish-session-prompt thread: refused"
+    );
+    drop(refused);
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let end = loop {
+        let event = advance_within(&log, 20)["data"]["event"].clone();
+        assert_ne!(event, Value::Null, "the log ended before the turn did");
+        if event["kind"] == "turn_end" {
+            break event;
+        }
+    };
+    assert_eq!(end["payload"]["stop_reason"], "cancelled", "{end}");
+    data("handle.close", json!({"handle": log}));
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
