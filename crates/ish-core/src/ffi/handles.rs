@@ -632,6 +632,12 @@ fn waiting_kind_is_open(reg: &UniversalHandleRegistry, handle: &str) -> bool {
     }
 }
 
+/// The released handles whose close runs on a thread of its own right now.
+fn closing_released() -> &'static ParkingMutex<std::collections::HashSet<String>> {
+    static CLOSING: OnceLock<ParkingMutex<std::collections::HashSet<String>>> = OnceLock::new();
+    CLOSING.get_or_init(Default::default)
+}
+
 /// Close a released handle. The kinds whose close waits ([`close_waits`]) close on a Rust thread of
 /// their own: the handle closes all the same, and no finalizer or destructor waits for it. With
 /// `from_finalizer` (`handle.release` itself) a close that writes to disk does too; a handle whose
@@ -650,12 +656,18 @@ fn close_released(
     if (close_waits(handle, from_finalizer) || close_calls_host(reg, handle))
         && std::ptr::eq(reg, global_registry())
     {
+        // One release starts the close: the handle stays open until it ran.
+        if !closing_released().lock().insert(handle.to_string()) {
+            return Ok(false);
+        }
         if !waiting_kind_is_open(reg, handle) {
+            closing_released().lock().remove(handle);
             return Ok(false);
         }
         let owned = handle.to_string();
         close_off_thread(move || {
             let _ = close_unpinned(global_registry(), &owned);
+            closing_released().lock().remove(&owned);
         });
         return Ok(true);
     }
@@ -1738,6 +1750,24 @@ mod tests {
         invoke("handle.close", serde_json::json!({"handle": store}));
         super::super::eval::reap_for_test(global_registry(), &run);
         assert!(!global_registry().eval_runs.contains_key(&run));
+    }
+
+    /// Releasing a handle again while its close still runs closes nothing: exactly one of two
+    /// releases says it closed the handle.
+    #[test]
+    fn only_one_release_of_a_handle_still_closing_says_it_closed_it() {
+        let (store, host_free, _) = busy_host_store();
+        set_host_free(&host_free, false);
+        let release =
+            || invoke("handle.release", serde_json::json!({"handle": store}))["closed"].clone();
+        let (first, second) = (release(), release());
+        set_host_free(&host_free, true);
+        assert_eq!((first, second), (true.into(), false.into()));
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while global_registry().persistence.contains_key(&store) {
+            assert!(Instant::now() < deadline, "the released store never closed");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
