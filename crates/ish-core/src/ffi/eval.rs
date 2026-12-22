@@ -141,13 +141,26 @@ fn claim_run(
     claimed_at: f64,
     owner: &str,
 ) -> Result<(), String> {
+    // The owner taken over may be of this store opened before, under another handle.
+    let taken = std::cell::RefCell::new(None);
     logger.claim_eval_run_as(run_id, claimed_at, owner, &|held| {
-        ended_claims().lock().contains_key(held)
+        let ended = ended_claims().lock().contains_key(held);
+        if ended {
+            *taken.borrow_mut() = Some(held.to_string());
+        }
+        ended
     })?;
-    ended_claims()
-        .lock()
-        .retain(|_, claim| claim.0 != store || claim.1 != run_id);
+    let taken = taken.into_inner();
+    ended_claims().lock().retain(|held, claim| {
+        taken.as_deref() != Some(held.as_str()) && (claim.0 != store || claim.1 != run_id)
+    });
     Ok(())
+}
+
+/// The claim of a run that is over stays in its store for now: the next claim of the run takes
+/// it over.
+fn leave_claim(store: String, run_id: String, owner: String) {
+    ended_claims().lock().insert(owner, (store, run_id));
 }
 
 /// The run `handle` is about to close on a thread of its own (`handle.release`): from now its
@@ -163,9 +176,7 @@ pub(super) fn end_claim(reg: &UniversalHandleRegistry, handle: &str) {
     if let (Some(store), Some(run_id), Some(owner)) =
         (&state.persistence_handle, &state.run_id, &state.claim_owner)
     {
-        ended_claims()
-            .lock()
-            .insert(owner.clone(), (store.clone(), run_id.clone()));
+        leave_claim(store.clone(), run_id.clone(), owner.clone());
     }
 }
 
@@ -283,11 +294,17 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
         drop(state);
         let _reopen = Reopen(&state_arc);
         let released = match claim {
-            // A store closed since holds nothing this process can release.
             (Some(persistence_handle), Some(run_id), Some(owner)) => {
-                store_of(reg, &persistence_handle).map_or(true, |logger| {
-                    release_claim(&persistence_handle, &run_id, owner, logger).is_ok()
-                })
+                match store_of(reg, &persistence_handle) {
+                    Ok(logger) => {
+                        release_claim(&persistence_handle, &run_id, owner, logger).is_ok()
+                    }
+                    // A store closed since cannot be asked to release.
+                    Err(_) => {
+                        leave_claim(persistence_handle, run_id, owner);
+                        true
+                    }
+                }
             }
             _ => true,
         };
@@ -312,11 +329,14 @@ pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Res
     let _reopen = Reopen(&state_arc);
     pause_at("release.begun", handle);
     if let (Some(persistence_handle), Some(run_id), Some(owner)) = claim {
-        if let Ok(logger) = store_of(reg, &persistence_handle) {
-            if let Err(error) = release_claim(&persistence_handle, &run_id, owner, logger) {
-                end_release(reg, handle, &state_arc, false);
-                return Err(error);
+        match store_of(reg, &persistence_handle) {
+            Ok(logger) => {
+                if let Err(error) = release_claim(&persistence_handle, &run_id, owner, logger) {
+                    end_release(reg, handle, &state_arc, false);
+                    return Err(error);
+                }
             }
+            Err(_) => leave_claim(persistence_handle, run_id, owner),
         }
     }
     Ok(end_release(reg, handle, &state_arc, true))

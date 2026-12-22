@@ -1769,6 +1769,51 @@ mod tests {
         assert!(!global_registry().eval_runs.contains_key(&run));
     }
 
+    /// A run that ends after its store was closed leaves its claim to the next one: the run id is
+    /// free again once the store is opened again.
+    #[test]
+    fn a_run_ended_after_its_store_closed_does_not_keep_its_run_id() {
+        for path in ["close", "release", "reap"] {
+            let dir = tempfile::tempdir().unwrap();
+            let request = serde_json::json!({"path": dir.path().join("claims.db")});
+            let open = || {
+                invoke("persistence.create", request.clone())["handle"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            let store = open();
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let run = prepare_run(&store, &run_id)["run_handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            invoke("handle.close", serde_json::json!({"handle": store}));
+            match path {
+                "reap" => super::super::eval::reap_for_test(global_registry(), &run),
+                "close" => {
+                    invoke("handle.close", serde_json::json!({"handle": run}));
+                }
+                _ => {
+                    invoke("handle.release", serde_json::json!({"handle": run}));
+                    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+                    while global_registry().eval_runs.contains_key(&run) {
+                        assert!(Instant::now() < deadline, "the run never closed");
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                }
+            }
+            let store = open();
+            let again = prepare_run(&store, &run_id);
+            assert!(again["run_handle"].is_string(), "{path}: {again}");
+            invoke(
+                "handle.close",
+                serde_json::json!({"handle": again["run_handle"]}),
+            );
+            invoke("handle.close", serde_json::json!({"handle": store}));
+        }
+    }
+
     /// Releasing a handle again while its close still runs closes nothing: exactly one of two
     /// releases says it closed the handle.
     #[test]
