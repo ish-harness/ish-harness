@@ -94,6 +94,18 @@ fn store_of(
         .ok_or_else(|| "Invalid persistence handle".to_string())
 }
 
+/// Opens the run again if its release unwinds, so that a panic does not leave it finishing for
+/// ever. Declared after the run's state is unlocked.
+struct Reopen<'a>(&'a parking_lot::Mutex<EvalRunState>);
+
+impl Drop for Reopen<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.lock().finalizing = false;
+        }
+    }
+}
+
 /// The claim a run holds: its store handle, run id and owner token.
 type Claim = (Option<String>, Option<String>, Option<String>);
 
@@ -269,6 +281,7 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
         }
         let claim = begin_release(&mut state);
         drop(state);
+        let _reopen = Reopen(&state_arc);
         let released = match claim {
             // A store closed since holds nothing this process can release.
             (Some(persistence_handle), Some(run_id), Some(owner)) => {
@@ -296,6 +309,8 @@ pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Res
     pause_at("close.state_held", handle);
     let claim = begin_release(&mut state);
     drop(state);
+    let _reopen = Reopen(&state_arc);
+    pause_at("release.begun", handle);
     if let (Some(persistence_handle), Some(run_id), Some(owner)) = claim {
         if let Ok(logger) = store_of(reg, &persistence_handle) {
             if let Err(error) = release_claim(&persistence_handle, &run_id, owner, logger) {
@@ -1282,6 +1297,7 @@ pub(super) fn dispatch(
                 if status != "completed" {
                     begin_release(&mut state);
                     drop(state);
+                    let _reopen = Reopen(&state_arc);
                     let released = match (handle.as_deref(), run_id.as_deref()) {
                         (Some(handle), Some(run_id)) => store_of(reg, handle)
                             .and_then(|logger| logger.release_eval_run_claim(run_id)),
@@ -1318,6 +1334,7 @@ pub(super) fn dispatch(
                     "run_id": run_id,
                 });
                 drop(state);
+                let _reopen = Reopen(&state_arc);
                 let finalized = dispatch("eval.suite", &suite_args, reg)
                     .ok_or("eval.suite operation is unavailable")?;
                 return match finalized {

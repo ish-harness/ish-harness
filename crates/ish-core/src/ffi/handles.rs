@@ -1826,6 +1826,28 @@ mod tests {
         invoke("handle.close", serde_json::json!({"handle": again}));
     }
 
+    /// A panic while a run's claim is released opens the run again: it can still be closed.
+    #[test]
+    fn a_panic_while_releasing_leaves_the_run_open() {
+        let run = invoke(
+            "eval.run.prepare",
+            serde_json::json!({"cases": [{"input": "x"}]}),
+        )["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        crate::ffi::test_pause::set("release.begun", &run, || panic!("injected"));
+        let unwound = std::panic::catch_unwind(|| {
+            super::super::eval::close_eval_run(global_registry(), &run)
+        });
+        crate::ffi::test_pause::clear(&run);
+        assert!(unwound.is_err());
+        assert_eq!(
+            invoke("handle.close", serde_json::json!({"handle": run}))["closed"],
+            true
+        );
+    }
+
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
     /// state nor a guard of the store map held: the store may call the host, whose handler may
     /// open or close another store or use the run.
