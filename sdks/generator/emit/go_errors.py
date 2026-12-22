@@ -149,7 +149,7 @@ func typedDetails[D any](e *Error) *D {{
 	var reply struct {{
 		Details *D `json:"details"`
 	}}
-	_ = wire.DecodeInto(data, &reply)
+	_ = wire.DecodeOn(library, data, &reply)
 	return reply.Details
 }}
 
@@ -265,7 +265,7 @@ func raiseFromRust(library *native.Lib, code string, details map[string]any, cau
 	text, answered := library.HostError(code, encoded)
 	normalised, _ := library.EnvelopeNormalize(text, answered)
 	var answer Envelope
-	_ = wire.DecodeInto([]byte(normalised), &answer)
+	_ = wire.DecodeOn(library, []byte(normalised), &answer)
 	return Raise(answer.Error, &answer.Code, answer.Details, cause)
 }}
 '''

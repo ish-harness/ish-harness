@@ -23,7 +23,10 @@ import (
 // raises every failure through it.
 var Raise func(message string, code *string, details map[string]any, cause error) error
 
-func init() { native.CompletionDispatch = Dispatch }
+func init() {
+	native.CompletionDispatch = Dispatch
+	wire.Library = LoadedLibrary
+}
 
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
@@ -304,8 +307,8 @@ func openEnvelopeCause(library *native.Lib, text string, answered bool, s *Sessi
 // readEnvelope reads a normalised envelope: its data, the typed error of its failure, or envelope_malformed when it does not parse.
 func readEnvelope(library *native.Lib, text string, s *Session) ([]byte, error) {
 	var answer Envelope
-	// The envelope is read without loading the library: it is read while a library is being adopted (its ABI check), when none is published yet.
-	if err := wire.DecodeInto([]byte(text), &answer); err != nil {
+	// The envelope is read by the library that answered it: while a library is being adopted (its ABI check) it is not the process's yet.
+	if err := wire.DecodeOn(library, []byte(text), &answer); err != nil {
 		return nil, HostErrorOn(library, "envelope_malformed", nil, err)
 	}
 	if answer.Ok {
@@ -978,6 +981,11 @@ func DecodeAs[R any](raw []byte) (R, error) {
 	}
 	value, err := wire.DecodeAs[R](raw)
 	return value, lift(err)
+}
+
+// CanonicalBytes refuses a bytes member whose text is not the base64 text of its bytes (decode_failed).
+func CanonicalBytes(raw []byte, key string, value *[]byte) error {
+	return wire.CanonicalBytes(raw, key, value)
 }
 
 // MarshalOpen writes the typed members of an open record and its open members as one JSON object.
