@@ -410,3 +410,45 @@ test("a chunk sent after the run ended raises chunk_refused", { skip: !live, tim
   assert.equal(agent.run("x").content, "done");
   assert.throws(() => kept[0].send("late"), (error) => error instanceof ish.errors.IshError && error.code === "chunk_refused");
 });
+
+// A JavaScript host answers a storage connector only on its one thread, so every blocking call on a
+// handle made from the store has to serve it. In a child process: a call that waits for an answer the
+// thread cannot give blocks it for good.
+const ONE_THREAD_HOST = `
+import * as ish from INDEX;
+const rows = new Map();
+const storage = (request) => {
+  const slot = request.collection + "\\u0000" + request.key;
+  const found = rows.get(slot);
+  switch (request.op) {
+    case "get": return found === undefined ? null : found.record;
+    case "put": rows.set(slot, { collection: request.collection, record: request.record }); return null;
+    case "put_if":
+      if ((found?.record.revision ?? null) !== (request.expected_revision ?? null)) return false;
+      rows.set(slot, { collection: request.collection, record: request.record });
+      return true;
+    case "delete": return rows.delete(slot);
+    default: return [...rows.values()].filter((row) => row.collection === request.collection).map((row) => row.record);
+  }
+};
+const store = new ish.Persistence({ storage });
+const cases = [{ id: "c", input: "x", expected_output_contains: "x" }];
+const run = ish.Evaluation.prepareRun(cases, { persistence: store, run_id: "r" });
+run.recordCase({ output: "x" });
+const finished = run.finish();
+const context = new ish.Context({ persistence: store, namespace: "n" });
+context.set("k", "v");
+console.log(JSON.stringify({ finished: finished.finished, value: context.get("k").value }));
+context.close();
+run.close();
+store.close();
+`;
+
+test("blocking calls on a run and a context of a host store answer on a one-thread host", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const index = JSON.stringify(new URL("../dist/index.js", import.meta.url).href);
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", ONE_THREAD_HOST.replace("INDEX", index)], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(child.signal, null, `the host hung: ${child.stderr}`);
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout.trim().split("\n").at(-1)), { finished: true, value: "v" });
+});

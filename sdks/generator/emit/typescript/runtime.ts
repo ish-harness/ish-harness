@@ -618,16 +618,26 @@ export class Core {
   call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): unknown {
     const payload = encode(request);
     const routed = this.retainedFor(request);
-    return routed === undefined && cancellation === undefined ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload, routed), cancellation, causeSession);
+    return this.servedBy(routed, routed === undefined && cancellation === undefined ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload, routed), cancellation, causeSession));
   }
 
   /** An asynchronous operation: the call runs on a Rust thread and the event loop stays free. */
   callAsync(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): Promise<unknown> {
-    return this.runAsync(this.operationCall(operation, encode(request), undefined), cancellation, causeSession);
+    const served = this.retainedFor(request);
+    return this.runAsync(this.operationCall(operation, encode(request), undefined), cancellation, causeSession).then((response) => this.servedBy(served, response));
   }
 
   private operationCall(operation: string, payload: string, routed: Session | undefined): Call {
     return { entry: "ish_ffi_call", payload: `{"operation":${JSON.stringify(operation)},"payload":${payload}}`, session: new Session(this, new Map(), undefined, []), mask: 0, events: false, routed };
+  }
+
+  /** A handle made by a call a retained session served (a run, a context or a memory on its store) is served by that session too: a later blocking call naming it answers the session on this thread. */
+  private servedBy(session: Session | undefined, response: unknown): unknown {
+    if (session !== undefined) {
+      const { handle, run_handle } = Object(response) as JsonObject;
+      for (const made of [handle, run_handle]) if (typeof made === "string") this.retained.set(made, session);
+    }
+    return response;
   }
 
   /** The retained session that serves a handle the request names, if any. */
@@ -724,7 +734,9 @@ export async function callEntryAsync(entry: string, payload: object, handlers: H
 export function retain(open: string, payload: object, session: Session): { handle: string; [key: string]: unknown } {
   const data = core().openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
   core().retained.set(data.handle, session);
-  session.onClosed = () => core().retained.delete(data.handle);
+  session.onClosed = () => {
+    for (const [handle, served] of core().retained) if (served === session) core().retained.delete(handle);
+  };
   return data;
 }
 
