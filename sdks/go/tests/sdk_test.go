@@ -439,8 +439,9 @@ func TestACarriedMemberIsTheClassesOwnAndTheRequestsIsNeverSent(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "requires url") {
 		t.Fatalf("the class's url was not sent: %v", err)
 	}
-	_, err = ish.RemoteAgent{URL: &address}.RunWith("hello", types.RemoteAgentRunRequest{URL: "http://127.0.0.1:1/other"})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1/agent") {
+	// Rust's error names the address it tried (scheme, host and port; the path is redacted): the class's, never the request's.
+	_, err = ish.RemoteAgent{URL: &address}.RunWith("hello", types.RemoteAgentRunRequest{URL: "http://127.0.0.1:9/other"})
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1/") || strings.Contains(err.Error(), "127.0.0.1:9/") {
 		t.Fatalf("the class's url did not stand: %v", err)
 	}
 	_, err = ish.RemoteAgent{}.Run("hello")

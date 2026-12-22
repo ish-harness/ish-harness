@@ -86,12 +86,21 @@ class SdkTest {
 
   @Test
   void aHostFunctionsFailureIsAnErrorWithAKnownCode() {
-    Agent failing = new Agent().withModelHandler((request, chunks) -> {
-      throw new IllegalStateException("host model failed");
+    Tool boom = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
+      throw new IllegalStateException("host tool failed");
+    });
+    java.util.concurrent.atomic.AtomicInteger turns = new java.util.concurrent.atomic.AtomicInteger();
+    Agent failing = new Agent().withTools(List.of(boom)).withToolErrors(ToolErrorPolicy.RAISE).withModelHandler((request, chunks) -> {
+      if (turns.incrementAndGet() == 1) {
+        ObjectNode arguments = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("text", "hi");
+        return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName("echo").withArguments(arguments)));
+      }
+      return new ModelResponse().withContent("done");
     });
     IshError error = assertThrows(IshError.class, () -> failing.run("go"));
     assertEquals("host_callback_failed", error.getCode(), error.getMessage());
-    assertTrue(error.getMessage().contains("host model failed"), error.getMessage());
+    assertTrue(error.getMessage().contains("host tool failed"), error.getMessage());
+    assertTrue(error.getCause() instanceof IllegalStateException, "the host's own error is the cause");
   }
 
   /** 2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer. */
@@ -147,10 +156,11 @@ class SdkTest {
 
   @Test
   void aCarriedMemberSetOnTheRequestIsStillSentAsTheClassValue() {
-    RemoteAgent remote = new RemoteAgent().withUrl("http://127.0.0.1:9/from-the-class");
+    // Rust's error names the address it tried (scheme, host and port; the path is redacted): the class's, never the request's.
+    RemoteAgent remote = new RemoteAgent().withUrl("http://127.0.0.1:1/from-the-class");
     IshError error = assertThrows(IshError.class, () -> remote.run("hi", new RemoteAgentRunRequest().withUrl("http://127.0.0.1:9/from-the-request")));
-    assertTrue(error.getMessage().contains("from-the-class"), error.getMessage());
-    assertFalse(error.getMessage().contains("from-the-request"));
+    assertTrue(error.getMessage().contains("127.0.0.1:1/"), error.getMessage());
+    assertFalse(error.getMessage().contains("127.0.0.1:9/"), error.getMessage());
   }
 
   @Test
