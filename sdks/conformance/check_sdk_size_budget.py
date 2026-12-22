@@ -46,7 +46,7 @@ def measure() -> dict[str, dict]:
         root = target.SOURCE_ROOT
         written = {(target.OUT / rel).resolve() for rel in files}
         scanned = [p for p in sorted(root.rglob("*")) if p.is_file() and p.suffix in generate.SOURCE_SUFFIXES
-                   and not generate.NOT_SDK_SOURCE & set(p.relative_to(root).parts[:-1])]
+                   and generate.is_sdk_source(target.NAME, p.relative_to(root))]
         kernel = [k for k in sorted(ROOT.glob(KERNEL_FILES[sdk])) if k.resolve() in written]
         out[sdk] = {"scanned": len(scanned), "generated": sum(p.resolve() in written for p in scanned), "kernel_files": len(kernel),
                     "kernel_lines": sum(len(code_lines(k, sdk)) if sdk != "rust" else len([ln for ln in k.read_text(encoding="utf-8").splitlines()

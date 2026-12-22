@@ -78,8 +78,6 @@ papers/
 *.dll
 *.node
 bin/
-!/crates/ish-harness/src/bin/
-!/crates/ish-harness/src/bin/*.rs
 obj/
 .local/
 # `go build ./cmd/conformance` run in sdks/go leaves the runner binary here

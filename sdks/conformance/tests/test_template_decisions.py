@@ -1270,7 +1270,7 @@ class NonVacuityTests(Case):
     def test_no_pattern_names_a_class_that_no_sdk_defines(self):
         # a pattern naming an error class by name must name one the SDK defines (the Java IshException rename disabled four rules silently)
         sources = {lang: "\n".join(p.read_text(errors="replace") for p in (gate.ROOT / gate.SDK_ROOTS[lang]).rglob("*")
-                                   if p.suffix in gate.SOURCE_SUFFIXES[lang] and not (set(p.parts) & gate.SKIPPED_DIRS)) for lang in ("java", "csharp")}
+                                   if p.suffix in gate.SOURCE_SUFFIXES[lang] and not gate.build_output(lang, p.relative_to(gate.ROOT / gate.SDK_ROOTS[lang]))) for lang in ("java", "csharp")}
         for name in PATTERN_FIXTURES:
             for lang in ("java", "csharp"):
                 for cls in set(re.findall(r"\b([A-Z]\w*(?:Exception|Error)s?)\b", str(getattr(gate, name)[lang]))):
