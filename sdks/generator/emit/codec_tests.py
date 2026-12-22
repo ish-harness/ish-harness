@@ -449,6 +449,25 @@ func TestAFailureWithNumbersIsReadByTheLibraryBeingAdopted(t *testing.T) {{
 	}}
 }}
 
+func TestANarrowerFloatFollowsTheSameRules(t *testing.T) {{
+	context := codecContext(t)
+	if _, err := context.Set("k", map[string]any{{"single": float32({WHOLE_FLOAT_TEXT})}}); err != nil {{
+		t.Fatal(err)
+	}}
+	entry, err := context.Get("k")
+	if err != nil || entry == nil {{
+		t.Fatalf("get = %#v, %v", entry, err)
+	}}
+	if stored, err := core.Encode(entry.Value); err != nil || stored != `{{"single":{WHOLE_FLOAT_TEXT}}}` {{
+		t.Fatalf("stored = %s, %v", stored, err)
+	}}
+	for _, value := range []any{{float32(math.NaN()), float32(math.Inf(1))}} {{
+		if _, err := context.Set("k", value); err == nil || codeOf(t, err) != "invalid_argument" {{
+			t.Fatalf("set %v = %v", value, err)
+		}}
+	}}
+}}
+
 func TestANonFiniteFloatIsRefusedByRust(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", math.NaN()); err == nil || codeOf(t, err) != "invalid_argument" {{
@@ -578,6 +597,18 @@ public static class GeneratedCodecTests
     }}
 
     [Test]
+    public static void ANarrowerFloatFollowsTheSameRules()
+    {{
+        using var context = new Context();
+        context.Set("k", new Dictionary<string, object> {{ ["single"] = 150f, ["half"] = (Half)150 }});
+        Check.Equal({json.dumps(json.dumps({"single": WHOLE_FLOAT, "half": WHOLE_FLOAT}, separators=(",", ":")))}, Codec.Encode(context.Get("k")!.Value), "the value stored");
+        foreach (var value in new object[] {{ float.NaN, float.PositiveInfinity, Half.NaN }})
+        {{
+            Check.Equal("invalid_argument", Code(() => context.Set("k", value), value.GetType().Name), "code");
+        }}
+    }}
+
+    [Test]
     public static void ANonFiniteFloatIsRefusedByRust()
     {{
         using var context = new Context();
@@ -702,6 +733,17 @@ class GeneratedCodecTest {{
       assertTrue(value instanceof Double && (Double) value == {WHOLE_FLOAT_TEXT}, String.valueOf(value));
       String typed = Wire.text(ContextSetRequestCodec.encode(new ContextSetRequest().withTimestamp({WHOLE_FLOAT_TEXT})));
       assertTrue(typed.contains({json.dumps('"timestamp":' + WHOLE_FLOAT_TEXT)}), typed);
+    }}
+  }}
+
+  @Test
+  void aNarrowerFloatFollowsTheSameRules() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      context.set("k", Map.of("single", {WHOLE_FLOAT_TEXT}f));
+      assertEquals(Map.of("single", {WHOLE_FLOAT_TEXT}), context.get("k").getValue());
+      for (float value : new float[] {{ Float.NaN, Float.POSITIVE_INFINITY }}) {{
+        assertEquals("invalid_argument", code(() -> context.set("k", value)), Float.toString(value));
+      }}
     }}
   }}
 

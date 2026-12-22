@@ -3,6 +3,7 @@
 // description (sdks/generator/describe/runtime.json) exactly as the other SDKs do; nothing here knows an operation's shape.
 
 using System.Collections.Concurrent;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -17,21 +18,21 @@ using Ish.Harness.Native;
 
 namespace Ish.Harness;
 
-/// <summary>Writes a 64-bit float; a non-finite value is written as the bare token NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
-internal sealed class FloatConverter : JsonConverter<double>
+/// <summary>Writes a float of any width; a non-finite value is written as the bare token NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
+internal sealed class FloatConverter<T> : JsonConverter<T> where T : struct, IBinaryFloatingPointIeee754<T>
 {
-    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDouble();
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => T.CreateChecked(reader.GetDouble());
 
     /// <summary>The shortest text that reads back as the same float; a whole float keeps its fraction part (150.0), so Rust reads a float.</summary>
-    private static string WholeFloat(double value)
+    private static string WholeFloat(T value)
     {
         var text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
         return text.AsSpan().IndexOfAny('.', 'E') < 0 ? text + ".0" : text;
     }
 
-    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
     {
-        writer.WriteRawValue(double.IsFinite(value) ? WholeFloat(value) : double.IsNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity", true);
+        writer.WriteRawValue(T.IsFinite(value) ? WholeFloat(value) : T.IsNaN(value) ? "NaN" : value > T.Zero ? "Infinity" : "-Infinity", true);
     }
 }
 
@@ -300,7 +301,9 @@ internal static class Codec
             MaxDepth = int.MaxValue,
             TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, WriteRecordedNulls } },
         };
-        options.Converters.Add(new FloatConverter());
+        options.Converters.Add(new FloatConverter<double>());
+        options.Converters.Add(new FloatConverter<float>());
+        options.Converters.Add(new FloatConverter<Half>());
         options.Converters.Add(new TextConverter());
         options.Converters.Add(new JsonValueConverter());
         options.Converters.Add(new BytesConverter());
