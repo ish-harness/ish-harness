@@ -416,6 +416,7 @@ test("a chunk sent after the run ended raises chunk_refused", { skip: !live, tim
 // thread cannot give blocks it for good.
 const ONE_THREAD_HOST = `
 import * as ish from INDEX;
+import { core } from RUNTIME;
 const rows = new Map();
 const storage = (request) => {
   const slot = request.collection + "\\u0000" + request.key;
@@ -438,17 +439,54 @@ run.recordCase({ output: "x" });
 const finished = run.finish();
 const context = new ish.Context({ persistence: store, namespace: "n" });
 context.set("k", "v");
-console.log(JSON.stringify({ finished: finished.finished, value: context.get("k").value }));
+const value = context.get("k").value;
+const held = core().retained.size;
 context.close();
 run.close();
+console.log(JSON.stringify({ finished: finished.finished, value, held, left: core().retained.size }));
 store.close();
 `;
 
+// A blocking call cannot wait for an asynchronous handler: it refuses, on the calling thread, rather than wait.
+const ONE_THREAD_ASYNC_HOST = ONE_THREAD_HOST.slice(0, ONE_THREAD_HOST.indexOf("const store =")).replace("const storage = ", "const answer = ") + `
+// Asynchronous once the objects exist: their construction is a blocking call too.
+let later = false;
+const storage = (request) => (later ? Promise.resolve(answer(request)) : answer(request));
+const store = new ish.Persistence({ storage });
+const cases = [{ id: "c", input: "x", expected_output_contains: "x" }];
+const run = await ish.Evaluation.prepareRunAsync(cases, { persistence: store, run_id: "r" });
+await run.recordCaseAsync({ output: "x" });
+const context = new ish.Context({ persistence: store, namespace: "n" });
+later = true;
+const codes = [() => run.finish(), () => context.set("k", "v")].map((call) => {
+  try {
+    call();
+    return "answered";
+  } catch (error) {
+    return error.code;
+  }
+});
+console.log(JSON.stringify({ codes }));
+process.exit(0);
+`;
+
+function oneThreadHost(script) {
+  return async () => {
+    const { spawnSync } = await import("node:child_process");
+    const module = (path) => JSON.stringify(new URL(path, import.meta.url).href);
+    const source = script.replace("INDEX", module("../dist/index.js")).replace("RUNTIME", module("../dist/runtime.js"));
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8", timeout: 60_000 });
+    assert.equal(child.signal, null, `the host hung: ${child.stderr}`);
+    assert.equal(child.status, 0, child.stderr);
+    return JSON.parse(child.stdout.trim().split("\n").at(-1));
+  };
+}
+
 test("blocking calls on a run and a context of a host store answer on a one-thread host", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
-  const { spawnSync } = await import("node:child_process");
-  const index = JSON.stringify(new URL("../dist/index.js", import.meta.url).href);
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", ONE_THREAD_HOST.replace("INDEX", index)], { encoding: "utf8", timeout: 60_000 });
-  assert.equal(child.signal, null, `the host hung: ${child.stderr}`);
-  assert.equal(child.status, 0, child.stderr);
-  assert.deepEqual(JSON.parse(child.stdout.trim().split("\n").at(-1)), { finished: true, value: "v" });
+  // The run and the context are forgotten once closed: only the store's own handle stays.
+  assert.deepEqual(await oneThreadHost(ONE_THREAD_HOST)(), { finished: true, value: "v", held: 3, left: 1 });
+});
+
+test("blocking calls on a run and a context of an asynchronous host store refuse on a one-thread host and do not hang", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+  assert.deepEqual(await oneThreadHost(ONE_THREAD_ASYNC_HOST)(), { codes: ["async_handler_in_sync_call", "async_handler_in_sync_call"] });
 });
