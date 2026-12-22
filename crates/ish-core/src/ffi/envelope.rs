@@ -429,6 +429,15 @@ mod host_value_tests {
             "the timeout must be a non-negative number of seconds"
         );
     }
+
+    #[test]
+    fn the_interrupt_check_interval_is_rusts_answer() {
+        // How often a host's blocking wait wakes for its runtime's interrupts is decided here, not in an SDK.
+        assert_eq!(
+            answer("InterruptCheck", "null"),
+            json!({"ok": true, "data": {"variant": "Every", "milliseconds": 50}})
+        );
+    }
 }
 
 #[cfg(test)]

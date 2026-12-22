@@ -437,11 +437,6 @@ def failure_report(error: BaseException) -> str:
         return json.dumps({"type": "HostError", "message": type(error).__name__}, separators=(",", ":"))
 
 
-# How often a blocking call's wait wakes so the main thread runs its signal handlers: CPython raises Ctrl-C's KeyboardInterrupt only
-# between waits, and on Windows a lock wait does not end for it. Not a timeout: the wait goes on until the call ends.
-_SIGNAL_CHECK_SECONDS = 0.05
-
-
 class Envelope:
     """The response envelope of a session's spawned call (a session spawns one), kept once it arrives, as a completed future keeps its value."""
 
@@ -454,9 +449,12 @@ class Envelope:
         self._arrived.set()
 
     def wait(self) -> str:
-        """Waits for the envelope in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits. An interrupt that
-        ends the wait loses nothing: the envelope stays here for the next wait."""
-        while not self._arrived.wait(_SIGNAL_CHECK_SECONDS):
+        """Waits for the envelope in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits: CPython raises
+        KeyboardInterrupt only between waits, and on Windows a lock wait does not end for it. Rust says how often the wait wakes
+        (`ish_ffi_union_variant("InterruptCheck", ..)`); it is not a timeout, the wait goes on until the call ends. An interrupt that ends
+        the wait loses nothing: the envelope stays here for the next wait."""
+        check = native_union_answer("InterruptCheck", None)["milliseconds"] / 1000
+        while not self._arrived.wait(check):
             continue
         return self._text
 

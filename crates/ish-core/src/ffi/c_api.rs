@@ -204,7 +204,13 @@ fn wait_timeout(value: &Value) -> Result<(&'static str, u64), String> {
     }
 }
 
-/// The answer data of a host value Rust classifies (`JsonNumber`, `WaitTimeout`), or None for another union name.
+/// `InterruptCheck`: how often, in `milliseconds`, a host's blocking wait for a call wakes so that its runtime can deliver an
+/// interrupt (Python raises Ctrl-C's KeyboardInterrupt only between waits, and on Windows a lock wait does not end for one). It
+/// is not a timeout: the host waits again until the call ends.
+const INTERRUPT_CHECK_MS: u64 = 50;
+
+/// The answer data of a host value Rust classifies (`JsonNumber`, `WaitTimeout`) or of a host question Rust answers
+/// (`InterruptCheck`, whatever the value), or None for another union name.
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
@@ -216,12 +222,16 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "WaitTimeout" => Some(decode().and_then(|value| wait_timeout(&value)).map(
             |(variant, milliseconds)| json!({"variant": variant, "milliseconds": milliseconds}),
         )),
+        "InterruptCheck" => Some(Ok(
+            json!({"variant": "Every", "milliseconds": INTERRUPT_CHECK_MS}),
+        )),
         _ => None,
     }
 }
 
 /// Decides which variant of a Rust union (`Condition` or `StorageRequest`) `value_json` belongs to, or classifies a host
 /// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`).
+/// `InterruptCheck` answers how often a host's blocking wait wakes for its runtime's interrupts (`Every`, with `milliseconds`).
 /// Answers `{"ok":true,"data":{"variant":"<VariantName>"}}` or an `invalid_argument` error envelope.
 ///
 /// # Safety
