@@ -40,6 +40,8 @@ pub struct ToolOutputRecord {
     pub truncated: bool,
     /// Characters of the inline view the cut left out (0 when not truncated).
     pub omitted_chars: usize,
+    /// Warnings the call raised, as (code, message).
+    pub warnings: Vec<(String, String)>,
 }
 
 impl ToolOutputRecord {
@@ -122,6 +124,7 @@ impl LocalSandbox {
             omitted_chars: view.chars().count()
                 - crate::output_cap::OUTPUT_HEAD_CHARS
                 - crate::output_cap::OUTPUT_TAIL_CHARS,
+            warnings: Vec::new(),
         };
         Ok((capped, Some(record)))
     }
@@ -369,6 +372,7 @@ impl LocalSandbox {
             omitted_chars: chars.saturating_sub(
                 crate::output_cap::OUTPUT_HEAD_CHARS + crate::output_cap::OUTPUT_TAIL_CHARS,
             ) * usize::from(chars > crate::output_cap::OUTPUT_INLINE_LIMIT),
+            warnings: outcome.warnings,
         };
         Ok((result, record))
     }

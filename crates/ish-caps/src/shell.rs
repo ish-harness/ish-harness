@@ -58,8 +58,9 @@ pub struct ShellCallOutcome {
     pub stopped_jobs: Vec<ShellJob>,
     /// Jobs still running when the call returned (started by this call or earlier ones).
     pub running_jobs: Vec<ShellJob>,
-    /// Warnings to surface as events (for example `cleanup_incomplete`).
-    pub warnings: Vec<String>,
+    /// Warnings to surface as events, as (code, message): `supervisor_fallback`,
+    /// `cleanup_incomplete`.
+    pub warnings: Vec<(String, String)>,
 }
 
 /// Runs one `bash` call to its end and writes its output to `request.output_path`.

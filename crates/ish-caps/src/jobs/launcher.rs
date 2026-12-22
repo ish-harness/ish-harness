@@ -99,11 +99,7 @@ impl ShellLauncher for SupervisorLauncher {
                 .filter(|j| j.state != JobState::Exited)
                 .map(shell_job)
                 .collect(),
-            warnings: out
-                .warnings
-                .iter()
-                .map(|(code, msg)| format!("{code}: {msg}"))
-                .collect(),
+            warnings: out.warnings.clone(),
         };
         if out.timed_out {
             // Stopped processes are the call's own group; name them by the jobs table where known.

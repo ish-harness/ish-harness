@@ -7,7 +7,7 @@ use crate::file_tools::ToolOutputRecord;
 use crate::os_sandbox::LocalSandbox;
 use crate::safe_expression;
 use async_trait::async_trait;
-use ish_data_plane::tool_backend::{ToolBackend, ToolCallError, ToolOutput};
+use ish_data_plane::tool_backend::{ToolBackend, ToolCallError, ToolOutput, ToolWarning};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -616,6 +616,11 @@ impl ToolBackend for CodingTool {
             output.truncated = record.truncated;
             output.omitted_chars = record.omitted_chars as u64;
             output.raw_output_path = Some(record.raw_output_path);
+            output.warnings = record
+                .warnings
+                .into_iter()
+                .map(|(code, message)| ToolWarning { code, message })
+                .collect();
         }
         Ok(output)
     }

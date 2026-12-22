@@ -335,6 +335,7 @@ pub(crate) struct ReadOnlyBatchContext<'a, 'b> {
     pub history: &'a mut Vec<ChatMessage>,
     pub source_data: &'a mut HashMap<String, String>,
     pub total_tool_calls: &'a mut usize,
+    pub warnings: &'a mut Vec<crate::types::Warning>,
     pub on_event: &'a mut Option<&'b mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     pub cancellation: Option<&'a CancellationToken>,
     pub stuck: Option<&'a mut crate::stuck::StuckGuard>,
@@ -518,6 +519,11 @@ impl CoreRunner {
             let raw_observation = match result.map_err(ToolCallError::strip_recoverable) {
                 Ok(output) => {
                     raw_output.path = output.raw_output_path.clone();
+                    crate::runner::turn_loop::emit_tool_warnings(
+                        ctx.on_event,
+                        ctx.warnings,
+                        output.warnings.clone(),
+                    );
                     let (text, images) = split_tool_parts(output.parts, &image_policy);
                     image_parts = images;
                     text

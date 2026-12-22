@@ -30,6 +30,27 @@ fn emit_warning(
     warnings.push(warning);
 }
 
+/// Reports the warnings a tool call raised. `supervisor_fallback` states a fact about the whole
+/// run, so it is reported once per run; every other code is reported per occurrence.
+pub(crate) fn emit_tool_warnings(
+    on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    warnings: &mut Vec<Warning>,
+    tool_warnings: Vec<ish_data_plane::tool_backend::ToolWarning>,
+) {
+    for tool_warning in tool_warnings {
+        if tool_warning.code == "supervisor_fallback"
+            && warnings.iter().any(|w| w.code == tool_warning.code)
+        {
+            continue;
+        }
+        emit_warning(
+            on_event,
+            warnings,
+            Warning::new(tool_warning.code, tool_warning.message),
+        );
+    }
+}
+
 pub(crate) struct TurnLoopRunArgs<'a> {
     pub trace_id: String,
     pub system_prompt: Option<String>,
@@ -1509,6 +1530,7 @@ impl CoreRunner {
                             history: &mut history,
                             source_data: &mut source_data,
                             total_tool_calls: &mut total_tool_calls,
+                            warnings: &mut warnings,
                             on_event: &mut on_event,
                             cancellation: cancellation.as_ref(),
                             stuck: self
@@ -1548,6 +1570,7 @@ impl CoreRunner {
                 let fingerprint_args = tc.arguments.clone();
                 let mut image_parts: Vec<crate::types::MessagePart> = Vec::new();
                 let mut raw_output = crate::runner::batch::RawOutput::default();
+                let mut tool_warnings: Vec<ish_data_plane::tool_backend::ToolWarning> = Vec::new();
                 let call_scope = crate::subagents::CallScope::new(tc.id.clone());
 
                 // Canonical tool identity resolution and anti-spoofing verification
@@ -2266,6 +2289,7 @@ impl CoreRunner {
                         {
                             ToolPartsCompletion::Completed(result) => result.map(|output| {
                                 raw_output.path = output.raw_output_path.clone();
+                                tool_warnings = output.warnings.clone();
                                 let (text, images) = crate::runner::batch::split_tool_parts(
                                     output.parts,
                                     &ish_models::images::ImagePolicy::new(
@@ -2282,6 +2306,11 @@ impl CoreRunner {
                             }
                         }
                     };
+                    emit_tool_warnings(
+                        &mut on_event,
+                        &mut warnings,
+                        std::mem::take(&mut tool_warnings),
+                    );
                     match tool_res.map_err(ToolCallError::strip_recoverable) {
                         Ok(obs) => obs,
                         Err(ToolCallError::Fatal(err)) => {

@@ -164,6 +164,16 @@ pub struct ToolOutput {
     pub omitted_chars: u64,
     /// Size of the raw output file in bytes (0 without one).
     pub raw_bytes: u64,
+    /// Warnings the call raised (stable code, message); the run reports each as a `warning` event
+    /// and in its result.
+    pub warnings: Vec<ToolWarning>,
+}
+
+/// A warning raised by a tool call: a stable `code` and a human-readable `message`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolWarning {
+    pub code: String,
+    pub message: String,
 }
 
 impl ToolOutput {
