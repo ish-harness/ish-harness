@@ -182,6 +182,8 @@ class Emitter(ClassesMixin):
         h = f.get("handle")
         if h:
             return "Wire.listOf(Wire::handle)" if h["list"] else "Wire::handle"
+        if f.get("empty_unset"):
+            return "Wire::plain"  # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
         return self.enc(f["type"])
 
     def dec(self, t: dict) -> str:

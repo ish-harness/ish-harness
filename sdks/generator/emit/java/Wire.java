@@ -17,7 +17,6 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.errors.IshError;
-import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,8 +43,8 @@ public final class Wire {
   private static SimpleModule refusedDates() {
     JsonSerializer<Object> refuse = new JsonSerializer<>() {
       @Override
-      public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) throws IOException {
-        provider.reportMappingProblem("a %s is not a JSON value: send its text", value.getClass().getSimpleName());
+      public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) {
+        throw HostErrors.raise("encode_failed", Map.of(), null);
       }
     };
     SimpleModule module = new SimpleModule();
@@ -124,6 +123,11 @@ public final class Wire {
     return NODES.textNode(value);
   }
 
+  /** A plain text member (`empty_unset` in api.json): the empty string is not set, so it has no encoding and the member is not sent. */
+  public static JsonNode plain(String value) {
+    return value.isEmpty() ? null : NODES.textNode(value);
+  }
+
   public static JsonNode integer(Long value) {
     return NODES.numberNode(value);
   }
@@ -166,11 +170,9 @@ public final class Wire {
     };
   }
 
-  /** Sets a member that was given; a member that was not given is not sent. */
+  /** Sets a member that was given; a member that was not given (null, or a plain text member left empty: no encoding) is not sent. */
   public static <T> void put(ObjectNode object, String key, T value, Function<T, JsonNode> encoder) {
-    if (value != null) {
-      object.set(key, encoder.apply(value));
-    }
+    Optional.ofNullable(value).map(encoder).ifPresent(node -> object.set(key, node));
   }
 
   /** Sets a required any-JSON member: always sent, null as JSON null (runtime.json json_codec). */
@@ -291,9 +293,7 @@ public final class Wire {
 
   /** Sets a member under the object `parent` (made on first use) when the value is set. */
   public static <T> void putIn(ObjectNode object, String parent, String key, T value, Function<T, JsonNode> encoder) {
-    if (value != null) {
-      object.withObjectProperty(parent).set(key, encoder.apply(value));
-    }
+    Optional.ofNullable(value).map(encoder).ifPresent(node -> object.withObjectProperty(parent).set(key, node));
   }
 
   /** Sends the members the type does not declare as its `extra` member (Rust folds them into the request); none when there are none. */
@@ -404,10 +404,16 @@ public final class Wire {
     return NODES.textNode(java.util.Base64.getEncoder().encodeToString(value));
   }
 
-  /** Binary data from its base64 text. */
+  /** Binary data from its base64 text. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any other text
+   * is refused with decode_failed, as every SDK refuses it. */
   public static byte[] asBytes(JsonNode node) {
+    String text = asString(node);
     try {
-      return java.util.Base64.getDecoder().decode(asString(node));
+      byte[] bytes = java.util.Base64.getDecoder().decode(text);
+      if (!java.util.Base64.getEncoder().encodeToString(bytes).equals(text)) {
+        throw HostErrors.raise("decode_failed", Map.of(), null);
+      }
+      return bytes;
     } catch (IllegalArgumentException error) {
       throw HostErrors.raise("decode_failed", Map.of(), error);
     }
