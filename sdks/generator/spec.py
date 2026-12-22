@@ -120,6 +120,7 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_pump_create",
     "ish_ffi_pump_spawn",
     "ish_ffi_pump_route",
+    "ish_ffi_pump_watch",
     "ish_ffi_pump_next",
     "ish_ffi_pump_release",
     # Rust-decided ABI check, union variant selection, and client liveness: bound by the kernel only.

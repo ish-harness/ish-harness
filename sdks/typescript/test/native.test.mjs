@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
 import * as ish from "../dist/index.js";
 
 // Every test here needs the native library and none is skipped: a library that cannot be loaded (ISH_NATIVE_LIBRARY naming a missing
@@ -511,6 +512,73 @@ test("a blocking pull on a stream opened asynchronously serves the run's host fu
   const { spawnSync } = await import("node:child_process");
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", BLOCKING_PULL_CHILD], { encoding: "utf8", timeout: 60_000 });
   assert.ok(child.status === 0 && child.stdout.includes("blocking pull child ok") && child.stdout.includes("done"), `${child.status} ${child.signal} ${child.stdout}${child.stderr}`);
+});
+
+/** The loopback model server of `modelServer` on a thread of its own: it answers while this thread blocks in a native call. */
+async function modelServerOnAThread() {
+  const source = `
+    const { createServer } = require("node:http");
+    const { parentPort } = require("node:worker_threads");
+    const server = createServer((request, response) => {
+      request.resume();
+      request.on("end", () => {
+        const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" } }] };
+        const end = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+        response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+        response.end("data: " + JSON.stringify(text) + "\\n\\ndata: " + JSON.stringify(end) + "\\n\\ndata: [DONE]\\n\\n");
+      });
+    });
+    server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
+  `;
+  const worker = new Worker(source, { eval: true });
+  const port = await new Promise((resolve, reject) => {
+    worker.once("message", resolve);
+    worker.once("error", reject);
+  });
+  const model_config = { provider: "openai_chat", name: "fixture", base_url: `http://127.0.0.1:${port}/v1`, api_key: "fixture", retry_attempts: 0 };
+  return { model_config, close: () => worker.terminate() };
+}
+
+test("a blocking turn of a session whose agent stores through a host function is served on the calling thread", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The turn runs in Rust and asks the host's storage function for its records while this thread blocks in the pull. No member of
+  // the pull's request names the store, so the request is served only if every retained session is routed to the blocking call.
+  const served = await modelServerOnAThread();
+  const stored = [];
+  const store = new ish.Persistence({
+    storage: (request) => {
+      stored.push(request.collection);
+      return request.op === "query" ? [] : {};
+    },
+  });
+  try {
+    const session = new ish.Agent({ model_config: served.model_config, persistence: store, session_id: "blocking" }).startSession();
+    const stream = session.prompt("x");
+    let events = 0;
+    for (const event of stream) events += event === undefined ? 0 : 1;
+    assert.ok(events > 0, "the turn streamed nothing");
+    assert.equal(stream.result().content, "done");
+    assert.ok(stored.includes("traces"), `the turn stored nothing through the host: ${stored}`);
+    stream.close();
+    session.close();
+  } finally {
+    store.close();
+    await served.close();
+  }
+});
+
+test("closing a blocking stream returns at once and a host function it never took is not run", { timeout: TEST_TIMEOUT_MS }, () => {
+  // The run asks for its tool while nobody pulls: the request waits in the stream's pump. The close releases the pump, Rust fails the
+  // request nobody can answer any more, and neither the close nor the run waits for it.
+  let turns = 0;
+  let ran = 0;
+  const tool = new ish.Tool("echo", "Echo", "text: string", () => String(++ran), { mutates: true });
+  const model = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
+  const stream = new ish.Agent({ model_handler: model, tools: [tool] }).stream("x");
+  assert.notEqual(stream.next(), undefined); // the model has answered: the run goes on to its tool
+  const started = Date.now();
+  stream.close();
+  assert.ok(Date.now() - started < 5000, "the close waited for a request nobody could answer");
+  assert.equal(ran, 0, "a host function ran after its stream was closed");
 });
 
 test("a stream read to its end is not closed by the loop", { timeout: TEST_TIMEOUT_MS }, async () => {
