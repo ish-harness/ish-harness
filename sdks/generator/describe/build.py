@@ -328,6 +328,7 @@ def build() -> dict:
             for me in c[lst]:
                 for p in [*me["params"], *me["options"]["members"]]:
                     mark_null_sent(p)
+
     # Handle options on request types (contract-description.md section 26): a request member that carries a handle is named after the option the
     # caller writes (`persistence`, not `handle` / `persistence_handle`) and typed as the class; its wire key stays `key` and the id it holds is the
     # class's handle (`wire_type`). Read from the methods whose request is the type, so the type, the class member and the option agree.
@@ -437,6 +438,23 @@ def build() -> dict:
                 f["shown"] = False
                 f["filled_by"] = "the functions the call registered" if k == "registered_handlers" else "the class that holds the handle"
 
+    # `empty_unset` (runtime.json json_codec; rules 13 and 21): a plain text member is not set while it holds the empty string, so the empty
+    # string given for it is never sent, like the language's null. (Go and Rust hold such a member as a plain string whose zero value is left
+    # out; the SDKs whose member can also be null leave out both.) A text member that can be sent empty is rendered optional, not plain.
+    def mark_empty_unset(f: dict) -> None:
+        if f.get("type", {}).get("k") == "string" and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
+            f["empty_unset"] = True
+
+    for t in M.types.values():
+        for f in t.get("fields", []) if t["kind"] == "struct" else []:
+            mark_empty_unset(f)
+    for c in classes.values():
+        for m in c["members"]:
+            mark_empty_unset(m)
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                for p in [*me["params"], *me["options"]["members"]]:
+                    mark_empty_unset(p)
     hidden_types = set(runtime["agent"].get("internal_types", [])) | {"ToolDescriptor", "HostSubagentDescriptor"}
     # A type reachable from the public surface is public; a type that carries an internal type is internal itself (the design makes
     # ToolDescriptor and HostSubagentDescriptor internal: Tool/Subagent values replace them), so the request types of the internal
