@@ -595,3 +595,104 @@ fn a_sequence_step_may_write_non_finite_numbers_and_can_require_an_object_output
         "workflow output must be an object, got null"
     );
 }
+
+/// A plain `agent.run` (no `stream_handle`) called under a token stops when the token is cancelled,
+/// while its model request is still unanswered, and ends as a cancelled run.
+#[test]
+fn cancelling_a_plain_agent_run_call_ends_the_run_as_cancelled() {
+    unsafe extern "C" fn no_handlers(id: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+        if id != 0 {
+            ish_ffi_callback_fail(id, c"no handlers".as_ptr());
+        }
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (arrived_tx, arrived_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    // The model server takes the request and never answers it until the test lets it go.
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        arrived_tx.send(()).unwrap();
+        let _ = release_rx.recv_timeout(Duration::from_secs(60));
+        drop(stream);
+    });
+    let token = ish_ffi_cancellation_token_new() as usize;
+    let request = CString::new(
+        json!({"operation": "agent.run", "payload": {
+            "name": "cancelled-plain-run",
+            "model_config": {
+                "provider": "openai_chat",
+                "name": "fixture-model",
+                "base_url": format!("http://{address}/v1"),
+                "api_key": "fixture",
+                "retry_attempts": 0
+            },
+            "user_prompt": "hello"
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let (done_tx, done_rx) = mpsc::channel();
+    let caller = std::thread::spawn(move || {
+        let out = envelope(unsafe {
+            ish_ffi_call_with_completion_handlers(
+                request.as_ptr(),
+                Some(no_handlers),
+                std::ptr::null_mut(),
+                token as *const IshCancellationToken,
+            )
+        });
+        let _ = done_tx.send(out);
+    });
+    arrived_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the run's model request never arrived");
+    unsafe { ish_ffi_cancellation_token_cancel(token as *const IshCancellationToken) };
+    let out = done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("cancelling the call's token did not end the plain agent.run");
+    release_tx.send(()).unwrap();
+    server.join().unwrap();
+    caller.join().unwrap();
+    unsafe { ish_ffi_cancellation_token_free(token as *mut IshCancellationToken) };
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["data"]["stop_reason"], "cancelled", "{out}");
+}
+
+/// `handle.close` runs with no call token, so a cancelled caller (an agent closing a handle as an
+/// operation tool in a cancelled run) never stops a close half-way.
+#[test]
+fn a_close_under_a_cancelled_token_runs_without_the_token() {
+    unsafe extern "C" fn no_handlers(id: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+        if id != 0 {
+            ish_ffi_callback_fail(id, c"no handlers".as_ptr());
+        }
+    }
+    let created: Value =
+        serde_json::from_str(&crate::ffi::ish_invoke_json("context.create", "{}")).unwrap();
+    let context = created["data"]["handle"].as_str().unwrap().to_owned();
+    let saw_token = Arc::new(Mutex::new(None));
+    let seen = saw_token.clone();
+    crate::ffi::test_pause::set("handle.close.dispatch", &context, move || {
+        *seen.lock().unwrap() = Some(crate::ffi::call_cancellation().is_some());
+    });
+    let token = ish_ffi_cancellation_token_new();
+    unsafe { ish_ffi_cancellation_token_cancel(token) };
+    let request = CString::new(
+        json!({"operation": "handle.close", "payload": {"handle": context}}).to_string(),
+    )
+    .unwrap();
+    let out = envelope(unsafe {
+        ish_ffi_call_with_completion_handlers(
+            request.as_ptr(),
+            Some(no_handlers),
+            std::ptr::null_mut(),
+            token,
+        )
+    });
+    unsafe { ish_ffi_cancellation_token_free(token as *mut IshCancellationToken) };
+    crate::ffi::test_pause::clear(&context);
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["data"]["closed"], true, "{out}");
+    assert_eq!(*saw_token.lock().unwrap(), Some(false));
+}

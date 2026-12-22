@@ -274,10 +274,46 @@ fn servers() -> &'static DashMap<String, Arc<Server>> {
     SERVERS.get_or_init(DashMap::new)
 }
 
-/// Handles `http_server.stop` released, so that stopping twice is answered the same way.
-fn stopped() -> &'static DashMap<String, ()> {
-    static STOPPED: OnceLock<DashMap<String, ()>> = OnceLock::new();
-    STOPPED.get_or_init(DashMap::new)
+/// How many stopped handles are remembered; an older one is then an unknown handle.
+#[cfg(not(test))]
+const STOPPED_REMEMBERED: usize = 4096;
+#[cfg(test)]
+const STOPPED_REMEMBERED: usize = 64;
+
+/// Handles `http_server.stop` released, so that stopping twice is answered the same way: the most
+/// recent [`STOPPED_REMEMBERED`] of them, oldest first, so the set does not grow with every server.
+struct Stopped {
+    handles: std::collections::HashSet<String>,
+    order: std::collections::VecDeque<String>,
+}
+
+impl Stopped {
+    fn contains_key(&self, handle: &str) -> bool {
+        self.handles.contains(handle)
+    }
+
+    fn insert(&mut self, handle: String, (): ()) {
+        if self.handles.insert(handle.clone()) {
+            self.order.push_back(handle);
+        }
+        while self.order.len() > STOPPED_REMEMBERED {
+            if let Some(oldest) = self.order.pop_front() {
+                self.handles.remove(&oldest);
+            }
+        }
+    }
+}
+
+fn stopped() -> parking_lot::MutexGuard<'static, Stopped> {
+    static STOPPED: OnceLock<Mutex<Stopped>> = OnceLock::new();
+    STOPPED
+        .get_or_init(|| {
+            Mutex::new(Stopped {
+                handles: Default::default(),
+                order: Default::default(),
+            })
+        })
+        .lock()
 }
 
 fn next_id() -> u64 {
@@ -537,7 +573,25 @@ fn stop(args: &Value) -> Result<Value, String> {
     Ok(json!({"stopped": true, "drained": drained}))
 }
 
+/// Start a connection's thread (a served connection or a refusal). When no thread can start the
+/// error is returned and the closure, with the socket it owns, is dropped (the connection closes):
+/// the accept loop goes on instead of panicking.
+fn spawn_connection_thread(
+    port: u16,
+    body: impl FnOnce() + Send + 'static,
+) -> std::io::Result<JoinHandle<()>> {
+    #[cfg(test)]
+    if tests::refuse_threads_on(port) {
+        return Err(std::io::Error::other("no thread for a test"));
+    }
+    let _ = port;
+    std::thread::Builder::new()
+        .name("ish-http-connection".into())
+        .spawn(body)
+}
+
 fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
+    let port = listener.local_addr().map_or(0, |address| address.port());
     while !server.shutdown.is_cancelled() {
         match listener.accept() {
             Ok((socket, _)) => {
@@ -557,7 +611,7 @@ fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
                         continue;
                     };
                     let stop = server.shutdown.clone();
-                    std::thread::spawn(move || {
+                    let _ = spawn_connection_thread(port, move || {
                         let _slot = slot;
                         let _ = socket.set_write_timeout(Some(Duration::from_secs(2)));
                         if let Ok(response) = server_host::guard_response(
@@ -580,14 +634,18 @@ fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
                     state.sockets.push((id, clone));
                 }
                 let connection = Arc::clone(server);
-                state.connections.push(std::thread::spawn(move || {
+                match spawn_connection_thread(port, move || {
                     connection.serve(socket);
                     connection
                         .state
                         .lock()
                         .sockets
                         .retain(|(open, _)| *open != id);
-                }));
+                }) {
+                    Ok(thread) => state.connections.push(thread),
+                    // The connection closes (its socket went with the closure); its clone too.
+                    Err(_) => state.sockets.retain(|(open, _)| *open != id),
+                }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => std::thread::sleep(POLL),
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
@@ -1411,6 +1469,68 @@ mod tests {
             "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         )
+    }
+
+    /// Ports whose next connection thread fails to start (once per entry).
+    static REFUSE_THREADS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+
+    pub(super) fn refuse_threads_on(port: u16) -> bool {
+        let mut refused = REFUSE_THREADS.lock();
+        match refused.iter().position(|refused| *refused == port) {
+            Some(at) => {
+                refused.remove(at);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Send `raw` and read the answer; a write the server's close refused is not an error here.
+    fn try_exchange(server: &Running, raw: &str) -> String {
+        let mut socket = server.connect();
+        let _ = socket.write_all(local(raw).as_bytes());
+        let mut text = String::new();
+        let _ = socket.read_to_string(&mut text);
+        text
+    }
+
+    #[test]
+    fn a_connection_that_gets_no_thread_is_closed_and_accepting_goes_on() {
+        let server = running(json!({}));
+        REFUSE_THREADS.lock().push(server.port);
+        let refused = try_exchange(&server, &post("/run", r#"{"prompt":"a"}"#));
+        assert_eq!(refused, "");
+        let answer = try_exchange(&server, &post("/run", r#"{"prompt":"b"}"#));
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+        server.stop();
+    }
+
+    #[test]
+    fn stopped_servers_are_remembered_up_to_a_bound() {
+        let open_and_stop = || {
+            let callbacks = Callbacks::new(
+                Arc::new(Host::default()) as Arc<dyn HostCall + Send>,
+                true,
+                Box::new(|| {}),
+            );
+            let opened = open(
+                &json!({"handlers": ["run"], "options": {"port": 0}}),
+                callbacks,
+            )
+            .unwrap();
+            let handle = opened["handle"].as_str().unwrap().to_owned();
+            stop(&json!({ "handle": handle })).unwrap();
+            handle
+        };
+        let first = open_and_stop();
+        assert_eq!(stop(&json!({ "handle": first })).unwrap()["stopped"], true);
+        for _ in 0..STOPPED_REMEMBERED {
+            open_and_stop();
+        }
+        assert!(stopped().order.len() <= STOPPED_REMEMBERED);
+        assert!(stopped().handles.len() <= STOPPED_REMEMBERED);
+        // The oldest is forgotten: it is an unknown handle now.
+        assert!(stop(&json!({ "handle": first })).is_err());
     }
 
     #[test]

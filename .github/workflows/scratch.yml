@@ -1,0 +1,42 @@
+name: scratch
+on: workflow_dispatch
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: generate
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
+      - name: fmt
+        run: cargo fmt -p ish-core -- --check
+      - name: clippy
+        run: cargo clippy -p ish-core --all-targets --locked -- -D warnings
+      - name: test
+        run: cargo test -p ish-core --locked --no-fail-fast
+      - name: loop new concurrency tests
+        shell: bash
+        run: |
+          for round in $(seq 1 20); do
+            echo "round $round"
+            cargo test -p ish-core --locked --lib -- does_not_deadlock cancelling_a_plain_agent_run_call registered_while_its_policy_closes closes_outside_the_callback_map_lock closing_a_store_flushes released_connector_store chunk_after_the_waiter races_the_timeout share_the_handler_bound second_run_naming drops_its_pins_before not_utf8_ends closes_its_host_before sleeps_until_its_session_is_released storage_callback_made_on_a_runtime_worker follows_the_runs_own_token close_under_a_cancelled_token gets_no_thread_is_closed stopped_servers_are_remembered || exit 1
+          done

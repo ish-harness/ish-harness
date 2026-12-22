@@ -416,8 +416,9 @@ VOLATILE = [
     (re.compile(r'("(?:latency_ms|port)"\s*:\s*)\d+(?:\.\d+)?(?:[eE][-+]?\d+)?'), r"\1<n>"),
     # A duration Rust measured (a fractional number); the constant integer 0 of an evaluation is not hidden:
     (re.compile(r'("duration_ms"\s*:\s*)-?\d+\.\d+(?:[eE][-+]?\d+)?'), r"\1<n>"),
-    # By exact id format (random per run): plan and job handles (8 hex), control-plane handles (32 hex), secret tokens (6 hex).
-    (re.compile(r"\b(plan|job)_[0-9a-f]{8}\b"), r"\1_<id>"),
+    # By exact id format (random per run): plan handles and control-plane handles (32 hex), job ids (8 hex), secret tokens (6 hex).
+    (re.compile(r"\bplan_[0-9a-f]{32}\b"), "plan_<id>"),
+    (re.compile(r"\bjob_[0-9a-f]{8}\b"), "job_<id>"),
     (re.compile(r"\bcp_[0-9a-f]{32}\b"), "cp_<id>"),
     (re.compile(r"\[SECRET:[0-9a-f]{6}\]"), "[SECRET:<id>]"),
     (re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):\d+"), "<addr>"),

@@ -362,8 +362,22 @@ pub(super) fn close_registered_handle(
         }
         HandleKind::Permissions => reg.permissions.remove(handle).is_some(),
         HandleKind::DataPlanePolicy => {
-            reg.host_callbacks.retain(|(owner, _), _| owner != handle);
-            reg.data_plane_policies.remove(handle).is_some()
+            // The policy goes first: a host callback registered for it from now on fails its
+            // second owner check (`keep_host_callback`), and one registered before is removed here.
+            let removed = reg.data_plane_policies.remove(handle).is_some();
+            super::test_pause::at("data_policy.close.policy_removed", handle);
+            let kept: Vec<_> = reg
+                .host_callbacks
+                .iter()
+                .filter(|entry| entry.key().0 == handle)
+                .map(|entry| entry.key().clone())
+                .collect();
+            for key in kept {
+                // Dropped after `remove` returned, so the host's close notice runs outside the
+                // map's shard lock.
+                drop(reg.host_callbacks.remove(&key));
+            }
+            removed
         }
         HandleKind::Masker => reg.maskers.remove(handle).is_some(),
         HandleKind::WorkflowStore => reg.workflow_stores.remove(handle).is_some(),
@@ -372,7 +386,10 @@ pub(super) fn close_registered_handle(
         HandleKind::WorkflowGraph => reg.workflow_graphs.remove(handle).is_some(),
         HandleKind::McpServer => reg.mcp_servers.remove(handle).is_some(),
         HandleKind::Persistence => {
-            if let Some(logger) = reg.persistence.get(handle) {
+            // Cloned out of the map first: the flush may call a host connector, which may open or
+            // close another store meanwhile, so no shard guard is held across it.
+            let logger = reg.persistence.get(handle).map(|logger| logger.clone());
+            if let Some(logger) = logger {
                 // Closing a persistence handle is a durability boundary. Flush
                 // before removing it so callers in every language observe the
                 // same close semantics, including connector-backed stores.
@@ -465,10 +482,69 @@ pub(super) fn release_handle(reg: &UniversalHandleRegistry, handle: &str) -> Res
         let mut table = pin_table().lock();
         if let Some(entry) = table.get_mut(handle) {
             entry.release_pending = true;
+            drop(table);
+            wake_pin_watchers([handle]);
             return Ok(false);
         }
     }
     close_released(reg, handle, true)
+}
+
+/// The waiters on each handle's pins and release ([`watch_pins`]), and how many watch it.
+fn pin_watchers() -> &'static ParkingMutex<HashMap<String, (Arc<tokio::sync::Notify>, usize)>> {
+    static WATCHERS: OnceLock<ParkingMutex<HashMap<String, (Arc<tokio::sync::Notify>, usize)>>> =
+        OnceLock::new();
+    WATCHERS.get_or_init(Default::default)
+}
+
+/// A watch on one handle's pins: [`PinWatch::changed`] is notified when a pin on the handle drops or
+/// `handle.release` arrives for it, so a waiter for either needs no polling.
+pub(crate) struct PinWatch {
+    handle: String,
+    changed: Arc<tokio::sync::Notify>,
+}
+
+impl PinWatch {
+    pub(crate) fn changed(&self) -> &tokio::sync::Notify {
+        &self.changed
+    }
+}
+
+impl Drop for PinWatch {
+    fn drop(&mut self) {
+        let mut watchers = pin_watchers().lock();
+        if let Some((_, count)) = watchers.get_mut(&self.handle) {
+            *count -= 1;
+            if *count == 0 {
+                watchers.remove(&self.handle);
+            }
+        }
+    }
+}
+
+/// Watch `handle`'s pins and release.
+pub(crate) fn watch_pins(handle: &str) -> PinWatch {
+    let mut watchers = pin_watchers().lock();
+    let (changed, count) = watchers
+        .entry(handle.to_owned())
+        .or_insert_with(|| (Arc::new(tokio::sync::Notify::new()), 0));
+    *count += 1;
+    PinWatch {
+        handle: handle.to_owned(),
+        changed: changed.clone(),
+    }
+}
+
+fn wake_pin_watchers<'a>(handles: impl IntoIterator<Item = &'a str>) {
+    let watchers = pin_watchers().lock();
+    if watchers.is_empty() {
+        return;
+    }
+    for handle in handles {
+        if let Some((changed, _)) = watchers.get(handle) {
+            changed.notify_waiters();
+        }
+    }
 }
 
 /// Whether the close of `handle` waits: a session ends its turn and jobs, an MCP client its
@@ -482,6 +558,18 @@ fn close_waits(handle: &str, disk_io: bool) -> bool {
         Some(_) => false,
         None => handle.starts_with("http_server_"),
     }
+}
+
+/// Whether closing `handle` calls back into the host: a store a host connector backs flushes
+/// through it. Such a close runs on a Rust thread of its own even when the last pin dropped: the
+/// thread that dropped it may be the host thread that has to answer the flush (a JavaScript thread
+/// blocked in the call that dropped the pin), so flushing there would never end.
+fn close_calls_host(reg: &UniversalHandleRegistry, handle: &str) -> bool {
+    handle_kind(handle) == Some(HandleKind::Persistence)
+        && reg
+            .persistence
+            .get(handle)
+            .is_some_and(|logger| logger.is_connector_backed())
 }
 
 /// Whether `handle`, of a kind whose close can wait ([`close_waits`]), is open.
@@ -506,7 +594,8 @@ fn waiting_kind_is_open(reg: &UniversalHandleRegistry, handle: &str) -> bool {
 /// their own: the handle closes all the same, and no finalizer or destructor waits for it. With
 /// `from_finalizer` (`handle.release` itself) a close that writes to disk does too; a handle whose
 /// last pin dropped flushes on the thread that dropped it, which is never a runtime worker
-/// ([`Pins`]), so the object that held it has finished its writes when it is gone.
+/// ([`Pins`]), so the object that held it has finished its writes when it is gone; except a store a
+/// host connector backs, which flushes on a thread of its own ([`close_calls_host`]).
 fn close_released(
     reg: &UniversalHandleRegistry,
     handle: &str,
@@ -516,7 +605,9 @@ fn close_released(
         // Its job threads are joined on a Rust thread of the fleet's own.
         return Ok(super::async_fleet::release_fleet(reg, handle).is_some());
     }
-    if close_waits(handle, from_finalizer) && std::ptr::eq(reg, global_registry()) {
+    if (close_waits(handle, from_finalizer) || close_calls_host(reg, handle))
+        && std::ptr::eq(reg, global_registry())
+    {
         if !waiting_kind_is_open(reg, handle) {
             return Ok(false);
         }
@@ -705,6 +796,7 @@ impl Drop for Pins {
                 }
             }
         }
+        wake_pin_watchers(self.0.iter().map(String::as_str));
         if released.is_empty() {
             return;
         }
@@ -1201,5 +1293,152 @@ mod tests {
         );
         let again = invoke("handle.close", serde_json::json!({"handle": handle}));
         assert_eq!(again["data"], serde_json::json!({"closed": false}));
+    }
+
+    /// A store backed by a host connector whose every request first runs `probe`.
+    struct ProbeConnector {
+        inner: crate::persistence::InMemoryStorageConnector,
+        probe: Box<dyn Fn() -> Result<(), String> + Send + Sync>,
+    }
+
+    impl crate::persistence::StorageConnector for ProbeConnector {
+        fn get(&self, c: &str, k: &str) -> Result<Option<serde_json::Value>, String> {
+            (self.probe)()?;
+            self.inner.get(c, k)
+        }
+        fn put(&self, c: &str, k: &str, r: serde_json::Value) -> Result<(), String> {
+            (self.probe)()?;
+            self.inner.put(c, k, r)
+        }
+        fn put_if(
+            &self,
+            c: &str,
+            k: &str,
+            r: serde_json::Value,
+            e: Option<u64>,
+        ) -> Result<bool, String> {
+            (self.probe)()?;
+            self.inner.put_if(c, k, r, e)
+        }
+        fn query(
+            &self,
+            c: &str,
+            f: &std::collections::BTreeMap<String, serde_json::Value>,
+            o: Option<&str>,
+            d: bool,
+            l: Option<usize>,
+        ) -> Result<Vec<serde_json::Value>, String> {
+            (self.probe)()?;
+            self.inner.query(c, f, o, d, l)
+        }
+        fn delete(&self, c: &str, k: &str) -> Result<bool, String> {
+            (self.probe)()?;
+            self.inner.delete(c, k)
+        }
+    }
+
+    /// A connector-backed store in the global registry with one write waiting for its flush.
+    fn connector_store(probe: impl Fn() -> Result<(), String> + Send + Sync + 'static) -> String {
+        use crate::persistence::{LogOperation, OverflowPolicy, WalMode};
+        let handle = format!("wal_{}", uuid::Uuid::new_v4().simple());
+        let logger = SqliteWalLogger::from_connector(
+            Arc::new(ProbeConnector {
+                inner: Default::default(),
+                probe: Box::new(probe),
+            }),
+            WalMode::Tiered,
+            64,
+            OverflowPolicy::Reject,
+        );
+        logger
+            .push_op(LogOperation::StartTrace {
+                trace_id: "t".into(),
+                agent_name: "a".into(),
+                input_prompt: "p".into(),
+                start_time: 0.0,
+            })
+            .unwrap();
+        global_registry().persistence.insert(handle.clone(), logger);
+        handle
+    }
+
+    /// Closing a store flushes it with no guard of the store map held: a host connector that
+    /// opens or closes a store meanwhile does not wait for the close.
+    #[test]
+    fn closing_a_store_flushes_it_outside_the_store_map_lock() {
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
+        let seen_tx = ParkingMutex::new(seen_tx);
+        let handle_slot = Arc::new(OnceLock::<String>::new());
+        let probed = handle_slot.clone();
+        let handle = connector_store(move || {
+            let handle = probed.get().expect("the store's handle");
+            let locked = matches!(
+                global_registry().persistence.try_get_mut(handle),
+                dashmap::try_result::TryResult::Locked
+            );
+            let _ = seen_tx.lock().send(locked);
+            Ok(())
+        });
+        handle_slot.set(handle.clone()).unwrap();
+        assert_eq!(
+            invoke("handle.close", serde_json::json!({"handle": handle}))["closed"],
+            true
+        );
+        let locked = seen_rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the close never flushed through the connector");
+        assert!(!locked, "the store map was locked during the flush");
+        assert!(!global_registry().persistence.contains_key(&handle));
+    }
+
+    /// The last pin of a released connector-backed store dropped on a host thread (a call that
+    /// returns to the host) does not flush there: the host answers the flush once that call
+    /// returned, and the store closes.
+    #[test]
+    fn a_released_connector_store_flushes_off_the_thread_that_dropped_its_last_pin() {
+        // The host thread (this test's thread) answers storage requests only once it is free.
+        let host_free = Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+        let flushed_on = Arc::new(ParkingMutex::new(Vec::new()));
+        let (gate, threads) = (host_free.clone(), flushed_on.clone());
+        let handle = connector_store(move || {
+            threads.lock().push(std::thread::current().id());
+            let (free, changed) = &*gate;
+            let (free, _) = changed
+                .wait_timeout_while(
+                    free.lock().unwrap(),
+                    std::time::Duration::from_secs(10),
+                    |free| !*free,
+                )
+                .unwrap();
+            if *free {
+                Ok(())
+            } else {
+                Err("the host never answered".into())
+            }
+        });
+        let pins = Pins::of(&serde_json::json!({"persistence_handle": handle}));
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": handle}))["closed"],
+            false
+        );
+        // The host thread's call ends and drops the last pin; then the host is free.
+        drop(pins);
+        *host_free.0.lock().unwrap() = true;
+        host_free.1.notify_all();
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while global_registry().persistence.contains_key(&handle) {
+            assert!(Instant::now() < deadline, "the released store never closed");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let host_thread = std::thread::current().id();
+        let flushed_on = flushed_on.lock();
+        assert!(
+            !flushed_on.is_empty(),
+            "the released store was never flushed"
+        );
+        assert!(
+            flushed_on.iter().all(|thread| *thread != host_thread),
+            "the flush ran on the host thread"
+        );
     }
 }

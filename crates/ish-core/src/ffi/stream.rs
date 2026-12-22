@@ -88,6 +88,9 @@ struct State {
     released: bool,
     /// Further tokens `close` cancels (the token a completion host's requests follow).
     linked: Vec<CancellationToken>,
+    /// The entry-point run that took the stream ([`NamedStreams::run`]); 0 for a run no entry point
+    /// owns.
+    owner: u64,
 }
 
 impl State {
@@ -338,11 +341,80 @@ fn result(args: &Value) -> Result<Value, String> {
     }
 }
 
-/// The entry point of a run that names an agent stream in its request records the run's outcome on
-/// it (see `agent.stream.result`); a payload that names no stream records nothing.
-pub(crate) fn record_outcome_in(payload: &str, outcome: &Result<Value, String>) {
-    for stream in streams_in(payload) {
-        stream.record_outcome(outcome);
+std::thread_local! {
+    /// The entry-point run going on on this thread ([`NamedStreams::run`]); 0 when none.
+    static RUN_OWNER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The agent streams a run request names, taken by its entry point when the run starts, and the run
+/// they belong to. The run's outcome reaches a stream only when this run took it (or no run did), so
+/// a second run that names a stream another run streams into fails without touching that run's
+/// stream (its outcome and its cancellation watcher).
+pub(crate) struct NamedStreams {
+    owner: u64,
+    streams: Vec<Arc<AgentStream>>,
+}
+
+impl NamedStreams {
+    /// The streams `payload` names ([`streams_in`]).
+    pub(crate) fn in_payload(payload: &str) -> Self {
+        static NEXT_OWNER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self {
+            owner: NEXT_OWNER.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            streams: streams_in(payload),
+        }
+    }
+
+    /// No stream (a request that is not UTF-8 names none).
+    pub(crate) fn none() -> Self {
+        Self {
+            owner: 0,
+            streams: Vec::new(),
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Arc<AgentStream>> {
+        self.streams.iter()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.streams.is_empty()
+    }
+
+    /// Run `body` (the run, on this thread) as this run: a stream it attaches ([`attach`]) is its own.
+    pub(crate) fn run<R>(&self, body: impl FnOnce() -> R) -> R {
+        let previous = RUN_OWNER.with(|owner| owner.replace(self.owner));
+        struct Restore(u64);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                RUN_OWNER.with(|owner| owner.set(self.0));
+            }
+        }
+        let _restore = Restore(previous);
+        body()
+    }
+
+    /// Record the run's outcome (see `agent.stream.result`) on every stream this run took, and on one
+    /// no run took (the run failed before it took it).
+    pub(crate) fn record_outcome(&self, outcome: &Result<Value, String>) {
+        for stream in &self.streams {
+            let ours = {
+                let state = stream.state.lock();
+                !state.attached || (self.owner != 0 && state.owner == self.owner)
+            };
+            if ours {
+                stream.record_outcome(outcome);
+            }
+        }
+    }
+}
+
+/// A run refused before it started (its request does not parse, its entry point's arguments are
+/// wrong): every stream it names that no run took is done at once with `error` as its outcome, so
+/// its consumer does not wait for a run that never comes; a stream another run took is left alone.
+pub(crate) fn refuse_run_in(payload: &str, error: &str) {
+    for stream in abandon_unattached_in(payload) {
+        stream.record_outcome(&Err(error.to_owned()));
     }
 }
 
@@ -350,7 +422,8 @@ pub(crate) fn record_outcome_in(payload: &str, outcome: &Result<Value, String>) 
 /// parsed request (a handle id quoted anywhere else, in a prompt say, names nothing). A payload that
 /// does not parse is read for a `"stream_handle": "<id>"` member in its text, so the stream of a run
 /// that failed on its own request still ends. An entry point takes it when the run starts and
-/// records the outcome on it ([`record_outcome_on`]), so a handle released meanwhile does not lose it.
+/// records the outcome on it ([`NamedStreams::record_outcome`]), so a handle released meanwhile does
+/// not lose it.
 pub(crate) fn streams_in(payload: &str) -> Vec<Arc<AgentStream>> {
     let named = match serde_json::from_str::<Value>(payload) {
         Ok(request) => request
@@ -411,13 +484,6 @@ pub(crate) fn batch(value: Value) -> Result<(Vec<Value>, bool), String> {
         None | Some(Value::Null) => Ok((Vec::new(), done)),
         Some(Value::Array(events)) => Ok((events, done)),
         Some(_) => Err("events must be an array".into()),
-    }
-}
-
-/// Record `outcome` on streams taken by [`streams_in`] when the run started.
-pub(crate) fn record_outcome_on(streams: &[Arc<AgentStream>], outcome: &Result<Value, String>) {
-    for stream in streams {
-        stream.record_outcome(outcome);
     }
 }
 
@@ -559,16 +625,20 @@ impl AgentStream {
 
 /// A run that names agent streams in its request but failed before it took one (a payload that
 /// does not parse, say): every such stream that no run took is done at once, so its consumer's
-/// `next` returns instead of waiting for a run that never starts.
-pub(crate) fn abandon_unattached_in(payload: &str) {
+/// `next` returns instead of waiting for a run that never starts. Answers the streams it ended.
+pub(crate) fn abandon_unattached_in(payload: &str) -> Vec<Arc<AgentStream>> {
+    let mut abandoned = Vec::new();
     for stream in streams_in(payload) {
         let mut state = stream.state.lock();
         if !state.attached {
             state.attached = true;
             state.done = true;
             stream.changed.notify_all();
+            drop(state);
+            abandoned.push(stream);
         }
     }
+    abandoned
 }
 
 /// Ends the run of a stream on every path out of the code that runs it: when dropped the stream is
@@ -610,6 +680,7 @@ pub(crate) fn attach(
             )));
         }
         state.attached = true;
+        state.owner = RUN_OWNER.with(std::cell::Cell::get);
         if let Some(failure) = state.failure.take() {
             run.failure.lock().get_or_insert(failure);
         }
@@ -713,10 +784,7 @@ mod tests {
         let stopped = open()["stream"].as_str().unwrap().to_string();
         let (stream, _run) = attach(&stopped, None).unwrap();
         call("agent.stream.close", json!({"stream": stopped})).unwrap();
-        record_outcome_in(
-            &format!(r#"{{"stream_handle": "{stopped}"}}"#),
-            &Err(super::super::completion::CANCELLED.into()),
-        );
+        stream.record_outcome(&Err(super::super::completion::CANCELLED.into()));
         stream.finish();
         // An early stop is the run's own cancellation.
         let cancelled = call("agent.stream.result", json!({"stream": stopped})).unwrap_err();
@@ -906,8 +974,8 @@ mod tests {
     fn releasing_a_stream_wakes_a_waiting_result_and_the_run_records_through_its_own_reference() {
         let handle = open()["stream"].as_str().unwrap().to_string();
         // What an entry point takes when the run starts.
-        let taken = streams_in(&format!(r#"{{"stream_handle": "{handle}"}}"#));
-        let (stream, _run) = attach(&handle, None).unwrap();
+        let taken = NamedStreams::in_payload(&format!(r#"{{"stream_handle": "{handle}"}}"#));
+        let (stream, _run) = taken.run(|| attach(&handle, None)).unwrap();
         stream.finish();
         assert_eq!(
             call("agent.stream.advance", json!({"stream": handle})).unwrap()["event"],
@@ -931,7 +999,7 @@ mod tests {
             "{error}"
         );
         // The run's outcome still reaches the stream it took, although the handle is gone.
-        record_outcome_on(&taken, &Ok(json!({"content": "late"})));
+        taken.record_outcome(&Ok(json!({"content": "late"})));
         assert_eq!(
             stream.state.lock().outcome,
             Some(Ok(json!({"content": "late"})))
@@ -1029,10 +1097,39 @@ mod tests {
         assert_eq!(named.len(), 1);
         assert!(Arc::ptr_eq(&named[0], &lookup(&mine).unwrap()));
         // Recording a run's outcome reaches its own stream only.
-        record_outcome_in(&request, &Err("model failed".into()));
+        NamedStreams::in_payload(&request).record_outcome(&Err("model failed".into()));
         assert!(lookup(&other).unwrap().state.lock().outcome.is_none());
         assert!(close_handle(&mine));
         assert!(close_handle(&other));
+    }
+
+    /// A second run that names a stream another run streams into fails without touching that
+    /// stream: the first run's outcome is still the one recorded and its cancellation watcher runs.
+    #[test]
+    fn a_second_run_naming_a_taken_stream_leaves_the_first_runs_outcome() {
+        let handle = open()["stream"].as_str().unwrap().to_string();
+        let request = format!(r#"{{"stream_handle": "{handle}"}}"#);
+        let first = NamedStreams::in_payload(&request);
+        let (stream, _run) = first.run(|| attach(&handle, None)).unwrap();
+        // The second run fails to take the stream, then records its failure as its outcome.
+        let second = NamedStreams::in_payload(&request);
+        let Err(refused) = second.run(|| attach(&handle, None)) else {
+            panic!("a second run took the stream");
+        };
+        second.record_outcome(&Err(refused));
+        // A third is refused before it starts.
+        refuse_run_in(&request, "refused");
+        assert!(stream.state.lock().outcome.is_none());
+        assert!(
+            !stream.watch.is_cancelled(),
+            "the first run's watcher stopped"
+        );
+        first.record_outcome(&Ok(json!({"content": "first"})));
+        assert_eq!(
+            stream.state.lock().outcome,
+            Some(Ok(json!({"content": "first"})))
+        );
+        assert!(close_handle(&handle));
     }
 
     #[test]

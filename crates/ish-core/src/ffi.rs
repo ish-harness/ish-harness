@@ -501,6 +501,7 @@ mod sessions_tests;
 mod ssrf;
 mod storage_rules;
 mod stream;
+mod test_pause;
 mod unset_members;
 #[cfg(test)]
 mod usage_scope_tests;
@@ -3033,7 +3034,7 @@ pub(super) fn quota_json(quota: &FlowControlQuota) -> Value {
 }
 
 pub(super) fn next_handle(prefix: &str) -> String {
-    format!("{}_{}", prefix, &Uuid::new_v4().simple().to_string()[..8])
+    format!("{}_{}", prefix, Uuid::new_v4().simple())
 }
 
 /// Marks an error as a rejected argument: `error_envelope` strips the prefix and sets the
@@ -5246,8 +5247,7 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
         Ok(value) => value,
         Err(error) => {
             if op == "agent.run" {
-                stream::abandon_unattached_in(payload_json);
-                stream::record_outcome_in(payload_json, &Err(error.clone()));
+                stream::refuse_run_in(payload_json, &error);
             }
             return error_envelope(error).to_string();
         }
@@ -5681,12 +5681,13 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
                 }
             }
             "agent.run" => match stream::stream_handle(&args)? {
+                // A plain run stops when the call's token is cancelled (`agent.run` is cancellable).
                 None => run_agent(
                     &args,
                     reg,
                     None,
                     None,
-                    None,
+                    call_cancellation(),
                     None,
                     None,
                     None,
@@ -7832,16 +7833,20 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
             }
             "crypto.info" => crate::crypto::info_from_args(&args),
             "model.decide" => run_on_shared_ffi_runtime(ish_models::decide_from_args_async(&args))?,
-            "handle.close" => {
+            // A close is never stopped half-way by the call's token (an agent calling `handle.close`
+            // as an operation tool in a run that is cancelled): a session ends its jobs, MCP
+            // connections and state, a server its connections, whatever the caller's token does.
+            "handle.close" => with_call_cancellation(None, || {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+                test_pause::at("handle.close.dispatch", handle);
                 Ok(json!({"closed": handles::close_handle_now(reg, handle)?}))
-            }
-            "handle.release" => {
+            }),
+            "handle.release" => with_call_cancellation(None, || {
                 // The SDK object was collected: closed now, or when the last core object that names
                 // the handle ends (see `handles::Pins`).
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"closed": handles::release_handle(reg, handle)?}))
-            }
+            }),
             _ => Err(invalid_argument(format!("Unknown operation '{}'", op))),
         })(),
     };

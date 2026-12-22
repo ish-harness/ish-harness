@@ -1433,3 +1433,143 @@ fn closing_a_stream_tells_a_mutating_host_tool_its_run_was_cancelled() {
     );
     call("handle.close", json!({"handle": stream}));
 }
+
+/// A spawned call no longer pins the handles its request names when the host hears it is done.
+#[test]
+fn a_spawned_call_drops_its_pins_before_its_done_notice() {
+    unsafe extern "C" fn pins_at_done(
+        _id: u64,
+        name: *const c_char,
+        _args: *const c_char,
+        user_data: *mut c_void,
+    ) {
+        if CStr::from_ptr(name).to_bytes() == b"__ish_done" {
+            let (handle, done) =
+                &*(user_data as *const (String, std::sync::Mutex<std::sync::mpsc::Sender<usize>>));
+            let pins = super::handles::pin_count(handle);
+            done.lock().unwrap().send(pins).unwrap();
+        }
+    }
+    let created: Value = serde_json::from_str(&ish_invoke_json("context.create", "{}")).unwrap();
+    let context = created["data"]["handle"].as_str().unwrap().to_owned();
+    let (sender, receiver) = std::sync::mpsc::channel::<usize>();
+    // Leaked: the notify returns into Rust after the test may have ended (see `done_user_data`).
+    let user: &'static (String, std::sync::Mutex<std::sync::mpsc::Sender<usize>>) =
+        Box::leak(Box::new((context.clone(), std::sync::Mutex::new(sender))));
+    let call = CString::new(
+        json!({"operation": "context.list", "payload": {"handle": context}}).to_string(),
+    )
+    .unwrap();
+    let status = unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_call".as_ptr(),
+            call.as_ptr(),
+            None,
+            Some(pins_at_done),
+            user as *const _ as *mut c_void,
+            0,
+            0,
+            0,
+        )
+    };
+    assert_eq!(status, 0);
+    let pins = receiver
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the spawned call never reported done");
+    assert_eq!(
+        pins, 0,
+        "the call still pinned its handle at its done notice"
+    );
+    let _ = ish_invoke_json("handle.close", &json!({"handle": context}).to_string());
+}
+
+fn open_stream() -> String {
+    let opened: Value = serde_json::from_str(&ish_invoke_json("agent.stream.open", "{}")).unwrap();
+    opened["data"]["stream"].as_str().unwrap().to_owned()
+}
+
+/// Pull `stream` once on a thread of its own; the page, or a failure when the pull did not return.
+fn pull_returns(stream: &str) -> Value {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let asked = json!({"stream": stream}).to_string();
+    let puller = std::thread::spawn(move || {
+        let _ = sender.send(ish_invoke_json("agent.stream.advance", &asked));
+    });
+    let page = receiver
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the stream's consumer waits for a run that never comes");
+    puller.join().unwrap();
+    serde_json::from_str(&page).unwrap()
+}
+
+/// A run payload that is not UTF-8 still ends the stream it names, refused before it starts (no
+/// notify) or failed on its payload.
+#[test]
+fn a_run_payload_that_is_not_utf8_ends_the_stream_it_names() {
+    for notify in [None, Some(answer as super::IshCompletionCallback)] {
+        let stream = open_stream();
+        let mut bytes = format!(r#"{{"stream_handle": "{stream}", "user_prompt": ""#).into_bytes();
+        bytes.push(0xff);
+        bytes.extend_from_slice(b"\"}");
+        let payload = CString::new(bytes).unwrap();
+        let out = envelope(unsafe {
+            ish_ffi_agent_run_completion_v2(
+                payload.as_ptr(),
+                notify,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                0,
+                0,
+            )
+        });
+        assert_eq!(out["ok"], false, "{out}");
+        let page = pull_returns(&stream);
+        assert_eq!(page["ok"], true, "{page}");
+        assert_eq!(page["data"]["event"], Value::Null, "{page}");
+        let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
+    }
+}
+
+/// The first completion entry closes its host before the run's stream gets the outcome, as the
+/// second does: a stream reader that sees the outcome has seen every notice of the host.
+#[test]
+fn the_first_completion_entry_closes_its_host_before_the_stream_has_the_outcome() {
+    let stream = open_stream();
+    let key = format!("{}", 0x1400_0000_usize + std::process::id() as usize);
+    let user_data = key.parse::<usize>().unwrap();
+    let order = std::sync::Arc::new(Mutex::new(Vec::new()));
+    for point in [
+        "completion_host.closed",
+        "agent_completion.recording_outcome",
+    ] {
+        let order = order.clone();
+        crate::ffi::test_pause::set(point, &key, move || order.lock().push(point));
+    }
+    // A request that does not parse: the run fails at once, with no model call.
+    let payload = CString::new(format!(r#"{{"stream_handle": "{stream}", "x": NaN}}"#)).unwrap();
+    let out = envelope(unsafe {
+        ish_ffi_agent_run_completion(
+            payload.as_ptr(),
+            Some(answer),
+            user_data as *mut c_void,
+            std::ptr::null(),
+            0,
+        )
+    });
+    crate::ffi::test_pause::clear(&key);
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(
+        *order.lock(),
+        vec![
+            "completion_host.closed",
+            "agent_completion.recording_outcome"
+        ]
+    );
+    let result: Value = serde_json::from_str(&ish_invoke_json(
+        "agent.stream.result",
+        &json!({"stream": stream}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(result["ok"], false, "{result}");
+    let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
+}

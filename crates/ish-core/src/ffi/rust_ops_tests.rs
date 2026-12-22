@@ -1077,3 +1077,16 @@ fn a_creator_answers_the_effective_value_of_every_member_the_request_carried() {
     assert_eq!(defaults["service_name"], "ish-agent");
     assert_eq!(defaults["trace_export_data"], "digest");
 }
+
+/// A registry handle id carries a whole random UUID (128 bits), so a new handle never takes the id
+/// of a live one and a late close of an old id cannot reach a new object.
+#[test]
+fn registry_handle_ids_carry_a_whole_uuid() {
+    for (op, prefix) in [("context.create", "context_"), ("plan.create", "plan_")] {
+        let handle = data(op, json!({}))["handle"].as_str().unwrap().to_owned();
+        let random = handle.strip_prefix(prefix).expect(&handle);
+        assert_eq!(random.len(), 32, "{handle}");
+        assert!(random.bytes().all(|b| b.is_ascii_hexdigit()), "{handle}");
+        data("handle.close", json!({"handle": handle}));
+    }
+}

@@ -1028,3 +1028,68 @@ fn closing_a_session_from_its_own_policy_engine_does_not_wait_for_the_engine() {
     data("handle.close", json!({"handle": persistence}));
     data("handle.close", json!({"handle": sandbox}));
 }
+
+/// A reader waiting on the event stream of an idle session does not wake on a timer: it looks again
+/// only when a pin on the session drops or its release arrives, and then ends at once.
+#[test]
+fn a_waiting_event_stream_of_an_idle_session_sleeps_until_its_session_is_released() {
+    let model = Model::new("idle");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let handle = data(
+        "session.start",
+        json!({"agent": agent(&model, &persistence)}),
+    )["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = checks.clone();
+    super::test_pause::set("events.orphan_check", &handle, move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    let log = data("session.events", json!({"handle": handle}))["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // The reader takes whatever is logged, then waits.
+    let (ended_tx, ended_rx) = std::sync::mpsc::channel();
+    let read = log.clone();
+    let reader = std::thread::spawn(move || loop {
+        let taken = call("session.events.advance", json!({ "stream": read }));
+        if taken["ok"] != true || taken["data"]["event"].is_null() {
+            let _ = ended_tx.send(taken);
+            return;
+        }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while checks.load(Ordering::SeqCst) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the reader never waited"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let waiting = checks.load(Ordering::SeqCst);
+    // A held, idle session: the waiting reader has nothing to look at again.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let woken = checks.load(Ordering::SeqCst) - waiting;
+    assert!(
+        woken <= 1,
+        "the waiting reader woke {woken} times in 300 ms"
+    );
+    // Its release wakes the reader, which ends.
+    assert_eq!(
+        data("handle.release", json!({"handle": handle}))["closed"],
+        false
+    );
+    let ended = ended_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the reader of a released idle session never ended");
+    reader.join().unwrap();
+    super::test_pause::clear(&handle);
+    assert_eq!(ended["ok"], true, "{ended}");
+    data("handle.release", json!({"handle": log}));
+    wait_closed(&handle);
+    data("handle.close", json!({"handle": persistence}));
+}

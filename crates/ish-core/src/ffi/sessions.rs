@@ -65,17 +65,28 @@ struct EventsEntry {
     _pins: super::handles::Pins,
 }
 
-/// How often a waiting event stream checks whether its session was orphaned.
+/// How often a waiting event stream of a released session looks again while a turn runs (the end of
+/// a turn is the one change no pin or release reports).
 const ORPHAN_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// Resolves once the session `entry` reads can produce no more events: its handle was released (the
 /// SDK object is gone, so no one can prompt it), nothing but event streams of its own keeps it open
 /// (no HTTP server serving it, no operation running on it) and no turn is in progress. The stream
 /// then ends after the events already logged, its consumer's loop ends, and closing or releasing
-/// the stream closes the session.
+/// the stream closes the session. It wakes when a pin on the session drops or its release arrives
+/// ([`super::handles::watch_pins`]), not on a timer: an idle reader of a held session sleeps.
 async fn orphaned(entry: &EventsEntry) {
+    let watch = super::handles::watch_pins(&entry.session_handle);
     loop {
-        if !entry.session.turn_running() && super::handles::release_pending(&entry.session_handle) {
+        let changed = watch.changed().notified();
+        tokio::pin!(changed);
+        changed.as_mut().enable();
+        super::test_pause::at("events.orphan_check", &entry.session_handle);
+        if super::handles::release_pending(&entry.session_handle) {
+            if entry.session.turn_running() {
+                tokio::time::sleep(ORPHAN_POLL).await;
+                continue;
+            }
             let streams = event_streams()
                 .iter()
                 .filter(|stream| stream.session_handle == entry.session_handle)
@@ -86,7 +97,7 @@ async fn orphaned(entry: &EventsEntry) {
                 return;
             }
         }
-        tokio::time::sleep(ORPHAN_POLL).await;
+        changed.await;
     }
 }
 

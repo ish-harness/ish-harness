@@ -926,6 +926,11 @@ impl SqliteWalLogger {
         }
     }
 
+    /// Whether a host connector backs the store: writing or flushing it calls the host.
+    pub fn is_connector_backed(&self) -> bool {
+        matches!(self.backend, WalBackend::Connector(_))
+    }
+
     pub(crate) fn storage_connector(&self) -> Option<&SharedStorageConnector> {
         match &self.backend {
             WalBackend::Connector(connector) => Some(connector),

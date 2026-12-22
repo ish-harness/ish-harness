@@ -73,18 +73,30 @@ fn release_eval_run_slot(reg: &UniversalHandleRegistry) {
     debug_assert!(previous > 0, "evaluation run slot underflow");
 }
 
+/// The shared state of a prepared run, cloned out of `eval_runs` so the map's shard guard is dropped
+/// before the caller locks the state. Lock order: a run's state may be held while `eval_runs` is
+/// changed (`remove`), so no `eval_runs` guard may ever be held while waiting for a run's state.
+fn eval_run_state(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+) -> Option<std::sync::Arc<parking_lot::Mutex<EvalRunState>>> {
+    reg.eval_runs.get(handle).map(|state| state.value().clone())
+}
+
+fn pause_at(point: &'static str, handle: &str) {
+    super::test_pause::at(point, handle);
+}
+
 fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
-    let expired: Vec<_> = reg
+    // Clone every run out first: the iterator holds a shard guard, and a closing path holds a run's
+    // state while it removes the run from the map.
+    let runs: Vec<_> = reg
         .eval_runs
         .iter()
-        .filter_map(|entry| {
-            let state = entry.value().clone();
-            let state_guard = state.lock();
-            (state_guard.created_at.elapsed() >= EVAL_RUN_RETENTION)
-                .then(|| (entry.key().clone(), state.clone()))
-        })
+        .map(|entry| (entry.key().clone(), entry.value().clone()))
         .collect();
-    for (handle, state_arc) in expired {
+    for (handle, state_arc) in runs {
+        pause_at("reap.before_state_lock", &handle);
         let mut state = state_arc.lock();
         if state.created_at.elapsed() < EVAL_RUN_RETENTION || state.terminal || state.finalizing {
             continue;
@@ -110,13 +122,14 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
 /// is still held, the claim) unless it is already finished or finishing. Answers whether a run was
 /// released.
 pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Result<bool, String> {
-    let Some(state_arc) = reg.eval_runs.get(handle).map(|state| state.clone()) else {
+    let Some(state_arc) = eval_run_state(reg, handle) else {
         return Ok(false);
     };
     let mut state = state_arc.lock();
     if state.terminal || state.finalizing {
         return Ok(false);
     }
+    pause_at("close.state_held", handle);
     if let (Some(persistence_handle), Some(run_id)) =
         (state.persistence_handle.as_deref(), state.run_id.as_deref())
     {
@@ -1011,11 +1024,10 @@ pub(super) fn dispatch(
                 super::invalid_argument("eval.run.record_case requires agent_result")
             })?;
             if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
-                let state = reg
-                    .eval_runs
-                    .get(run_handle)
+                let state_arc = eval_run_state(reg, run_handle)
                     .ok_or("Invalid or completed evaluation run handle")?;
-                let mut state = state.lock();
+                pause_at("record_case.before_state_lock", run_handle);
+                let mut state = state_arc.lock();
                 if state.terminal || state.finalizing {
                     return Err("Evaluation run is already terminal or finalizing".into());
                 }
@@ -1111,15 +1123,13 @@ pub(super) fn dispatch(
                 );
             }
             if let Some(run_handle) = args.get("run_handle").and_then(Value::as_str) {
-                let state_arc = reg
-                    .eval_runs
-                    .get(run_handle)
-                    .map(|state| state.clone())
+                let state_arc = eval_run_state(reg, run_handle)
                     .ok_or("Invalid or completed evaluation run handle")?;
                 let mut state = state_arc.lock();
                 if state.terminal || state.finalizing {
                     return Err("Evaluation run is already terminal or finalizing".into());
                 }
+                pause_at("finish.state_held", run_handle);
                 let handle = state.persistence_handle.clone();
                 let run_id = state.run_id.clone();
                 if status != "completed" {
@@ -1168,17 +1178,13 @@ pub(super) fn dispatch(
                     .ok_or("eval.suite operation is unavailable")?;
                 return match finalized {
                     Ok(output) => {
-                        if let Some(state) = reg.eval_runs.get(run_handle) {
-                            state.lock().terminal = true;
-                        }
+                        state_arc.lock().terminal = true;
                         reg.eval_runs.remove(run_handle);
                         release_eval_run_slot(reg);
                         Ok(json!({"finished": true, "status": "completed", "result": output}))
                     }
                     Err(error) => {
-                        if let Some(state) = reg.eval_runs.get(run_handle) {
-                            state.lock().finalizing = false;
-                        }
+                        state_arc.lock().finalizing = false;
                         Err(error)
                     }
                 };
@@ -1343,6 +1349,146 @@ mod tests {
     use super::{dispatch, unix_time_seconds, EVAL_RUN_RETENTION, MAX_ACTIVE_EVAL_RUNS};
     use crate::ffi::handles::UniversalHandleRegistry;
     use serde_json::{json, Value};
+
+    /// Two threads that meet at pause points: each waits (bounded) until the other arrived.
+    fn rendezvous() -> (impl Fn() + Send + Sync, impl Fn() + Send + Sync) {
+        let (a_tx, a_rx) = std::sync::mpsc::channel::<()>();
+        let (b_tx, b_rx) = std::sync::mpsc::channel::<()>();
+        let a_rx = std::sync::Mutex::new(a_rx);
+        let b_rx = std::sync::Mutex::new(b_rx);
+        let wait = std::time::Duration::from_secs(10);
+        let first = move || {
+            a_tx.send(()).unwrap();
+            b_rx.lock()
+                .unwrap()
+                .recv_timeout(wait)
+                .expect("the other path never arrived");
+        };
+        let second = move || {
+            b_tx.send(()).unwrap();
+            a_rx.lock()
+                .unwrap()
+                .recv_timeout(wait)
+                .expect("the other path never arrived");
+        };
+        (first, second)
+    }
+
+    fn prepared_run(registry: &UniversalHandleRegistry) -> String {
+        dispatch(
+            "eval.run.prepare",
+            &json!({"cases":[{"input":"x"}]}),
+            registry,
+        )
+        .unwrap()
+        .unwrap()["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    /// Runs `left` and `right` on two threads and fails when they do not both return in time.
+    fn run_both(
+        registry: &std::sync::Arc<UniversalHandleRegistry>,
+        left: impl FnOnce(&UniversalHandleRegistry) -> Result<Value, String> + Send + 'static,
+        right: impl FnOnce(&UniversalHandleRegistry) -> Result<Value, String> + Send + 'static,
+    ) -> (Result<Value, String>, Result<Value, String>) {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let threads = [
+            (
+                0,
+                Box::new(left) as Box<dyn FnOnce(&UniversalHandleRegistry) -> _ + Send>,
+            ),
+            (1, Box::new(right)),
+        ]
+        .map(|(side, body)| {
+            let registry = registry.clone();
+            let done_tx = done_tx.clone();
+            std::thread::spawn(move || {
+                let result = body(&registry);
+                let _ = done_tx.send((side, result));
+            })
+        });
+        let mut results = [None, None];
+        for _ in 0..2 {
+            let (side, result) = done_rx
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .expect("the two evaluation-run paths deadlocked");
+            results[side] = Some(result);
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let [left, right] = results;
+        (left.unwrap(), right.unwrap())
+    }
+
+    #[test]
+    fn reaping_while_a_run_closes_does_not_deadlock() {
+        let registry = std::sync::Arc::new(UniversalHandleRegistry::default());
+        let handle = prepared_run(&registry);
+        let (closer_arrived, reaper_arrived) = rendezvous();
+        // The close holds the run's state and waits for the reaper to be about to lock it; then it
+        // removes the run from the map.
+        crate::ffi::test_pause::set("close.state_held", &handle, closer_arrived);
+        crate::ffi::test_pause::set("reap.before_state_lock", &handle, reaper_arrived);
+        let close_handle = handle.clone();
+        let (closed, reaped) = run_both(
+            &registry,
+            move |reg| super::close_eval_run(reg, &close_handle).map(Value::Bool),
+            |reg| {
+                super::reap_expired_eval_runs(reg);
+                Ok(Value::Null)
+            },
+        );
+        crate::ffi::test_pause::clear(&handle);
+        assert_eq!(closed.unwrap(), Value::Bool(true));
+        reaped.unwrap();
+        assert!(!registry.eval_runs.contains_key(&handle));
+        assert_eq!(
+            registry
+                .eval_run_count
+                .load(std::sync::atomic::Ordering::Acquire),
+            0
+        );
+    }
+
+    #[test]
+    fn recording_a_case_while_the_run_fails_does_not_deadlock() {
+        let registry = std::sync::Arc::new(UniversalHandleRegistry::default());
+        let handle = prepared_run(&registry);
+        let (finisher_arrived, recorder_arrived) = rendezvous();
+        crate::ffi::test_pause::set("finish.state_held", &handle, finisher_arrived);
+        crate::ffi::test_pause::set("record_case.before_state_lock", &handle, recorder_arrived);
+        let finish_handle = handle.clone();
+        let record_handle = handle.clone();
+        let (finished, recorded) = run_both(
+            &registry,
+            move |reg| {
+                dispatch(
+                    "eval.run.finish",
+                    &json!({"run_handle": finish_handle, "status": "failed"}),
+                    reg,
+                )
+                .unwrap()
+            },
+            move |reg| {
+                dispatch(
+                    "eval.run.record_case",
+                    &json!({"run_handle": record_handle, "agent_result": {"text": "x"}}),
+                    reg,
+                )
+                .unwrap()
+            },
+        );
+        crate::ffi::test_pause::clear(&handle);
+        assert_eq!(finished.unwrap()["status"], "failed");
+        assert_eq!(
+            recorded.unwrap_err(),
+            "Evaluation run is already terminal or finalizing"
+        );
+        assert!(!registry.eval_runs.contains_key(&handle));
+    }
 
     #[test]
     fn replay_artifact_owns_required_input_check() {

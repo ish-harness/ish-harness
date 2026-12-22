@@ -101,20 +101,28 @@ pub(crate) fn chunk_refusal_reason(status: i64) -> &'static str {
 /// that does not accept partial output ignores it (`COMPLETION_OK`).
 pub(crate) fn chunk(id: u64, text: String) -> i32 {
     let registry = registry();
-    let pending = registry.pending.lock();
-    match pending.get(&id) {
-        Some(slot) => {
-            if slot.result.lock().is_some() {
-                return COMPLETION_ALREADY_COMPLETED;
+    let slot = {
+        let pending = registry.pending.lock();
+        match pending.get(&id) {
+            Some(slot) => slot.clone(),
+            None if id == 0 || id >= registry.next.load(Ordering::SeqCst) => {
+                return COMPLETION_UNKNOWN_ID
             }
-            if let Some(sink) = &slot.chunks {
-                sink(text);
-            }
-            COMPLETION_OK
+            None => return COMPLETION_ALREADY_COMPLETED,
         }
-        None if id == 0 || id >= registry.next.load(Ordering::SeqCst) => COMPLETION_UNKNOWN_ID,
-        None => COMPLETION_ALREADY_COMPLETED,
+    };
+    // The slot's own lock orders a chunk against the end of the request: the completion (and a
+    // request given up) marks the slot `completed` under it, so no chunk reaches the sink after the
+    // result, even one that arrives after the waiter took the result. The sink runs without the
+    // lock of every pending request.
+    let _result = slot.result.lock();
+    if slot.completed.load(Ordering::SeqCst) {
+        return COMPLETION_ALREADY_COMPLETED;
     }
+    if let Some(sink) = &slot.chunks {
+        sink(text);
+    }
+    COMPLETION_OK
 }
 
 struct Registry {
@@ -152,11 +160,11 @@ fn finish_with(id: u64, outcome: Result<String, String>, host_failed: bool) -> i
     let pending = registry.pending.lock();
     match pending.get(&id) {
         Some(slot) => {
+            let mut result = slot.result.lock();
             if slot.completed.swap(true, Ordering::SeqCst) {
                 return COMPLETION_ALREADY_COMPLETED;
             }
             slot.host_failed.store(host_failed, Ordering::SeqCst);
-            let mut result = slot.result.lock();
             *result = Some(outcome);
             slot.ready.notify_all();
             COMPLETION_OK
@@ -193,37 +201,46 @@ impl Drop for HandlerSlot {
 
 type GateKey = (usize, usize);
 
-fn gates() -> &'static Mutex<HashMap<GateKey, Arc<HandlerGate>>> {
-    static GATES: OnceLock<Mutex<HashMap<GateKey, Arc<HandlerGate>>>> = OnceLock::new();
+/// The gate of each `(notify, user_data)` pair and the bounded calls that share it.
+fn gates() -> &'static Mutex<HashMap<GateKey, (Arc<HandlerGate>, usize)>> {
+    static GATES: OnceLock<Mutex<HashMap<GateKey, (Arc<HandlerGate>, usize)>>> = OnceLock::new();
     GATES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Bounds the handlers a call serves through `notify`/`user_data` to `limit` until the returned guard drops.
+/// Calls that serve through the same pair share one gate (the first call's limit), so a second call never
+/// lifts the bound of the first.
 pub(crate) fn bound_handlers(
     notify: IshCompletionCallback,
     user_data: usize,
     limit: usize,
 ) -> impl Drop {
-    struct Release(GateKey, Arc<HandlerGate>);
+    struct Release(GateKey);
     impl Drop for Release {
         fn drop(&mut self) {
             let mut gates = gates().lock();
-            if gates
-                .get(&self.0)
-                .is_some_and(|gate| Arc::ptr_eq(gate, &self.1))
-            {
-                gates.remove(&self.0);
+            if let Some((_, calls)) = gates.get_mut(&self.0) {
+                *calls -= 1;
+                if *calls == 0 {
+                    gates.remove(&self.0);
+                }
             }
         }
     }
-    let gate = Arc::new(HandlerGate {
-        limit,
-        running: Mutex::new(0),
-        freed: Condvar::new(),
-    });
     let key = (notify as usize, user_data);
-    gates().lock().insert(key, gate.clone());
-    Release(key, gate)
+    let mut gates = gates().lock();
+    let (_, calls) = gates.entry(key).or_insert_with(|| {
+        (
+            Arc::new(HandlerGate {
+                limit,
+                running: Mutex::new(0),
+                freed: Condvar::new(),
+            }),
+            0,
+        )
+    });
+    *calls += 1;
+    Release(key)
 }
 
 impl HandlerGate {
@@ -411,7 +428,7 @@ impl CompletionHost {
         let gate = gates()
             .lock()
             .get(&(self.notify as usize, self.user_data))
-            .cloned();
+            .map(|(gate, _)| gate.clone());
         let _handler_slot = match gate {
             Some(gate) => match gate.acquire(&|| cancelled() || request_cancelled()) {
                 Some(slot) => Some(slot),
@@ -479,6 +496,7 @@ impl CompletionHost {
                 }
                 if let Some(outcome) = result.take() {
                     drop(result);
+                    super::test_pause::at("completion.result_taken", name);
                     registry.pending.lock().remove(&id);
                     self.inflight.ids.lock().remove(&id);
                     if outcome.is_err() && slot.host_failed.load(Ordering::SeqCst) {
@@ -510,6 +528,7 @@ impl CompletionHost {
                 None
             };
             if let Some(reason) = reason {
+                super::test_pause::at("completion.giving_up", name);
                 // After removal nobody can complete the id; a completion that raced in first wins.
                 registry.pending.lock().remove(&id);
                 // Once the owning call has returned the host may have released `notify` (koffi
@@ -520,7 +539,12 @@ impl CompletionHost {
                 let notify_host = self.inflight.ids.lock().remove(&id)
                     && !*closing
                     && !self.closed.is_cancelled();
-                let outcome = slot.result.lock().take();
+                let outcome = {
+                    let mut result = slot.result.lock();
+                    // A request given up takes no more partial output.
+                    slot.completed.store(true, Ordering::SeqCst);
+                    result.take()
+                };
                 if outcome.is_none() && notify_host {
                     let reason = if reason == "grace" {
                         "cancelled"
@@ -532,6 +556,11 @@ impl CompletionHost {
                 }
                 drop(closing);
                 if let Some(outcome) = outcome {
+                    // A completion that raced the timeout or the cancel: its host failure is
+                    // named as in the normal branch.
+                    if outcome.is_err() && slot.host_failed.load(Ordering::SeqCst) {
+                        super::host_failure::mark_pending(id);
+                    }
                     return outcome;
                 }
                 return Err(if reason == "cancelled" {
@@ -979,6 +1008,108 @@ mod tests {
         assert_eq!(chunk(id, "ignored".into()), COMPLETION_OK);
         assert_eq!(finish(id, Ok("null".into())), COMPLETION_OK);
         assert_eq!(plain.join().unwrap().unwrap(), "null");
+    }
+
+    /// The id of the request notice for `name` that already arrived.
+    fn arrived_id(name: &str) -> u64 {
+        NOTICES
+            .lock()
+            .iter()
+            .find(|notice| notice.1 == name)
+            .map(|notice| notice.0)
+            .expect("the request's notice")
+    }
+
+    /// The handlers running under the gate of `key`, when it has one.
+    fn gate_running(key: GateKey) -> Option<usize> {
+        let gate = gates().lock().get(&key).map(|(gate, _)| gate.clone());
+        gate.map(|gate| *gate.running.lock())
+    }
+
+    #[test]
+    fn a_chunk_after_the_waiter_took_the_result_is_refused() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let received = Arc::new(Mutex::new(Vec::new()));
+        let sink: ChunkSink = {
+            let received = received.clone();
+            Arc::new(move |text: String| received.lock().push(text))
+        };
+        // The waiter took the result and has not yet removed the request: a chunk arrives.
+        let late = Arc::new(Mutex::new(None));
+        let status = late.clone();
+        crate::ffi::test_pause::set("completion.result_taken", "chunk_late", move || {
+            *status.lock() = Some(chunk(arrived_id("chunk_late"), "late".into()));
+        });
+        let waiter = {
+            let host = host.clone();
+            std::thread::spawn(move || {
+                with_chunk_sink(sink, || host.request_text("chunk_late", &json!({})))
+            })
+        };
+        let id = id_of("chunk_late");
+        assert_eq!(finish(id, Ok("\"done\"".into())), COMPLETION_OK);
+        let result = waiter.join().unwrap();
+        crate::ffi::test_pause::clear("chunk_late");
+        assert_eq!(result.unwrap(), "\"done\"");
+        assert_eq!(*late.lock(), Some(COMPLETION_ALREADY_COMPLETED));
+        assert!(received.lock().is_empty(), "{:?}", received.lock());
+    }
+
+    #[test]
+    fn a_host_failure_that_races_the_timeout_is_still_named() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(Some(Duration::from_millis(20)), None));
+        // The request timed out; the host's failure lands before the waiter gives it up.
+        crate::ffi::test_pause::set("completion.giving_up", "race_timeout_fail", || {
+            assert_eq!(
+                fail(arrived_id("race_timeout_fail"), "boom".into()),
+                COMPLETION_OK
+            );
+        });
+        let (error, pending) = std::thread::spawn(move || {
+            let error = host
+                .request_text("race_timeout_fail", &json!({}))
+                .unwrap_err();
+            (error, super::super::host_failure::take_pending())
+        })
+        .join()
+        .unwrap();
+        crate::ffi::test_pause::clear("race_timeout_fail");
+        assert_eq!(error, "boom");
+        assert_eq!(pending, Some(arrived_id("race_timeout_fail")));
+    }
+
+    #[test]
+    fn two_bounded_calls_through_one_notify_pair_share_the_handler_bound() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let user_data = 0x6a7e;
+        let key = (record as *const () as usize, user_data);
+        let first = bound_handlers(record, user_data, BLOCKING_HANDLER_BOUND);
+        let mut bounded = host(None, None);
+        bounded.user_data = user_data;
+        let bounded = Arc::new(bounded);
+        let running = {
+            let host = bounded.clone();
+            std::thread::spawn(move || host.request_text("bound_first", &json!({})))
+        };
+        let id = id_of("bound_first");
+        // A second blocking call through the same pair starts while the first call's handler runs.
+        let second = bound_handlers(record, user_data, BLOCKING_HANDLER_BOUND);
+        assert_eq!(
+            gate_running(key),
+            Some(1),
+            "the second call lifted the bound"
+        );
+        drop(first);
+        assert_eq!(gate_running(key), Some(1), "the second call lost its bound");
+        assert_eq!(finish(id, Ok("1".into())), COMPLETION_OK);
+        assert_eq!(running.join().unwrap().unwrap(), "1");
+        drop(second);
+        assert_eq!(gate_running(key), None);
     }
 
     /// Wait until a notice for `name` arrived and return its id.
