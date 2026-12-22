@@ -71,6 +71,8 @@ pub(crate) struct EvalRunState {
     pub capture_inputs: bool,
     pub persistence_handle: Option<String>,
     pub run_id: Option<String>,
+    /// The token of the run's claim in its store.
+    pub claim_owner: Option<String>,
     pub terminal: bool,
     pub finalizing: bool,
     pub created_at: Instant,
@@ -658,6 +660,16 @@ fn close_released(
         return Ok(true);
     }
     close_unpinned(reg, handle)
+}
+
+/// Run `work` on a Rust thread of its own, not waited for; `false` when no thread can be started
+/// (`work` is dropped, not run).
+pub(super) fn try_off_thread(work: impl FnOnce() + Send + 'static) -> bool {
+    !refuse_threads_for_test()
+        && std::thread::Builder::new()
+            .name("ish-handle-release".into())
+            .spawn(work)
+            .is_ok()
 }
 
 /// Run `close` (close-time work that may block) on a Rust thread of its own. When no thread can be
@@ -1578,7 +1590,14 @@ mod tests {
                 "{path}: the run did not end while the host was busy"
             );
             set_host_free(&host_free, true);
-            super::super::eval::await_release(&store, &run_id);
+            let deadline = Instant::now() + std::time::Duration::from_secs(20);
+            while super::super::eval::release_is_pending(&store, &run_id) {
+                assert!(
+                    Instant::now() < deadline,
+                    "{path}: the release never landed"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             let host_thread = std::thread::current().id();
             {
                 let asked_on = asked_on.lock();
@@ -1595,27 +1614,38 @@ mod tests {
         }
     }
 
-    /// A run closed and claimed again under the same id: the new claim waits for the release of
-    /// the old one, still on its way to the host, and then succeeds.
+    /// A run closed and claimed again under the same id, before the release of the old claim has
+    /// reached the host: the new claim does not wait for it (on a one-thread host it never could),
+    /// and the release, landing later, leaves the new claim.
     #[test]
-    fn a_claim_waits_for_the_release_of_the_same_run_still_in_flight() {
+    fn a_claim_takes_over_from_a_release_still_in_flight() {
         for operation in ["eval.run.prepare", "eval.run.claim"] {
-            let (store, host_free, _) = busy_host_store();
+            // The release's own requests block until the test lets them through; every other
+            // request is answered at once, as a pumped call's are.
+            let gate = Arc::new((std::sync::Mutex::new(true), std::sync::Condvar::new()));
+            let held = gate.clone();
+            let store = connector_store(move || {
+                let thread = std::thread::current();
+                if thread.name() == Some("ish-handle-release") {
+                    let (open, changed) = &*held;
+                    let _open = changed
+                        .wait_timeout_while(
+                            open.lock().unwrap(),
+                            std::time::Duration::from_secs(60),
+                            |open| !*open,
+                        )
+                        .unwrap();
+                }
+                Ok(())
+            });
             let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
             let run = prepare_run(&store, &run_id)["run_handle"]
                 .as_str()
                 .unwrap()
                 .to_owned();
-            set_host_free(&host_free, false);
-            assert_eq!(
-                invoke("handle.close", serde_json::json!({"handle": run}))["closed"],
-                true
-            );
-            // The host answers once the new claim waits for the release.
-            let free = host_free.clone();
-            crate::ffi::test_pause::set("claim.waits_for_release", &run_id, move || {
-                set_host_free(&free, true)
-            });
+            set_host_free(&gate, false);
+            invoke("handle.close", serde_json::json!({"handle": run}));
+            let started = Instant::now();
             let claimed = if operation == "eval.run.prepare" {
                 prepare_run(&store, &run_id)
             } else {
@@ -1624,22 +1654,32 @@ mod tests {
                     serde_json::json!({"handle": store, "run_id": run_id}),
                 )
             };
-            crate::ffi::test_pause::clear(&run_id);
             assert!(
-                *host_free.0.lock().unwrap(),
-                "{operation} did not wait for the release in flight: {claimed}"
+                started.elapsed() < std::time::Duration::from_secs(30),
+                "{operation} waited for the release in flight"
             );
-            match claimed["run_handle"].as_str() {
-                Some(again) => assert_eq!(
-                    invoke("handle.close", serde_json::json!({"handle": again}))["closed"],
-                    true
-                ),
-                None => assert_eq!(claimed["claimed"], true, "{claimed}"),
+            set_host_free(&gate, true);
+            let deadline = Instant::now() + std::time::Duration::from_secs(20);
+            while super::super::eval::release_is_pending(&store, &run_id) {
+                assert!(Instant::now() < deadline, "the release never ended");
+                std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            assert_eq!(
-                invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
-                true
+            // The late release left the new claim: the run is still taken.
+            let again: serde_json::Value = serde_json::from_str(&super::super::ish_invoke_json(
+                "eval.run.claim",
+                &serde_json::json!({"handle": store, "run_id": run_id}).to_string(),
+            ))
+            .unwrap();
+            assert!(
+                again["error"]
+                    .as_str()
+                    .is_some_and(|error| error.contains("already in progress")),
+                "{operation}: {again} after {claimed}"
             );
+            if let Some(run) = claimed["run_handle"].as_str() {
+                invoke("handle.close", serde_json::json!({"handle": run}));
+            }
+            global_registry().persistence.remove(&store);
         }
     }
 
@@ -1685,7 +1725,14 @@ mod tests {
                 _ => super::super::eval::reap_for_test(global_registry(), &run),
             }
             assert!(!global_registry().eval_runs.contains_key(&run), "{path}");
-            super::super::eval::await_release(&store, &run_id);
+            let deadline = Instant::now() + std::time::Duration::from_secs(20);
+            while super::super::eval::release_is_pending(&store, &run_id) {
+                assert!(
+                    Instant::now() < deadline,
+                    "{path}: the release never landed"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             let seen = seen.lock().clone();
             assert!(!seen.is_empty(), "{path}: the claim was never released");
             assert!(

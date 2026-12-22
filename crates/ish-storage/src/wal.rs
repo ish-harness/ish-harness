@@ -310,6 +310,11 @@ CREATE TABLE IF NOT EXISTS evaluation_run_claims (
     run_id TEXT PRIMARY KEY,
     claimed_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS evaluation_run_claim_owners (
+    run_id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    lease_until REAL NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS runner_checkpoints (
     run_id TEXT PRIMARY KEY,

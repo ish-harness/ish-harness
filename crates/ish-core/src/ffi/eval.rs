@@ -94,78 +94,85 @@ fn store_of(
         .ok_or_else(|| "Invalid persistence handle".to_string())
 }
 
+/// The claim a run holds: its store handle, run id and owner token.
+type Claim = (Option<String>, Option<String>, Option<String>);
+
 /// Take a prepared run out of use so that its claim can be released with no lock held (the release
 /// may call the host): the run is finishing until [`end_release`]. The claim it holds, if any.
-fn begin_release(state: &mut EvalRunState) -> (Option<String>, Option<String>) {
+fn begin_release(state: &mut EvalRunState) -> Claim {
     state.finalizing = true;
-    (state.persistence_handle.clone(), state.run_id.clone())
+    (
+        state.persistence_handle.clone(),
+        state.run_id.clone(),
+        state.claim_owner.clone(),
+    )
 }
 
-/// The claims being released on a thread of their own ([`release_claim`]), by store handle and run
-/// id, and the signal that one ended.
-type Releases = (
-    parking_lot::Mutex<std::collections::HashMap<(String, String), usize>>,
-    parking_lot::Condvar,
-);
-
-fn releases() -> &'static Releases {
-    static RELEASES: std::sync::OnceLock<Releases> = std::sync::OnceLock::new();
-    RELEASES.get_or_init(Default::default)
+/// The claims of runs that are over whose release has not reached the store (in flight, or
+/// failed): owner token to (store handle, run id). The next claim of such a run takes it over.
+fn ended_claims() -> &'static parking_lot::Mutex<std::collections::HashMap<String, (String, String)>>
+{
+    static ENDED: std::sync::OnceLock<
+        parking_lot::Mutex<std::collections::HashMap<String, (String, String)>>,
+    > = std::sync::OnceLock::new();
+    ENDED.get_or_init(Default::default)
 }
 
-/// One release in flight; it is over when this is dropped.
-struct Releasing((String, String));
+/// Claim `run_id` in the store `store` names for `owner`, taking over the claim of a run of this
+/// process that is over. It never waits for that run's release: the claim is made on this call, so
+/// a host that serves only the calling thread serves it, and the release, landing later, releases
+/// its own claim only.
+fn claim_run(
+    store: &str,
+    logger: &crate::persistence::SqliteWalLogger,
+    run_id: &str,
+    claimed_at: f64,
+    owner: &str,
+) -> Result<(), String> {
+    logger.claim_eval_run_as(run_id, claimed_at, owner, &|held| {
+        ended_claims().lock().contains_key(held)
+    })?;
+    ended_claims()
+        .lock()
+        .retain(|_, claim| claim.0 != store || claim.1 != run_id);
+    Ok(())
+}
 
-impl Drop for Releasing {
-    fn drop(&mut self) {
-        let (pending, ended) = releases();
-        let mut pending = pending.lock();
-        if let Some(count) = pending.get_mut(&self.0) {
-            *count -= 1;
-            if *count == 0 {
-                pending.remove(&self.0);
-            }
-        }
-        ended.notify_all();
-    }
+/// For a test: whether a release of a claim of `run_id` in `store` has not reached the store.
+#[cfg(test)]
+pub(super) fn release_is_pending(store: &str, run_id: &str) -> bool {
+    ended_claims()
+        .lock()
+        .values()
+        .any(|claim| claim.0 == store && claim.1 == run_id)
 }
 
 /// Release the claim of a run that ends with no answer from its store (closed, released by its
 /// SDK object, or reaped). A store a host connector backs is called on a Rust thread of its own
 /// and not waited for: the thread that ends the run may be the host thread that has to answer (a
 /// JavaScript thread in a blocking call that does not serve the store), so waiting there would
-/// never end. A later claim of the same run waits for it ([`await_release`]). Any other store is
-/// called here, and its error is the caller's.
+/// never end. A release that fails there, or that no thread could be started for, is left to the
+/// next claim of the run ([`claim_run`]). Any other store is called here, and its error is the
+/// caller's.
 fn release_claim(
     store: &str,
     run_id: &str,
+    owner: String,
     logger: crate::persistence::SqliteWalLogger,
 ) -> Result<(), String> {
     if !logger.is_connector_backed() {
-        return logger.release_eval_run_claim(run_id).map(|_| ());
+        return logger.release_eval_run_claim_of(run_id, &owner).map(|_| ());
     }
-    let releasing = Releasing((store.to_owned(), run_id.to_owned()));
-    *releases().0.lock().entry(releasing.0.clone()).or_default() += 1;
-    super::handles::close_off_thread(move || {
-        let _ = logger.release_eval_run_claim(&releasing.0 .1);
-        drop(releasing);
+    ended_claims()
+        .lock()
+        .insert(owner.clone(), (store.to_owned(), run_id.to_owned()));
+    let run_id = run_id.to_owned();
+    super::handles::try_off_thread(move || {
+        if logger.release_eval_run_claim_of(&run_id, &owner).is_ok() {
+            ended_claims().lock().remove(&owner);
+        }
     });
     Ok(())
-}
-
-/// Wait for every release of the claim of `run_id` in `store` that is in flight ([`release_claim`]):
-/// a run closed and prepared again under the same id finds its claim released.
-pub(super) fn await_release(store: &str, run_id: &str) {
-    let (pending, ended) = releases();
-    let key = (store.to_owned(), run_id.to_owned());
-    if !pending.lock().contains_key(&key) {
-        return;
-    }
-    pause_at("claim.waits_for_release", run_id);
-    let mut pending = pending.lock();
-    while pending.contains_key(&key) {
-        ended.wait(&mut pending);
-    }
 }
 
 /// The end of a release begun with [`begin_release`]: a released run leaves the registry with its
@@ -242,9 +249,11 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
         let claim = begin_release(&mut state);
         drop(state);
         let released = match claim {
-            (Some(persistence_handle), Some(run_id)) => store_of(reg, &persistence_handle)
-                .and_then(|logger| release_claim(&persistence_handle, &run_id, logger))
-                .is_ok(),
+            (Some(persistence_handle), Some(run_id), Some(owner)) => {
+                store_of(reg, &persistence_handle)
+                    .and_then(|logger| release_claim(&persistence_handle, &run_id, owner, logger))
+                    .is_ok()
+            }
             _ => true,
         };
         end_release(reg, &handle, &state_arc, released);
@@ -265,9 +274,9 @@ pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Res
     pause_at("close.state_held", handle);
     let claim = begin_release(&mut state);
     drop(state);
-    if let (Some(persistence_handle), Some(run_id)) = claim {
+    if let (Some(persistence_handle), Some(run_id), Some(owner)) = claim {
         if let Ok(logger) = store_of(reg, &persistence_handle) {
-            if let Err(error) = release_claim(&persistence_handle, &run_id, logger) {
+            if let Err(error) = release_claim(&persistence_handle, &run_id, owner, logger) {
                 end_release(reg, handle, &state_arc, false);
                 return Err(error);
             }
@@ -981,8 +990,8 @@ pub(super) fn dispatch(
                     .as_f64()
                     .ok_or("eval.run.claim claimed_at must be a finite non-negative number")?,
             };
-            await_release(handle, run_id);
-            logger.claim_eval_run(run_id, claimed_at)?;
+            let owner = uuid::Uuid::new_v4().simple().to_string();
+            claim_run(handle, &logger, run_id, claimed_at, &owner)?;
             Ok(json!({"claimed": true, "run_id": run_id}))
         }
         "eval.run.release" => {
@@ -1056,11 +1065,17 @@ pub(super) fn dispatch(
             // registry cannot strand a persisted run claim.
             reap_expired_eval_runs(reg);
             let run_handle = evaluation_run_handle(reg)?;
+            let claim_owner = handle.map(|_| uuid::Uuid::new_v4().simple().to_string());
             if let (Some(logger), Some(run_id), Some(claimed_at)) =
                 (logger.as_ref(), run_id, claimed_at)
             {
-                await_release(handle.unwrap_or(""), run_id);
-                if let Err(error) = logger.claim_eval_run(run_id, claimed_at) {
+                if let Err(error) = claim_run(
+                    handle.unwrap_or(""),
+                    logger,
+                    run_id,
+                    claimed_at,
+                    claim_owner.as_deref().unwrap_or(""),
+                ) {
                     release_eval_run_slot(reg);
                     return Err(error);
                 }
@@ -1084,6 +1099,7 @@ pub(super) fn dispatch(
                 capture_inputs,
                 persistence_handle: handle.map(str::to_owned),
                 run_id: run_id.map(str::to_owned),
+                claim_owner,
                 terminal: false,
                 finalizing: false,
                 created_at: std::time::Instant::now(),
