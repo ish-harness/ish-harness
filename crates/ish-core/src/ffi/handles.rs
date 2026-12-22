@@ -562,7 +562,8 @@ fn close_waits(handle: &str, disk_io: bool) -> bool {
 }
 
 /// Whether closing `handle` calls back into the host: a store a host connector backs flushes
-/// through it, and an evaluation run with a claim in such a store releases the claim through it.
+/// through it. (An evaluation run with a claim in such a store hands the claim's release to a
+/// thread itself, however it is closed.)
 /// Such a close runs on a Rust thread of its own even when the last pin dropped: the
 /// thread that dropped it may be the host thread that has to answer the flush (a JavaScript thread
 /// blocked in the call that dropped the pin), so flushing there would never end.
@@ -572,7 +573,6 @@ fn close_calls_host(reg: &UniversalHandleRegistry, handle: &str) -> bool {
             .persistence
             .get(handle)
             .is_some_and(|logger| logger.is_connector_backed()),
-        Some(HandleKind::EvalRun) => super::eval::close_calls_host(reg, handle),
         _ => false,
     }
 }
@@ -600,8 +600,7 @@ fn waiting_kind_is_open(reg: &UniversalHandleRegistry, handle: &str) -> bool {
 /// `from_finalizer` (`handle.release` itself) a close that writes to disk does too; a handle whose
 /// last pin dropped flushes on the thread that dropped it, which is never a runtime worker
 /// ([`Pins`]), so the object that held it has finished its writes when it is gone; except a store a
-/// host connector backs, which flushes on a thread of its own, and an evaluation run with a claim
-/// in such a store ([`close_calls_host`]).
+/// host connector backs, which flushes on a thread of its own ([`close_calls_host`]).
 fn close_released(
     reg: &UniversalHandleRegistry,
     handle: &str,
@@ -629,7 +628,7 @@ fn close_released(
 /// Run `close` (close-time work that may block) on a Rust thread of its own. When no thread can be
 /// started it runs here, off the runtime worker if this is one: the handle then closes late for this
 /// caller rather than stay open for the life of the process.
-fn close_off_thread(close: impl FnOnce() + Send + 'static) {
+pub(super) fn close_off_thread(close: impl FnOnce() + Send + 'static) {
     let work = Arc::new(ParkingMutex::new(Some(close)));
     let taken = work.clone();
     let spawned = !refuse_threads_for_test()
@@ -1448,13 +1447,14 @@ mod tests {
         );
     }
 
-    /// The last pin of a released evaluation run dropped on a host thread does not release the
-    /// run's claim there when a host connector backs the claim's store: the host answers once that
-    /// call returned, and the run closes.
-    #[test]
-    fn a_released_eval_run_claimed_in_a_connector_store_closes_off_the_thread_that_dropped_its_last_pin(
+    /// A store backed by a host connector that answers only while its host thread is free, the
+    /// switch that says whether it is, and the threads its requests arrived on.
+    #[allow(clippy::type_complexity)]
+    fn busy_host_store() -> (
+        String,
+        Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+        Arc<ParkingMutex<Vec<std::thread::ThreadId>>>,
     ) {
-        // The host thread (this test's thread) answers storage requests only when it is free.
         let host_free = Arc::new((std::sync::Mutex::new(true), std::sync::Condvar::new()));
         let asked_on = Arc::new(ParkingMutex::new(Vec::new()));
         let (gate, threads) = (host_free.clone(), asked_on.clone());
@@ -1474,44 +1474,123 @@ mod tests {
                 Err("the host never answered".into())
             }
         });
-        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
-        let run = invoke(
+        (store, host_free, asked_on)
+    }
+
+    fn set_host_free(host_free: &(std::sync::Mutex<bool>, std::sync::Condvar), free: bool) {
+        *host_free.0.lock().unwrap() = free;
+        host_free.1.notify_all();
+    }
+
+    fn prepare_run(store: &str, run_id: &str) -> serde_json::Value {
+        invoke(
             "eval.run.prepare",
             serde_json::json!({"cases": [{"input": "x"}], "handle": store, "run_id": run_id}),
-        )["run_handle"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let pins = Pins::of(&serde_json::json!({"run_handle": run}));
-        assert_eq!(
-            invoke("handle.release", serde_json::json!({"handle": run}))["closed"],
-            false
-        );
-        // The host thread's call ends and drops the last pin; then the host is free.
-        *host_free.0.lock().unwrap() = false;
-        asked_on.lock().clear();
-        drop(pins);
-        *host_free.0.lock().unwrap() = true;
-        host_free.1.notify_all();
-        let deadline = Instant::now() + std::time::Duration::from_secs(20);
-        while global_registry().eval_runs.contains_key(&run) {
-            assert!(Instant::now() < deadline, "the released run never closed");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        let host_thread = std::thread::current().id();
-        {
-            let asked_on = asked_on.lock();
-            assert!(!asked_on.is_empty(), "the run's claim was never released");
+        )
+    }
+
+    /// A run with a claim in a store a host connector backs ends on a host thread (the last pin of
+    /// the released run dropped there, an explicit close, the reaper in another call) without a
+    /// wait for the host: that thread is the one that has to answer. The claim is released on
+    /// another thread once the host is free.
+    #[test]
+    fn ending_a_run_claimed_in_a_connector_store_does_not_wait_for_the_host() {
+        for path in ["pin", "close", "reap"] {
+            let (store, host_free, asked_on) = busy_host_store();
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let run = prepare_run(&store, &run_id)["run_handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let pins = (path == "pin").then(|| {
+                let pins = Pins::of(&serde_json::json!({"run_handle": run}));
+                assert_eq!(
+                    invoke("handle.release", serde_json::json!({"handle": run}))["closed"],
+                    false
+                );
+                pins
+            });
+            // The host thread (this one) is in a call that ends the run; then it is free.
+            set_host_free(&host_free, false);
+            asked_on.lock().clear();
+            match path {
+                "pin" => drop(pins),
+                "close" => assert_eq!(
+                    invoke("handle.close", serde_json::json!({"handle": run}))["closed"],
+                    true
+                ),
+                _ => super::super::eval::reap_for_test(global_registry(), &run),
+            }
             assert!(
-                asked_on.iter().all(|thread| *thread != host_thread),
-                "the claim was released on the host thread"
+                !global_registry().eval_runs.contains_key(&run),
+                "{path}: the run did not end while the host was busy"
+            );
+            set_host_free(&host_free, true);
+            super::super::eval::await_release(&store, &run_id);
+            let host_thread = std::thread::current().id();
+            {
+                let asked_on = asked_on.lock();
+                assert!(!asked_on.is_empty(), "{path}: the claim was never released");
+                assert!(
+                    asked_on.iter().all(|thread| *thread != host_thread),
+                    "{path}: the claim was released on the host thread"
+                );
+            }
+            assert_eq!(
+                invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
+                true
             );
         }
-        assert_eq!(
-            invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
-            true
-        );
     }
+
+    /// A run closed and claimed again under the same id: the new claim waits for the release of
+    /// the old one, still on its way to the host, and then succeeds.
+    #[test]
+    fn a_claim_waits_for_the_release_of_the_same_run_still_in_flight() {
+        for operation in ["eval.run.prepare", "eval.run.claim"] {
+            let (store, host_free, _) = busy_host_store();
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let run = prepare_run(&store, &run_id)["run_handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            set_host_free(&host_free, false);
+            assert_eq!(
+                invoke("handle.close", serde_json::json!({"handle": run}))["closed"],
+                true
+            );
+            // The host answers once the new claim waits for the release.
+            let free = host_free.clone();
+            crate::ffi::test_pause::set("claim.waits_for_release", &run_id, move || {
+                set_host_free(&free, true)
+            });
+            let claimed = if operation == "eval.run.prepare" {
+                prepare_run(&store, &run_id)
+            } else {
+                invoke(
+                    operation,
+                    serde_json::json!({"handle": store, "run_id": run_id}),
+                )
+            };
+            crate::ffi::test_pause::clear(&run_id);
+            assert!(
+                *host_free.0.lock().unwrap(),
+                "{operation} did not wait for the release in flight: {claimed}"
+            );
+            match claimed["run_handle"].as_str() {
+                Some(again) => assert_eq!(
+                    invoke("handle.close", serde_json::json!({"handle": again}))["closed"],
+                    true
+                ),
+                None => assert_eq!(claimed["claimed"], true, "{claimed}"),
+            }
+            assert_eq!(
+                invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
+                true
+            );
+        }
+    }
+
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
     /// state nor a guard of the store map held: the store may call the host, whose handler may
     /// open or close another store or use the run.
@@ -1557,6 +1636,7 @@ mod tests {
                 _ => super::super::eval::reap_for_test(global_registry(), &run),
             }
             assert!(!global_registry().eval_runs.contains_key(&run), "{path}");
+            super::super::eval::await_release(&store, &run_id);
             let seen = seen.lock().clone();
             assert!(!seen.is_empty(), "{path}: the claim was never released");
             assert!(
