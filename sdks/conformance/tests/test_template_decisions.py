@@ -594,8 +594,12 @@ class CancellationWaitTests(Case):
         self.fires("POLICY", "python", "def normalize_delay(ms):\n    return min(ms, 60000)\ndef wait(self, timeout=None):\n    return self._event.wait(normalize_delay(timeout))\n")
 
     def test_the_same_arithmetic_outside_a_wait_callable_is_not_a_wait_clamp(self):
-        self.quiet("POLICY", "typescript", "function pad(value) {\n  return Math.min(value, 4);\n}\n")
-        self.quiet("POLICY", "go", "func pad(value float64) float64 {\n\treturn math.Min(value, 4)\n}\n")
+        self.quiet("POLICY", "typescript", "function pad(value, width) {\n  return Math.min(value, width);\n}\n")
+        self.quiet("POLICY", "go", "func pad(value float64, width float64) float64 {\n\treturn math.Min(value, width)\n}\n")
+
+    def test_a_clamp_against_a_number_is_a_limit_the_sdk_chooses_wherever_it_stands(self):
+        self.fires("POLICY", "typescript", "function pad(value) {\n  return Math.min(value, 4);\n}\n")
+        self.fires("POLICY", "go", "func pad(value float64) float64 {\n\treturn math.Min(value, 4)\n}\n")
 
 
 class BranchTests(Case):
