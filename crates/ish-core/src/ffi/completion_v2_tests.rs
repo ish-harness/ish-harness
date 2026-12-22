@@ -1611,3 +1611,149 @@ fn a_failing_event_handler_tells_the_model_handler_in_flight_before_the_run_retu
     assert_eq!(outcome["code"], "stream_handler_failed", "{outcome}");
     assert_eq!(*host.cancel_notices.lock(), vec![false]);
 }
+
+/// The storage requests of [`queue_storage`] that wait for the host thread, and whether the
+/// connector reported its close.
+static QUEUED_STORAGE: Mutex<(Vec<(u64, String)>, bool)> = Mutex::new((Vec::new(), false));
+
+/// A host with one thread, as a JavaScript host has: a storage request waits in a queue until that
+/// thread is free to answer it.
+unsafe extern "C" fn queue_storage(
+    id: u64,
+    name: *const c_char,
+    args: *const c_char,
+    _: *mut c_void,
+) {
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let mut queued = QUEUED_STORAGE.lock();
+    if id != 0 {
+        let args = CStr::from_ptr(args).to_string_lossy().into_owned();
+        queued.0.push((id, args));
+    } else if name == "__ish_storage_closed" {
+        queued.1 = true;
+    }
+}
+
+/// The host thread is free: it answers every queued storage request. Answers how many it answered.
+fn answer_queued_storage() -> usize {
+    let requests = std::mem::take(&mut QUEUED_STORAGE.lock().0);
+    for (id, args) in &requests {
+        let args: Value = serde_json::from_str(args).unwrap();
+        let answer = match args["op"].as_str() {
+            Some("get") => c"null",
+            Some("query" | "scan") => c"[]",
+            _ => c"true",
+        };
+        assert_eq!(
+            unsafe { ish_ffi_callback_complete(*id, answer.as_ptr()) },
+            COMPLETION_OK
+        );
+    }
+    requests.len()
+}
+
+/// A blocking `ish_ffi_call` on a thread of its own, and the channel its envelope arrives on.
+fn blocking_call(operation: &str, request: Value) -> std::sync::mpsc::Receiver<Value> {
+    let operation = CString::new(operation).unwrap();
+    let request = CString::new(request.to_string()).unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let out = envelope(unsafe { ish_ffi_call(operation.as_ptr(), request.as_ptr()) });
+        let _ = done_tx.send(out);
+    });
+    done_rx
+}
+
+/// A call the host pumps (its request names the store): the host answers storage requests while it
+/// waits for the call.
+fn pumped_call(operation: &str, request: Value) -> Value {
+    let done = blocking_call(operation, request);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        answer_queued_storage();
+        match done.recv_timeout(Duration::from_millis(2)) {
+            Ok(out) => return out,
+            Err(_) => assert!(
+                std::time::Instant::now() < deadline,
+                "{operation:?} never returned"
+            ),
+        }
+    }
+}
+
+/// The last pin of a released store a host connector backs drops inside a plain blocking call that
+/// does not name the store (closing the evaluation run that named it). The store's flush needs the
+/// host thread, which is inside that call: the call returns without it, and the host answers the
+/// flush once it is free.
+#[test]
+fn a_plain_call_that_drops_the_last_pin_of_a_released_connector_store_does_not_wait_for_its_flush()
+{
+    let options = CString::new(json!({"mode": "tiered"}).to_string()).unwrap();
+    let opened = envelope(unsafe {
+        ish_ffi_persistence_open_connector_completion(
+            options.as_ptr(),
+            Some(queue_storage),
+            std::ptr::null_mut(),
+            0,
+        )
+    });
+    assert_eq!(opened["ok"], true, "{opened}");
+    let store = opened["data"]["handle"].as_str().unwrap().to_string();
+    // One write the store has not flushed.
+    let started = pumped_call(
+        "persistence.trace.start",
+        json!({"handle": store, "trace_id": "tr_q1", "agent_name": "a", "input_prompt": "p"}),
+    );
+    assert_eq!(started["ok"], true, "{started}");
+    // An evaluation run that names the store (in the tool call a case expects, with no claim in it)
+    // pins it.
+    let prepared = pumped_call(
+        "eval.run.prepare",
+        json!({"cases": [{"input": "x", "expected_tool_calls": [
+            {"name": "list_traces", "arguments": {"handle": store}},
+        ]}]}),
+    );
+    assert_eq!(prepared["ok"], true, "{prepared}");
+    let run = prepared["data"]["run_handle"].as_str().unwrap().to_string();
+    let released = pumped_call("handle.release", json!({"handle": store}));
+    assert_eq!(released["data"]["closed"], false, "{released}");
+    answer_queued_storage();
+
+    // The plain call: nothing answers storage requests while it runs.
+    let closing = blocking_call("handle.close", json!({"handle": run}));
+    let closed = closing.recv_timeout(Duration::from_secs(10));
+    if closed.is_err() {
+        // Let the stuck call end before the test fails.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while closing.recv_timeout(Duration::from_millis(2)).is_err()
+            && std::time::Instant::now() < deadline
+        {
+            answer_queued_storage();
+        }
+    }
+    let closed =
+        closed.expect("the plain call waited for a flush only its own thread could answer");
+    assert_eq!(closed["data"]["closed"], true, "{closed}");
+
+    // The host thread is free again: it answers the flush and the store closes.
+    let mut answered = 0;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !QUEUED_STORAGE.lock().1 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the released store never closed"
+        );
+        answered += answer_queued_storage();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(answered > 0, "the store closed without flushing its write");
+    let gone = envelope(unsafe {
+        ish_ffi_call(
+            c"persistence.flush".as_ptr(),
+            CString::new(json!({"handle": store}).to_string())
+                .unwrap()
+                .as_ptr(),
+        )
+    });
+    assert_eq!(gone["ok"], false, "{gone}");
+}
