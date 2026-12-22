@@ -97,8 +97,10 @@ def _library_lookup(text: str) -> str:
               f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});\n"
               f"  /** The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters ({{@code strip()}} would\n"
               f"   * also remove U+001C to U+001F, which the other SDKs keep). */\n"
-              f"  private static final String TRIMMED = {json.dumps(native_library.TRIM)};")
-    return text.replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables)
+              f"  private static final String TRIMMED = {json.dumps(native_library.TRIM)};\n"
+              f"  /** The folder below the base that is the loader's alone. */\n"
+              f"  private static final String EXTRACTION_FOLDER = {json.dumps(native_library.EXTRACTION_FOLDER)};")
+    return text.replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables).replace("%%SYSTEM_ACCOUNTS%%", ", ".join(json.dumps(sid) for sid in native_library.WINDOWS_SYSTEM_ACCOUNTS))
 
 
 class Emitter(ClassesMixin):
