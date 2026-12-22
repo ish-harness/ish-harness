@@ -469,7 +469,10 @@ mod tests {
         let pump_id = ish_ffi_pump_create();
         let handle = open();
         let (ender, run) = run_ending_after(&handle, &[json!({"n": 1})]);
-        forward_stream(super::pump(pump_id).unwrap(), handle.clone());
+        forward_stream(super::pump(pump_id).unwrap(), handle.clone())
+            .unwrap()
+            .send(())
+            .unwrap();
         assert_eq!(next(pump_id)["event"], json!({"n": 1}).to_string());
         std::thread::sleep(Duration::from_millis(50));
         assert!(
@@ -491,7 +494,10 @@ mod tests {
         let pump_id = ish_ffi_pump_create();
         let handle = open();
         let (ender, run) = run_ending_after(&handle, &[json!({"n": 1}), json!({"n": 2})]);
-        forward_stream(super::pump(pump_id).unwrap(), handle.clone());
+        forward_stream(super::pump(pump_id).unwrap(), handle.clone())
+            .unwrap()
+            .send(())
+            .unwrap();
         assert_eq!(next(pump_id)["event"], json!({"n": 1}).to_string());
         assert_eq!(next(pump_id)["event"], json!({"n": 2}).to_string());
         std::thread::sleep(Duration::from_millis(50));
