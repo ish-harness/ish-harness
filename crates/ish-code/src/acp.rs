@@ -9,7 +9,8 @@ use crate::model::build_model;
 use ish_data_plane::events::{ConfigOption, Mode, UiError, UiErrorCode};
 use ish_engine::acp::{serve_acp, serve_acp_stdio, AcpError, AcpServerConfig};
 use ish_engine::session::{
-    ProcessJobs, SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnAgent, TurnBuild,
+    SessionFactory, SessionHost, SessionHostConfig, SessionStore, SupervisedJobs, TurnAgent,
+    TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -23,6 +24,8 @@ struct CodingSessionFactory {
     options: Options,
     env: EnvFn,
     effort_values: Vec<Value>,
+    /// The job controller every session's `bash` calls run under, followed by the host's job host.
+    jobs: Option<ish_caps::jobs::JobController>,
 }
 
 fn invalid(message: impl Into<String>) -> UiError {
@@ -107,6 +110,8 @@ impl SessionFactory for CodingSessionFactory {
             "auto"
         }
         .into();
+        options.session_id = Some(build.session_id.to_string());
+        options.job_controller = self.jobs.clone();
         let agent =
             create_coding_agent(build_model(&settings), &workspace, options).map_err(invalid)?;
         let runner = agent.runner();
@@ -159,6 +164,22 @@ impl SessionFactory for CodingSessionFactory {
             Some(crate::config::IsolatedFlag::Force | crate::config::IsolatedFlag::Detect)
         )
     }
+
+    /// Removes the deleted session's stored tool-output folder. Kept when the session's
+    /// background jobs outlive it (isolated), since their logs live there.
+    fn session_deleted(&self, id: &str) {
+        if self.end_jobs_on_close() {
+            if let Err(error) = ish_caps::LocalSandbox::remove_session_output_dir(id) {
+                eprintln!("ish code: could not remove the output folder of session {id}: {error}");
+            }
+        }
+    }
+}
+
+/// Where the host's job controller keeps background logs: in ish's per-user temp folder, so users who share
+/// a temp folder never share (or block) it.
+fn jobs_dir() -> std::path::PathBuf {
+    ish_caps::user_temp_dir("code-jobs")
 }
 
 fn host(options: &Options, env: EnvFn, store: SessionStore) -> SessionHost {
@@ -168,14 +189,25 @@ fn host(options: &Options, env: EnvFn, store: SessionStore) -> SessionHost {
     .iter()
     .map(|v| json!(v))
     .collect();
+    // One job controller for every session of this host: the host lists and ends each session's background
+    // jobs through it and, after a restart, takes over the ones a session recorded.
+    let isolated = matches!(
+        options.flags.isolated,
+        Some(crate::config::IsolatedFlag::Force | crate::config::IsolatedFlag::Detect)
+    );
+    let controller =
+        ish_caps::jobs::JobController::new(ish_caps::jobs::JobsConfig::new(jobs_dir(), isolated));
+    let jobs = SupervisedJobs::new();
+    jobs.attach(&controller);
     SessionHost::new(SessionHostConfig {
         store: Arc::new(store),
         factory: Arc::new(CodingSessionFactory {
             options: options.clone(),
             env,
             effort_values,
+            jobs: Some(controller),
         }),
-        jobs: ProcessJobs::new(),
+        jobs,
     })
 }
 
@@ -237,6 +269,32 @@ mod tests {
         Arc::new(move |name| map.get(name).cloned())
     }
 
+    /// The jobs folder is this user's own: `<temp>/ish-<uid>/…` on Unix (Windows' temp folder is per-user).
+    #[test]
+    fn the_jobs_folder_is_in_the_per_user_temp_folder() {
+        let dir = jobs_dir();
+        #[cfg(unix)]
+        {
+            // `<temp>/ish-<uid>/code-jobs`
+            let root = dir.parent().unwrap();
+            let uid = root
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .strip_prefix("ish-")
+                .map(str::to_owned);
+            assert!(
+                root.parent() == Some(std::env::temp_dir().as_path())
+                    && uid.is_some_and(|u| !u.is_empty() && u.chars().all(|c| c.is_ascii_digit())),
+                "{}",
+                dir.display()
+            );
+        }
+        #[cfg(windows)]
+        assert!(dir.starts_with(std::env::temp_dir()), "{}", dir.display());
+        assert_eq!(dir, ish_caps::user_temp_dir("code-jobs"));
+    }
+
     #[test]
     fn auth_env_names_includes_provider_defaults_and_custom_env() {
         let options = parse_options_from(
@@ -255,6 +313,7 @@ mod tests {
             options,
             env: env_of(&[]),
             effort_values: Vec::new(),
+            jobs: None,
         };
         let names = factory.auth_env_names();
         assert!(names.iter().any(|n| n == "ANTHROPIC_API_KEY"), "{names:?}");
@@ -266,6 +325,7 @@ mod tests {
             options: default_options,
             env: env_of(&[("ISH_API_KEY_ENV", "ENV_CUSTOM_KEY")]),
             effort_values: Vec::new(),
+            jobs: None,
         };
         let default_names = default_factory.auth_env_names();
         assert!(
@@ -290,6 +350,7 @@ mod tests {
             options,
             env: env_of(&[]),
             effort_values: Vec::new(),
+            jobs: None,
         };
         let mut bad_effort = std::collections::BTreeMap::new();
         bad_effort.insert("effort".into(), json!("extreme"));
@@ -299,5 +360,75 @@ mod tests {
         let empty = std::collections::BTreeMap::new();
         let auth_err = factory.settings(&empty).unwrap_err();
         assert_eq!(auth_err.code, UiErrorCode::AuthRequired);
+    }
+
+    /// A readonly session builds a new agent for each turn: a path stored in turn 1 is readable in
+    /// turn 2.
+    #[tokio::test]
+    async fn a_readonly_session_reads_in_turn_two_an_output_stored_in_turn_one() {
+        let unique = format!(
+            "{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let workspace = std::env::temp_dir().join(format!("ish-acp-ws-{unique}"));
+        std::fs::create_dir_all(&workspace).unwrap();
+        let wide: Vec<String> = (1..=150)
+            .map(|i| format!("wide {i:03} {}", "y".repeat(300)))
+            .collect();
+        std::fs::write(workspace.join("wide.txt"), wide.join("\n") + "\n").unwrap();
+        let options = parse_options_from(["serve-acp"].into_iter().map(str::to_string)).unwrap();
+        let factory = CodingSessionFactory {
+            options,
+            env: env_of(&[("OPENAI_API_KEY", "fake-key-for-the-test")]),
+            effort_values: Vec::new(),
+            jobs: None,
+        };
+        let session_id = format!("acp-test-{unique}");
+        let config = std::collections::BTreeMap::new();
+        let cwd = workspace.to_string_lossy().into_owned();
+        let turn = || {
+            factory
+                .build_turn(&TurnBuild {
+                    session_id: &session_id,
+                    mode: Mode::Readonly,
+                    config: &config,
+                    cwd: Some(&cwd),
+                    agent: None,
+                    client: None,
+                })
+                .unwrap()
+        };
+        let tool = |agent: &TurnAgent, name: &str| {
+            agent
+                .tools
+                .iter()
+                .find(|t| t.name() == name)
+                .unwrap()
+                .clone()
+        };
+        let first = turn();
+        let capped = tool(&first, "grep")
+            .call(json!({"pattern": "wide", "path": "wide.txt"}))
+            .await
+            .unwrap();
+        let path = capped
+            .split("full output: ")
+            .nth(1)
+            .and_then(|rest| rest.split(" — use").next())
+            .unwrap_or_else(|| panic!("no stored path in: {capped}"))
+            .to_string();
+        let second = turn();
+        let text = tool(&second, "read")
+            .call(json!({"path": path}))
+            .await
+            .unwrap_or_else(|e| panic!("turn 2 could not read {path}: {e}"));
+        assert!(text.contains("wide 100"), "{text}");
+        let folder = std::path::Path::new(&path).parent().unwrap().to_path_buf();
+        let _ = std::fs::remove_dir_all(folder);
+        let _ = std::fs::remove_dir_all(workspace);
     }
 }

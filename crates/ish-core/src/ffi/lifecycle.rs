@@ -234,11 +234,17 @@ pub(super) fn record_otel_lifecycle(exporter: &Mutex<OTelExporter>, request: &Va
             let _permit = permit;
             tokio::select! {
                 _ = cancellation.cancelled() => {},
-                _ = client
+                sent = client
                     .post(endpoint)
                     .header(reqwest::header::CONTENT_TYPE, "application/json")
                     .body(body)
-                    .send() => {},
+                    .send() => {
+                    // The client follows no redirect (its headers can hold API keys): a 3xx
+                    // ends the export with an error naming the status and target.
+                    if let Some(refused) = sent.ok().as_ref().and_then(super::redirect_refusal) {
+                        tracing::warn!("OTel export failed: {refused}");
+                    }
+                },
             }
         });
     }

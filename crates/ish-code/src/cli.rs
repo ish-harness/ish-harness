@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -178,6 +179,7 @@ pub fn agent_options(options: &Options, settings: &RunSettings) -> CodingAgentOp
         isolated: settings.isolated,
         images: Some(settings.images),
         database: options.db.clone(),
+        provider_key_vars: settings.api_key_env.iter().cloned().collect(),
         ..Default::default()
     }
 }
@@ -186,15 +188,37 @@ pub fn process_env(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-fn make_agent(options: &Options) -> Result<(CodingAgent, RunSettings), String> {
-    let settings = RunSettings::resolve(
-        &options.flags,
-        &process_env,
-        std::path::Path::new("/"),
-        true,
-    )?;
-    let model = crate::model::build_model(&settings);
-    let agent = create_coding_agent(model, &options.workspace, agent_options(options, &settings))?;
+fn make_agent(
+    options: &Options,
+    model: Option<Arc<dyn ish_models::ModelBackend>>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(CodingAgent, RunSettings), String> {
+    let settings = RunSettings::resolve(&options.flags, env, std::path::Path::new("/"), true)?;
+    let model = model.unwrap_or_else(|| crate::model::build_model(&settings));
+    let mut coding_options = agent_options(options, &settings);
+    // With `--db` the stored full tool outputs (and background-job logs) are kept beside the
+    // database, in `<database file>.tool-output`, so the paths its tool results name ("full
+    // output: PATH") still exist after ish exits, and the next start with the same database uses
+    // the same folder. They stay owner-only, like the database file. Without `--db` (or with an
+    // in-memory store) they go to a per-user temp folder removed when ish exits; nothing saved
+    // then names them. A folder that cannot be used (it cannot be created, or it is a link, not
+    // a folder, or another user's) is skipped with a warning, as in a headless run.
+    coding_options.output_dir = options
+        .db
+        .as_deref()
+        .and_then(headless::database_output_folder)
+        .filter(|folder| match headless::prepare_kept_folder(folder, true) {
+            Ok(()) => true,
+            Err(reason) => {
+                eprintln!(
+                    "ish code: warning: {}; {}",
+                    headless::kept_folder_warning(folder, &reason),
+                    headless::TEMP_OUTPUTS_WARNING
+                );
+                false
+            }
+        });
+    let agent = create_coding_agent(model, &options.workspace, coding_options)?;
     Ok((agent, settings))
 }
 
@@ -320,15 +344,15 @@ async fn interactive(
     agent: &CodingAgent,
     workspace: &PathBuf,
     model_name: &str,
+    mut input: impl BufRead,
 ) -> Result<(), String> {
     println!("ish-code · {} · /help for commands", workspace.display());
-    let stdin = io::stdin();
     let mut history = Vec::<ChatMessage>::new();
     let mut previous: Option<Vec<ChatMessage>> = None;
     let mut undo_checkpoint: Option<UndoCheckpoint> = None;
     loop {
         let mut line = String::new();
-        if stdin.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+        if input.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
             break;
         }
         let prompt = line.trim();
@@ -544,8 +568,21 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
         }
         _ => {}
     }
+    run_with_model(options, None, io::BufReader::new(io::stdin()), &process_env).await
+}
+
+/// The commands that build one agent (interactive, `eval`, `serve-mcp`) with `model` in place of
+/// the provider model the settings name, the interactive session reading `input`, and `env` in
+/// place of the process environment (tests).
+#[doc(hidden)]
+pub async fn run_with_model(
+    options: Options,
+    model: Option<Arc<dyn ish_models::ModelBackend>>,
+    input: impl BufRead,
+    env: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> i32 {
     let result = async {
-        let (agent, settings) = make_agent(&options)?;
+        let (agent, settings) = make_agent(&options, model, env)?;
         let model_name = settings.model.clone();
         match options.command.as_str() {
             "eval" => {
@@ -558,7 +595,7 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
                 )
                 .await
             }
-            "code" => interactive(&agent, &options.workspace, &model_name).await,
+            "code" => interactive(&agent, &options.workspace, &model_name, input).await,
             "serve-mcp" => serve_mcp(&agent).await,
             other => Err(format!("unknown command: {other}")),
         }

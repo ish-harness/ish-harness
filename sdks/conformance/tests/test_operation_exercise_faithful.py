@@ -153,3 +153,29 @@ def test_null_layers_and_null_members_are_rust_answers():
     for variant in (null_layer, null_members):
         shaped = ox.shape(json.dumps(variant), "agent.request.compose")
         assert shaped != ox.shape(json.dumps(base), "agent.request.compose")
+
+
+def _closes(handles, *, released=()):
+    return [("handle.close", json.dumps({"handle": h})) for h in handles] + [("handle.release", json.dumps({"handle": h})) for h in released]
+
+
+def test_an_explicit_close_replaced_by_a_release_is_reported():
+    traces = {("case", "python"): _closes(["wal_1", "ctx_1"]), ("case", "rust"): _closes(["wal_1"], released=["ctx_1"])}
+    counts = ox.request_differences(traces)["counts"]
+    assert counts == ["case/handle.close: calls per SDK {'python': 2, 'rust': 1}"]
+
+
+def test_an_sdk_that_only_releases_is_compared_with_the_ones_that_close():
+    traces = {("case", "python"): _closes(["wal_1"]), ("case", "go"): _closes([], released=["wal_1"])}
+    assert ox.request_differences(traces)["counts"] == ["case/handle.close: calls per SDK {'go': 0, 'python': 1}"]
+
+
+def test_releases_from_a_collector_are_not_counted():
+    traces = {("case", "python"): _closes(["wal_1"], released=["ctx_1"]), ("case", "java"): _closes(["wal_1"])}
+    assert ox.request_differences(traces) == {"keys": [], "values": [], "counts": []}
+
+
+def test_a_session_job_id_is_masked_but_other_values_like_it_are_not():
+    # a session's job ids are `<8 hex>-<n>`, new in every run; the same text elsewhere is data
+    assert ox.shape('{"handle":"h","job_id":"f9ce0eff-1"}') == ox.shape('{"handle":"h","job_id":"4bf227fa-12"}')
+    assert ox.shape('{"name":"f9ce0eff-1"}') != ox.shape('{"name":"4bf227fa-1"}')

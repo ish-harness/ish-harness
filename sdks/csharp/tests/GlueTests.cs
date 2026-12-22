@@ -1,0 +1,262 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Ish.Harness.Errors;
+using Ish.Harness.Native;
+using Ish.Harness.Types;
+
+namespace Ish.Harness.Tests;
+
+/// <summary>
+/// The glue a language cannot leave to Rust: the first use of the native library from several threads, leaving a stream's loop early, a handler's
+/// cancellation and the finalizer of a collected fleet. The model is a host model handler (no provider, no key).
+/// </summary>
+public static class GlueTests
+{
+    private static Agent AgentAnswering(params string[] chunks) => new(modelHandler: (_, sink) =>
+    {
+        foreach (var chunk in chunks) sink.Send(chunk);
+        return new ModelResponse { Content = "done" };
+    });
+
+    private static void CollectEverything()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            GC.WaitForPendingFinalizers();
+            Thread.Sleep(20);
+        }
+    }
+
+    private const string FirstUseChild = "ISH_TEST_FIRST_USE_CHILD";
+
+    /// <summary>
+    /// The process's first calls, made from many threads at once, wait until the library is bound and its ABI checked; none calls an entry point
+    /// that is not bound yet. Run in a child process (this one already loaded the library): a call through an unbound entry point ends it.
+    /// </summary>
+    [Test]
+    public static void FirstCallsFromManyThreadsWaitForTheLibraryToBeBound()
+    {
+        var self = Environment.ProcessPath!;
+        var start = new ProcessStartInfo(self) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(GlueTests).Assembly.Location);
+        start.ArgumentList.Add(nameof(RaceTheFirstUseOfTheLibrary));
+        start.Environment[FirstUseChild] = "1";
+        using var child = Process.Start(start)!;
+        var output = child.StandardOutput.ReadToEndAsync();
+        var errors = child.StandardError.ReadToEndAsync();
+        Check.That(child.WaitForExit(120_000), "the child process did not finish");
+        Check.That(child.ExitCode == 0 && output.Result.Contains("1/1 tests passed", StringComparison.Ordinal),
+            $"the first-use race ended the child process (exit {child.ExitCode}): {output.Result} {errors.Result}");
+    }
+
+    /// <summary>The child's part: the library is reset to unloaded many times, and each time many threads make their first call together.</summary>
+    [Test]
+    public static void RaceTheFirstUseOfTheLibrary()
+    {
+        if (Environment.GetEnvironmentVariable(FirstUseChild) != "1") return;
+        var statics = typeof(Library).GetFields(BindingFlags.Static | BindingFlags.NonPublic).Where(field => !field.IsInitOnly && !field.IsLiteral).ToList();
+        for (var round = 0; round < 200; round++)
+        {
+            foreach (var field in statics)
+            {
+                if (field.FieldType.IsFunctionPointer || field.FieldType == typeof(nint)) field.SetValue(null, (nint)0);
+                else if (field.FieldType == typeof(int)) field.SetValue(null, 0);
+            }
+            using var barrier = new Barrier(16);
+            var threads = Enumerable.Range(0, 16).Select(_ => new Thread(() =>
+            {
+                barrier.SignalAndWait();
+                Library.CancellationTokenRelease(Library.CancellationTokenCreate());
+            })).ToList();
+            threads.ForEach(thread => thread.Start());
+            threads.ForEach(thread => thread.Join());
+        }
+    }
+
+    [Test]
+    public static void LeavingTheLoopOverAStreamEarlyClosesIt()
+    {
+        var stream = AgentAnswering("a", "b", "c", "d").Stream("x");
+        foreach (var _ in stream) break;
+        var error = Check.Throws<IshException>(() => stream.Next(), "a pull after the loop was left early");
+        Check.Equal("stream_closed", error.Code, "code");
+    }
+
+    [Test]
+    public static async Task LeavingTheAsyncLoopOverAStreamEarlyClosesIt()
+    {
+        var stream = AgentAnswering("a", "b", "c", "d").Stream("x");
+        await foreach (var _ in stream) break;
+        var error = Check.Throws<IshException>(() => stream.Next(), "a pull after the loop was left early");
+        Check.Equal("stream_closed", error.Code, "code");
+    }
+
+    [Test]
+    public static void AStreamReadToItsEndKeepsItsResult()
+    {
+        using var stream = AgentAnswering("a", "b").Stream("x");
+        foreach (var _ in stream)
+        {
+        }
+        Check.Equal("done", stream.Result().Content, "the result after the loop ended");
+    }
+
+    private static Tool Echo(Func<System.Text.Json.Nodes.JsonObject, Cancellation, object> run) => new("echo", "Echo", "text: string", run);
+
+    private static T Host<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
+
+    [Test]
+    public static void AHandlerWaitingOnItsCancellationWakesWhenTheRunIsCancelledAndStillAnswers()
+    {
+        var call = new Cancellation();
+        var woke = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var turns = 0;
+        var agent = new Agent(
+            tools: [Echo((_, handlerCancel) =>
+            {
+                call.Cancel();
+                woke.TrySetResult(handlerCancel.Wait(10));
+                return "stopped";
+            })],
+            modelHandler: (_, _) => turns++ == 0
+                ? new ModelResponse { ToolCalls = [Host<ToolCall>("""{"id":"call_1","name":"echo","arguments":{"text":"hi"}}""")] }
+                : new ModelResponse { Content = "done" });
+        var run = Task.Run(() =>
+        {
+            try
+            {
+                agent.Run("x", cancellation: call);
+            }
+            catch (IshException)
+            {
+            }
+        });
+        Check.That(woke.Task.Wait(TimeSpan.FromSeconds(20)) && woke.Task.Result, "the handler's Wait returned without its request being cancelled");
+        Check.That(run.Wait(TimeSpan.FromSeconds(20)), "the cancelled run never ended");
+    }
+
+    /// <summary>Whether Rust still serves the fleet behind `handle` (asked by the handle id).</summary>
+    private static bool FleetOpen(string handle)
+    {
+        try
+        {
+            Core.Call<object>("async_fleet.list", new Dictionary<string, object?> { ["handle"] = handle });
+        }
+        catch (IshException)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string LaunchOnTemporaryFleet(ManualResetEventSlim started, ManualResetEventSlim release, List<WeakReference> watched)
+    {
+        var worker = new Subagent("worker", "Blocks until released.", (_, _) =>
+        {
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(60));
+            return "done";
+        });
+        var fleet = new Fleet([worker]);
+        fleet.Launch("worker", "p");
+        watched.Add(new WeakReference(fleet));
+        return fleet.Handle();
+    }
+
+    /// <summary>The finalizer of a collected fleet whose handler is still running returns at once (`handle.release` closes the fleet without waiting
+    /// for its handlers): the process's one finalizer thread is never held by a handler.</summary>
+    [Test]
+    public static void TheFinalizerOfACollectedFleetDoesNotWaitForItsRunningHandler()
+    {
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            var watched = new List<WeakReference>();
+            var handle = LaunchOnTemporaryFleet(started, release, watched);
+            Check.That(started.Wait(TimeSpan.FromSeconds(20)), "the job never started");
+            var finalized = Task.Run(CollectEverything);
+            // Well under the 10 s a close waits for a cancelled handler (CANCELLED_CALL_GRACE): a close from the finalizer would still be waiting.
+            Check.That(finalized.Wait(TimeSpan.FromSeconds(5)), "the finalizer thread was held by the collected fleet's running handler");
+            Check.That(watched.All(reference => !reference.IsAlive), "the fleet was not collected: the test would prove nothing");
+            Check.That(!FleetOpen(handle), "the collected fleet stayed open while its handler ran");
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Test]
+    public static void AChunkSentAfterTheRunEndedIsRefused()
+    {
+        ModelChunks? kept = null;
+        var agent = new Agent(modelHandler: (_, sink) =>
+        {
+            kept = sink;
+            return new ModelResponse { Content = "done" };
+        });
+        using (var stream = agent.Stream("x"))
+        {
+            foreach (var _ in stream)
+            {
+            }
+        }
+        var error = Check.Throws<IshException>(() => kept!.Send("late"), "a chunk after the run ended");
+        Check.Equal("chunk_refused", error.Code, "code");
+    }
+
+    private const string PullFaultChild = "ISH_TEST_PULL_FAULT_CHILD";
+
+    /// <summary>
+    /// An error from a pull in the loop, and in the async loop, closes the stream at once (not at collection), so the result is stream_closed; a stream
+    /// left open would answer stream_not_finished. Rust fails every pull in a child process (ISH_ABI_FAULT_INJECT is read once per process).
+    /// </summary>
+    [Test]
+    public static void AnErrorFromAPullInTheLoopClosesTheStream()
+    {
+        var self = Environment.ProcessPath!;
+        var start = new ProcessStartInfo(self) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(GlueTests).Assembly.Location);
+        start.ArgumentList.Add(nameof(FailEveryPullInTheLoops));
+        start.Environment[PullFaultChild] = "1";
+        start.Environment["ISH_ABI_FAULT_INJECT"] = "agent.stream.advance";
+        using var child = Process.Start(start)!;
+        var output = child.StandardOutput.ReadToEndAsync();
+        var errors = child.StandardError.ReadToEndAsync();
+        Check.That(child.WaitForExit(120_000), "the child process did not finish");
+        Check.That(child.ExitCode == 0 && output.Result.Contains("1/1 tests passed", StringComparison.Ordinal),
+            $"the loops on a failing pull (exit {child.ExitCode}): {output.Result} {errors.Result}");
+    }
+
+    /// <summary>The child's part: the loop and the async loop each fail on their first pull, and each stream's result is then stream_closed.</summary>
+    [Test]
+    public static async Task FailEveryPullInTheLoops()
+    {
+        if (Environment.GetEnvironmentVariable(PullFaultChild) != "1") return;
+        var stream = new Agent(modelHandler: (_, _) => new ModelResponse { Content = "done" }).Stream("x");
+        Check.Throws<IshException>(() =>
+        {
+            foreach (var _ in stream)
+            {
+            }
+        }, "the failing loop");
+        Check.Equal("stream_closed", Check.Throws<IshException>(() => stream.Result(), "the result after the failing loop").Code, "code");
+        var later = new Agent(modelHandler: (_, _) => new ModelResponse { Content = "done" }).Stream("x");
+        try
+        {
+            await foreach (var _ in later)
+            {
+            }
+            throw new CheckFailed("the failing async loop did not raise");
+        }
+        catch (IshException)
+        {
+        }
+        Check.Equal("stream_closed", Check.Throws<IshException>(() => later.Result(), "the result after the failing async loop").Code, "code");
+    }
+}

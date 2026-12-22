@@ -312,7 +312,12 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 	if err != nil {
 		return nil, err
 	}
-	defer maskerObject.Close()
+	maskerClosed := false
+	defer func() {
+		if !maskerClosed {
+			_ = maskerObject.Close()
+		}
+	}()
 	masker, err := maskerObject.SecretMaskerHandle()
 	if err != nil {
 		return nil, err
@@ -379,11 +384,15 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 	if err != nil {
 		return nil, err
 	}
-	// Rust closes the masker by id here and again when its class drops: two handle.close requests, as here.
+	// The masker and the policy are each closed by id here (one handle.close each); the policy class then closes again
+	// when it drops (deferred): the masker once, the policy twice, as every other runner.
+	maskerClosed = true
 	if err := c_close(client, masker); err != nil {
 		return nil, err
 	}
-	_ = policyHandle
+	if err := c_close(client, policyHandle); err != nil {
+		return nil, err
+	}
 	unmaskPayloads := []any{}
 	replace.mu.Lock()
 	for _, args := range replace.seen {

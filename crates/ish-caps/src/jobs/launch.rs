@@ -28,7 +28,8 @@ fn uid() -> u32 {
 #[cfg(unix)]
 pub(super) fn runtime_dir(configured: Option<&Path>, key: &str) -> Result<PathBuf, JobError> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    let tmp = PathBuf::from(format!("/tmp/ish-{}", uid()));
+    // Short socket paths: `/tmp` itself, not the (long, on macOS) temp folder.
+    let tmp = crate::os_sandbox::per_user_root_in(Path::new("/tmp"), uid());
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = configured {
         candidates.push(p.to_path_buf());
@@ -36,12 +37,22 @@ pub(super) fn runtime_dir(configured: Option<&Path>, key: &str) -> Result<PathBu
     if let Some(x) = std::env::var_os("XDG_RUNTIME_DIR") {
         candidates.push(PathBuf::from(x).join("ish"));
     }
-    candidates.push(tmp);
+    candidates.push(tmp.clone());
     let mut last = String::new();
     for dir in candidates {
         // The socket path must fit sun_path (104 bytes on macOS, 108 on Linux).
         if dir.join(key).as_os_str().len() > 100 {
             continue;
+        }
+        if dir == tmp {
+            // The per-user folder in the shared `/tmp`: the one rule for it.
+            match crate::private::ensure_user_dir(&dir, uid()) {
+                Ok(()) => return Ok(dir),
+                Err(e) => {
+                    last = e.to_string();
+                    continue;
+                }
+            }
         }
         let made = std::fs::DirBuilder::new()
             .recursive(true)
@@ -546,9 +557,23 @@ pub(super) fn start(
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000); // DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| LaunchError::Unavailable(format!("could not start the supervisor: {e}")))?;
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            unsafe {
+                CloseHandle(wr);
+                CloseHandle(rd);
+            }
+            // An override that cannot run is a configuration error, as on Unix, not a reason to do without.
+            return Err(match &cfg.supervisor_override {
+                Some(p) => LaunchError::Fatal(JobError::Config(format!(
+                    "ISH_JOB_SUPERVISOR={} cannot be started: {e}",
+                    p.display()
+                ))),
+                None => LaunchError::Unavailable(format!("could not start the supervisor: {e}")),
+            });
+        }
+    };
     unsafe { CloseHandle(wr) };
     let pid = child.id();
     let mut b = [0u8; 1];
@@ -562,6 +587,11 @@ pub(super) fn start(
     });
     if ok {
         Ok(Launched { endpoint, pid })
+    } else if let Some(p) = &cfg.supervisor_override {
+        Err(LaunchError::Fatal(JobError::Config(format!(
+            "ISH_JOB_SUPERVISOR={} did not become ready",
+            p.display()
+        ))))
     } else {
         Err(LaunchError::Unavailable(
             "the supervisor did not become ready".into(),

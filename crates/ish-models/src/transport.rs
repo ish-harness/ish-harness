@@ -57,6 +57,9 @@ fn system_clock() -> Arc<dyn RetryClock> {
 }
 
 /// One shared HTTP client per distinct connect timeout (a client holds the connection pool).
+/// It follows no redirect: every request it sends carries a provider credential (`Authorization`,
+/// `x-api-key`, `x-goog-api-key` or a gateway's own header), and a redirect would take it to
+/// another location. A redirect is answered with [`redirect_refusal`]'s error instead.
 pub fn http_client_for(connect_timeout_seconds: f64) -> Client {
     static CLIENTS: OnceLock<Mutex<HashMap<u64, Client>>> = OnceLock::new();
     let clients = CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
@@ -68,6 +71,7 @@ pub fn http_client_for(connect_timeout_seconds: f64) -> Client {
         .or_insert_with(|| {
             Client::builder()
                 .connect_timeout(Duration::from_secs_f64(connect_timeout_seconds))
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("valid shared HTTP client configuration")
         })
@@ -268,7 +272,40 @@ pub(super) fn retry_delay_seconds(
     jittered.clamp(0.0, max)
 }
 
+pub(crate) use ish_data_plane::http_wire::redact_url;
+
+/// The text of a reqwest error with its URL's query and userinfo removed (reqwest prints the
+/// full URL).
+pub(crate) fn transport_error_text(error: &reqwest::Error) -> String {
+    ish_data_plane::http_wire::redact_error_text(
+        &error.to_string(),
+        error.url().map(reqwest::Url::as_str),
+    )
+}
+
+/// The error for a provider response that is a redirect (the shared clients follow none), naming
+/// its status and target host; `None` for any other response.
+pub(crate) fn redirect_refusal(response: &Response) -> Option<ModelError> {
+    let status = response.status();
+    if !status.is_redirection() {
+        return None;
+    }
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok());
+    Some(ModelError::ProviderResponse {
+        status: Some(status.as_u16()),
+        message: ish_data_plane::http_wire::redirect_refused(
+            status.as_u16(),
+            response.url().as_str(),
+            location,
+        ),
+    })
+}
+
 /// Send a request, retrying 429, 5xx, connection failures and headers timeouts with backoff.
+/// A redirect is not followed and not retried: it fails with [`redirect_refusal`]'s error.
 pub(super) async fn send_with_retries(
     request: RequestBuilder,
     max_retries: u32,
@@ -283,6 +320,9 @@ pub(super) async fn send_with_retries(
         let sent = tokio::time::timeout(options.headers_timeout(), retry.send()).await;
         match sent {
             Ok(Ok(response)) => {
+                if let Some(error) = redirect_refusal(&response) {
+                    return Err(error);
+                }
                 let status = response.status();
                 if !is_retryable_status(status.as_u16()) || attempt >= max_retries {
                     return Ok(response);
@@ -297,7 +337,7 @@ pub(super) async fn send_with_retries(
             }
             Ok(Err(error)) => {
                 if attempt >= max_retries {
-                    return Err(ModelError::RequestTransport(error.to_string()));
+                    return Err(ModelError::RequestTransport(transport_error_text(&error)));
                 }
                 let delay = retry_delay_seconds(None, attempt, options);
                 attempt += 1;

@@ -345,9 +345,16 @@ pub struct LocalSandbox {
     pub isolated: bool,
     /// Folder holding the full output of every tool result too large to inline (B.2).
     pub output_dir: PathBuf,
+    /// The per-user folder `output_dir` lies under when ish chose it (Unix); checked to be owned by
+    /// this user and owner-only before the first use. `None` for a folder the caller chose.
+    pub(crate) private_root: Option<PathBuf>,
     /// Names of variables ish reads secrets from, besides the standard provider key variables;
     /// they and every variable sharing a value with them are kept out of the shell (B.1).
     pub secret_env_vars: Vec<String>,
+    /// Names of more model provider key variables (B.1): kept out of the shell like
+    /// `secret_env_vars`, but a value too short to be a real key (a placeholder) is not looked for
+    /// in other variables ([`crate::shell::child_environment`]).
+    pub provider_key_vars: Vec<String>,
     /// Launches `bash` tool calls. `None`: the job supervisor, created at the first call (its
     /// own fallback is process-group-only control).
     pub shell_launcher: Option<std::sync::Arc<dyn crate::shell::ShellLauncher>>,
@@ -355,6 +362,47 @@ pub struct LocalSandbox {
         std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::jobs::SupervisorLauncher>>>,
     /// Path of the full-output file of the latest `bash` call (for the `tool_end` event).
     pub last_output_path: std::sync::Arc<parking_lot::Mutex<Option<PathBuf>>>,
+    /// Checked by the file tools at safe points; a tool call sets a fresh one on its own copy of
+    /// the sandbox and raises it when the call is cancelled.
+    pub(crate) interrupt: crate::file_tools::Interrupt,
+    /// The tool the omission marker of a capped result names for reading the stored output:
+    /// `read` unless the run mounted the output-folder reader under another name.
+    pub(crate) output_reader_name: Option<String>,
+    /// Set while the output folder is one ish chose for this sandbox (not `with_output_dir`, not a
+    /// session's): shared by every copy of the sandbox, it removes the folder when the last copy
+    /// is dropped (an SDK handle really closed, a run's sandbox gone).
+    output_owner: Option<std::sync::Arc<OutputFolderOwner>>,
+}
+
+/// Removes a sandbox's own output folder when the last copy of the sandbox is dropped, with the
+/// same checks as a deleted session's folder (only that folder under the output root, links never
+/// followed). Kept when the sandbox is isolated, whose background jobs may outlive it and keep
+/// logging there, and while any job of its own supervisor is still running.
+#[derive(Debug)]
+struct OutputFolderOwner {
+    name: String,
+    isolated: std::sync::atomic::AtomicBool,
+    launcher: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::jobs::SupervisorLauncher>>>,
+}
+
+impl Drop for OutputFolderOwner {
+    fn drop(&mut self) {
+        if self.name.is_empty() || self.isolated.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        if let Some(launcher) = self.launcher.get() {
+            let running = launcher.controller().jobs_now().iter().any(|job| {
+                matches!(
+                    job.state,
+                    crate::jobs::JobState::Running | crate::jobs::JobState::Orphaned
+                )
+            });
+            if running {
+                return;
+            }
+        }
+        let _ = remove_output_folder(&self.name);
+    }
 }
 
 /// Timeout, in seconds, of a sandbox command run without an explicit or per-sandbox timeout.
@@ -444,40 +492,245 @@ pub struct ProcessExecution {
     pub isolation_backend: Option<String>,
 }
 
+/// The per-user folder under which ish keeps stored tool output on Unix: `<temp>/ish-<uid>`,
+/// owner-only, so users who share a temp folder (`/tmp`) each have their own. Windows has a
+/// per-user temp folder already and keeps `<temp>/ish-tool-output`.
+pub(crate) fn per_user_root() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        Some(per_user_root_in(&std::env::temp_dir(), unsafe {
+            libc::getuid()
+        }))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn per_user_root_in(temp: &Path, uid: u32) -> PathBuf {
+    temp.join(format!("ish-{uid}"))
+}
+
+/// Where ish keeps its own data named `name` in the temp folder: `<temp>/ish-<uid>/<name>` on Unix (inside
+/// the per-user folder), `<temp>/ish-<name>` on Windows, whose temp folder is per-user already. Nothing is
+/// created here: whatever creates the folder first makes sure of the per-user folder
+/// ([`ensure_user_temp_root`]).
+pub fn user_temp_dir(name: &str) -> PathBuf {
+    match per_user_root() {
+        Some(root) => root.join(name),
+        None => std::env::temp_dir().join(format!("ish-{name}")),
+    }
+}
+
+/// Before creating `path`: when it lies in the per-user folder (Unix), that folder is made owner-only when
+/// missing and refused when it is not a real folder this user owns (a link, or one another user made first).
+pub(crate) fn ensure_user_temp_root(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if let Some(root) = per_user_root() {
+        if path.starts_with(&root) {
+            crate::private::ensure_user_dir(&root, unsafe { libc::getuid() })?;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+/// `<root>/tool-output/<name>` under the per-user root, else `<temp>/ish-tool-output/<name>`.
+fn output_root(name: &str) -> PathBuf {
+    user_temp_dir("tool-output").join(name)
+}
+
+/// The longest encoded id a session folder name keeps whole; a longer one is cut and followed by
+/// a hash of the full id.
+const SESSION_NAME_MAX_ENCODED: usize = 100;
+
+/// A folder name for a session id, one per id: lowercase ASCII letters, digits, `-` and `_` as
+/// they are, any other character (ASCII uppercase included, so two ids differing only in case get
+/// distinct folders on a file system that ignores case) as `%` and six hex digits (fixed width, so
+/// the encoding is injective), so an id never names a path outside the output root. An encoding longer than 100 bytes keeps its
+/// first 100 bytes, then `~` and 16 hex digits of the SHA-256 of the full id: `~` never appears in
+/// an uncut name, and two ids with the same first 100 bytes get different names.
+pub(crate) fn session_folder_name(id: &str) -> String {
+    let mut encoded = String::new();
+    for ch in id.chars() {
+        if ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_' {
+            encoded.push(ch);
+        } else {
+            encoded.push_str(&format!("%{:06x}", ch as u32));
+        }
+    }
+    if encoded.len() > SESSION_NAME_MAX_ENCODED {
+        use sha2::Digest;
+        let digest = sha2::Sha256::digest(id.as_bytes());
+        let hash: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+        // The encoding is ASCII, so any byte index is a character boundary.
+        encoded.truncate(SESSION_NAME_MAX_ENCODED);
+        encoded.push('~');
+        encoded.push_str(&hash);
+    }
+    format!("session-{encoded}")
+}
+
 impl LocalSandbox {
     pub fn new(root_dir: &str) -> Self {
         let p = Path::new(root_dir);
         let _ = fs::create_dir_all(p);
         let canon = ish_data_plane::paths::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let folder = uuid::Uuid::new_v4().simple().to_string();
+        let default_launcher: std::sync::Arc<std::sync::OnceLock<_>> = Default::default();
         Self {
             root_dir: canon,
             command_defaults: SandboxCommandDefaults::default(),
             isolated: false,
-            output_dir: std::env::temp_dir()
-                .join("ish-tool-output")
-                .join(uuid::Uuid::new_v4().simple().to_string()),
+            output_dir: output_root(&folder),
+            private_root: per_user_root(),
             secret_env_vars: Vec::new(),
+            provider_key_vars: Vec::new(),
             shell_launcher: None,
-            default_launcher: Default::default(),
+            output_owner: Some(std::sync::Arc::new(OutputFolderOwner {
+                name: folder,
+                isolated: false.into(),
+                launcher: default_launcher.clone(),
+            })),
+            default_launcher,
             last_output_path: Default::default(),
+            interrupt: Default::default(),
+            output_reader_name: None,
         }
     }
 
     /// Declare whether ish runs inside a container or VM that exists for this task (B.0).
     pub fn with_isolated(mut self, isolated: bool) -> Self {
         self.isolated = isolated;
+        if let Some(owner) = &self.output_owner {
+            owner
+                .isolated
+                .store(isolated, std::sync::atomic::Ordering::SeqCst);
+        }
         self
     }
 
     /// Store full tool outputs in `dir` (created when first used).
     pub fn with_output_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.output_dir = dir.into();
+        self.private_root = None;
+        // A folder the caller chose is never removed.
+        self.disown_output_folder();
+        self
+    }
+
+    /// Store full tool outputs in the folder of session `id` under the per-user output root: the
+    /// same folder for every sandbox built for that session (each turn, and after a restart), so a
+    /// path stored in one turn stays readable in the next.
+    pub fn with_session_output_dir(mut self, id: &str) -> Self {
+        self.output_dir = output_root(&session_folder_name(id));
+        self.private_root = per_user_root();
+        // Kept across turns; removed when the session is deleted (`remove_session_output_dir`).
+        self.disown_output_folder();
+        self
+    }
+
+    /// Stops this sandbox removing an output folder it did not choose: the random folder `new`
+    /// named is dropped unused, so nothing is removed.
+    fn disown_output_folder(&mut self) {
+        if let Some(owner) = self.output_owner.take() {
+            if let Ok(mut owner) = std::sync::Arc::try_unwrap(owner) {
+                owner.name.clear();
+            }
+        }
+    }
+
+    /// Removes the output folder of session `id` (the one [`with_session_output_dir`] names), for
+    /// a deleted session. Only that folder is ever removed: it must be a real folder (a link is
+    /// never followed) directly inside the output root, whose folders must be real folders too
+    /// and, on Unix, the per-user root must belong to this user. `Ok(false)` when there is none.
+    ///
+    /// [`with_session_output_dir`]: Self::with_session_output_dir
+    pub fn remove_session_output_dir(id: &str) -> std::io::Result<bool> {
+        remove_output_folder(&session_folder_name(id))
+    }
+}
+
+/// Removes `<output root>/<name>`, the output folder ish chose for a sandbox or a session: only
+/// that folder, which must be a real folder (a link is never followed) directly inside the output
+/// root, whose folders must be real folders too; on Unix the per-user root must belong to this
+/// user. `Ok(false)` when there is none.
+fn remove_output_folder(name: &str) -> std::io::Result<bool> {
+    {
+        let refuse = |what: String| std::io::Error::new(std::io::ErrorKind::PermissionDenied, what);
+        let real_folder = |path: &Path| -> std::io::Result<Option<fs::Metadata>> {
+            match fs::symlink_metadata(path) {
+                Ok(meta) if meta.file_type().is_dir() => Ok(Some(meta)),
+                Ok(_) => Err(refuse(format!(
+                    "{} is not a folder; it is left alone",
+                    path.display()
+                ))),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
+            }
+        };
+        let base = match per_user_root() {
+            Some(root) => {
+                let Some(_meta) = real_folder(&root)? else {
+                    return Ok(false);
+                };
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if _meta.uid() != unsafe { libc::getuid() } {
+                        return Err(refuse(format!(
+                            "{} belongs to another user",
+                            root.display()
+                        )));
+                    }
+                }
+                root.join("tool-output")
+            }
+            None => std::env::temp_dir().join("ish-tool-output"),
+        };
+        if real_folder(&base)?.is_none() {
+            return Ok(false);
+        }
+        let folder = base.join(name);
+        if real_folder(&folder)?.is_none() {
+            return Ok(false);
+        }
+        let canonical_base = ish_data_plane::paths::canonicalize(&base)?;
+        let canonical = ish_data_plane::paths::canonicalize(&folder)?;
+        if canonical.parent() != Some(canonical_base.as_path())
+            || canonical.file_name() != Some(std::ffi::OsStr::new(name))
+        {
+            return Err(refuse(format!(
+                "{} is not the sandbox's own output folder",
+                folder.display()
+            )));
+        }
+        // Does not follow links inside the folder either.
+        fs::remove_dir_all(&canonical)?;
+        Ok(true)
+    }
+}
+
+impl LocalSandbox {
+    /// Name `reader` in the omission marker of capped results as the tool that reads a stored
+    /// output (the run mounted the output-folder reader under that name).
+    pub fn with_output_reader_name(mut self, reader: impl Into<String>) -> Self {
+        self.output_reader_name = Some(reader.into());
         self
     }
 
     /// Name more variables ish reads secrets from; the shell never sees them (B.1).
     pub fn with_secret_env_vars(mut self, names: Vec<String>) -> Self {
         self.secret_env_vars = names;
+        self
+    }
+
+    /// Name more model provider key variables; the shell never sees them (B.1).
+    pub fn with_provider_key_vars(mut self, names: Vec<String>) -> Self {
+        self.provider_key_vars = names;
         self
     }
 
@@ -603,7 +856,11 @@ impl LocalSandbox {
         Ok(resolved)
     }
 
-    /// The absolute path `rel` names (symlinks and `..` resolved), wherever it lies.
+    /// The absolute path `rel` names (symlinks and `..` resolved), wherever it lies. A path that
+    /// does not exist yet is resolved component by component: every symlink on the way is
+    /// followed, the last component included, also when its target does not exist (a dangling
+    /// link names the place a write through it would create), so the result is where an open or
+    /// create of `rel` would land.
     pub(crate) fn resolve_unchecked(&self, rel: &str) -> PathBuf {
         let rel_path = Path::new(rel);
         let joined = if rel_path.is_absolute() {
@@ -611,38 +868,8 @@ impl LocalSandbox {
         } else {
             self.root_dir.join(rel_path)
         };
-
-        let resolved = if let Ok(c) = ish_data_plane::paths::canonicalize(&joined) {
-            c
-        } else {
-            let mut normalized = PathBuf::new();
-            for comp in joined.components() {
-                match comp {
-                    Component::ParentDir => {
-                        normalized.pop();
-                    }
-                    Component::CurDir => {}
-                    other => normalized.push(other.as_os_str()),
-                }
-            }
-            // Canonicalize longest existing prefix
-            let mut existing = normalized.clone();
-            let mut tail = Vec::new();
-            while !existing.exists() {
-                if let Some(name) = existing.file_name() {
-                    tail.push(name.to_os_string());
-                    existing.pop();
-                } else {
-                    break;
-                }
-            }
-            let mut base = ish_data_plane::paths::canonicalize(&existing).unwrap_or(existing);
-            for part in tail.into_iter().rev() {
-                base.push(part);
-            }
-            base
-        };
-        resolved
+        ish_data_plane::paths::canonicalize(&joined)
+            .unwrap_or_else(|_| resolve_through_links(&joined))
     }
 
     fn rooted_path(&self, rel: &str) -> Result<PathBuf, String> {
@@ -908,6 +1135,9 @@ impl LocalSandbox {
     }
 
     pub fn delete(&self, path: &str, recursive: bool) -> Result<String, String> {
+        if let Some(done) = self.delete_link(path)? {
+            return Ok(done);
+        }
         let relative = self.rooted_path(path)?;
         let root = self.root_handle()?;
         if relative == Path::new(".") {
@@ -940,6 +1170,44 @@ impl LocalSandbox {
         }
     }
 
+    /// When the last component of `path` is a symlink, removes the link itself, as `rm` does:
+    /// never its target, and a link to a folder is never followed into a recursive delete. A link
+    /// leading outside the workspace (dangling or not) stays refused. `None` when `path` does not
+    /// end in a link.
+    fn delete_link(&self, path: &str) -> Result<Option<String>, String> {
+        let given = Path::new(path);
+        let Some(name) = given.file_name() else {
+            return Ok(None);
+        };
+        let parent = given
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| ".".to_string());
+        let parent = self.rooted_path(&parent)?;
+        let link = if parent == Path::new(".") {
+            PathBuf::from(name)
+        } else {
+            parent.join(name)
+        };
+        let root = self.root_handle()?;
+        match root.symlink_metadata(&link) {
+            Ok(meta) if meta.file_type().is_symlink() => {}
+            _ => return Ok(None),
+        }
+        // Where the link leads must lie inside the workspace.
+        self.resolve(path)?;
+        let removed = root.remove_file(&link);
+        // Windows: a link to a folder (a directory symlink or a junction) is removed as a folder
+        // entry; this removes the link, not the folder it points to.
+        #[cfg(windows)]
+        let removed = removed.or_else(|_| root.remove_dir(&link));
+        match removed {
+            Ok(()) => Ok(Some(format!("Successfully deleted link '{path}'."))),
+            Err(e) => Ok(Some(format!("Error deleting '{path}': {e}"))),
+        }
+    }
+
     pub fn ls(&self, path: &str) -> Result<String, String> {
         let relative = self.rooted_path(path)?;
         let root = self.root_handle()?;
@@ -947,6 +1215,7 @@ impl LocalSandbox {
             Ok(rd) => {
                 let mut entries = Vec::new();
                 for entry in rd.flatten() {
+                    self.interrupt.check()?;
                     let name = entry.file_name().to_string_lossy().into_owned();
                     let is_d = entry.file_type().map(|ty| ty.is_dir()).unwrap_or(false);
                     entries.push(if is_d { format!("{}/", name) } else { name });
@@ -965,20 +1234,47 @@ impl LocalSandbox {
         }
     }
 
+    /// Every entry under `dir`, links not followed; stops early when the call is interrupted
+    /// (the caller checks the flag afterwards). The sandbox's own output folder, when it lies
+    /// inside the root, is left out with everything in it (stored outputs and job logs are not
+    /// workspace content); a walk that starts inside it still lists it.
     fn walk_all(&self, root: &cap_std::fs::Dir, dir: &Path, out: &mut Vec<PathBuf>) {
+        let output_folder = ish_data_plane::paths::canonicalize(&self.output_dir)
+            .ok()
+            .and_then(|folder| {
+                ish_data_plane::paths::strip_canonical_prefix(&folder, &self.root_dir)
+                    .filter(|relative| !relative.as_os_str().is_empty())
+                    .map(Path::to_path_buf)
+            });
+        self.walk_skipping(root, dir, output_folder.as_deref(), out);
+    }
+
+    fn walk_skipping(
+        &self,
+        root: &cap_std::fs::Dir,
+        dir: &Path,
+        skip: Option<&Path>,
+        out: &mut Vec<PathBuf>,
+    ) {
         let Ok(rd) = root.read_dir(dir) else {
             return;
         };
         for entry in rd.flatten() {
+            if self.interrupt.is_interrupted() {
+                return;
+            }
             let name = entry.file_name();
             let relative = if dir == Path::new(".") {
                 PathBuf::from(name)
             } else {
                 dir.join(name)
             };
+            if skip == Some(relative.as_path()) {
+                continue;
+            }
             out.push(relative.clone());
             if entry.file_type().map(|ty| ty.is_dir()).unwrap_or(false) {
-                self.walk_all(root, &relative, out);
+                self.walk_skipping(root, &relative, skip, out);
             }
         }
     }
@@ -996,8 +1292,10 @@ impl LocalSandbox {
         let recursive = pattern.contains("**") || pattern.contains('/');
         if recursive {
             self.walk_all(&root, &t, &mut candidates);
+            self.interrupt.check()?;
         } else if let Ok(rd) = root.read_dir(&t) {
             for e in rd.flatten() {
+                self.interrupt.check()?;
                 let name = e.file_name();
                 candidates.push(if t == Path::new(".") {
                     PathBuf::from(name)
@@ -1053,39 +1351,60 @@ impl LocalSandbox {
         } else {
             self.walk_all(&root, &relative, &mut files);
         }
+        self.interrupt.check()?;
         files.sort();
         let mut matches = Vec::new();
+        let mut line = Vec::new();
         for file_path in files {
+            self.interrupt.check()?;
             let fname = file_path
                 .file_name()
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
             if fname.starts_with('.')
-                || !root
-                    .metadata(&file_path)
-                    .map(|m| m.is_file())
-                    .unwrap_or(false)
+                || (cfg!(windows) && crate::file_tools::windows_device_name(&fname).is_some())
             {
                 continue;
             }
-            if let Ok(mut file) = root.open(&file_path) {
-                let mut bytes = Vec::new();
-                if file.read_to_end(&mut bytes).is_err() {
-                    continue;
-                }
-                let text = String::from_utf8_lossy(&bytes);
-                for (idx, line) in text.lines().enumerate() {
-                    if re.is_match(line) {
-                        matches.push(format!(
-                            "{}:{}: {}",
-                            virtual_path(&file_path),
-                            idx + 1,
-                            line.trim()
-                        ));
-                        if matches.len() >= 100 {
-                            matches.push("... (truncated at 100 matches)".to_string());
-                            return Ok(matches.join("\n"));
+            let Some(file) = open_regular_in(&root, &file_path) else {
+                continue;
+            };
+            // Streamed line by line through a bounded buffer: at most GREP_LINE_MAX_BYTES of a
+            // line are kept, searched and shown; the rest of a longer line is skipped.
+            let mut reader = std::io::BufReader::with_capacity(
+                64 * 1024,
+                crate::file_tools::InterruptibleReader {
+                    inner: file,
+                    interrupt: self.interrupt.clone(),
+                },
+            );
+            let mut number = 0usize;
+            loop {
+                let (more, cut) =
+                    match read_capped_line(&mut reader, &mut line, GREP_LINE_MAX_BYTES) {
+                        Ok(read) => read,
+                        Err(_) => {
+                            self.interrupt.check()?;
+                            break;
                         }
+                    };
+                if !more {
+                    break;
+                }
+                number += 1;
+                let text = String::from_utf8_lossy(&line);
+                if re.is_match(&text) {
+                    let mut shown =
+                        format!("{}:{}: {}", virtual_path(&file_path), number, text.trim());
+                    if cut {
+                        shown.push_str(&format!(
+                            " [… line cut: only its first {GREP_LINE_MAX_BYTES} bytes are searched and shown]"
+                        ));
+                    }
+                    matches.push(shown);
+                    if matches.len() >= 100 {
+                        matches.push("... (truncated at 100 matches)".to_string());
+                        return Ok(matches.join("\n"));
                     }
                 }
             }
@@ -1096,6 +1415,148 @@ impl LocalSandbox {
             Ok(matches.join("\n"))
         }
     }
+}
+
+/// Bytes of one line `grep` keeps, searches and shows; the rest of a longer line (a minified
+/// file, a binary file without newlines) is read past without being kept.
+pub const GREP_LINE_MAX_BYTES: usize = 64 * 1024;
+
+/// Opens `relative` under `root` for reading only when it is a regular file at open time. On
+/// Unix the open does not block, so a FIFO put in place after the folder was listed is skipped
+/// instead of stalling the search.
+#[doc(hidden)]
+pub fn open_regular_in(root: &cap_std::fs::Dir, relative: &Path) -> Option<std::fs::File> {
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = root.open_with(relative, &options).ok()?.into_std();
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+/// Reads the next line of `reader` into `line` (without its `\n`, and without the `\r` of a
+/// `\r\n`), keeping at most `cap` bytes and reading past the rest. Returns (a line was read,
+/// the line was cut).
+fn read_capped_line(
+    reader: &mut impl std::io::BufRead,
+    line: &mut Vec<u8>,
+    cap: usize,
+) -> std::io::Result<(bool, bool)> {
+    line.clear();
+    let (mut any, mut cut) = (false, false);
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            return Ok((any, cut));
+        }
+        any = true;
+        let (take, found) = match buf.iter().position(|b| *b == b'\n') {
+            Some(i) => (i, true),
+            None => (buf.len(), false),
+        };
+        let room = cap.saturating_sub(line.len());
+        if take > room {
+            cut = true;
+        }
+        line.extend_from_slice(&buf[..take.min(room)]);
+        reader.consume(if found { take + 1 } else { take });
+        if found {
+            if !cut && line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Ok((true, cut));
+        }
+    }
+}
+
+/// Symlinks followed while resolving one path before giving up (the usual kernel limit).
+const MAX_LINK_HOPS: usize = 40;
+
+/// Where `path` (absolute) leads when it does not fully exist: walks it component by component,
+/// following every symlink, dangling ones and the last component included, and applies `..` to
+/// the real folder reached so far. From the first component that does not exist, the rest is
+/// appended as named (with `..` removing the previous name). A link loop stops the walk; the
+/// rest is appended as named, and opening the result then fails.
+fn resolve_through_links(path: &Path) -> PathBuf {
+    enum Part {
+        Root(PathBuf),
+        Parent,
+        Name(std::ffi::OsString),
+    }
+    fn parts(path: &Path) -> Vec<Part> {
+        let mut parts = Vec::new();
+        let mut root = PathBuf::new();
+        for component in path.components() {
+            match component {
+                Component::Prefix(_) | Component::RootDir => {
+                    root.push(component.as_os_str());
+                    continue;
+                }
+                _ => {}
+            }
+            if !root.as_os_str().is_empty() {
+                parts.push(Part::Root(std::mem::take(&mut root)));
+            }
+            match component {
+                Component::ParentDir => parts.push(Part::Parent),
+                Component::Normal(name) => parts.push(Part::Name(name.to_os_string())),
+                _ => {}
+            }
+        }
+        if !root.as_os_str().is_empty() {
+            parts.push(Part::Root(root));
+        }
+        parts
+    }
+
+    let mut pending = parts(path);
+    pending.reverse();
+    let mut resolved = PathBuf::new();
+    let mut hops = 0usize;
+    let mut walking = true;
+    while let Some(part) = pending.pop() {
+        match part {
+            Part::Root(root) => resolved = root,
+            Part::Parent => {
+                resolved.pop();
+            }
+            Part::Name(name) => {
+                let candidate = resolved.join(&name);
+                if !walking {
+                    resolved = candidate;
+                    continue;
+                }
+                match fs::symlink_metadata(&candidate) {
+                    Ok(meta) if meta.file_type().is_symlink() && hops < MAX_LINK_HOPS => {
+                        hops += 1;
+                        match fs::read_link(&candidate) {
+                            Ok(target) => {
+                                let target =
+                                    ish_data_plane::paths::simplify_windows_verbatim_path(target);
+                                // A relative target continues from the link's folder (`resolved`).
+                                let mut next = parts(&target);
+                                next.reverse();
+                                pending.extend(next);
+                            }
+                            Err(_) => {
+                                resolved = candidate;
+                                walking = false;
+                            }
+                        }
+                    }
+                    Ok(meta) if !meta.file_type().is_symlink() => resolved = candidate,
+                    _ => {
+                        resolved = candidate;
+                        walking = false;
+                    }
+                }
+            }
+        }
+    }
+    resolved
 }
 
 /// Renders a path relative to the sandbox root in the sandbox's virtual form: components joined

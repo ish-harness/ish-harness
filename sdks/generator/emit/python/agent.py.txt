@@ -15,8 +15,10 @@ class ModelChunks:
     """Streams the chunks of a host model answer; the function's return value is the final value."""
 
     def send(self, text: str) -> None:
-        """Sends one partial text of the answer."""
-        native_library().ish_ffi_callback_chunk(self._id, text.encode())
+        """Sends one partial text of the answer; a chunk Rust refuses (its request ended, invalid text) raises `chunk_refused`."""
+        status = native_library().ish_ffi_callback_chunk(self._id, _c_text(text))
+        if status != 0:
+            raise _host_error("chunk_refused", {"status": status})
 
 
 def _model_chunks(request_id: int) -> ModelChunks:
@@ -166,7 +168,7 @@ def compose_agent(agent: Any, prompt: str, overrides: Mapping[str, object], fiel
     members = {field["name"]: chosen.get(field["name"]) for field in fields}  # a member no layer carries is unset
     routes = primitive_routes(fields, composed, values, members)
     routes.update(callback_routes(fields, members))  # disjoint: reserved-names
-    return composed["request"], routes, sum(field["mask"] for field in callback_fields(fields, members))
+    return composed["request"], routes, functools.reduce(lambda bits, field: bits | field["mask"], callback_fields(fields, members), 0)
 
 
 MODEL_PROVIDERS = {"model_handler": "model_provider", "async_model_handler": "model_provider", "draft_model_handler": "draft_model_provider"}

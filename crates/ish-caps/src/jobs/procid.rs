@@ -106,6 +106,74 @@ pub fn all() -> Vec<ProcInfo> {
     Vec::new()
 }
 
+/// A process's command line as the OS gives it: its arguments joined by spaces (Linux `/proc/<pid>/cmdline`,
+/// macOS `KERN_PROCARGS2`, so both show the same text). `None` when it cannot be read.
+#[cfg(target_os = "linux")]
+pub fn cmdline(pid: u32) -> Option<String> {
+    let b = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let s = String::from_utf8_lossy(&b).replace('\0', " ");
+    Some(s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[cfg(target_os = "macos")]
+pub fn cmdline(pid: u32) -> Option<String> {
+    let mut argmax: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>();
+    let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+    let ok = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            2,
+            (&mut argmax as *mut libc::c_int).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    let size = if ok && argmax > 0 {
+        argmax as usize
+    } else {
+        1 << 18
+    };
+    let mut buf = vec![0u8; size];
+    let mut len = buf.len();
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+    if unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0
+    {
+        return None;
+    }
+    procargs2_line(&buf[..len.min(buf.len())])
+}
+
+/// Parses `KERN_PROCARGS2`: argc (int), the executable path, NUL padding, then argc NUL-terminated arguments.
+#[cfg(any(target_os = "macos", test))]
+fn procargs2_line(buf: &[u8]) -> Option<String> {
+    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?).max(0) as usize;
+    let rest = &buf[4..];
+    let rest = &rest[rest.iter().position(|c| *c == 0)?..];
+    let rest = &rest[rest.iter().position(|c| *c != 0)?..];
+    let args: Vec<String> = rest
+        .split(|c| *c == 0)
+        .take(argc)
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
+    Some(args.join(" ").trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+pub fn cmdline(_pid: u32) -> Option<String> {
+    None
+}
+
 /// Start time that identifies the process together with its PID (opaque units).
 #[cfg(unix)]
 pub fn start_time(pid: u32) -> Option<u64> {
@@ -260,5 +328,15 @@ pub fn terminate_if_same(pid: u32, start: u64) -> Sent {
         };
         win::CloseHandle(h);
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn procargs2_gives_the_arguments_without_the_path_or_environment() {
+        let mut b = 2i32.to_ne_bytes().to_vec();
+        b.extend_from_slice(b"/bin/sleep\0\0\0\0sleep\x0030\0PATH=/bin\0");
+        assert_eq!(super::procargs2_line(&b).as_deref(), Some("sleep 30"));
     }
 }

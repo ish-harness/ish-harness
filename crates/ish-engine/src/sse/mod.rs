@@ -43,10 +43,11 @@ impl SseFrame {
         out
     }
 
-    /// The frame of a core event.
+    /// The frame of a core event. An event that was not stored (empty `event_id`, such as a
+    /// store read failure) has no `id:`, so a client's `Last-Event-ID` stays on the last stored one.
     pub fn from_event(event: &CoreEvent) -> Self {
         Self {
-            id: Some(event.sequence),
+            id: (!event.event_id.is_empty()).then_some(event.sequence),
             event: Some(event.kind.clone()),
             data: event.to_json().to_string(),
         }

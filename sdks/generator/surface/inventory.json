@@ -3340,7 +3340,7 @@
           "Functions.g/Functions: public const string Version"
         ],
         "go": [
-          "const ish.Version = \"0.2.0\""
+          "const ish.Version"
         ],
         "java": [
           "Functions: public static final String VERSION"

@@ -141,6 +141,8 @@ internal static unsafe class Library
 
     private static readonly object Gate = new();
     private static nint _library;
+    /// <summary>Set once the library is bound and its ABI checked: until then another thread's first call waits in `Load` (it must never call an unbound entry point).</summary>
+    private static int _ready;
 {"".join(fields)}
     private static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>
     {{
@@ -174,10 +176,11 @@ internal static unsafe class Library
     private static string MustBeFile(string path) =>
         new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
 
-    /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent).</summary>
+    /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent). The processor is the
+    /// process's (an x64 process on an ARM64 Windows runs the x64 library under emulation), not the operating system's.</summary>
     private static string? BundledCopy()
     {{
-        var relative = BundledRelative(OsKey, RuntimeInformation.OSArchitecture.ToString());
+        var relative = BundledRelative(OsKey, RuntimeInformation.ProcessArchitecture.ToString());
         var path = relative is null ? null : Path.Combine(AppContext.BaseDirectory, relative);
         return path is not null && new FileInfo(path).Exists ? path : null;
     }}
@@ -218,6 +221,7 @@ internal static unsafe class Library
         {{
             Bind(handle);
             CheckAbi();
+            Volatile.Write(ref _ready, 1);
         }}
         catch
         {{
@@ -242,7 +246,7 @@ internal static unsafe class Library
     private static void Ensure()
     {{
         // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader (no client opens it).
-        if (Volatile.Read(ref _library) == 0) Load();
+        if (Volatile.Read(ref _ready) == 0) Load();
     }}
 
     // Copies a string as UTF-8 and appends the NUL terminator C expects.

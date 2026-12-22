@@ -18,7 +18,6 @@ rustls-tls = ["reqwest/rustls-tls"]
 
 [dependencies]
 async-trait.workspace = true
-eventsource-stream.workspace = true
 futures.workspace = true
 httpdate = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

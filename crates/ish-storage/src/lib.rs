@@ -4,6 +4,7 @@ pub mod async_jobs;
 pub mod claims;
 pub mod connector;
 pub mod mailbox;
+pub mod private_fs;
 pub mod wal;
 
 pub use async_jobs::*;

@@ -260,22 +260,30 @@ package tests
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
 
-// The bundled native library is extracted to one content-addressed file, never to a new file per process (the same rule as Java's Kernel.extractBytes).
+// The bundled native library is extracted to one content-addressed file in a folder of the user's own, never to a new file per process and
+// never to a shared folder (the same rule as Java's Kernel.extractBytes).
 func TestExtractingTwiceGivesTheSameFileAndLeavesNothingBeside(t *testing.T) {{
-	data := []byte("ish native extraction probe " + t.Name() + t.TempDir())
-	first, err := native.ExtractBytes("libprobe.so", data)
+	base := filepath.Join(t.TempDir(), "ish")
+	data := []byte("ish native extraction probe " + t.Name())
+	first, err := native.ExtractBytesIn(base, "libprobe.so", data)
 	if err != nil {{
 		t.Fatal(err)
 	}}
-	defer os.RemoveAll(filepath.Dir(first))
-	second, err := native.ExtractBytes("libprobe.so", data)
+	if !strings.HasPrefix(first, filepath.Join(base, "native")+string(filepath.Separator)) {{
+		t.Fatalf("extracted to %q, want under %q", first, base)
+	}}
+	second, err := native.ExtractBytesIn(base, "libprobe.so", data)
 	if err != nil || second != first {{
 		t.Fatalf("second extraction = %q, %v, want %q", second, err, first)
 	}}
@@ -285,30 +293,243 @@ func TestExtractingTwiceGivesTheSameFileAndLeavesNothingBeside(t *testing.T) {{
 	if siblings, _ := os.ReadDir(filepath.Dir(first)); len(siblings) != 1 {{
 		t.Fatalf("a part file is left beside the library: %v", siblings)
 	}}
-	if info, _ := os.Stat(first); info.Mode().Perm()&0o077 != 0 && filepath.Separator == '/' {{
-		t.Fatalf("extracted mode = %v, want owner only", info.Mode().Perm())
+	if runtime.GOOS != "windows" {{
+		for _, path := range []string{{base, filepath.Join(base, "native"), filepath.Dir(first), first}} {{
+			if info, _ := os.Stat(path); info.Mode().Perm()&0o077 != 0 {{
+				t.Fatalf("%s mode = %v, want owner only", path, info.Mode().Perm())
+			}}
+		}}
 	}}
 }}
 
 func TestADamagedExtractionIsReplacedAndOtherContentGetsOtherFiles(t *testing.T) {{
-	data := []byte("ish native extraction probe damaged " + t.TempDir())
-	first, err := native.ExtractBytes("libprobe.so", data)
+	base := t.TempDir()
+	data := []byte("ish native extraction probe damaged " + t.Name())
+	first, err := native.ExtractBytesIn(base, "libprobe.so", data)
 	if err != nil {{
 		t.Fatal(err)
 	}}
-	defer os.RemoveAll(filepath.Dir(first))
 	if err := os.WriteFile(first, []byte("damaged"), 0o600); err != nil {{
 		t.Fatal(err)
 	}}
-	again, err := native.ExtractBytes("libprobe.so", data)
+	again, err := native.ExtractBytesIn(base, "libprobe.so", data)
 	if got, _ := os.ReadFile(first); err != nil || again != first || !bytes.Equal(got, data) {{
 		t.Fatalf("a damaged file is replaced by the right bytes: %q, %v", got, err)
 	}}
-	other, err := native.ExtractBytes("libprobe.so", append(data, 'x'))
+	other, err := native.ExtractBytesIn(base, "libprobe.so", append(data, 'x'))
 	if err != nil || other == first {{
 		t.Fatalf("different content shares the file %q: %v", other, err)
 	}}
-	os.RemoveAll(filepath.Dir(other))
+}}
+
+// The default folder is the user's cache folder (here ISH_CACHE_DIR), never the shared temporary directory.
+func TestTheDefaultFolderIsTheUsersCacheFolder(t *testing.T) {{
+	cache := t.TempDir()
+	t.Setenv("ISH_CACHE_DIR", cache)
+	data := []byte("ish native extraction probe default " + t.Name())
+	path, err := native.ExtractBytes("libprobe.so", data)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if !strings.HasPrefix(path, filepath.Join(cache, "ish", "native")+string(filepath.Separator)) {{
+		t.Fatalf("extracted to %q, want under %q", path, cache)
+	}}
+}}
+
+// A cache folder that cannot be written (a read-only home) falls back to the user's own folder in the temporary directory.
+func TestAnUnwritableCacheFolderFallsBackToTheUsersTemporaryFolder(t *testing.T) {{
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {{
+		t.Skip("needs Unix modes that bind the current user")
+	}}
+	readOnly := t.TempDir()
+	if err := os.Chmod(readOnly, 0o500); err != nil {{
+		t.Fatal(err)
+	}}
+	defer os.Chmod(readOnly, 0o700)
+	temporary := t.TempDir()
+	t.Setenv("ISH_CACHE_DIR", filepath.Join(readOnly, "cache"))
+	t.Setenv("TMPDIR", temporary)
+	path, err := native.ExtractBytes("libprobe.so", []byte("ish native extraction probe fallback "+t.Name()))
+	want := native.TemporaryBase(temporary, native.UserTag())
+	if err != nil || !strings.HasPrefix(path, want+string(filepath.Separator)) {{
+		t.Fatalf("extracted to %q, %v; want under %q", path, err, want)
+	}}
+}}
+
+// The location rules: the cache folders first, then the runtime folder, then a folder named for the user in the temporary directory.
+func TestTheExtractionFolderFollowsTheCacheRules(t *testing.T) {{
+	tmp := t.TempDir()
+	at := func(names ...string) string {{ return filepath.Join(append([]string{{tmp}}, names...)...) }}
+	cases := []struct {{
+		goos string
+		env  map[string]string
+		want string
+	}}{{
+		{{"linux", map[string]string{{"ISH_CACHE_DIR": at("c"), "XDG_CACHE_HOME": at("x"), "HOME": at("h")}}, at("c", "ish")}},
+		{{"linux", map[string]string{{"XDG_CACHE_HOME": at("x"), "HOME": at("h")}}, at("x", "ish")}},
+		{{"linux", map[string]string{{"XDG_CACHE_HOME": "relative", "HOME": at("h")}}, at("h", ".cache", "ish")}},
+		{{"darwin", map[string]string{{"XDG_CACHE_HOME": at("x"), "HOME": at("h")}}, at("h", "Library", "Caches", "ish")}},
+		{{"linux", map[string]string{{"XDG_RUNTIME_DIR": at("r")}}, at("r", "ish")}},
+		{{"linux", map[string]string{{}}, at("t", "ish-1000")}},
+	}}
+	if runtime.GOOS == "windows" {{
+		cases = append(cases, struct {{
+			goos string
+			env  map[string]string
+			want string
+		}}{{"windows", map[string]string{{"LOCALAPPDATA": at("l"), "HOME": at("h")}}, at("l", "ish")}})
+	}}
+	for _, c := range cases {{
+		got := native.CacheBase(func(name string) string {{ return c.env[name] }}, c.goos, at("t"), "1000")
+		if got != c.want {{
+			t.Errorf("%s %v: %q, want %q", c.goos, c.env, got, c.want)
+		}}
+	}}
+}}
+
+// The folder in the temporary directory is named for the user, never shared by name.
+func TestTheTemporaryFolderIsNamedForTheUser(t *testing.T) {{
+	tag := native.UserTag()
+	if tag == "" || (runtime.GOOS == "windows" && !strings.HasPrefix(tag, "S-1-")) {{
+		t.Fatalf("user tag %q", tag)
+	}}
+	if got := filepath.Base(native.TemporaryBase(t.TempDir(), tag)); got != "ish-"+tag {{
+		t.Fatalf("temporary folder %q", got)
+	}}
+}}
+
+func icacls(t *testing.T, arguments ...string) error {{
+	t.Helper()
+	output, err := exec.Command("icacls", arguments...).CombinedOutput()
+	if err != nil {{
+		t.Logf("icacls %v: %v %s", arguments, err, output)
+	}}
+	return err
+}}
+
+// Windows: a folder of the user's that lets everyone write (a folder in a shared temporary directory inherits such entries) is locked to
+// the user before anything is extracted into it; the folders and the file allow the user alone.
+func TestOnWindowsTheFoldersAndTheFileAllowOnlyTheOwner(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows access lists")
+	}}
+	base := filepath.Join(t.TempDir(), "ish-shared")
+	if err := os.Mkdir(base, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := icacls(t, base, "/grant", "*S-1-1-0:(OI)(CI)F"); err != nil {{
+		t.Fatal(err)
+	}}
+	if native.OwnerOnly(base) {{
+		t.Fatal("everyone can write the folder, yet it reads as owner-only")
+	}}
+	library, err := native.ExtractBytesIn(base, "probe.dll", []byte("ish native extraction probe windows "+t.Name()))
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	for _, path := range []string{{base, filepath.Join(base, "native"), filepath.Dir(library), library}} {{
+		if !native.OwnerOnly(path) {{
+			t.Fatalf("%s allows others", path)
+		}}
+	}}
+}}
+
+// Windows: a folder another account owns is refused and left as it is.
+func TestOnWindowsAFolderAnotherAccountOwnsIsRefused(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows owners")
+	}}
+	base := filepath.Join(t.TempDir(), "ish-theirs")
+	if err := os.Mkdir(base, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	other := "*S-1-5-18"
+	if native.UserTag() == "S-1-5-18" {{
+		other = "*S-1-5-32-544"
+	}}
+	if icacls(t, base, "/setowner", other) != nil {{
+		t.Skip("this account cannot give a folder to another owner")
+	}}
+	_, err := native.ExtractBytesIn(base, "probe.dll", []byte("ish native extraction probe theirs "+t.Name()))
+	refused(t, err)
+	if _, statErr := os.Stat(filepath.Join(base, "native")); statErr == nil {{
+		t.Fatal("something was created in a folder another account owns")
+	}}
+}}
+
+func refused(t *testing.T, err error) {{
+	t.Helper()
+	var failure *native.Failure
+	if !errors.As(err, &failure) || failure.Code != "library_load_failed" {{
+		t.Fatalf("got %v, want library_load_failed", err)
+	}}
+}}
+
+// A folder on the path that others can write, or that is a link, is refused: another user could swap the file before it is loaded.
+func TestAFolderOthersCanWriteOrALinkIsRefused(t *testing.T) {{
+	if runtime.GOOS == "windows" {{
+		t.Skip("Windows folders carry access lists, not Unix modes")
+	}}
+	data := []byte("ish native extraction probe refused " + t.Name())
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0o777); err != nil {{
+		t.Fatal(err)
+	}}
+	_, err := native.ExtractBytesIn(shared, "libprobe.so", data)
+	refused(t, err)
+
+	base := t.TempDir()
+	first, err := native.ExtractBytesIn(base, "libprobe.so", data)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Chmod(filepath.Dir(first), 0o757); err != nil {{
+		t.Fatal(err)
+	}}
+	_, err = native.ExtractBytesIn(base, "libprobe.so", data)
+	refused(t, err)
+
+	elsewhere := t.TempDir()
+	linked := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(linked, "native")); err != nil {{
+		t.Fatal(err)
+	}}
+	_, err = native.ExtractBytesIn(linked, "libprobe.so", data)
+	refused(t, err)
+}}
+
+// A file others can write, or a link in place of the file, is never loaded: it is replaced by the bundled bytes, written owner-only.
+func TestAFileOthersCanWriteOrALinkIsReplaced(t *testing.T) {{
+	if runtime.GOOS == "windows" {{
+		t.Skip("Windows files carry access lists, not Unix modes")
+	}}
+	base := t.TempDir()
+	data := []byte("ish native extraction probe replaced " + t.Name())
+	first, err := native.ExtractBytesIn(base, "libprobe.so", data)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Chmod(first, 0o666); err != nil {{
+		t.Fatal(err)
+	}}
+	again, err := native.ExtractBytesIn(base, "libprobe.so", data)
+	if info, _ := os.Lstat(first); err != nil || again != first || info.Mode().Perm()&0o077 != 0 {{
+		t.Fatalf("a file others can write is replaced owner-only: %v, %v", info.Mode(), err)
+	}}
+	decoy := filepath.Join(t.TempDir(), "decoy")
+	if err := os.WriteFile(decoy, data, 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Remove(first); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Symlink(decoy, first); err != nil {{
+		t.Fatal(err)
+	}}
+	again, err = native.ExtractBytesIn(base, "libprobe.so", data)
+	if info, _ := os.Lstat(first); err != nil || again != first || !info.Mode().IsRegular() {{
+		t.Fatalf("a link in place of the file is replaced by a file: %v, %v", info.Mode(), err)
+	}}
 }}
 '''
 

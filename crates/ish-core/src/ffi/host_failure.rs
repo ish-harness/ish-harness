@@ -489,6 +489,19 @@ pub(crate) fn checked_host_code_envelope(code: &str, details: Value) -> Result<V
             "ish_ffi_host_error does not know the host error code '{code}'"
         )));
     };
+    let mut details = details;
+    // `chunk_refused`: the host passes the status ish_ffi_callback_chunk returned; Rust names the reason.
+    if code == "chunk_refused" {
+        if let (Some(status), Some(object)) = (
+            details.get("status").and_then(Value::as_i64),
+            details.as_object_mut(),
+        ) {
+            object.insert(
+                "reason".into(),
+                Value::from(super::completion::chunk_refusal_reason(status)),
+            );
+        }
+    }
     for name in entry["required"]
         .as_array()
         .into_iter()
@@ -807,6 +820,9 @@ mod catalogue_tests {
                         "subagent_cycle",
                         "invalid_delegation",
                         "job_not_found",
+                        // raised by a session's job host when it cannot end a job (session::jobs and
+                        // session::supervised_jobs tests check its details)
+                        "job_not_ended",
                         // raised by the session operations (sessions_tests.rs), not by a run
                         "unknown_option",
                         "invalid_option_value",

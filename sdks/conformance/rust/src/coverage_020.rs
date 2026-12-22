@@ -23,7 +23,7 @@ fn make_agent(
     path: &Path,
     seen: Arc<Mutex<Vec<String>>>,
     calls: Arc<Mutex<Vec<String>>>,
-) -> Result<Agent, InvokeError> {
+) -> Result<(Agent, Persistence), InvokeError> {
     let echo = Tool::new(
         "echo",
         "Execute an approved action.",
@@ -36,19 +36,16 @@ fn make_agent(
     )
     .requires_approval(true);
     let persistence = Persistence::new(PersistenceOptions::new().path(path.to_string_lossy()))?;
-    Ok(Agent::new()
-        .name("assistant")
-        .persistence(persistence)
-        .tools([echo])
-        .model_handler(move |request, _chunks| {
-            let mut messages = seen.lock();
-            if messages.is_empty() {
-                messages.extend(
-                    request
-                        .messages
-                        .iter()
-                        .filter(|m| m.role != "system")
-                        .map(|m| {
+    let agent =
+        Agent::new()
+            .name("assistant")
+            .persistence(persistence.clone())
+            .tools([echo])
+            .model_handler(move |request, _chunks| {
+                let mut messages = seen.lock();
+                if messages.is_empty() {
+                    messages.extend(request.messages.iter().filter(|m| m.role != "system").map(
+                        |m| {
                             format!(
                                 "{}:{}",
                                 m.role,
@@ -62,19 +59,20 @@ fn make_agent(
                                     })
                                     .collect::<String>()
                             )
-                        }),
-                );
-            }
-            if request.messages.iter().any(|m| m.role == "tool") {
-                Ok(ModelResponse::new().content("done"))
-            } else {
-                let call = ToolCall::new()
-                    .id("call-1")
-                    .name("echo")
-                    .arguments(json!({"value": "approved"}).as_object().unwrap().clone());
-                Ok(ModelResponse::new().tool_calls([call]))
-            }
-        }))
+                        },
+                    ));
+                }
+                if request.messages.iter().any(|m| m.role == "tool") {
+                    Ok(ModelResponse::new().content("done"))
+                } else {
+                    let call = ToolCall::new()
+                        .id("call-1")
+                        .name("echo")
+                        .arguments(json!({"value": "approved"}).as_object().unwrap().clone());
+                    Ok(ModelResponse::new().tool_calls([call]))
+                }
+            });
+    Ok((agent, persistence))
 }
 
 pub fn agent_run_options(case: &Value) -> Result<Value, InvokeError> {
@@ -82,17 +80,21 @@ pub fn agent_run_options(case: &Value) -> Result<Value, InvokeError> {
         .map_err(|error| InvokeError::new(error.to_string()))?;
     let dir = std::env::temp_dir().join(format!("ish-run-options-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).map_err(|error| InvokeError::new(error.to_string()))?;
+    let persistences: Mutex<Vec<Persistence>> = Mutex::new(Vec::new());
     let outcome = (|| {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let first = make_agent(&dir.join("first.db"), seen.clone(), calls.clone())?
-            .run_with(prompt(case), options.clone().resume_checkpoint(false))?;
-        let second = make_agent(
+        let (first_agent, first_store) =
+            make_agent(&dir.join("first.db"), seen.clone(), calls.clone())?;
+        persistences.lock().push(first_store);
+        let first = first_agent.run_with(prompt(case), options.clone().resume_checkpoint(false))?;
+        let (second_agent, second_store) = make_agent(
             &dir.join("second.db"),
             Arc::new(Mutex::new(Vec::new())),
             Arc::new(Mutex::new(Vec::new())),
-        )?
-        .run_with(prompt(case), options.resume_checkpoint(true));
+        )?;
+        persistences.lock().push(second_store);
+        let second = second_agent.run_with(prompt(case), options.resume_checkpoint(true));
         let rejected = second
             .err()
             .is_some_and(|error| error.message().contains("has no checkpoint to resume"));
@@ -102,6 +104,10 @@ pub fn agent_run_options(case: &Value) -> Result<Value, InvokeError> {
             "trace_id": first.trace_id, "resume_without_checkpoint_rejected": rejected}),
         )
     })();
+    // Every store is closed when the case ends.
+    for persistence in persistences.lock().iter() {
+        let _ = persistence.close();
+    }
     let _ = std::fs::remove_dir_all(&dir);
     outcome
 }
@@ -163,12 +169,15 @@ pub fn wasi_module_bytes(case: &Value) -> Result<Value, InvokeError> {
         .map_err(|error| InvokeError::new(error.to_string()))?;
     let profile = json!({"required_isolation": "runtime",
         "limits": {"wall_time_ms": 1000, "memory_bytes": 131072, "output_bytes": 64}});
-    let result = Sandbox::new(SandboxOptions::new())?.run_wasi_module_with(
+    let sandbox = Sandbox::new(SandboxOptions::new())?;
+    let result = sandbox.run_wasi_module_with(
         module,
         SandboxWasmExecuteRequest::new()
             .profile(profile)
             .fuel_limit(100000),
-    )?;
+    );
+    sandbox.close()?;
+    let result = result?;
     let hex_bytes = |bytes: &[u8]| {
         bytes
             .iter()

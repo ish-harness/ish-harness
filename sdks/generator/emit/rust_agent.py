@@ -192,7 +192,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
     pub(crate) fn stream_impl(&self, prompt: Option<String>, request: AgentRunRequest, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentStream, Error> {{
         let opened = native_call({json.dumps(stream["op"])}, &encode(&serde_json::json!({{}}))?)?;
         let id = handle_of(opened.get("stream").and_then(Json::as_str).map(str::to_string))?;
-        // The handle is held from here on: anything that fails before the stream is returned drops it, which releases it (`handle.close`).
+        // The handle is held from here on: anything that fails before the stream is returned drops it, which releases it to Rust (`handle.release`).
         let stream = Held::of_subject(id.clone(), "stream");
         let (merged, hosts) = self.request_for(prompt, &request)?;
         let (mut composed, routes, mask) = compose(merged, &hosts)?;
@@ -203,6 +203,13 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
     }}
 
 ''')
+        # The run's asynchronous form runs under a token of its own that the caller's Cancellation and dropping the future cancel; the
+        # stream's runs under the caller's Cancellation, as its blocking form does (the run outlives the call that opens the stream, and
+        # dropping the stream releases its handle, which ends the run).
+        asynchronous = {
+            "run": "cancellable(cancel.as_ref(), move |cancel| this.run_impl(Some(prompt), request, cancel, true)).await",
+            "stream": "blocking(move || this.stream_impl(Some(prompt), request, cancel.as_ref(), true)).await",
+        }
         for form, impl, ret in (("run", "run_impl", "AgentRunResponse"), ("stream", "stream_impl", "AgentStream")):
             out.append(f'''    /// {"Runs" if form == "run" else "Starts a stream of"} the agent on `prompt`.
     pub fn {form}(&self, prompt: impl Into<String>) -> Result<{ret}, Error> {{
@@ -224,7 +231,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
     pub async fn {form}_with_async(&self, prompt: impl Into<String>, request: AgentRunRequest) -> Result<{ret}, Error> {{
         let (this, prompt) = (self.clone(), prompt.into());
         let cancel = request.cancellation.clone();
-        cancellable(cancel.as_ref(), move |cancel| this.{impl}(Some(prompt), request, cancel, true)).await
+        {asynchronous[form]}
     }}
 
 ''')
@@ -360,7 +367,8 @@ impl futures::Stream for AgentStream {
         let this = self.get_mut();
         let mut slot = held(&this.pending);
         let pull = slot.get_or_insert_with(|| {
-            let stream = this.clone();
+            // The pull holds the stream's handle and call, never `pending` itself: a stream dropped while a pull is in flight is released.
+            let stream = AgentStream { pending: Arc::new(Mutex::new(None)), ..this.clone() };
             Box::pin(async move { stream.next_async().await.transpose() })
         });
         let polled = pull.as_mut().poll(cx);
@@ -445,7 +453,8 @@ impl futures::Stream for SessionEventStream {{
         let this = self.get_mut();
         let mut slot = held(&this.pending);
         let pull = slot.get_or_insert_with(|| {{
-            let stream = this.clone();
+            // The pull holds the stream's handle, never `pending` itself: a stream dropped while a pull is in flight is released.
+            let stream = SessionEventStream {{ pending: Arc::new(Mutex::new(None)), ..this.clone() }};
             Box::pin(async move {{ stream.next_async().await.transpose() }})
         }});
         let polled = pull.as_mut().poll(cx);

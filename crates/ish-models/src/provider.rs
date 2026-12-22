@@ -490,12 +490,11 @@ impl ProviderModel {
             "anthropic" => request
                 .header("x-api-key", &self.api_key)
                 .header("anthropic-version", "2023-06-01"),
-            "gemini" => request.query(&[("key", &self.api_key)]),
+            "gemini" => request.header("x-goog-api-key", &self.api_key),
             _ => request.header("Authorization", format!("Bearer {}", self.api_key)),
         };
-        if let Some(total) = self.timeout {
-            request = request.timeout(total);
-        }
+        // no client timeout here: `attempt` holds the one configured deadline, so a late request
+        // ends the same way whichever part of it was slow
         request.headers(self.extra_headers.clone()).json(body)
     }
 
@@ -560,7 +559,8 @@ enum AttemptError {
     /// The stream broke, went idle, or ended without its terminal event.
     Broken(String, Usage),
     Stream(StreamFailure, Usage),
-    Fatal(ModelError),
+    /// The call ends; the usage the attempt reported before it failed.
+    Fatal(ModelError, Usage),
 }
 
 /// What a 400 says.
@@ -721,9 +721,12 @@ impl ProviderModel {
                     warnings.push(warning);
                 }
             }
-            let body = self
-                .request_body(messages, tools, schema, limit_sent, &thinking)
-                .map_err(ModelError::Configuration)?;
+            let body = match self.request_body(messages, tools, schema, limit_sent, &thinking) {
+                Ok(body) => body,
+                Err(error) => {
+                    return Err(ModelError::Configuration(error).after_billed_attempts(failed))
+                }
+            };
             let outcome = self.attempt(&body, attempt, on_event).await;
             let error = match outcome {
                 Ok((parsed, reported_cost)) => {
@@ -740,8 +743,10 @@ impl ProviderModel {
                 }
                 Err(error) => error,
             };
-            let (reason, status, retry_after, usage) = match error {
-                AttemptError::Fatal(error) => return Err(error),
+            // `Ok`: retry for this reason; `Err`: the call ends with this error. Either way the
+            // attempt's usage is billed and recorded first.
+            let (next, usage) = match error {
+                AttemptError::Fatal(error, usage) => (Err(error), usage),
                 AttemptError::Http {
                     status,
                     retry_after,
@@ -749,7 +754,7 @@ impl ProviderModel {
                 } => {
                     if status == 400 {
                         let kind = classify_bad_request(&body);
-                        let handled = self.handle_bad_request(
+                        let handled = match self.handle_bad_request(
                             kind,
                             &body,
                             limit_sent,
@@ -758,7 +763,10 @@ impl ProviderModel {
                             &mut length_retry_used,
                             &mut strict_retry_used,
                             &mut limit_override,
-                        )?;
+                        ) {
+                            Ok(handled) => handled,
+                            Err(error) => return Err(error.after_billed_attempts(failed)),
+                        };
                         if let Some(reason) = handled {
                             attempt += 1;
                             on_event(ModelEvent::Retry {
@@ -770,47 +778,57 @@ impl ProviderModel {
                             continue;
                         }
                     }
-                    if !is_retryable_status(status) || transport_retries >= self.retry_attempts {
-                        return Err(ModelError::ProviderResponse {
+                    let next = if !is_retryable_status(status)
+                        || transport_retries >= self.retry_attempts
+                    {
+                        Err(ModelError::ProviderResponse {
                             status: Some(status),
                             message: body,
-                        });
-                    }
-                    (
-                        format!("HTTP {status}"),
-                        Some(status),
-                        retry_after,
-                        Usage::default(),
-                    )
+                        })
+                    } else {
+                        Ok((format!("HTTP {status}"), Some(status), retry_after))
+                    };
+                    (next, Usage::default())
                 }
                 AttemptError::Network(message) => {
-                    if transport_retries >= self.retry_attempts {
-                        return Err(ModelError::RequestTransport(format!(
+                    let next = if transport_retries >= self.retry_attempts {
+                        Err(ModelError::RequestTransport(format!(
                             "for {}: {message}",
-                            self.endpoint()
-                        )));
-                    }
-                    (message, None, None, Usage::default())
+                            crate::transport::redact_url(&self.endpoint())
+                        )))
+                    } else {
+                        Ok((message, None, None))
+                    };
+                    (next, Usage::default())
                 }
                 AttemptError::Broken(message, usage) => {
-                    if transport_retries >= self.retry_attempts {
-                        return Err(ModelError::BrokenStream(message));
-                    }
-                    (message, None, None, usage)
+                    let next = if transport_retries >= self.retry_attempts {
+                        Err(ModelError::BrokenStream(message))
+                    } else {
+                        Ok((message, None, None))
+                    };
+                    (next, usage)
                 }
-                AttemptError::Stream(failure, usage) => match failure {
-                    StreamFailure::Retryable(message)
-                        if transport_retries < self.retry_attempts =>
-                    {
-                        (message, None, None, usage)
-                    }
-                    StreamFailure::Retryable(message) | StreamFailure::Fatal(message) => {
-                        return Err(ModelError::ProviderResponse {
-                            status: None,
-                            message,
-                        })
-                    }
-                },
+                AttemptError::Stream(failure, usage) => {
+                    let next = match failure {
+                        StreamFailure::Retryable(message)
+                            if transport_retries < self.retry_attempts =>
+                        {
+                            Ok((message, None, None))
+                        }
+                        StreamFailure::Retryable(message) | StreamFailure::Fatal(message) => {
+                            Err(ModelError::ProviderResponse {
+                                status: None,
+                                message,
+                            })
+                        }
+                    };
+                    (next, usage)
+                }
+            };
+            let reason = match &next {
+                Ok((reason, _, _)) => reason.clone(),
+                Err(error) => error.to_string(),
             };
             if usage.reported || usage.completion > 0 {
                 failed.push(AttemptUsage {
@@ -828,9 +846,13 @@ impl ProviderModel {
                             usage.completion,
                         )
                     }),
-                    reason: reason.clone(),
+                    reason,
                 });
             }
+            let (reason, status, retry_after) = match next {
+                Ok(retry) => retry,
+                Err(error) => return Err(error.after_billed_attempts(failed)),
+            };
             let delay =
                 retry_delay_seconds(retry_after.as_deref(), transport_retries, &self.transport);
             transport_retries += 1;
@@ -947,10 +969,14 @@ impl ProviderModel {
         match self.timeout {
             // A total deadline applies only when the caller set one.
             Some(total) => tokio::time::timeout(total, run).await.unwrap_or_else(|_| {
-                Err(AttemptError::Fatal(ModelError::RequestTransport(format!(
-                    "request exceeded the configured deadline of {:.1} s",
-                    total.as_secs_f64()
-                ))))
+                // the attempt was dropped mid-read: what it reported is not known here
+                Err(AttemptError::Fatal(
+                    ModelError::RequestTransport(format!(
+                        "request exceeded the configured deadline of {:.1} s",
+                        total.as_secs_f64()
+                    )),
+                    Usage::default(),
+                ))
             }),
             None => run.await,
         }
@@ -971,9 +997,16 @@ impl ProviderModel {
                     self.transport.headers_timeout().as_secs_f64()
                 )))
             }
-            Ok(Err(error)) => return Err(AttemptError::Network(error.to_string())),
+            Ok(Err(error)) => {
+                return Err(AttemptError::Network(
+                    crate::transport::transport_error_text(&error),
+                ))
+            }
             Ok(Ok(response)) => response,
         };
+        if let Some(error) = crate::transport::redirect_refusal(&response) {
+            return Err(AttemptError::Fatal(error, Usage::default()));
+        }
         let status = response.status();
         if !status.is_success() {
             let retry_after = response
@@ -989,15 +1022,18 @@ impl ProviderModel {
             });
         }
         let mut reported_cost = crate::usage::provider_reported_cost(None, response.headers())
-            .map_err(AttemptError::Fatal)?;
+            .map_err(|error| AttemptError::Fatal(error, Usage::default()))?;
         let mut parser = self.new_parser();
         let mut decoder = SseDecoder::new(self.transport.sse_max_line_bytes());
         let mut stream = response.bytes_stream();
         let idle = self.transport.idle_timeout();
         let mut failure: Option<AttemptError> = None;
-        'read: loop {
+        // Once the reply's terminal event was seen the reply is complete: a server that then holds
+        // the connection open, or drops it, does not make it broken.
+        while !parser.ended() {
             let next = tokio::time::timeout(idle, stream.next()).await;
             let events = match next {
+                Err(_) if parser.terminal() => break,
                 Err(_) => {
                     failure = Some(AttemptError::Broken(
                         format!("no data for {:.1} s (idle limit)", idle.as_secs_f64()),
@@ -1008,22 +1044,22 @@ impl ProviderModel {
                 Ok(None) => match decoder.finish() {
                     Ok(events) => {
                         self.feed(&mut *parser, events, attempt, on_event, &mut reported_cost)
-                            .map_err(|error| match error {
-                                AttemptError::Broken(message, _) => {
-                                    AttemptError::Broken(message, parser.usage())
-                                }
-                                other => other,
-                            })?;
-                        break 'read;
+                            .map_err(|error| stamp_cost(error, reported_cost))?;
+                        break;
                     }
+                    Err(_) if parser.terminal() => break,
                     Err(message) => {
                         failure = Some(AttemptError::Broken(message, parser.usage()));
                         break;
                     }
                 },
+                Ok(Some(Err(_))) if parser.terminal() => break,
                 Ok(Some(Err(error))) => {
                     failure = Some(AttemptError::Broken(
-                        format!("Model stream error: {error}"),
+                        format!(
+                            "Model stream error: {}",
+                            crate::transport::transport_error_text(&error)
+                        ),
                         parser.usage(),
                     ));
                     break;
@@ -1031,7 +1067,9 @@ impl ProviderModel {
                 Ok(Some(Ok(chunk))) => match decoder.push(&chunk) {
                     Ok(events) => events,
                     Err(message) => {
-                        return Err(AttemptError::Fatal(ModelError::Other(message)));
+                        let mut usage = parser.usage();
+                        usage.cost = reported_cost;
+                        return Err(AttemptError::Fatal(ModelError::Other(message), usage));
                     }
                 },
             };
@@ -1049,7 +1087,9 @@ impl ProviderModel {
                 usage,
             ));
         }
-        Ok((parser.finish(), reported_cost))
+        let mut parsed = parser.finish();
+        crate::proto::assign_call_ids(&mut parsed);
+        Ok((parsed, reported_cost))
     }
 
     fn feed(
@@ -1072,7 +1112,7 @@ impl ProviderModel {
             match crate::usage::provider_reported_cost(Some(&data), &HeaderMap::new()) {
                 Ok(Some(cost)) => *reported_cost = Some(cost),
                 Ok(None) => {}
-                Err(error) => return Err(AttemptError::Fatal(error)),
+                Err(error) => return Err(AttemptError::Fatal(error, parser.usage())),
             }
             let mut out = StreamOut::default();
             let result = parser.event(&event.event, &data, &mut out);

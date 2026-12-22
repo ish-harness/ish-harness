@@ -105,6 +105,15 @@ func (c *Cancellation) releaseToken() {
 	}
 }
 
+// retire ends the Cancellation of a handler whose request was answered: its callbacks are dropped without being called (a normal return is not a
+// cancel) and its Rust token is released.
+func (c *Cancellation) retire() {
+	c.mu.Lock()
+	c.callbacks = nil
+	c.mu.Unlock()
+	c.releaseToken()
+}
+
 // Cancel cancels the Rust token of the Cancellation and invokes any registered callbacks. Idempotent.
 func (c *Cancellation) Cancel() {
 	if c == nil {
@@ -409,7 +418,17 @@ func NewSubjectCell(id string, owned bool, label *string, subject string) *Handl
 	return cell
 }
 
-func ReleaseHandle(state *HandleState) { _ = state.close() }
+// ReleaseHandle is the finalizer of a handle object that was garbage collected without being closed: it tells Rust the SDK no longer refers to the handle
+// (`handle.release`), and Rust decides what that means (it closes a handle nothing in the core uses, and keeps one a live session or run uses until they end).
+func ReleaseHandle(state *HandleState) { _ = state.release() }
+
+func (s *HandleState) release() error {
+	if s.closed.Swap(true) || !s.owned {
+		return nil
+	}
+	_, err := CallNative[any](OpHandleRelease, map[string]any{"handle": s.id})
+	return err
+}
 
 func (s *HandleState) close() error {
 	if s.closed.Swap(true) || !s.owned {
@@ -535,8 +554,14 @@ func (s *Session) onCancel(args string) {
 	cancel := s.pending[notice.ID]
 	s.mu.Unlock()
 	if cancel != nil {
-		cancel.Cancel()
+		go cancelContained(cancel)
 	}
+}
+
+// cancelContained cancels a request's Cancellation off Rust's thread (the notice returns at once); a panicking callback (the user's) ends nothing.
+func cancelContained(cancel *Cancellation) {
+	defer func() { _ = recover() }()
+	cancel.Cancel()
 }
 
 func (s *Session) onDone(args string) {
@@ -550,6 +575,7 @@ func (s *Session) onClosedNotice() {
 }
 
 func (s *Session) runClosed() {
+	defer func() { _ = recover() }() // a panicking close function must not end the process
 	s.mu.Lock()
 	action := s.onClosed
 	s.mu.Unlock()
@@ -571,8 +597,7 @@ func (s *Session) track(id uint64, cancel *Cancellation) {
 }
 
 func (s *Session) untrack(id uint64, cancel *Cancellation) {
-	cancel.Cancel()
-	cancel.releaseToken()
+	cancel.retire()
 	s.mu.Lock()
 	delete(s.pending, id)
 	s.mu.Unlock()
@@ -739,7 +764,13 @@ type ModelChunks struct{ id uint64 }
 
 // Send sends one partial text of the answer; the handler's result is the final value.
 func (m *ModelChunks) Send(text string) error {
-	native.Loaded().CallbackChunk(m.id, text)
+	if err := RefuseNul(text); err != nil {
+		return err
+	}
+	if status := native.Loaded().CallbackChunk(m.id, text); status != 0 {
+		// Rust names the reason from the status (ish_ffi_host_error).
+		return HostError("chunk_refused", map[string]any{"status": int64(status)}, nil)
+	}
 	return nil
 }
 
@@ -1334,13 +1365,38 @@ func Opened[T any](raw Raw, field string, into **T) (string, error) {
 	return id, DecodeInto(raw, *into)
 }
 
-// Pulled is whether the next item of a pull stream was taken and the consumer wants more: false at the end, on an error or when the consumer stops.
-func Pulled[T any](next func() (*T, error), yield func(T) bool) bool {
-	item, err := next()
-	if err != nil || item == nil {
-		return false
+// Pull yields the items of a pull stream, each with a nil error, until its end. An error from a pull is yielded once, with the zero item, and
+// closes the stream. A consumer that leaves the loop early (a break, a return or a panic in its body) closes the stream too, which ends its run.
+func Pull[T any](ended *atomic.Bool, next func() (*T, error), yield func(T, error) bool, close func() error) {
+	left := false
+	defer closeIf(&left, close)
+	for item, err := pulled(ended, next); item != nil || err != nil; item, err = pulled(ended, next) {
+		left = true
+		if !carried(yield, item, err) {
+			return
+		}
+		left = false
 	}
-	return yield(*item)
+}
+
+// carried yields one item of a pull stream (or the error of its pull) and is whether the loop goes on: the consumer did not leave and it was no error.
+func carried[T any](yield func(T, error) bool, item *T, err error) bool {
+	return yield(Deref(item), err) && err == nil
+}
+
+// pulled is the next item of a pull stream, or the error of the pull; neither at its end or once it ended.
+func pulled[T any](ended *atomic.Bool, next func() (*T, error)) (*T, error) {
+	if ended.Load() {
+		return nil, nil
+	}
+	return next()
+}
+
+// closeIf closes the stream when the consumer left it while it held an item.
+func closeIf(consumer *bool, close func() error) {
+	if *consumer {
+		_ = close()
+	}
 }
 
 // layerOf is a layer built from some members of a value; its error surfaces where the layer is used.
@@ -1389,6 +1445,7 @@ func LayeredMember(layered any, key string) (any, bool) {
 type Extra struct {
 	Members map[string]any
 	err     error
+	pins    []any // what the members were read from: the receiver and the objects given, kept reachable until the call ends (KeepAlive)
 }
 
 // NewExtra is an empty Extra.
@@ -1409,9 +1466,18 @@ func (e *Extra) ID(key string, handle func() (string, error)) {
 	if e.err != nil {
 		return
 	}
+	e.pins = append(e.pins, handle)
 	id, err := handle()
 	e.record(key, id, err)
 }
+
+// KeepAlive keeps everything the members were read from reachable until it runs: a handle is released when its object is garbage collected, which
+// may happen once the object is no longer used, so a call defers it to keep the objects whose ids it sends alive for the whole native call.
+func (e *Extra) KeepAlive() { runtime.KeepAlive(e) }
+
+// KeepAlive keeps the values reachable until it runs (deferred by a call whose receiver or options hold the objects it borrows).
+func KeepAlive(values ...any) { runtime.KeepAlive(values) }
+
 
 func (e *Extra) record(key string, value any, err error) {
 	if err != nil {
@@ -1504,6 +1570,7 @@ func Handles[T any](e *Extra, key string, objects []T, handle func(T) (string, e
 	if e.err != nil {
 		return
 	}
+	e.pins = append(e.pins, objects)
 	ids, err := handleIDs(objects, handle)
 	e.record(key, ids, err)
 }

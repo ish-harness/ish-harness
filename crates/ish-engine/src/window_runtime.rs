@@ -93,6 +93,17 @@ impl WindowRuntime {
 
     pub fn set_tools_bytes(&mut self, bytes: i64) {
         self.tools_bytes = bytes;
+        self.ledger.set_tools_bytes(bytes);
+    }
+
+    /// Whether there is anything to compact: a message besides the system prompt and the task,
+    /// either caller history before the task or turns after it. A history of only the
+    /// mandatory part has nothing a summary or an archive could remove.
+    pub(crate) fn has_compactable(&self, history: &[ChatMessage]) -> bool {
+        match self.layout {
+            Some(layout) => history.len() > layout.system_len + 1,
+            None => false,
+        }
     }
 
     /// Locate the mandatory part and raise the start-of-run warnings
@@ -288,9 +299,12 @@ impl WindowRuntime {
             .history
             .get(outcome.layout.task_index + 1)
             .map_or(0, crate::counting::message_text_bytes);
+        let p = self
+            .ledger
+            .mandatory_or_bound(&outcome.history, outcome.layout);
         let c = self
             .ledger
-            .rebuild_after_compaction(outcome.history.len(), kept, summary_bytes);
+            .rebuild_after_compaction(outcome.history.len(), p, kept, summary_bytes);
         self.layout = Some(outcome.layout);
         self.after_compaction = true;
         self.compactions += 1;
@@ -321,8 +335,9 @@ impl WindowRuntime {
             .get(layout.task_index + 1)
             .map_or(0, crate::counting::message_text_bytes);
         let _ = framing;
+        let p = self.ledger.mandatory_or_bound(history, layout);
         self.ledger
-            .rebuild_after_compaction(history.len(), kept, summary_bytes);
+            .rebuild_after_compaction(history.len(), p, kept, summary_bytes);
         self.after_compaction = true;
         true
     }
@@ -348,6 +363,7 @@ mod tests {
             SummaryReply {
                 text: Ok("sum".into()),
                 usage: None,
+                failed_attempts: Vec::new(),
             }
         }
     }
@@ -391,6 +407,28 @@ mod tests {
         let mut h2 = h.clone();
         h2.push(m("assistant", &"x".repeat(100)));
         assert!(w.due(&h2), "C = {} >= T", w.count(&h2).tokens);
+    }
+
+    #[test]
+    fn only_a_history_beyond_the_system_prompt_and_the_task_can_be_compacted() {
+        let config = RunnerConfig::default();
+        let mut runtime = WindowRuntime::new(&config);
+        let mandatory = vec![m("system", "sys"), m("user", "task")];
+        runtime.start(&mandatory, "task");
+        assert!(!runtime.has_compactable(&mandatory));
+        let mut with_turn = mandatory.clone();
+        with_turn.push(m("assistant", "a"));
+        assert!(runtime.has_compactable(&with_turn));
+        // caller history before the task
+        let mut runtime = WindowRuntime::new(&config);
+        let with_caller = vec![m("system", "sys"), m("user", "old"), m("user", "task")];
+        runtime.start(&with_caller, "task");
+        assert!(runtime.has_compactable(&with_caller));
+        // no system prompt
+        let mut runtime = WindowRuntime::new(&config);
+        let task_only = vec![m("user", "task")];
+        runtime.start(&task_only, "task");
+        assert!(!runtime.has_compactable(&task_only));
     }
 
     #[test]
@@ -453,6 +491,30 @@ mod tests {
         // a following reply is recorded as a Later request
         w.observe(&new_h, (c + 10) as u64);
         assert_eq!(w.request_kind(), RequestKind::Later);
+    }
+
+    #[tokio::test]
+    async fn a_compaction_before_any_reported_count_still_counts_the_mandatory_part() {
+        // The first request failed, so the provider never counted the system prompt, the
+        // tools and the task: after the compaction they are counted by their bytes, as the
+        // compaction itself counted them.
+        let cfg = config(32_768, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        w.set_tools_bytes(2_000);
+        let mut h = vec![m("system", &"s".repeat(6_000)), m("user", "task")];
+        w.start(&h, "task");
+        for i in 0..6 {
+            h.push(m("assistant", &format!("a{i}")));
+            h.push(m("tool", &"z".repeat(4_000)));
+        }
+        let failed = w.count(&h).tokens;
+        let (new_h, outcome, _) = w
+            .compact(h.clone(), &Ok1, Some(failed), false)
+            .await
+            .unwrap();
+        let c = w.count(&new_h).tokens;
+        assert_eq!(c, outcome.first_request_count);
+        assert!(c > 6_000 + 2_000, "{c}");
     }
 
     #[tokio::test]

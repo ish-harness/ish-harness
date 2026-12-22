@@ -627,7 +627,7 @@ impl SqliteMailbox {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         {
-            std::fs::create_dir_all(parent).map_err(|error| {
+            crate::private_fs::create_private_dir_all(parent).map_err(|error| {
                 rusqlite::Error::SqliteFailure(
                     rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
                     Some(format!(
@@ -638,6 +638,13 @@ impl SqliteMailbox {
             })?;
         }
         let quota_key = durable_mailbox_quota_key(path);
+        // A warning about an existing file whose mode cannot be changed has no channel here; it is dropped.
+        crate::private_fs::prepare_private_database(path).map_err(|error| {
+            rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                Some(format!("cannot prepare the mailbox file: {error}")),
+            )
+        })?;
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(
@@ -1077,6 +1084,24 @@ mod mailbox_tests {
         barrier.wait();
         let claims = [a.join().unwrap(), b.join().unwrap()];
         assert_eq!(claims.iter().filter(|claim| claim.is_some()).count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sqlite_mailbox_is_owner_only_including_wal_and_shm() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::private_fs::test_support::with_umask_022(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("box").join("m.sqlite");
+            let mailbox = SqliteMailbox::open(&path, FlowControlQuota::default()).unwrap();
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&dir.path().join("box/m.sqlite-wal")), 0o600);
+            assert_eq!(mode(&dir.path().join("box/m.sqlite-shm")), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+            drop(mailbox);
+        });
     }
 
     #[test]

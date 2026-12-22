@@ -361,28 +361,82 @@ pub fn validate_http_request(
     Ok(())
 }
 
-/// Validate the request framing metadata that must agree across host transports.
-/// Socket parsers still decode HTTP framing, while Rust defines which transfer
-/// codings the agent endpoint accepts.
+/// How a request body is framed, from its Transfer-Encoding and Content-Length headers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HttpRequestBody {
+    /// Neither header: no body.
+    None,
+    /// The declared Content-Length.
+    Length(u64),
+    /// `Transfer-Encoding: chunked`.
+    Chunked,
+}
+
+fn framing_refusal(message: &str) -> (u16, String) {
+    (400, message.to_string())
+}
+
+/// The transfer codings the agent endpoints accept: exactly one `chunked` and no Content-Length.
+fn check_transfer_codings(
+    transfer_encodings: &[&str],
+    has_content_length: bool,
+) -> Result<bool, (u16, String)> {
+    match transfer_encodings {
+        [] => Ok(false),
+        [only] if only.trim().eq_ignore_ascii_case("chunked") => {
+            if has_content_length {
+                Err(framing_refusal("Invalid request body framing"))
+            } else {
+                Ok(true)
+            }
+        }
+        // a repeated header, a list ("chunked, identity", "chunked,"), another coding or an
+        // empty value: two parsers could disagree on where the body ends, so none is accepted
+        _ => Err(framing_refusal("Unsupported Transfer-Encoding")),
+    }
+}
+
+/// The body framing of a request, from every Transfer-Encoding and every Content-Length header
+/// value (one entry per header line, untrimmed). Both local HTTP servers decide framing here, so
+/// a request one refuses the other refuses too: a Content-Length must be digits only and every
+/// copy the same; a Transfer-Encoding must be a single header whose value is `chunked`; the two
+/// together are refused. Every refusal is 400.
+pub fn http_request_body_framing(
+    transfer_encodings: &[&str],
+    content_lengths: &[&str],
+) -> Result<HttpRequestBody, (u16, String)> {
+    let mut declared: Option<&str> = None;
+    for value in content_lengths {
+        let value = value.trim();
+        let digits = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
+        if !digits || declared.is_some_and(|first| first != value) {
+            return Err(framing_refusal("Invalid Content-Length"));
+        }
+        declared = Some(value);
+    }
+    if check_transfer_codings(transfer_encodings, declared.is_some())? {
+        return Ok(HttpRequestBody::Chunked);
+    }
+    match declared {
+        None => Ok(HttpRequestBody::None),
+        // more digits than a u64 holds: over any body limit
+        Some(value) => Ok(HttpRequestBody::Length(value.parse().unwrap_or(u64::MAX))),
+    }
+}
+
+/// Validate the request framing metadata that must agree across host transports, given as one
+/// Transfer-Encoding value (empty when absent) and whether a Content-Length was sent. The local
+/// servers, which see every header, use [`http_request_body_framing`].
 pub fn validate_http_request_framing(
     transfer_encoding: &str,
     has_content_length: bool,
 ) -> Result<(), (u16, String)> {
-    let transfer_encoding = transfer_encoding.trim();
-    if transfer_encoding.is_empty() {
-        return Ok(());
-    }
-    let codings = transfer_encoding
-        .split(',')
-        .map(str::trim)
-        .collect::<Vec<_>>();
-    if codings.len() != 1 || !codings[0].eq_ignore_ascii_case("chunked") {
-        return Err((400, "Unsupported Transfer-Encoding".to_string()));
-    }
-    if has_content_length {
-        return Err((400, "Invalid request body framing".to_string()));
-    }
-    Ok(())
+    let codings: &[&str] = if transfer_encoding.trim().is_empty() {
+        &[]
+    } else {
+        &[transfer_encoding]
+    };
+    check_transfer_codings(codings, has_content_length).map(|_| ())
 }
 
 /// Build the language-neutral action plan for the built-in agent HTTP routes.
@@ -605,6 +659,45 @@ mod http_framing_tests {
             validate_http_request_framing("chunked", true).unwrap_err(),
             (400, "Invalid request body framing".to_string())
         );
+    }
+
+    #[test]
+    fn every_transfer_encoding_and_content_length_header_is_judged() {
+        use super::{http_request_body_framing as framing, HttpRequestBody};
+        let refused = |te: &[&str], cl: &[&str]| framing(te, cl).unwrap_err().1;
+        assert_eq!(framing(&[], &[]), Ok(HttpRequestBody::None));
+        assert_eq!(framing(&[" Chunked "], &[]), Ok(HttpRequestBody::Chunked));
+        assert_eq!(framing(&[], &["5", " 5"]), Ok(HttpRequestBody::Length(5)));
+        assert_eq!(
+            framing(&[], &["99999999999999999999999"]),
+            Ok(HttpRequestBody::Length(u64::MAX))
+        );
+        for te in [
+            &["chunked", "chunked"][..],
+            &["chunked", "identity"],
+            &["gzip", "chunked"],
+            &["chunked, identity"],
+            &["chunked,"],
+            &["identity"],
+            &[""],
+        ] {
+            assert_eq!(refused(te, &[]), "Unsupported Transfer-Encoding", "{te:?}");
+        }
+        assert_eq!(
+            refused(&["chunked"], &["2"]),
+            "Invalid request body framing"
+        );
+        for cl in [
+            &["5", "6"][..],
+            &["5", "05"],
+            &["5, 5"],
+            &["+5"],
+            &["-1"],
+            &[""],
+            &["5 5"],
+        ] {
+            assert_eq!(refused(&[], cl), "Invalid Content-Length", "{cl:?}");
+        }
     }
 }
 

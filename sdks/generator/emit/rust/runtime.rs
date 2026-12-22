@@ -136,8 +136,10 @@ impl Cancellation {
     /// beyond the longest delay a host timer accepts waits that long.
     pub fn wait(&self, timeout: Option<f64>) -> Result<bool, Error> {
         let limit = std::time::Duration::from_millis(wait_milliseconds(timeout)?);
-        let state = held(&self.inner.state);
-        drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
+        if !self.is_cancelled() {
+            let state = held(&self.inner.state);
+            drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
+        }
         Ok(self.is_cancelled())
     }
 
@@ -145,7 +147,7 @@ impl Cancellation {
     pub fn on_cancel(&self, cb: impl FnOnce() + Send + 'static) -> Box<dyn FnOnce() + Send> {
         let id = {
             let mut state = held(&self.inner.state);
-            if state.cancelled {
+            if state.cancelled || self.is_cancelled() {
                 drop(state);
                 cb();
                 None
@@ -746,16 +748,22 @@ pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *cons
             // Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
             let cancel = Cancellation::of_request(session.call_token());
             let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
-            std::thread::spawn(move || {
+            let worker = Arc::clone(&session);
+            let spawned = std::thread::Builder::new().spawn(move || {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    serve(Arc::clone(&session), id, name, args, cancel);
+                    serve(Arc::clone(&worker), id, name, args, cancel);
                 }));
                 if let Err(payload) = outcome {
-                    let state = serde_json::Map::from_iter([("subject".to_string(), Json::from("host callback")), ("state".to_string(), Json::from("panicked"))]);
-                    refuse(&session, id, host_error("state_unexpected", Some(state), Some(panic_message(&*payload).into())));
-                    let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
+                    // A panicking handler failed its request, as a handler that returned an error does (Rust names the failure).
+                    refuse(&worker, id, Error::new(panic_message(&*payload), None, serde_json::Map::new(), None));
+                    let _ = worker.pending.lock().map(|mut pending| pending.remove(&id));
                 }
             });
+            if let Err(error) = spawned {
+                // No thread to serve the request: it fails now instead of never being answered.
+                refuse(&session, id, Error::new(error.to_string(), None, serde_json::Map::new(), None));
+                let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
+            }
         } else {
             control(&session, &name, args, user_data);
         }
@@ -775,7 +783,18 @@ fn read_cancel_request(session: &Session, args: &str) {
     // proven: callback-args
     let id = serde_json::from_str::<Json>(args).ok().and_then(|v| v["id"].as_u64());
     let token = id.and_then(|id| session.pending.lock().ok().and_then(|p| p.get(&id).cloned()));
-    token.iter().for_each(|token| token.cancel());
+    token.into_iter().for_each(|token| off_notify(Box::new(move || token.cancel())));
+}
+
+/// Runs user code a notice triggers (on-cancel callbacks, a closed hook) on a thread of its own, so Rust's notify returns at once;
+/// with no thread to be had it runs here rather than not at all.
+fn off_notify(action: Box<dyn FnOnce() + Send>) {
+    let slot = Arc::new(Mutex::new(Some(action)));
+    let worker = Arc::clone(&slot);
+    let spawned = std::thread::Builder::new().spawn(move || held(&worker).take().into_iter().for_each(|action| action()));
+    if spawned.is_err() {
+        held(&slot).take().into_iter().for_each(|action| action());
+    }
 }
 
 unsafe fn finish_call(session: &Session, args: String, user_data: *mut c_void) {
@@ -787,7 +806,7 @@ unsafe fn finish_call(session: &Session, args: String, user_data: *mut c_void) {
 unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
     if session.closed.iter().any(|n| n == name) {
         let action = session.on_closed.lock().ok().and_then(|mut a| a.take());
-        action.into_iter().for_each(|action| action());
+        action.into_iter().for_each(off_notify);
         Arc::decrement_strong_count(user_data as *const Session)
     }
 }
@@ -917,11 +936,15 @@ pub struct ModelChunks {
 }
 
 impl ModelChunks {
-    /// Sends one partial text of the answer; the completion's result is the final value.
+    /// Sends one partial text of the answer; the completion's result is the final value. A chunk Rust refuses raises `chunk_refused`.
     pub fn send(&self, text: &str) -> Result<(), Error> {
         let text = cstring(text)?;
-        unsafe { ish_core::ffi::ish_ffi_callback_chunk(self.id, text.as_ptr()) };
-        Ok(())
+        let status = unsafe { ish_core::ffi::ish_ffi_callback_chunk(self.id, text.as_ptr()) };
+        if status == 0 {
+            return Ok(());
+        }
+        let details = serde_json::Map::from_iter([("status".to_string(), Json::from(status))]);
+        Err(host_error("chunk_refused", Some(details), None))
     }
 }
 
@@ -934,7 +957,7 @@ enum HeldState {
     Closed,
 }
 
-/// The handle of an object: made when the object is constructed (the creator already ran), released by `close` or, as the finalizer, when the last clone is dropped.
+/// The handle of an object: made when the object is constructed (the creator already ran), closed by `close` or, as the finalizer, released to Rust when the last clone is dropped (Rust closes it once nothing in the core uses it).
 pub(crate) struct Held {
     label: Option<&'static str>,
     subject: &'static str,
@@ -987,10 +1010,11 @@ impl Held {
         }
     }
 
-    /// Releases the handle. Idempotent; later uses fail with Rust's `handle_closed` error.
+    /// Closes the handle at once. Idempotent; later uses fail with Rust's `handle_closed` error.
     pub(crate) fn close(&self) -> Result<(), Error> {
-        let mut state = held(&self.state);
-        match std::mem::replace(&mut *state, HeldState::Closed) {
+        // The lock is released before the native call: a close may wait for handlers that use this same object (they find it closed).
+        let state = std::mem::replace(&mut *held(&self.state), HeldState::Closed);
+        match state {
             HeldState::Open(id, _) => native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": id}).to_string()).map(|_| ()),
             HeldState::Closed => Ok(()),
         }
@@ -998,8 +1022,12 @@ impl Held {
 }
 
 impl Drop for Held {
+    /// The finalizer: no object of this SDK refers to the handle any more; Rust closes it now, or when the last core user of it ends.
     fn drop(&mut self) {
-        let _ = self.close();
+        let state = std::mem::replace(&mut *held(&self.state), HeldState::Closed);
+        if let HeldState::Open(id, _) = state {
+            let _ = native_call(crate::ops::HANDLE_RELEASE, &serde_json::json!({"handle": id}).to_string());
+        }
     }
 }
 

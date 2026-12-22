@@ -2,7 +2,7 @@
   "abi_version": "5.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 498,
+  "covered_operation_count": 499,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -2369,6 +2369,10 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "usage_scope": {
+                "type": "string",
+                "description": "Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's totals."
               }
             },
             "description": "Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`.",
@@ -3003,7 +3007,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -3100,6 +3104,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -3567,10 +3578,10 @@
                 },
                 "signal": {
                   "type": [
-                    "integer",
+                    "string",
                     "null"
                   ],
-                  "description": "The signal ish sent, if any."
+                  "description": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess)."
                 },
                 "tracking": {
                   "type": "string",
@@ -3798,6 +3809,11 @@
               },
               "tool_call_id": {
                 "type": "string"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "For `token` and `reasoning` events: the attempt of the model call this chunk belongs to, from 1; a `stream_retry` event with `data.attempt = n` comes before the first chunk of attempt n. Absent for other events."
               }
             },
             "additionalProperties": false
@@ -3867,6 +3883,11 @@
               },
               "tool_call_id": {
                 "type": "string"
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "For `token` and `reasoning` events: the attempt of the model call this chunk belongs to, from 1; a `stream_retry` event with `data.attempt = n` comes before the first chunk of attempt n. Absent for other events."
               }
             },
             "additionalProperties": false
@@ -4293,10 +4314,10 @@
                 },
                 "signal": {
                   "type": [
-                    "integer",
+                    "string",
                     "null"
                   ],
-                  "description": "The signal ish sent, if any."
+                  "description": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess)."
                 },
                 "tracking": {
                   "type": "string",
@@ -7107,6 +7128,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -7196,6 +7307,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -7284,6 +7485,96 @@
                     "number",
                     "null"
                   ]
+                },
+                "usage": {
+                  "type": "object",
+                  "title": "JobUsage",
+                  "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                  "additionalProperties": false,
+                  "required": [
+                    "total",
+                    "in_launching_run"
+                  ],
+                  "properties": {
+                    "total": {
+                      "type": "object",
+                      "title": "UsageCounts",
+                      "description": "Token and cost totals of a job's runs.",
+                      "additionalProperties": false,
+                      "required": [
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "reasoning_tokens",
+                        "total_tokens",
+                        "cost_usd",
+                        "cost_estimate_complete"
+                      ],
+                      "properties": {
+                        "prompt_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "completion_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "reasoning_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "total_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cost_usd": {
+                          "type": "number"
+                        },
+                        "cost_estimate_complete": {
+                          "type": "boolean",
+                          "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                        }
+                      }
+                    },
+                    "in_launching_run": {
+                      "type": "object",
+                      "title": "UsageCounts",
+                      "description": "Token and cost totals of a job's runs.",
+                      "additionalProperties": false,
+                      "required": [
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "reasoning_tokens",
+                        "total_tokens",
+                        "cost_usd",
+                        "cost_estimate_complete"
+                      ],
+                      "properties": {
+                        "prompt_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "completion_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "reasoning_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "total_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cost_usd": {
+                          "type": "number"
+                        },
+                        "cost_estimate_complete": {
+                          "type": "boolean",
+                          "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                        }
+                      }
+                    }
+                  }
                 }
               },
               "required": [
@@ -7472,7 +7763,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -7557,6 +7848,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -7705,7 +8003,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -7790,6 +8088,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -7945,6 +8250,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -8126,6 +8521,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -8309,6 +8794,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -8445,6 +9020,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -8527,6 +9192,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -8605,6 +9360,96 @@
                     "number",
                     "null"
                   ]
+                },
+                "usage": {
+                  "type": "object",
+                  "title": "JobUsage",
+                  "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                  "additionalProperties": false,
+                  "required": [
+                    "total",
+                    "in_launching_run"
+                  ],
+                  "properties": {
+                    "total": {
+                      "type": "object",
+                      "title": "UsageCounts",
+                      "description": "Token and cost totals of a job's runs.",
+                      "additionalProperties": false,
+                      "required": [
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "reasoning_tokens",
+                        "total_tokens",
+                        "cost_usd",
+                        "cost_estimate_complete"
+                      ],
+                      "properties": {
+                        "prompt_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "completion_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "reasoning_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "total_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cost_usd": {
+                          "type": "number"
+                        },
+                        "cost_estimate_complete": {
+                          "type": "boolean",
+                          "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                        }
+                      }
+                    },
+                    "in_launching_run": {
+                      "type": "object",
+                      "title": "UsageCounts",
+                      "description": "Token and cost totals of a job's runs.",
+                      "additionalProperties": false,
+                      "required": [
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "reasoning_tokens",
+                        "total_tokens",
+                        "cost_usd",
+                        "cost_estimate_complete"
+                      ],
+                      "properties": {
+                        "prompt_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "completion_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "reasoning_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "total_tokens": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cost_usd": {
+                          "type": "number"
+                        },
+                        "cost_estimate_complete": {
+                          "type": "boolean",
+                          "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                        }
+                      }
+                    }
+                  }
                 }
               },
               "required": [
@@ -8704,6 +9549,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -8980,6 +9915,96 @@
                   "number",
                   "null"
                 ]
+              },
+              "usage": {
+                "type": "object",
+                "title": "JobUsage",
+                "description": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+                "additionalProperties": false,
+                "required": [
+                  "total",
+                  "in_launching_run"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  },
+                  "in_launching_run": {
+                    "type": "object",
+                    "title": "UsageCounts",
+                    "description": "Token and cost totals of a job's runs.",
+                    "additionalProperties": false,
+                    "required": [
+                      "prompt_tokens",
+                      "completion_tokens",
+                      "reasoning_tokens",
+                      "total_tokens",
+                      "cost_usd",
+                      "cost_estimate_complete"
+                    ],
+                    "properties": {
+                      "prompt_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "completion_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "reasoning_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total_tokens": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "cost_usd": {
+                        "type": "number"
+                      },
+                      "cost_estimate_complete": {
+                        "type": "boolean",
+                        "description": "False when some call had no known price, so `cost_usd` leaves it out."
+                      }
+                    }
+                  }
+                }
               }
             },
             "required": [
@@ -9339,7 +10364,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -9424,6 +10449,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -18947,7 +19979,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -19032,6 +20064,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -20846,6 +21885,41 @@
       "required_order": [],
       "internal": true
     },
+    "handle.release": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH handle.release request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Any registry handle."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false,
+        "description": "The SDK object that owned the handle was collected (or dropped without close()): its finalizer, Cleaner or destructor releases the handle. A handle no live core object names is closed at once, exactly as handle.close closes it. A handle that a live core object names (a session of an agent definition that names it, a run or stream in progress, an eval run, a fleet, an HTTP server) stays open until the last such object ends, and is closed then, with its close-time work run once. An explicit handle.close still closes at once. Idempotent: an unknown or already closed handle is closed false."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH handle.release response data",
+        "type": "object",
+        "properties": {
+          "closed": {
+            "type": "boolean",
+            "description": "True when this call closed the handle; false when the handle was unknown, already closed, or is still named by a live core object (it closes when the last one ends)."
+          }
+        },
+        "required": [
+          "closed"
+        ],
+        "additionalProperties": false
+      },
+      "required_order": [],
+      "internal": true
+    },
     "model.argument.check": {
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -21616,7 +22690,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -21701,6 +22775,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -22156,7 +23237,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -22241,6 +23322,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -22560,7 +23648,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -22645,6 +23733,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -28056,7 +29151,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -28141,6 +29236,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -28240,7 +29342,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -28325,6 +29427,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -30497,7 +31606,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -30582,6 +31691,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -32562,7 +33678,7 @@
               "stream_event",
               null
             ],
-            "description": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.",
+            "description": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?, attempt?}). For NDJSON, error adds the canonical event field.",
             "title": "StreamEventSource"
           },
           "chunked": {
@@ -33232,7 +34348,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -33317,6 +34433,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -34729,7 +35852,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -34827,6 +35950,13 @@
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
               },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
+              },
               "entity_type": {
                 "type": "string",
                 "description": "The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool fronts it); any other value is ignored. Workflows go in `workflows`, not here."
@@ -34879,7 +36009,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -34964,6 +36094,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -35114,6 +36251,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               }
             },
             "required": [
@@ -35184,6 +36328,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               }
             },
             "required": [
@@ -35796,7 +36947,7 @@
               "operation": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field."
+                "description": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field."
               },
               "description": {
                 "type": "string"
@@ -35881,6 +37032,13 @@
                   "null"
                 ],
                 "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+              },
+              "result_parts_field": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`."
               },
               "entity_type": {
                 "type": "string",
@@ -38182,21 +39340,111 @@
           }
         },
         "additionalProperties": false,
-        "description": "Call one tool (tools/call); returns its text result (an error result's text included)."
+        "description": "Call one tool (tools/call); returns its text and its content as parts, images kept. A result the server flags `isError` fails the call with the tool's text."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH mcp.transport.call_tool response data",
         "type": "object",
         "required": [
-          "text"
+          "text",
+          "parts"
         ],
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "description": "The tool's text: its text content joined by newlines, with a short note for each image and for any content that is neither text nor an image."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ContentPart"
+            },
+            "description": "The tool's content in order: text, images (png, jpeg, gif, webp) and a text note for any other content."
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "required_order": [
         "name"
@@ -40656,7 +41904,7 @@
                         "sse"
                       ],
                       "title": "McpTransport",
-                      "description": "stdio starts `command`; http and sse connect to `url`."
+                      "description": "stdio starts `command`; http connects to `url` (Streamable HTTP). sse, the legacy HTTP+SSE transport, is refused with invalid_request."
                     },
                     "command": {
                       "type": "string",
@@ -40693,7 +41941,7 @@
                     },
                     "url": {
                       "type": "string",
-                      "description": "The server's URL (http and sse)."
+                      "description": "The server's URL (http)."
                     },
                     "headers": {
                       "type": "array",
@@ -40715,7 +41963,7 @@
                         "title": "NameValue",
                         "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                       },
-                      "description": "HTTP headers sent to the server (http and sse)."
+                      "description": "HTTP headers sent to the server (http)."
                     }
                   },
                   "additionalProperties": false,
@@ -40805,7 +42053,7 @@
                     "sse"
                   ],
                   "title": "McpTransport",
-                  "description": "stdio starts `command`; http and sse connect to `url`."
+                  "description": "stdio starts `command`; http connects to `url` (Streamable HTTP). sse, the legacy HTTP+SSE transport, is refused with invalid_request."
                 },
                 "command": {
                   "type": "string",
@@ -40842,7 +42090,7 @@
                 },
                 "url": {
                   "type": "string",
-                  "description": "The server's URL (http and sse)."
+                  "description": "The server's URL (http)."
                 },
                 "headers": {
                   "type": "array",
@@ -40864,7 +42112,7 @@
                     "title": "NameValue",
                     "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                   },
-                  "description": "HTTP headers sent to the server (http and sse)."
+                  "description": "HTTP headers sent to the server (http)."
                 }
               },
               "additionalProperties": false,
@@ -41610,10 +42858,10 @@
                 },
                 "signal": {
                   "type": [
-                    "integer",
+                    "string",
                     "null"
                   ],
-                  "description": "The signal ish sent, if any."
+                  "description": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess)."
                 },
                 "tracking": {
                   "type": "string",
@@ -41690,7 +42938,7 @@
               "string",
               "null"
             ],
-            "description": "The signal ish sent, if any."
+            "description": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess)."
           }
         },
         "required": [
@@ -41795,6 +43043,14 @@
                 ],
                 "description": "Request body limit in bytes; default 8388608. 0 is literal and refuses every non-empty body.",
                 "minimum": 0
+              },
+              "max_connections": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Connections served at once; default 256, at least 2. One more is answered 503 Service Unavailable; event streams may hold all but an eighth of them, so short requests always have room.",
+                "minimum": 2
               },
               "request_timeout_seconds": {
                 "type": [

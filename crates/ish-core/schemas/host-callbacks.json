@@ -1041,6 +1041,14 @@
                 "minimum": 0,
                 "default": 1048576
               },
+              "max_connections": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Connections served at once; default 256, at least 2. One more is answered 503 Service Unavailable; event streams may hold all but an eighth of them, so short requests always have room.",
+                "minimum": 2
+              },
               "request_timeout_seconds": {
                 "type": [
                   "number",
@@ -1670,6 +1678,10 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "usage_scope": {
+                "type": "string",
+                "description": "Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's totals."
               }
             },
             "description": "State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.",
@@ -1688,7 +1700,8 @@
         "type": "object",
         "required": [
           "job_id",
-          "prompt"
+          "prompt",
+          "delegation"
         ],
         "properties": {
           "job_id": {
@@ -1697,6 +1710,36 @@
           "prompt": {
             "type": "string",
             "description": "The job's prompt as launched."
+          },
+          "delegation": {
+            "type": "object",
+            "required": [
+              "depth",
+              "chain"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "chain": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "usage_scope": {
+                "type": "string",
+                "description": "Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's totals."
+              }
+            },
+            "title": "DelegationState",
+            "description": "The job's usage scope. Pass it unchanged as `delegation` on the handler's nested agent run: that run's usage is then the job's (`AsyncJob.usage`) and, while the launching run lasts, in that run's totals and budgets. A job's nested run starts its own delegation chain."
           }
         },
         "additionalProperties": false

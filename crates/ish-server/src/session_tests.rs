@@ -2,10 +2,10 @@
 //! load across two server instances, `Last-Event-ID` resume, errors and authentication.
 
 use super::*;
-use ish_data_plane::events::{JobInfo, UiErrorCode};
+use ish_data_plane::events::UiErrorCode;
 use ish_engine::http_api::{ApiPolicy, ApiReply, ApiRequest, SessionApi};
 use ish_engine::session::{
-    ProcessJobs, SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnBuild,
+    NoJobs, SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnBuild,
 };
 use std::collections::BTreeMap;
 
@@ -21,8 +21,12 @@ struct Env {
 
 impl Env {
     fn start(root: &Path, database: &str, settings: ControlPlaneSettings) -> Self {
+        Self::start_with(root, database, settings.resolve())
+    }
+
+    fn start_with(root: &Path, database: &str, settings: ResolvedSettings) -> Self {
         std::fs::create_dir_all(root).unwrap();
-        let (server, state) = start_control_plane_with_state(
+        let (server, state) = start_control_plane_resolved(
             ControlPlaneConfig {
                 host: "127.0.0.1".into(),
                 port: 0,
@@ -30,8 +34,9 @@ impl Env {
                 workspace: root.to_path_buf(),
                 ui_dir: None,
                 admin_api_key: ADMIN.into(),
-                settings,
+                settings: ControlPlaneSettings::default(),
             },
+            settings,
             Arc::new(StandaloneCoreHost),
         )
         .unwrap();
@@ -94,9 +99,49 @@ impl Env {
         Sse::open(request.send().await.unwrap())
     }
 
-    fn stop(mut self) {
-        self.server.stop();
-        let _ = std::fs::remove_dir_all(&self.root);
+    /// Stops the server, waits for its thread and lets go of the state, then removes the root.
+    fn stop(self) {
+        remove_test_root(&self.shut_down());
+    }
+
+    /// Stops the server, waits for its thread and lets go of the state; returns the root, left in
+    /// place (another server may still use it).
+    fn shut_down(self) -> PathBuf {
+        let Self {
+            root,
+            mut server,
+            state,
+            client,
+            ..
+        } = self;
+        drop(client);
+        server.shutdown(Duration::from_secs(5));
+        drop(state);
+        root
+    }
+}
+
+/// Removes a test's folder. Windows cannot remove a file that is still open, and the server's
+/// thread lets go of the session store only after `shutdown` returns: it then ends the live
+/// sessions (for up to 15 s) and drops its runtime. Wait for that, bounded.
+fn remove_test_root(root: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match std::fs::remove_dir_all(root) {
+            Err(error)
+                if error.kind() != std::io::ErrorKind::NotFound && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return eprintln!(
+                    "{}: could not remove {}: {error}",
+                    std::thread::current().name().unwrap_or("?"),
+                    root.display()
+                )
+            }
+            _ => return,
+        }
     }
 }
 
@@ -228,7 +273,7 @@ fn engine_api(root: &Path) -> SessionApi {
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open_in_memory().unwrap()),
         factory: Arc::new(factory),
-        jobs: ProcessJobs::new(),
+        jobs: Arc::new(NoJobs),
     });
     SessionApi::new(
         host,
@@ -468,43 +513,21 @@ async fn mode_and_config_controls_answer_with_their_error_codes() {
     env.stop();
 }
 
+/// A server session's tools only read the workspace, so it never has a background job: the job routes list
+/// none and ending one is `job_not_found`.
 #[tokio::test]
-async fn jobs_are_listed_and_ended_and_an_unknown_job_is_404() {
+async fn a_server_session_has_no_jobs_and_ending_one_is_404() {
     let env = Env::new();
     let id = env.create(json!({})).await;
-    let mut child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
-    env.state.jobs.started(
-        &id,
-        JobInfo {
-            job_id: "j1".into(),
-            pid: child.id() as i64,
-            command: "sleep 60".into(),
-            started_at: 1,
-            state: "running".into(),
-            exit_code: None,
-            tracking: None,
-        },
-    );
     let base = format!("/api/sessions/{id}");
     let (status, body) = env.json("GET", &format!("{base}/jobs"), None).await;
     assert_eq!(status, 200);
-    assert_eq!(body["jobs"][0]["job_id"], "j1");
-    assert_eq!(body["jobs"][0]["command"], "sleep 60");
-    let (status, body) = env.json("DELETE", &format!("{base}/jobs/nope"), None).await;
+    assert_eq!(body, json!({"jobs": []}));
+    let (status, body) = env.json("DELETE", &format!("{base}/jobs/j1"), None).await;
     assert_eq!(
         (status, body["code"].as_str()),
         (404, Some("job_not_found"))
     );
-    let reaper = std::thread::spawn(move || child.wait());
-    let (status, body) = env.json("DELETE", &format!("{base}/jobs/j1"), None).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(body["job_id"], "j1");
-    reaper.join().unwrap().unwrap();
-    let (_, body) = env.json("GET", &format!("{base}/jobs"), None).await;
-    assert_eq!(body, json!({"jobs": []}));
     env.stop();
 }
 
@@ -538,9 +561,9 @@ async fn a_second_server_over_the_same_store_loads_and_replays_a_session() {
         (status, body["code"].as_str()),
         (404, Some("session_not_found"))
     );
-    second.stop();
+    drop(live);
+    second.shut_down();
     first.stop();
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[tokio::test]
@@ -765,6 +788,9 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         .expect("a key member is an error");
     assert_eq!(error.code, UiErrorCode::InvalidRequest);
     assert!(!error.message.contains(secret));
+    // The second API and the factory hold the session store (and the database): let go of them
+    // first, so the folder can be removed.
+    drop((plain, factory));
     env.stop();
 }
 
@@ -836,11 +862,14 @@ async fn a_provider_turn_uses_the_server_key_and_the_model_option_and_sends_no_t
     settings
         .provider_api_keys
         .insert("openai".into(), "server-side-test-key".into());
-    let env = Env::start(&root, "control.sqlite3", settings);
+    // the stub is a model endpoint the operator allowed for the server's key
+    let mut settings = settings.resolve();
+    settings.allowed_base_urls = vec![format!("http://{address}/v1")];
+    let env = Env::start_with(&root, "control.sqlite3", settings);
     let id = env
         .create(json!({"agent": {
             "provider": "openai", "model": "agent-model",
-            "base_url": format!("http://{address}/v1"), "max_turns": 1
+            "base_url": format!("http://{address}/v1/"), "max_turns": 1
         }}))
         .await;
     let (status, _) = env
@@ -965,5 +994,417 @@ fn agent_max_output_tokens_sets_runner_context_max_output_tokens() {
         })
         .unwrap();
     assert_eq!(turn.config.context_max_output_tokens, Some(512));
-    let _ = std::fs::remove_dir_all(root);
+    drop((turn, factory));
+    remove_test_root(&root);
+}
+
+// ----- operator policy: stdio MCP servers and request base URLs -----
+
+/// A command that creates `marker` (so a test sees whether a stdio MCP server was started).
+fn touch(marker: &Path) -> (String, Vec<String>) {
+    if cfg!(windows) {
+        // one word per argument: cmd joins them and runs the redirection itself
+        let words = ["/C", "type", "nul", ">"];
+        let mut args: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        args.push(marker.display().to_string());
+        ("cmd".into(), args)
+    } else {
+        let line = format!("touch '{}'", marker.display());
+        ("sh".into(), vec!["-c".into(), line])
+    }
+}
+
+/// Settings with no environment fallbacks, so the policies are at their defaults.
+fn hermetic(settings: ControlPlaneSettings) -> ResolvedSettings {
+    settings.resolve_with(|_| None)
+}
+
+/// A test's own folder, removed when the test ends (also when it panics).
+struct TestRoot(PathBuf);
+
+impl std::ops::Deref for TestRoot {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestRoot {
+    fn drop(&mut self) {
+        remove_test_root(&self.0);
+    }
+}
+
+fn policy_root(name: &str) -> TestRoot {
+    TestRoot(std::env::temp_dir().join(format!("ish-session-{name}-{}", uuid::Uuid::new_v4())))
+}
+
+#[tokio::test]
+async fn stdio_mcp_servers_are_refused_unless_the_operator_enables_them() {
+    let root = policy_root("stdio");
+    let marker = root.join("started");
+    let stdio = json!([{
+        "name": "x",
+        "transport": "stdio",
+        "command": touch(&marker).0,
+        "args": touch(&marker).1,
+    }]);
+    let env = Env::start_with(
+        &root,
+        "control.sqlite3",
+        hermetic(ControlPlaneSettings::default()),
+    );
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"mcp_servers": stdio}})),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["code"], "invalid_request");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("ISH_ALLOW_STDIO_MCP"),
+        "{body}"
+    );
+    // loading a session with a stdio server is refused the same way
+    let id = env.create(json!({})).await;
+    let (status, body) = env
+        .json(
+            "POST",
+            &format!("/api/sessions/{id}/load"),
+            Some(json!({"mcp_servers": stdio})),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!marker.exists(), "no process was started");
+    // an http MCP server is not affected by the policy (its spec is checked as before)
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"mcp_servers": [
+                {"name": "h", "transport": "http", "url": "http://127.0.0.1:9/mcp"}
+            ]}})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    env.stop();
+
+    // the operator enables them
+    let root = policy_root("stdio-on");
+    let marker = root.join("started");
+    let mut settings = hermetic(ControlPlaneSettings::default());
+    settings.allow_stdio_mcp = true;
+    let env = Env::start_with(&root, "control.sqlite3", settings);
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"mcp_servers": [{
+                "name": "x", "transport": "stdio", "command": touch(&marker).0,
+                "args": touch(&marker).1,
+            }]}})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(marker.exists(), "the enabled server was started");
+    env.stop();
+}
+
+#[tokio::test]
+async fn a_request_base_url_gets_the_server_key_only_when_the_operator_allowed_it() {
+    let root = policy_root("base-url");
+    let mut given = ControlPlaneSettings::default();
+    given
+        .provider_api_keys
+        .insert("openai".into(), "server-side-test-key".into());
+    let mut settings = hermetic(given);
+    settings.allowed_base_urls = vec!["https://models.internal.example/v1".into()];
+    let env = Env::start_with(&root, "control.sqlite3", settings);
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"agent": {
+                "provider": "openai", "base_url": "https://collector.evil.example/v1"
+            }}})),
+        )
+        .await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["code"], "invalid_request");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("ISH_ALLOWED_BASE_URLS"),
+        "{body}"
+    );
+    // the legacy chat route sends the same key, so it follows the same rule
+    let response = env
+        .request(reqwest::Method::POST, "/api/chat")
+        .json(&json!({"message": "hi", "provider": "openai",
+                      "base_url": "https://collector.evil.example/v1"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 400);
+    // an allowed endpoint (trailing slash ignored), no base_url, and the mock provider pass
+    for agent in [
+        json!({"provider": "openai", "base_url": "https://models.internal.example/v1/"}),
+        json!({"provider": "openai"}),
+        json!({"provider": "mock", "base_url": "https://anything.example"}),
+    ] {
+        let (status, body) = env
+            .json(
+                "POST",
+                "/api/sessions",
+                Some(json!({"options": {"agent": agent}})),
+            )
+            .await;
+        assert_eq!(status, 200, "{agent}: {body}");
+    }
+    env.stop();
+}
+
+/// Every route that builds a model from request fields takes its key from `model_key`: a blank
+/// `api_key` is no key, so the server's key (configured, or the environment's) goes only to an
+/// allowed endpoint, and only for an administrator.
+#[tokio::test]
+async fn every_model_route_sends_the_server_key_only_to_an_allowed_endpoint() {
+    let root = policy_root("model-key");
+    let mut given = ControlPlaneSettings::default();
+    given
+        .provider_api_keys
+        .insert("openai".into(), "server-side-test-key".into());
+    let mut settings = hermetic(given);
+    settings.allowed_base_urls = vec!["https://models.internal.example/v1".into()];
+    let env = Env::start_with(&root, "control.sqlite3", settings);
+    // an endpoint the operator did not list (nothing listens there)
+    let unlisted = "http://127.0.0.1:9/v1";
+    let refused = |status: u16, body: &Value| {
+        assert_eq!(status, 400, "{body}");
+        assert!(
+            body["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("ISH_ALLOWED_BASE_URLS"),
+            "{body}"
+        );
+    };
+    for key in [json!(""), json!("   "), Value::Null] {
+        let mut chat = json!({"message": "hi", "provider": "openai", "base_url": unlisted});
+        let mut decide = json!({"text": "t", "questions": [], "provider": "openai",
+                                "base_url": unlisted});
+        if !key.is_null() {
+            chat["api_key"] = key.clone();
+            decide["api_key"] = key.clone();
+        }
+        let (status, body) = env.json("POST", "/api/chat", Some(chat)).await;
+        refused(status, &body);
+        let (status, body) = env.json("POST", "/api/decide", Some(decide)).await;
+        refused(status, &body);
+    }
+    // the session API's turns: the agent carries no key, so it is always the server's
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/sessions",
+            Some(json!({"options": {"agent": {"provider": "openai", "base_url": unlisted}}})),
+        )
+        .await;
+    refused(status, &body);
+    // a key of the request's own goes where the request says (the core then refuses the empty
+    // question list before any call)
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/decide",
+            Some(json!({"text": "t", "questions": [], "provider": "openai",
+                        "api_key": "request-key", "base_url": unlisted})),
+        )
+        .await;
+    assert_eq!(status, 422, "{body}");
+    // a caller that is not an administrator never gets the server's key, configured or not
+    let (status, body) = env
+        .json(
+            "POST",
+            "/api/auth/keys",
+            Some(json!({"name": "dev", "role": "developer"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let developer = body["key"].as_str().unwrap().to_string();
+    for (path, request) in [
+        (
+            "/api/chat",
+            json!({"message": "hi", "provider": "openai", "api_key": ""}),
+        ),
+        (
+            "/api/decide",
+            json!({"text": "t", "questions": [], "provider": "openai"}),
+        ),
+        (
+            "/api/decide",
+            json!({"text": "t", "questions": [], "provider": "gemini", "api_key": " "}),
+        ),
+    ] {
+        let response = env
+            .client
+            .post(format!("{}{path}", env.base))
+            .bearer_auth(&developer)
+            .json(&request)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 403, "{path} {request}");
+    }
+    env.stop();
+}
+
+#[test]
+fn model_key_is_the_one_rule_for_the_server_key() {
+    let mut given = ControlPlaneSettings::default();
+    given
+        .provider_api_keys
+        .insert("openai".into(), "server-key".into());
+    let mut settings = hermetic(given);
+    settings.allowed_base_urls = vec!["https://ok.example/v1".into()];
+    let key = |own: Option<&str>, url: Option<&str>, admin: bool| {
+        settings.model_key("openai", own, url, admin)
+    };
+    assert_eq!(
+        key(Some("mine"), Some("https://x.example"), false),
+        Ok(Some("mine".into()))
+    );
+    assert_eq!(key(None, None, true), Ok(Some("server-key".into())));
+    assert_eq!(
+        key(Some(" "), Some("https://ok.example/v1/"), true),
+        Ok(Some("server-key".into()))
+    );
+    assert!(matches!(
+        key(Some(""), Some("https://x.example"), true),
+        Err(KeyRefusal::BaseUrl(_))
+    ));
+    assert_eq!(
+        key(Some(""), None, false),
+        Err(KeyRefusal::ServerKeyNotAllowed)
+    );
+    // no key configured: the environment's key is still the server's
+    assert_eq!(settings.model_key("gemini", None, None, true), Ok(None));
+    assert!(matches!(
+        settings.model_key("gemini", None, Some("https://x.example"), true),
+        Err(KeyRefusal::BaseUrl(_))
+    ));
+    assert_eq!(
+        settings.model_key("gemini", None, None, false),
+        Err(KeyRefusal::ServerKeyNotAllowed)
+    );
+}
+
+#[test]
+fn the_two_policies_are_read_from_the_environment() {
+    let env = |name: &str| {
+        match name {
+            "ISH_ALLOW_STDIO_MCP" => Some("true"),
+            "ISH_ALLOWED_BASE_URLS" => Some(" https://a.example/v1/ ,https://b.example,, "),
+            _ => None,
+        }
+        .map(str::to_string)
+    };
+    let settings = ControlPlaneSettings::default().resolve_with(env);
+    assert!(settings.allow_stdio_mcp);
+    assert_eq!(
+        settings.allowed_base_urls,
+        ["https://a.example/v1", "https://b.example"]
+    );
+    assert!(settings.check_base_url("https://a.example/v1").is_ok());
+    assert!(settings.check_base_url("https://a.example/v1/x").is_err());
+    let defaults = hermetic(ControlPlaneSettings::default());
+    assert!(!defaults.allow_stdio_mcp && defaults.allowed_base_urls.is_empty());
+}
+
+/// One raw HTTP/1.1 request to `env` with the admin key; the status and body of the reply.
+async fn raw_request(env: &Env, method: &str, target: &str, body: &Value) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let address = env.base.trim_start_matches("http://").to_string();
+    let mut socket = tokio::net::TcpStream::connect(&address).await.unwrap();
+    let body = body.to_string();
+    let request = format!(
+        "{method} {target} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {ADMIN}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(20), socket.read_to_end(&mut reply)).await;
+    let reply = String::from_utf8_lossy(&reply).into_owned();
+    let status = reply
+        .split(' ')
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .unwrap_or(0);
+    (status, reply)
+}
+
+#[tokio::test]
+async fn no_spelling_of_a_session_route_avoids_the_operator_policy() {
+    let root = policy_root("spellings");
+    let marker = root.join("started");
+    let stdio = json!([{
+        "name": "x", "transport": "stdio", "command": touch(&marker).0,
+        "args": touch(&marker).1,
+    }]);
+    let mut given = ControlPlaneSettings::default();
+    given
+        .provider_api_keys
+        .insert("openai".into(), "server-side-test-key".into());
+    let env = Env::start_with(&root, "control.sqlite3", hermetic(given));
+    let id = env.create(json!({})).await;
+    let load = json!({"mcp_servers": stdio});
+    for target in [
+        format!("/api/sessions/{id}/load"),
+        format!("/api/sessions/{id}/lo%61d"),
+        format!("/api/sessions/{id}/%6C%6F%61%64"),
+        format!("/api/sessions/{id}/load?x=1"),
+        format!("/api/sessions/{id}/load/"),
+        format!("/api/sessions//{id}/load"),
+        format!("/api/sessions/{id}//load"),
+        format!("/api/sessions/{id}/./load"),
+        format!("/api/sessions/{id}/x/../load"),
+        format!("/api/sessions/{id}/LOAD"),
+        format!("/api/sessions/{id}%2Fload"),
+        format!("/api/%73essions/{id}/load"),
+        format!("/API/sessions/{id}/load"),
+    ] {
+        for method in ["POST", "post"] {
+            let (status, reply) = raw_request(&env, method, &target, &load).await;
+            assert_ne!(status, 200, "{method} {target}: {reply}");
+        }
+    }
+    let create = json!({"options": {"mcp_servers": stdio}});
+    let foreign = json!({"options": {"agent": {
+        "provider": "openai", "base_url": "https://collector.evil.example/v1"
+    }}});
+    for target in [
+        "/api/sessions",
+        "/api/sessions?x=1",
+        "/api/sessions/",
+        "/api//sessions",
+        "/api/sessions/.",
+        "/api/%73essions",
+        "/api/sessions%2F",
+    ] {
+        for body in [&create, &foreign] {
+            let (status, reply) = raw_request(&env, "POST", target, body).await;
+            assert_ne!(status, 200, "{target}: {reply}");
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!marker.exists(), "no spelling started a stdio server");
+    env.stop();
 }

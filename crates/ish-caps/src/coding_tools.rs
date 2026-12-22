@@ -3,7 +3,7 @@
 //! the argument-name variants the parsers accept from models (the Rules' explicit exception).
 
 use crate::file_tools::EditSpec;
-use crate::file_tools::ToolOutputRecord;
+use crate::file_tools::{Interrupt, ToolOutputRecord};
 use crate::os_sandbox::LocalSandbox;
 use crate::safe_expression;
 use async_trait::async_trait;
@@ -233,16 +233,26 @@ impl LocalSandbox {
         mounted
     }
 
-    /// Adds the output-folder `read` when `tools` holds neither `bash` nor `read`, so a stored
-    /// full output stays reachable (Rules: nothing is discarded).
+    /// Adds the output-folder `read` when `tools`, the tools this sandbox mounted, hold neither
+    /// `bash` nor `read`, so a stored full output stays reachable (Rules: nothing is discarded).
+    /// Pass only this sandbox's own tools: a host or MCP tool of the same name cannot open this
+    /// sandbox's output folder.
     pub fn mount_output_reader(&self, tools: &mut Vec<Arc<dyn ToolBackend>>) {
         if tools.iter().any(|t| matches!(t.name(), "bash" | "read")) {
             return;
         }
-        tools.push(Arc::new(CodingTool {
+        tools.push(self.output_reader("read"));
+    }
+
+    /// The output-folder `read` tool of this sandbox under `name` (`read`, or another name when a
+    /// tool called `read` is already in the run).
+    pub fn output_reader(&self, name: &str) -> Arc<dyn ToolBackend> {
+        let mut descriptor = output_read_descriptor();
+        descriptor["name"] = Value::String(name.to_string());
+        Arc::new(CodingTool {
             sandbox: Arc::new(self.clone()),
-            descriptor: output_read_descriptor(),
-        }));
+            descriptor,
+        })
     }
 }
 
@@ -439,8 +449,12 @@ impl CodingTool {
                 .await
                 .map(|(text, record)| (text, Some(record)));
         }
+        // The file work runs on a blocking thread, which dropping this future cannot stop: the
+        // call gets its own interrupt flag, raised when the future is dropped (the run was
+        // cancelled), and the file tools check it at safe points and return promptly.
+        let (sandbox, _raise_on_drop) = self.call_sandbox();
         let tool = CodingTool {
-            sandbox: self.sandbox.clone(),
+            sandbox,
             descriptor: self.descriptor.clone(),
         };
         tokio::task::spawn_blocking(move || {
@@ -457,12 +471,21 @@ impl CodingTool {
         .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
     }
 
+    /// A copy of the sandbox with a fresh interrupt flag for one call, and a guard that raises
+    /// the flag when dropped.
+    fn call_sandbox(&self) -> (Arc<LocalSandbox>, RaiseOnDrop) {
+        let mut sandbox = (*self.sandbox).clone();
+        sandbox.interrupt = Interrupt::default();
+        let guard = RaiseOnDrop(sandbox.interrupt.clone());
+        (Arc::new(sandbox), guard)
+    }
+
     fn sync_call(&self, arguments: &Value) -> Result<(String, Option<ToolOutputRecord>), String> {
         let plain = |r: Result<String, String>| r.map(|t| (t, None));
         let sandbox = &self.sandbox;
         let count = |names: &[&str]| pick_count(arguments, names).map_err(|e| self.bad(&e));
         match (self.name_str(), self.descriptor["operation"].as_str()) {
-            ("read", Some("sandbox.read_output")) => {
+            (_, Some("sandbox.read_output")) => {
                 let path = self.required_path(arguments)?;
                 plain(sandbox.read_output_file(
                     &path,
@@ -588,12 +611,33 @@ impl ToolBackend for CodingTool {
     async fn call_parts(
         &self,
         arguments: Value,
-        _context: ish_data_plane::tool_backend::ToolCallContext<'_>,
+        context: ish_data_plane::tool_backend::ToolCallContext<'_>,
     ) -> Result<ToolOutput, ToolCallError> {
+        let work = self.call_parts_uncancelled(arguments);
+        match context.cancellation {
+            // Cancelling the run drops the work, which raises the call's interrupt flag.
+            Some(token) => tokio::select! {
+                biased;
+                _ = token.cancelled() => Err(ToolCallError::from_legacy(
+                    crate::file_tools::CANCELLED_MESSAGE.to_string(),
+                )),
+                result = work => result,
+            },
+            None => work.await,
+        }
+    }
+
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.run(arguments).await.map(|(text, _)| text)
+    }
+}
+
+impl CodingTool {
+    async fn call_parts_uncancelled(&self, arguments: Value) -> Result<ToolOutput, ToolCallError> {
         use ish_data_plane::types::MessagePart;
         if self.descriptor["operation"].as_str() == Some("sandbox.read") {
             if let Some(path) = argument_path(&arguments) {
-                let sandbox = self.sandbox.clone();
+                let (sandbox, _raise_on_drop) = self.call_sandbox();
                 let image = tokio::task::spawn_blocking(move || sandbox.tool_read_image(&path))
                     .await
                     .map_err(|e| ToolCallError::from_legacy(e.to_string()))?
@@ -624,9 +668,14 @@ impl ToolBackend for CodingTool {
         }
         Ok(output)
     }
+}
 
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        self.run(arguments).await.map(|(text, _)| text)
+/// Raises a call's interrupt flag when dropped.
+struct RaiseOnDrop(Interrupt);
+
+impl Drop for RaiseOnDrop {
+    fn drop(&mut self) {
+        self.0.interrupt();
     }
 }
 

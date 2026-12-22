@@ -155,7 +155,7 @@ class IshError(Exception):
     # ---- handlers ----
     # ---- ops (the operation names the runtime uses, spelled outside the runtime) ----
     def ops_py(self) -> str:
-        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "AGENT_REQUEST_COMPOSE": "agent.request.compose",
+        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "HANDLE_RELEASE": self.d["runtime"]["finalizers"]["operation"], "AGENT_REQUEST_COMPOSE": "agent.request.compose",
                 "AGENT_REQUEST_LAYER": "agent.request.layer", "AGENT_STREAM_OPEN": "agent.stream.open", "AGENT_STREAM_ADVANCE": "agent.stream.advance",
                 "AGENT_STREAM_DEMAND": "agent.stream.demand", "AGENT_STREAM_RESULT": "agent.stream.result", "AGENT_STREAM_CLOSE": "agent.stream.close",
                 "AGENT_OPTIONS_VALIDATE": "agent.options.validate", "SESSION_EVENTS_ADVANCE": "session.events.advance"}

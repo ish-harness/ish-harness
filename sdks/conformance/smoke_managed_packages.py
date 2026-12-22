@@ -1,13 +1,25 @@
 #!/usr/bin/env python3
-"""Install built NuGet/Maven artifacts into clean consumers and call Rust."""
+"""Install built NuGet/Maven artifacts into clean consumers and call Rust.
+
+Two modes:
+  smoke_managed_packages.py             the consumers load the library ISH_NATIVE_LIBRARY names (local packages without a bundle).
+  smoke_managed_packages.py --bundled   the packages as published (scripts/assemble_managed_packages.py): ISH_NATIVE_LIBRARY must not be
+                                        set, and each consumer must load the copy its package bundles for this platform (the .NET
+                                        build output carries native/<os>-<arch>/<file>; Java extracts the jar's copy into the
+                                        user's cache folder, here ISH_CACHE_DIR).
+"""
 
 from __future__ import annotations
 
+import argparse
 import os
 import pathlib
+import platform
 import subprocess
+import sys
 import tempfile
 import tomllib
+import zipfile
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -21,9 +33,34 @@ def run(command: list[str], *, cwd: pathlib.Path, env: dict[str, str] | None = N
     subprocess.run(command, cwd=cwd, env=env, check=True)
 
 
+FILES = {"linux": "libish_core.so", "macos": "libish_core.dylib", "windows": "ish_core.dll"}
+
+
+def bundled_relative() -> str:
+    """<os>-<arch>/<file> of this platform, the package-relative path the SDKs' lookup reads."""
+    system = "windows" if sys.platform == "win32" else "macos" if sys.platform == "darwin" else "linux"
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "arm64": "aarch64", "aarch64": "aarch64"}[platform.machine().lower()]
+    return f"{system}-{arch}/{FILES[system]}"
+
+
+def require_bundle(archive: pathlib.Path, entry: str) -> None:
+    with zipfile.ZipFile(archive) as package:
+        if entry not in package.namelist():
+            raise SystemExit(f"{archive.name} does not bundle {entry}")
+
+
 def main() -> None:
-    if not NATIVE_LIBRARY or not pathlib.Path(NATIVE_LIBRARY).is_file():
-        raise SystemExit("Set ISH_NATIVE_LIBRARY to the built Rust shared library.")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--bundled", action="store_true", help="the consumers must load the library their packages bundle")
+    bundled = parser.parse_args().bundled
+    if bundled:
+        if NATIVE_LIBRARY:
+            raise SystemExit("--bundled proves the packages' own copies: unset ISH_NATIVE_LIBRARY.")
+        if not os.environ.get("ISH_MAVEN_PACKAGE_DIR"):
+            raise SystemExit("--bundled needs ISH_MAVEN_PACKAGE_DIR, the published jar and POM.")
+    elif not NATIVE_LIBRARY or not pathlib.Path(NATIVE_LIBRARY).is_file():
+        raise SystemExit("Set ISH_NATIVE_LIBRARY to the built Rust shared library, or pass --bundled.")
+    relative = bundled_relative()
 
     nuget_source = pathlib.Path(
         os.environ.get("ISH_NUGET_PACKAGE_DIR", str(ROOT / "dist" / "nuget"))
@@ -37,6 +74,9 @@ def main() -> None:
         raise SystemExit(
             f"Missing NuGet packages in {nuget_source}: {sorted(missing_nugets)}"
         )
+
+    if bundled:
+        require_bundle(nuget_source / f"Ish.Harness.{VERSION}.nupkg", f"contentFiles/any/net10.0/native/{relative}")
 
     with tempfile.TemporaryDirectory(prefix="ish-managed-package-smoke-") as temp_name:
         temp = pathlib.Path(temp_name)
@@ -84,6 +124,11 @@ def main() -> None:
             cwd=temp,
             env=nuget_env,
         )
+        if bundled:
+            copies = list((csharp / "bin" / "Release").glob(f"*/native/{relative}"))
+            if len(copies) != 1:
+                raise SystemExit(f"the .NET consumer's build output does not carry native/{relative}: {copies}")
+            print(f"The NuGet consumer loaded the bundled {copies[0].relative_to(csharp)}", flush=True)
 
         java = temp / "java-consumer"
         source = java / "src" / "main" / "java" / "smoke"
@@ -138,6 +183,8 @@ public final class PackageSmoke {
             encoding="utf-8",
         )
         maven_env = os.environ.copy()
+        if bundled:
+            maven_env["ISH_CACHE_DIR"] = str(temp / "java-cache")
         maven_env["MAVEN_OPTS"] = (
             maven_env.get("MAVEN_OPTS", "") + " --enable-native-access=ALL-UNNAMED"
         ).strip()
@@ -155,6 +202,8 @@ public final class PackageSmoke {
                     "The Java package smoke requires both the published JAR and POM "
                     f"in {package_dir}."
                 )
+            if bundled:
+                require_bundle(package_jar, f"native/{relative}")
             run(
                 [
                     *maven_command,
@@ -180,9 +229,15 @@ public final class PackageSmoke {
             env=maven_env,
         )
 
+        if bundled:
+            extracted = list((temp / "java-cache" / "ish" / "native").glob(f"*/{relative.rpartition('/')[2]}"))
+            if len(extracted) != 1:
+                raise SystemExit(f"the Maven consumer did not extract the jar's library into its cache folder: {extracted}")
+            print(f"The Maven consumer loaded the bundled copy extracted to {extracted[0]}", flush=True)
+
     print(
         "Clean NuGet and Maven consumers loaded the "
-        "shared Rust library successfully."
+        + ("libraries their packages bundle." if bundled else "shared Rust library successfully.")
     )
 
 

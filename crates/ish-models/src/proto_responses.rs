@@ -8,7 +8,6 @@ use crate::proto::{
 use crate::types::ToolCall;
 use crate::wire::{field, ReasoningPart, WireMessage};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 
 fn user_content(message: &WireMessage) -> Value {
     let images: Vec<_> = message.images().collect();
@@ -140,37 +139,101 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
 
 #[derive(Default)]
 struct PartialCall {
+    /// The output item's `id`.
+    item_id: String,
     call_id: String,
+    /// The item's position in the response's `output`.
+    output_index: Option<u64>,
     name: String,
     arguments: String,
-    order: usize,
     complete: bool,
+}
+
+/// What names a function-call item in an event: its item id, its call id and its output index.
+#[derive(Clone, Copy, Default)]
+struct CallKey<'a> {
+    item_id: Option<&'a str>,
+    call_id: Option<&'a str>,
+    output_index: Option<u64>,
+}
+
+impl<'a> CallKey<'a> {
+    fn of_item(item: &'a Value, output_index: Option<u64>) -> Self {
+        let text = |key: &str| {
+            item.get(key)
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty())
+        };
+        Self {
+            item_id: text("id"),
+            call_id: text("call_id"),
+            output_index,
+        }
+    }
+
+    fn of_event(data: &'a Value) -> Self {
+        Self {
+            item_id: data
+                .get("item_id")
+                .and_then(Value::as_str)
+                .filter(|v| !v.is_empty()),
+            call_id: None,
+            output_index: data.get("output_index").and_then(Value::as_u64),
+        }
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct ResponsesStream {
     text: String,
     reasoning: Vec<ReasoningPart>,
-    calls: BTreeMap<String, PartialCall>,
+    /// Function calls in the order they started.
+    calls: Vec<PartialCall>,
     usage: Usage,
     finish: Option<FinishReason>,
     refusal: bool,
     terminal: bool,
-    next_order: usize,
 }
 
 impl ResponsesStream {
-    fn call_entry(&mut self, item_id: &str) -> &mut PartialCall {
-        let order = self.next_order;
-        if !self.calls.contains_key(item_id) {
-            self.next_order += 1;
-        }
-        self.calls
-            .entry(item_id.to_string())
-            .or_insert_with(|| PartialCall {
-                order,
-                ..PartialCall::default()
+    /// The call an event names: by item id, then call id, then output index. A server may leave
+    /// out the item id, so `output_item.added`, the argument events, `output_item.done` and the
+    /// final response's output must still meet on one call.
+    fn find_call(&self, key: CallKey) -> Option<usize> {
+        let by = |matches: &dyn Fn(&PartialCall) -> bool| self.calls.iter().position(matches);
+        key.item_id
+            .and_then(|id| by(&|call| call.item_id == id))
+            .or_else(|| key.call_id.and_then(|id| by(&|call| call.call_id == id)))
+            .or_else(|| {
+                key.output_index
+                    .and_then(|index| by(&|call| call.output_index == Some(index)))
             })
+    }
+
+    /// The call `key` names, or a new one. `continues`: an event about a call already started
+    /// (the argument events), which goes to the latest call when it names none.
+    fn call_entry(&mut self, key: CallKey, continues: bool) -> &mut PartialCall {
+        let slot = match self.find_call(key) {
+            Some(slot) => slot,
+            None if continues && !self.calls.is_empty() => self.calls.len() - 1,
+            None => {
+                self.calls.push(PartialCall::default());
+                self.calls.len() - 1
+            }
+        };
+        let entry = &mut self.calls[slot];
+        if let Some(id) = key.item_id {
+            if entry.item_id.is_empty() {
+                entry.item_id = id.to_string();
+            }
+        }
+        if let Some(id) = key.call_id {
+            entry.call_id = id.to_string();
+        }
+        if entry.output_index.is_none() {
+            entry.output_index = key.output_index;
+        }
+        entry
     }
 
     fn take_usage(&mut self, usage: &Value) {
@@ -187,7 +250,7 @@ impl ResponsesStream {
             .unwrap_or(self.usage.reasoning);
     }
 
-    fn take_item(&mut self, item: &Value) {
+    fn take_item(&mut self, item: &Value, output_index: Option<u64>) {
         match item.get("type").and_then(Value::as_str) {
             Some("reasoning") => {
                 let summary: String = item
@@ -224,16 +287,7 @@ impl ResponsesStream {
                 }
             }
             Some("function_call") => {
-                let key = item
-                    .get("id")
-                    .or_else(|| item.get("call_id"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let entry = self.call_entry(&key);
-                if let Some(call_id) = item.get("call_id").and_then(Value::as_str) {
-                    entry.call_id = call_id.to_string();
-                }
+                let entry = self.call_entry(CallKey::of_item(item, output_index), false);
                 if let Some(name) = item.get("name").and_then(Value::as_str) {
                     entry.name = name.to_string();
                 }
@@ -288,15 +342,8 @@ impl StreamParser for ResponsesStream {
             "response.output_item.added" => {
                 if let Some(item) = data.get("item") {
                     if item.get("type").and_then(Value::as_str) == Some("function_call") {
-                        let key = item
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        let entry = self.call_entry(&key);
-                        if let Some(call_id) = item.get("call_id").and_then(Value::as_str) {
-                            entry.call_id = call_id.to_string();
-                        }
+                        let output_index = data.get("output_index").and_then(Value::as_u64);
+                        let entry = self.call_entry(CallKey::of_item(item, output_index), false);
                         if let Some(name) = item.get("name").and_then(Value::as_str) {
                             entry.name = name.to_string();
                         }
@@ -304,27 +351,20 @@ impl StreamParser for ResponsesStream {
                 }
             }
             "response.function_call_arguments.delta" => {
-                let key = data
-                    .get("item_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
                 let delta = data.get("delta").and_then(Value::as_str).unwrap_or("");
-                self.call_entry(&key).arguments.push_str(delta);
+                self.call_entry(CallKey::of_event(data), true)
+                    .arguments
+                    .push_str(delta);
             }
             "response.function_call_arguments.done" => {
-                let key = data
-                    .get("item_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
                 if let Some(arguments) = data.get("arguments").and_then(Value::as_str) {
-                    self.call_entry(&key).arguments = arguments.to_string();
+                    self.call_entry(CallKey::of_event(data), true).arguments =
+                        arguments.to_string();
                 }
             }
             "response.output_item.done" => {
                 if let Some(item) = data.get("item") {
-                    self.take_item(item);
+                    self.take_item(item, data.get("output_index").and_then(Value::as_u64));
                 }
             }
             "response.completed" | "response.incomplete" => {
@@ -334,19 +374,16 @@ impl StreamParser for ResponsesStream {
                     self.take_usage(usage);
                 }
                 if let Some(output) = response.get("output").and_then(Value::as_array) {
-                    for item in output {
+                    for (index, item) in output.iter().enumerate() {
+                        let output_index = Some(index as u64);
                         let is_call =
                             item.get("type").and_then(Value::as_str) == Some("function_call");
-                        let known = is_call && {
-                            let key = item
-                                .get("id")
-                                .or_else(|| item.get("call_id"))
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
-                            self.calls.get(key).is_some_and(|call| call.complete)
-                        };
+                        let known = is_call
+                            && self
+                                .find_call(CallKey::of_item(item, output_index))
+                                .is_some_and(|slot| self.calls[slot].complete);
                         if !known {
-                            self.take_item(item);
+                            self.take_item(item, output_index);
                         }
                     }
                 }
@@ -361,24 +398,37 @@ impl StreamParser for ResponsesStream {
                 });
             }
             "response.failed" | "error" => {
+                // a failed response still reports what it was billed for
+                if let Some(usage) = data
+                    .pointer("/response/usage")
+                    .filter(|usage| usage.is_object())
+                {
+                    self.take_usage(usage);
+                }
                 let message = data
                     .pointer("/response/error/message")
                     .or_else(|| data.pointer("/error/message"))
                     .or_else(|| data.get("message"))
                     .and_then(Value::as_str)
                     .unwrap_or("the provider reported a failed response");
-                let code = data
-                    .pointer("/response/error/code")
-                    .or_else(|| data.pointer("/error/code"))
+                let error = data
+                    .pointer("/response/error")
+                    .or_else(|| data.get("error"))
+                    .unwrap_or(data);
+                let code = error
+                    .get("code")
                     .or_else(|| data.get("code"))
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                let text = format!("Provider stream error: {code} {message}");
-                return Err(if matches!(code, "server_error" | "rate_limit_exceeded") {
-                    StreamFailure::Retryable(text)
-                } else {
-                    StreamFailure::Fatal(text)
-                });
+                return Err(crate::proto::stream_error(
+                    format!("Provider stream error: {code} {message}"),
+                    &[
+                        error.get("code"),
+                        error.get("type"),
+                        error.get("status"),
+                        data.get("code"),
+                    ],
+                ));
             }
             _ => {}
         }
@@ -401,11 +451,11 @@ impl StreamParser for ResponsesStream {
             finish: self.finish,
             ..Parsed::default()
         };
-        let mut calls: Vec<_> = self.calls.into_iter().collect();
-        calls.sort_by_key(|(_, call)| call.order);
-        for (key, call) in calls {
+        for call in self.calls {
+            // Without a call id the item id is the one to answer; with neither, one is generated
+            // when the reply is complete (`assign_call_ids`).
             let id = if call.call_id.is_empty() {
-                key
+                call.item_id
             } else {
                 call.call_id
             };

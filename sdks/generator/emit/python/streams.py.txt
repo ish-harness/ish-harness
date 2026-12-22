@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, AsyncIterator, Iterator
 
 from . import _ops, types
-from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call
+from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call, open_envelope
 from .types import AgentRunResponse, StreamEvent
 
 
@@ -15,18 +15,27 @@ class AgentStream:
     _stream: HandleCell
     _session: Session | None
     _ended: bool
+    _settled: bool
 
     @classmethod
     def _start(cls, stream: str, session: Session | None = None) -> AgentStream:
         started = cls.__new__(cls)
-        started._stream, started._session, started._ended = HandleCell(stream, True, "", "stream"), session, False
+        started._stream, started._session, started._ended, started._settled = HandleCell(stream, True, "", "stream"), session, False, False
         return started
 
     def next(self) -> StreamEvent | None:
-        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end."""
+        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end; a run that failed raises its error there."""
         response = decode(types.AgentStreamAdvanceResponse, native_call(_ops.AGENT_STREAM_ADVANCE, encode({"stream": self._stream.id()}), self._session))
         self._ended = response.event is None
+        if self._ended:
+            self._settle()
         return response.event
+
+    def _settle(self) -> None:
+        """At the end of the stream: the run's own response envelope, opened once (its failure is raised)."""
+        if self._session is not None and not self._settled:
+            self._settled = True
+            open_envelope(self._session.done.get(), self._session)
 
     async def next_async(self) -> StreamEvent | None:
         """The async version of `next`."""
@@ -73,8 +82,14 @@ class AgentStream:
     async def __aexit__(self, *_exception: Any) -> None:
         await self.close_async()
 
-    def __iter__(self) -> AgentStream:
-        return self
+    def __iter__(self) -> Iterator[StreamEvent]:
+        """The events until the end; leaving the loop before the end closes the stream (which cancels its run)."""
+        try:
+            while (event := None if self._ended else self.next()) is not None:
+                yield event
+        finally:
+            if not self._ended:
+                self.close()
 
     def __next__(self) -> StreamEvent:
         event = None if self._ended else self.next()
@@ -82,8 +97,17 @@ class AgentStream:
             raise StopIteration
         return event
 
-    def __aiter__(self) -> AgentStream:
-        return self
+    def __aiter__(self) -> AsyncIterator[StreamEvent]:
+        """The events until the end; leaving the loop before the end closes the stream (which cancels its run)."""
+        return self._events_async()
+
+    async def _events_async(self) -> AsyncIterator[StreamEvent]:
+        try:
+            while (event := None if self._ended else await self.next_async()) is not None:
+                yield event
+        finally:
+            if not self._ended:
+                await self.close_async()
 
     async def __anext__(self) -> StreamEvent:
         event = None if self._ended else await self.next_async()
@@ -134,8 +158,14 @@ class SessionEventStream:
     async def __aexit__(self, *_exception: Any) -> None:
         await self.close_async()
 
-    def __iter__(self) -> SessionEventStream:
-        return self
+    def __iter__(self) -> Iterator[types.CoreEvent]:
+        """The events until the session closes; leaving the loop before the end closes the stream."""
+        try:
+            while (event := None if self._ended else self.next()) is not None:
+                yield event
+        finally:
+            if not self._ended:
+                self.close()
 
     def __next__(self) -> types.CoreEvent:
         event = None if self._ended else self.next()
@@ -143,8 +173,17 @@ class SessionEventStream:
             raise StopIteration
         return event
 
-    def __aiter__(self) -> SessionEventStream:
-        return self
+    def __aiter__(self) -> AsyncIterator[types.CoreEvent]:
+        """The events until the session closes; leaving the loop before the end closes the stream."""
+        return self._events_async()
+
+    async def _events_async(self) -> AsyncIterator[types.CoreEvent]:
+        try:
+            while (event := None if self._ended else await self.next_async()) is not None:
+                yield event
+        finally:
+            if not self._ended:
+                await self.close_async()
 
     async def __anext__(self) -> types.CoreEvent:
         event = None if self._ended else await self.next_async()

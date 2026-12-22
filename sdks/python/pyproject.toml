@@ -4,7 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ish-harness"
-version = "0.2.1"
+# The version is the workspace version ([workspace.package] in the root Cargo.toml): the generator writes it into the package
+# (src/ish/__init__.py, __version__) and hatch reads it from there; scripts/check_package_versions.py checks every package.
+dynamic = ["version"]
 description = "Isolated State Harness: A lightweight agent runtime with built-in SQLite persistence and zero graph overhead."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -40,6 +42,9 @@ dev = [
     "mypy>=1.10.0",
     "tree-sitter-language-pack==1.29.0",
 ]
+[tool.hatch.version]
+path = "src/ish/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/ish"]
 exclude = ["src/ish/**/__pycache__", "src/ish/**/*.pyc"]

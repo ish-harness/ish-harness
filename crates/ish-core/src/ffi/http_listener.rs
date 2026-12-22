@@ -25,7 +25,7 @@ use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -218,6 +218,45 @@ struct Server {
     state: Mutex<State>,
     /// Cancelled by `http_server.stop`: every request token is a child of it.
     shutdown: CancellationToken,
+    /// The handles the server's options name, open while the server is.
+    _pins: super::handles::Pins,
+    /// Connections served at once (the cap `serve_http` uses); one more is answered 503.
+    max_connections: AtomicUsize,
+    /// Open event streams (`/stream`, `/events`), at most `stream_share` of the cap.
+    streams: AtomicUsize,
+    /// 503 refusals in progress, at most `session_http::MAX_REFUSALS`.
+    refusals: Arc<AtomicUsize>,
+}
+
+/// A held refusal slot, given back when dropped.
+struct RefusalSlot(Arc<AtomicUsize>);
+
+impl RefusalSlot {
+    fn take(refusals: &Arc<AtomicUsize>) -> Option<Self> {
+        let mut open = refusals.load(Ordering::SeqCst);
+        while open < crate::session_http::MAX_REFUSALS {
+            match refusals.compare_exchange(open, open + 1, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return Some(Self(Arc::clone(refusals))),
+                Err(now) => open = now,
+            }
+        }
+        None
+    }
+}
+
+impl Drop for RefusalSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A held event-stream slot, given back when dropped.
+struct StreamSlot<'a>(&'a AtomicUsize);
+
+impl Drop for StreamSlot<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 #[derive(Default)]
@@ -312,6 +351,16 @@ pub(crate) fn open(options: &Value, callbacks: Arc<Callbacks>) -> Result<Value, 
         .as_u64()
         .filter(|ms| *ms > 0)
         .map(Duration::from_millis);
+    let max_connections = match fields.get("max_connections") {
+        None | Some(Value::Null) => crate::session_http::DEFAULT_MAX_CONNECTIONS,
+        Some(value) => value
+            .as_u64()
+            .and_then(|count| usize::try_from(count).ok())
+            .filter(|count| *count >= 2)
+            .ok_or_else(|| {
+                super::invalid_argument("max_connections must be an integer of at least 2")
+            })?,
+    };
     let handle = super::next_handle("http_server");
     let server = Arc::new(Server {
         callbacks,
@@ -321,6 +370,10 @@ pub(crate) fn open(options: &Value, callbacks: Arc<Callbacks>) -> Result<Value, 
         handler_timeout,
         state: Mutex::new(State::default()),
         shutdown: CancellationToken::new(),
+        _pins: super::handles::Pins::of(options),
+        max_connections: AtomicUsize::new(max_connections),
+        streams: AtomicUsize::new(0),
+        refusals: Arc::new(AtomicUsize::new(0)),
     });
     servers().insert(handle.clone(), server);
     let mut data = resolved;
@@ -495,6 +548,34 @@ fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
                 let id = next_id();
                 let mut state = server.state.lock();
                 state.connections.retain(|thread| !thread.is_finished());
+                if state.sockets.len() >= server.max_connections.load(Ordering::SeqCst) {
+                    // over the cap: a short 503 and a lingering close on their own thread; with
+                    // every refusal slot taken, the socket is closed at once
+                    drop(state);
+                    let Some(slot) = RefusalSlot::take(&server.refusals) else {
+                        drop(socket);
+                        continue;
+                    };
+                    let stop = server.shutdown.clone();
+                    std::thread::spawn(move || {
+                        let _slot = slot;
+                        let _ = socket.set_write_timeout(Some(Duration::from_secs(2)));
+                        if let Ok(response) = server_host::guard_response(
+                            503,
+                            crate::session_http::TOO_MANY_CONNECTIONS,
+                        ) {
+                            if (&mut &socket)
+                                .write_all(&plain_bytes(&response, false))
+                                .is_ok()
+                            {
+                                crate::session_http::linger_close_blocking(&socket, &|| {
+                                    stop.is_cancelled()
+                                });
+                            }
+                        }
+                    });
+                    continue;
+                }
                 if let Ok(clone) = socket.try_clone() {
                     state.sockets.push((id, clone));
                 }
@@ -953,6 +1034,22 @@ impl Server {
         let _ = socket.shutdown(Shutdown::Both);
     }
 
+    /// One of the [`crate::session_http::stream_share`] slots of open event streams.
+    fn take_stream_slot(&self) -> Option<StreamSlot<'_>> {
+        let share = crate::session_http::stream_share(self.max_connections.load(Ordering::SeqCst));
+        let mut open = self.streams.load(Ordering::SeqCst);
+        while open < share {
+            match self
+                .streams
+                .compare_exchange(open, open + 1, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => return Some(StreamSlot(&self.streams)),
+                Err(now) => open = now,
+            }
+        }
+        None
+    }
+
     /// Write a response plan outcome and close.
     fn answer(&self, socket: &TcpStream, outcome: &str, args: Value) {
         if let Ok(plan) = crate::http_server::response_plan(outcome, &args) {
@@ -962,8 +1059,21 @@ impl Server {
                 "headers": {"Content-Type": plan["content_type"]},
                 "body": plan["body"],
             });
-            let _ = (&mut &*socket).write_all(&plain_bytes(&response, false));
+            if (&mut &*socket)
+                .write_all(&plain_bytes(&response, false))
+                .is_ok()
+            {
+                self.linger_close(socket);
+            }
         }
+    }
+
+    /// Close after a refusal: stop sending, then read and discard what the client still sends
+    /// (its unread request) until it closes, for at most `session_http::LINGER_TIME` and `LINGER_BYTES`, or
+    /// until the server stops. Closing a socket with unread input resets the connection (always
+    /// on Windows, and on Linux with data still arriving), and the client then loses the reply.
+    fn linger_close(&self, socket: &TcpStream) {
+        crate::session_http::linger_close_blocking(socket, &|| self.shutdown.is_cancelled());
     }
 
     /// Serve one request whose head was read. True when the connection stays open.
@@ -983,9 +1093,35 @@ impl Server {
             }
         };
         if admission["admitted"] != json!(true) {
-            let _ = (&mut &*socket).write_all(&plain_bytes(&admission["response"], false));
+            // refused from the head alone (401, 403, 404, 413, 415, ...): the body is unread
+            if (&mut &*socket)
+                .write_all(&plain_bytes(&admission["response"], false))
+                .is_ok()
+            {
+                self.linger_close(socket);
+            }
             return false;
         }
+        // an event stream takes a stream slot before it starts, so short requests keep room
+        let _stream_slot = match server_host::opens_stream(&head.method, &head.target) {
+            false => None,
+            true => match self.take_stream_slot() {
+                Some(slot) => Some(slot),
+                None => {
+                    if let Ok(response) =
+                        server_host::guard_response(503, crate::session_http::TOO_MANY_STREAMS)
+                    {
+                        if (&mut &*socket)
+                            .write_all(&plain_bytes(&response, false))
+                            .is_ok()
+                        {
+                            self.linger_close(socket);
+                        }
+                    }
+                    return false;
+                }
+            },
+        };
         let max = admission["max_body_bytes"]
             .as_u64()
             .and_then(|max| usize::try_from(max).ok())
@@ -1062,6 +1198,10 @@ impl Server {
         let written = (&mut &*socket)
             .write_all(&plain_bytes(&response, keep_alive))
             .is_ok();
+        if written && args.get("transport_error").is_some() {
+            // a body that could not be read whole (over the limit, malformed): drain the rest
+            self.linger_close(socket);
+        }
         written && keep_alive
     }
 
@@ -1112,7 +1252,6 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
 
     /// A synchronous host: `run` echoes the prompt (`block` waits until cancelled, `approve`
     /// asks for approval with no snapshot id), `stream` yields one item and fails.
@@ -1231,10 +1370,11 @@ mod tests {
             socket
         }
 
-        /// Send `raw` and read until the server closes the connection.
+        /// Send `raw` (as a local client sends it, see [`local`]) and read until the server
+        /// closes the connection.
         fn exchange(&self, raw: &str) -> String {
             let mut socket = self.connect();
-            socket.write_all(raw.as_bytes()).unwrap();
+            socket.write_all(local(raw).as_bytes()).unwrap();
             let mut text = String::new();
             let _ = socket.read_to_string(&mut text);
             text
@@ -1245,6 +1385,25 @@ mod tests {
             assert_eq!(stopped["stopped"], true);
             self.closed
         }
+    }
+
+    /// A request as a well-behaved local client sends it: `Host` names the server and a body is
+    /// JSON. Each header is added after the request line unless the request has its own.
+    fn local(raw: &str) -> String {
+        let Some((line, rest)) = raw.split_once("\r\n") else {
+            return raw.to_string();
+        };
+        let rest = rest.replace("Host: x\r\n", "");
+        let lower = rest.to_ascii_lowercase();
+        let head_end = lower.find("\r\n\r\n").unwrap_or(lower.len());
+        let mut added = String::new();
+        if !lower[..head_end].contains("host:") {
+            added.push_str("Host: localhost\r\n");
+        }
+        if !lower[..head_end].contains("content-type:") {
+            added.push_str("Content-Type: application/json\r\n");
+        }
+        format!("{line}\r\n{added}{rest}")
     }
 
     fn post(path: &str, body: &str) -> String {
@@ -1284,13 +1443,13 @@ mod tests {
     fn connections_stay_open_between_plain_responses() {
         let server = running(json!({}));
         let mut socket = server.connect();
-        let request = "POST /run HTTP/1.1\r\nContent-Length: 14\r\n\r\n{\"prompt\":\"a\"}";
+        let request = local("POST /run HTTP/1.1\r\nContent-Length: 14\r\n\r\n{\"prompt\":\"a\"}");
         socket.write_all(request.as_bytes()).unwrap();
         socket
             .write_all(request.replace("\"a\"", "\"b\"").as_bytes())
             .unwrap();
         socket
-            .write_all(b"GET /health HTTP/1.1\r\nConnection: close\r\n\r\n")
+            .write_all(local("GET /health HTTP/1.1\r\nConnection: close\r\n\r\n").as_bytes())
             .unwrap();
         let mut text = String::new();
         socket.read_to_string(&mut text).unwrap();
@@ -1357,7 +1516,7 @@ mod tests {
         let server = running(json!({}));
         let mut socket = server.connect();
         socket
-            .write_all(post("/run", r#"{"prompt":"block"}"#).as_bytes())
+            .write_all(local(&post("/run", r#"{"prompt":"block"}"#)).as_bytes())
             .unwrap();
         while server.host.calls.lock().is_empty() {
             std::thread::sleep(Duration::from_millis(5));
@@ -1406,7 +1565,9 @@ mod tests {
         server.host.endless.store(true, Ordering::SeqCst);
         let mut socket = server.connect();
         socket
-            .write_all(b"GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n")
+            .write_all(
+                local("GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n").as_bytes(),
+            )
             .unwrap();
         let mut first = [0u8; 1024];
         let _ = socket.read(&mut first).unwrap();
@@ -1472,7 +1633,9 @@ mod tests {
         server.host.hold_open.store(true, Ordering::SeqCst);
         let mut socket = server.connect();
         socket
-            .write_all(b"GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n")
+            .write_all(
+                local("GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n").as_bytes(),
+            )
             .unwrap();
         // The host is inside its open call: the client leaves now.
         wait_until(
@@ -1580,7 +1743,10 @@ mod tests {
             json!({"handlers": ["run"], "options": {"wire": true}}),
             json!({"handlers": ["run"], "options": {"handlers": ["run"]}}),
             json!({"handlers": ["run"], "options": {"host": "0.0.0.0"}}),
+            json!({"handlers": ["run"], "options": {"auth_token": ""}}),
             json!({"handlers": ["run"], "options": {"port": 70000}}),
+            json!({"handlers": ["run"], "options": {"max_connections": 1}}),
+            json!({"handlers": ["run"], "options": {"max_connections": "two"}}),
             json!({"handlers": ["run"], "port": 8001}),
             json!({"handlers": ["run"], "options": []}),
             json!([]),
@@ -1616,5 +1782,307 @@ mod tests {
             stop(&json!({ "handle": handle })).unwrap(),
             json!({"stopped": true, "drained": true})
         );
+    }
+
+    /// Send exactly `raw` (no headers added) and read until the server closes the connection.
+    fn exchange_raw(server: &Running, raw: &str) -> String {
+        let mut socket = server.connect();
+        socket.write_all(raw.as_bytes()).unwrap();
+        let mut text = String::new();
+        let _ = socket.read_to_string(&mut text);
+        text
+    }
+
+    #[test]
+    fn browser_requests_from_other_sites_reach_no_handler_over_the_socket() {
+        let server = running(json!({}));
+        let port = server.port;
+        // <img src="http://127.0.0.1:<port>/stream?prompt=..."> on another site
+        let image = format!(
+            "GET /stream?prompt=delete%20everything HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nSec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: image\r\nConnection: close\r\n\r\n"
+        );
+        let answer = exchange_raw(&server, &image);
+        assert!(answer.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{answer}");
+        // fetch(url, {method: "POST", mode: "no-cors", body}) from another site
+        let body = r#"{"prompt":"hi"}"#;
+        let page = format!(
+            "POST /run HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\nContent-Type: text/plain;charset=UTF-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let answer = exchange_raw(&server, &page);
+        assert!(answer.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{answer}");
+        let untyped = format!(
+            "POST /run HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let answer = exchange_raw(&server, &untyped);
+        assert!(
+            answer.starts_with("HTTP/1.1 415 Unsupported Media Type\r\n"),
+            "{answer}"
+        );
+        let rebound = format!(
+            "GET /stream?prompt=p HTTP/1.1\r\nHost: evil.example:{port}\r\nConnection: close\r\n\r\n"
+        );
+        let answer = exchange_raw(&server, &rebound);
+        assert!(answer.starts_with("HTTP/1.1 403 Forbidden\r\n"), "{answer}");
+        assert!(server.host.calls.lock().is_empty(), "no handler ran");
+        // the same requests from a non-browser client are served
+        let answer = exchange_raw(
+            &server,
+            &format!(
+                "POST /run HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ),
+        );
+        assert!(answer.ends_with("{\"echo\":\"hi\"}"), "{answer}");
+        server.stop();
+    }
+
+    /// Send `head` and a `body_len`-byte body without waiting for the server to read it, and
+    /// return everything the server sent until it closed.
+    fn refused_with_body(server: &Running, head: String, body_len: usize) -> String {
+        let socket = server.connect();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut writer = socket.try_clone().unwrap();
+        let sender = std::thread::spawn(move || {
+            let _ = writer.write_all(head.as_bytes());
+            let _ = writer.write_all(&vec![b'x'; body_len]);
+            let _ = writer.shutdown(Shutdown::Write);
+        });
+        let mut out = Vec::new();
+        let mut scratch = [0u8; 8192];
+        while let Ok(n) = (&socket).read(&mut scratch) {
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&scratch[..n]);
+        }
+        let _ = sender.join();
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    #[test]
+    fn refusals_before_the_body_is_read_still_reach_the_client() {
+        const BODY: usize = 300 * 1024;
+        let post = |port: u16, extra: &str| {
+            format!(
+                "POST /run HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}Content-Length: {BODY}\r\n\r\n"
+            )
+        };
+        // the size limit is checked before the browser guard, so it has its own server
+        for (options, extra, status) in [
+            (
+                json!({"max_body_bytes": 64}),
+                "Content-Type: application/json\r\n",
+                "413",
+            ),
+            (json!({}), "Content-Type: text/plain\r\n", "415"),
+            (
+                json!({}),
+                "Content-Type: application/json\r\nOrigin: https://evil.example\r\n",
+                "403",
+            ),
+        ] {
+            let server = running(options);
+            let answer = refused_with_body(&server, post(server.port, extra), BODY);
+            assert!(
+                answer.starts_with(&format!("HTTP/1.1 {status} ")) && answer.ends_with('}'),
+                "{status}: {answer:?}"
+            );
+            server.stop();
+        }
+        let server = running(json!({"auth_token": "t"}));
+        let answer = refused_with_body(
+            &server,
+            post(server.port, "Content-Type: application/json\r\n"),
+            BODY,
+        );
+        assert!(
+            answer.starts_with("HTTP/1.1 401 ") && answer.ends_with('}'),
+            "{answer:?}"
+        );
+        server.stop();
+    }
+
+    /// Every Transfer-Encoding and Content-Length header is judged from the head, as the session
+    /// server judges them, before any body is read.
+    #[test]
+    fn every_framing_header_is_judged_over_the_socket() {
+        let server = running(json!({}));
+        for framing in [
+            "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n",
+            "Transfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n",
+            "Transfer-Encoding: chunked, identity\r\n",
+            "Transfer-Encoding: chunked,\r\n",
+            "Transfer-Encoding: \r\n",
+            "Transfer-Encoding: chunked\r\nContent-Length: 2\r\n",
+            "Content-Length: 2\r\nContent-Length: 3\r\n",
+            "Content-Length: 2\r\nContent-Length: 02\r\n",
+            "Content-Length: 2, 2\r\n",
+            "Content-Length: +2\r\n",
+        ] {
+            let answer = server.exchange(&format!(
+                "POST /run HTTP/1.1\r\nConnection: close\r\n{framing}\r\n"
+            ));
+            assert!(
+                answer.starts_with("HTTP/1.1 400 "),
+                "{framing:?}: {answer:?}"
+            );
+        }
+        let answer = server.exchange(
+            "POST /run HTTP/1.1\r\nConnection: close\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}",
+        );
+        assert!(answer.starts_with("HTTP/1.1 200 "), "{answer:?}");
+        server.stop();
+    }
+
+    /// A declared length over the limit is refused from the head, before a `100 Continue` would
+    /// invite the client to send the body.
+    #[test]
+    fn an_oversize_declared_body_is_refused_before_100_continue() {
+        let server = running(json!({"max_body_bytes": 64}));
+        let answer = server
+            .exchange("POST /run HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 1000\r\n\r\n");
+        assert!(answer.starts_with("HTTP/1.1 413 "), "{answer:?}");
+        assert!(!answer.contains("100 Continue"), "{answer:?}");
+        server.stop();
+    }
+
+    fn set_max_connections(server: &Running, max: usize) {
+        lookup(&server.handle)
+            .unwrap()
+            .max_connections
+            .store(max, Ordering::SeqCst);
+    }
+
+    fn get_health(server: &Running) -> String {
+        server.exchange("GET /health HTTP/1.1\r\nConnection: close\r\n\r\n")
+    }
+
+    #[test]
+    fn connections_over_the_cap_are_answered_503() {
+        let server = running(json!({}));
+        set_max_connections(&server, 2);
+        let held: Vec<TcpStream> = (0..2).map(|_| server.connect()).collect();
+        wait_until(
+            &|| lookup(&server.handle).unwrap().state.lock().sockets.len() == 2,
+            "the two connections were never accepted",
+        );
+        let answer = get_health(&server);
+        assert!(
+            answer.starts_with("HTTP/1.1 503 Service Unavailable\r\n") && answer.ends_with('}'),
+            "{answer}"
+        );
+        drop(held);
+        wait_until(
+            &|| get_health(&server).starts_with("HTTP/1.1 200 "),
+            "a freed slot never served again",
+        );
+        server.stop();
+    }
+
+    /// The 503 refusals over the cap are bounded: with every refusal slot taken (each lingers
+    /// while its client keeps the socket open), one more connection is closed without an answer.
+    #[test]
+    fn refusals_over_the_cap_are_bounded() {
+        let refusals = Arc::new(AtomicUsize::new(0));
+        let slots: Vec<RefusalSlot> = (0..crate::session_http::MAX_REFUSALS)
+            .map(|_| RefusalSlot::take(&refusals).expect("a free slot"))
+            .collect();
+        assert!(RefusalSlot::take(&refusals).is_none());
+        drop(slots);
+        assert_eq!(refusals.load(Ordering::SeqCst), 0);
+
+        let server = running(json!({}));
+        set_max_connections(&server, 2);
+        let held: Vec<TcpStream> = (0..2).map(|_| server.connect()).collect();
+        wait_until(
+            &|| lookup(&server.handle).unwrap().state.lock().sockets.len() == 2,
+            "the two connections were never accepted",
+        );
+        let refused: Vec<TcpStream> = (0..crate::session_http::MAX_REFUSALS + 8)
+            .map(|_| server.connect())
+            .collect();
+        let answers: Vec<String> = refused
+            .iter()
+            .map(|socket| {
+                let mut bytes = Vec::new();
+                let _ = (&mut &*socket).read_to_end(&mut bytes);
+                String::from_utf8_lossy(&bytes).into_owned()
+            })
+            .collect();
+        let (first, rest) = answers.split_at(crate::session_http::MAX_REFUSALS);
+        for answer in first {
+            assert!(answer.starts_with("HTTP/1.1 503 "), "{answer:?}");
+        }
+        assert!(
+            rest.iter().any(String::is_empty),
+            "every connection over the refusal slots was answered: {rest:?}"
+        );
+        drop(refused);
+        drop(held);
+        server.stop();
+    }
+
+    #[test]
+    fn the_max_connections_option_caps_the_connections_served_at_once() {
+        let server = running(json!({"max_connections": 2}));
+        assert_eq!(
+            lookup(&server.handle)
+                .unwrap()
+                .max_connections
+                .load(Ordering::SeqCst),
+            2
+        );
+        let held: Vec<TcpStream> = (0..2).map(|_| server.connect()).collect();
+        wait_until(
+            &|| lookup(&server.handle).unwrap().state.lock().sockets.len() == 2,
+            "the two connections were never accepted",
+        );
+        let answer = get_health(&server);
+        assert!(
+            answer.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{answer}"
+        );
+        drop(held);
+        server.stop();
+    }
+
+    #[test]
+    fn event_streams_leave_room_for_short_requests() {
+        let server = running(json!({}));
+        // 4 connections: 3 may be streams, one is kept for short requests
+        set_max_connections(&server, 4);
+        server.host.hold_open.store(true, Ordering::SeqCst);
+        let streams: Vec<TcpStream> = (0..3)
+            .map(|_| {
+                let mut socket = server.connect();
+                socket
+                    .write_all(
+                        local("GET /stream?prompt=p HTTP/1.1\r\nConnection: close\r\n\r\n")
+                            .as_bytes(),
+                    )
+                    .unwrap();
+                socket
+            })
+            .collect();
+        wait_until(
+            &|| stream_calls(&server, "stream") == 3,
+            "the three streams never opened",
+        );
+        // a fourth stream, even spelled differently, is refused; a short request is served
+        for target in ["/stream?prompt=p", "/stream?prompt=q&format=ndjson"] {
+            let answer = server.exchange(&format!(
+                "GET {target} HTTP/1.1\r\nConnection: close\r\n\r\n"
+            ));
+            assert!(answer.starts_with("HTTP/1.1 503 "), "{target}: {answer}");
+        }
+        assert!(get_health(&server).starts_with("HTTP/1.1 200 "));
+        assert_eq!(stream_calls(&server, "stream"), 3, "no fourth stream ran");
+        server.host.hold_open.store(false, Ordering::SeqCst);
+        drop(streams);
+        server.stop();
     }
 }

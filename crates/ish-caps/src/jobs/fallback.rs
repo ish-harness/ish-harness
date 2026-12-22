@@ -102,7 +102,7 @@ pub(super) fn run(
     {
         let (returned, acked) = (returned.clone(), acked.clone());
         std::thread::spawn(move || {
-            let mut file = File::create(&out_path).ok();
+            let mut file = crate::private::create_file(&out_path).ok();
             let mut bg = BgLog::new(bg_path, rotate);
             let mut src = File::from(r);
             let mut buf = vec![0u8; 65536];
@@ -142,6 +142,7 @@ pub(super) fn run(
     let mut term_at: Option<std::time::Instant> = None;
     let mut killed = false;
     let mut stopped: Vec<(u32, String)> = Vec::new();
+    let shell = shell_line(req);
     let exit_status;
     loop {
         match child.try_wait() {
@@ -166,7 +167,10 @@ pub(super) fn run(
                     .into_iter()
                     .filter(|p| p.pid != bash_pid)
                 {
-                    stopped.push((p.pid, String::new()));
+                    let command = shown_command(p.pid, &shell, &req.command)
+                        .map(|c| c.0)
+                        .unwrap_or_default();
+                    stopped.push((p.pid, command));
                 }
                 term_at = Some(std::time::Instant::now());
             }
@@ -245,13 +249,9 @@ impl BgLog {
         while !data.is_empty() {
             if self.file.is_none() {
                 if let Some(d) = self.path.parent() {
-                    let _ = std::fs::create_dir_all(d);
+                    let _ = crate::private::create_dir_all(d);
                 }
-                self.file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&self.path)
-                    .ok();
+                self.file = crate::private::append_file(&self.path).ok();
                 self.written = self
                     .file
                     .as_ref()

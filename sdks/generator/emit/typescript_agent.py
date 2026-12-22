@@ -111,7 +111,7 @@ function listMember(name: string, fact: string, items: {{ [DESCRIPTOR](): JsonOb
 }}
 
 function listEntries(given: (name: string) => unknown): [string, Carried][] {{
-  return LISTS.filter(([name]) => given(name) !== undefined).map(([name, fact]) => [name, listMember(name, fact, itemsOf(given(name) as {{ [DESCRIPTOR](): JsonObject; [HANDLER](): Routable }}[]))]);
+  return LISTS.filter(([name]) => given(name) != null).map(([name, fact]) => [name, listMember(name, fact, itemsOf(given(name) as {{ [DESCRIPTOR](): JsonObject; [HANDLER](): Routable }}[]))]);
 }}
 
 /** The persistence hooks member: served under one reserved callback that picks the hook by the name Rust sends. */
@@ -122,11 +122,11 @@ function hookMember(hooks: {{ [name: string]: (args: JsonObject, cancellation: C
 
 function hookEntries(given: (name: string) => unknown): [string, Carried][] {{
   const hooks = given({lit(hooks['name'])}) as {{ [name: string]: (args: JsonObject, cancellation: Cancellation) => unknown }} | undefined;
-  return hooks === undefined ? [] : [[{lit(hooks['name'])}, hookMember(hooks)]];
+  return hooks == null ? [] : [[{lit(hooks['name'])}, hookMember(hooks)]];
 }}
 
 function functionEntries(given: (name: string) => unknown): [string, Carried][] {{
-  return FUNCTIONS.filter(([name]) => given(name) !== undefined).map(([name, callback, mask, wrap]) => [name, functionMember(name, callback, mask, wrap(given(name) as never))]);
+  return FUNCTIONS.filter(([name]) => given(name) != null).map(([name, callback, mask, wrap]) => [name, functionMember(name, callback, mask, wrap(given(name) as never))]);
 }}
 
 function functionMember(name: string, callback: string, bit: number, handler: Routable): Carried {{
@@ -302,7 +302,11 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   private finish(envelope: string): undefined {{
     this.ended = true;
-    openEnvelope(envelope, this.call?.session);
+    try {{
+      openEnvelope(envelope, this.call?.session);
+    }} finally {{
+      this.call?.session.forget();
+    }}
     return undefined;
   }}
 
@@ -347,7 +351,11 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     if (this.run !== undefined) {{
       const done = this.run;
       this.run = undefined;
-      openEnvelope(await done, this.call?.session);
+      try {{
+        openEnvelope(await done, this.call?.session);
+      }} finally {{
+        this.call?.session.forget();
+      }}
     }}
     return undefined;
   }}
@@ -369,17 +377,29 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   /** The asynchronous counterpart of `demand`. */
   async demandAsync(n: number): Promise<AgentStreamDemandResponse> {{
-    return (await callOpAsync("agent.stream.demand", {{ stream: this.cell.id(), n }})) as AgentStreamDemandResponse;
+    try {{
+      return (await callOpAsync("agent.stream.demand", {{ stream: this.cell.id(), n }})) as AgentStreamDemandResponse;
+    }} finally {{
+      keepAlive(this);
+    }}
   }}
 
-  /** The events of the run, until its end. */
+  /** The events of the run, until its end; leaving the loop before the end closes the stream (which cancels its run). */
   *[Symbol.iterator](): Generator<{stream_event}, void> {{
-    for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
+    try {{
+      for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
+    }} finally {{
+      this.ended || this.close();
+    }}
   }}
 
-  /** The events of the run, until its end, without blocking the event loop. */
+  /** The events of the run, until its end, without blocking the event loop; leaving the loop before the end closes the stream (which cancels its run). */
   async *[Symbol.asyncIterator](): AsyncGenerator<{stream_event}, void> {{
-    for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};
+    try {{
+      for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};
+    }} finally {{
+      this.ended || (await this.closeAsync());
+    }}
   }}
 
   /** The response of the run; Rust fails with `stream_not_finished` before the end of the stream (`agent.stream.result`). */
@@ -442,6 +462,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     this.pumped?.release();
     this.pumped = undefined;
     this.ended = true;
+    this.call?.session.forget();
   }}
 
   /** Disposes the stream synchronously. */
@@ -478,9 +499,7 @@ function streamOfAsync(id: string, composed: {{ request: JsonObject; routes: Han
     const call = makeCall(core_, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
     const token = tokenIdOf(cancellation);
     call.session.callToken = token;
-    const run = spawn(core_, call, token);
-    run.catch(() => undefined);
-    return construct<AgentStream>(AgentStream, cell, call, undefined, run);
+    return construct<AgentStream>(AgentStream, cell, call, undefined, spawn(core_, call, token));
   }} catch (error) {{
     releaseOpened(cell);
     throw error;
@@ -538,14 +557,22 @@ function releaseOpened(cell: HandleCell): void {{
     return response.event;
   }}
 
-  /** The events of the session, until it closes. */
+  /** The events of the session, until it closes; leaving the loop before the end closes the stream. */
   *[Symbol.iterator](): Generator<{item}, void> {{
-    for (let event = this.next(); event !== undefined; event = this.next()) yield event;
+    try {{
+      for (let event = this.next(); event !== undefined; event = this.next()) yield event;
+    }} finally {{
+      this.ended || this.close();
+    }}
   }}
 
-  /** The events of the session, until it closes, without blocking the event loop. */
+  /** The events of the session, until it closes, without blocking the event loop; leaving the loop before the end closes the stream. */
   async *[Symbol.asyncIterator](): AsyncGenerator<{item}, void> {{
-    for (let event = await this.nextAsync(); event !== undefined; event = await this.nextAsync()) yield event;
+    try {{
+      for (let event = await this.nextAsync(); event !== undefined; event = await this.nextAsync()) yield event;
+    }} finally {{
+      this.ended || (await this.closeAsync());
+    }}
   }}
 
   /** Releases the stream (`handle.close`). Idempotent. */

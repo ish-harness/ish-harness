@@ -2541,6 +2541,10 @@ def run_case():
                 evidence["workflow_approval_replay"] = approval_evidence
             portable_helper_results = evidence
             invoke("handle.close", {"handle": persistence_handle})
+            try:
+                graph_store.close()
+            except Exception:
+                pass  # the handle is already closed
         invoke("handle.close", {"handle": bm_h})
         invoke("handle.close", {"handle": perm_h})
         temp_guards.append(TempDirGuard(off_dir))
@@ -3025,6 +3029,10 @@ def run_case():
         )
         replay = invoke("workflow.callback_step.prepare", _c3_request)
         invoke("handle.close", {"handle": _c3_handle})
+        try:
+            adapter_store.close()
+        except Exception:
+            pass  # the handle is already closed
         workflow_results = {"first": finished.get("output"), "replay": replay.get("output"), "callback_count": 1}
     if kind == "workflow_callback_step_lifecycle":
         _c3_handle = _c3_str(invoke("persistence.create", {"mode": "memory"}).get("handle"))
@@ -3960,6 +3968,12 @@ def run_case():
             invoke("handle.close", {"handle": h})
         except InvokeError:
             pass
+    # The stores a host connector backs leave scope here (the other SDKs close them as their facade objects die).
+    for store in connector_stores:
+        try:
+            store.close()
+        except Exception:
+            pass  # the handle is already closed
 
     return {
         "content": final_content,

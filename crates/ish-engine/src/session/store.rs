@@ -29,6 +29,11 @@ pub struct JobRecord {
     pub exit_code: Option<i64>,
     #[serde(default)]
     pub tracking: Option<String>,
+    /// What a later process needs to take the job over: its call's supervisor (socket, pid and start time)
+    /// and the job's processes, each by pid and start time (an `ish_caps::jobs::PersistedCall`), kept
+    /// current while the job runs. `None` for a job no later process can take over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<Value>,
 }
 
 /// The state saved with a session.
@@ -100,6 +105,7 @@ pub enum StoreError {
 pub struct SessionStore {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
+    warnings: Vec<String>,
 }
 
 /// `<platform data dir>/ish/sessions.db`.
@@ -156,10 +162,15 @@ CREATE TABLE IF NOT EXISTS ui_events(
 impl SessionStore {
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
+            ish_storage::private_fs::create_private_dir_all(parent)?;
         }
+        // An existing database whose mode cannot be tightened (FAT, read-only or network filesystem, another
+        // owner) still opens; what could not be done is kept in `warnings()`.
+        let warning = ish_storage::private_fs::prepare_private_database(path)?;
         let conn = Connection::open(path)?;
-        Self::init(conn, Some(path.to_path_buf()))
+        let mut store = Self::init(conn, Some(path.to_path_buf()))?;
+        store.warnings.extend(warning);
+        Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Self, StoreError> {
@@ -174,7 +185,14 @@ impl SessionStore {
         Ok(Self {
             conn: Mutex::new(conn),
             path,
+            warnings: Vec::new(),
         })
+    }
+
+    /// Things that could not be done when the store was opened, e.g. restricting an existing database file
+    /// to its owner. Empty when all went well. No caller surfaces them yet (opening has no warning channel).
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -404,6 +422,94 @@ mod tests {
             time_ms: 5,
             parent_tool_call_id: (sequence == 2).then(|| "p".to_string()),
             child_sequence: (sequence == 2).then_some(7),
+        }
+    }
+
+    #[cfg(unix)]
+    mod privacy {
+        use super::*;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Mutex as StdMutex;
+
+        static UMASK: StdMutex<()> = StdMutex::new(());
+
+        fn mode(path: &std::path::Path) -> u32 {
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+        }
+
+        /// Umask 022 (what most users have) while alive; restored on drop, also when the test panics.
+        /// The umask is process-wide, so the tests that set it run one at a time.
+        struct Umask022 {
+            old: libc::mode_t,
+            _lock: std::sync::MutexGuard<'static, ()>,
+        }
+
+        impl Umask022 {
+            fn set() -> Self {
+                let lock = UMASK.lock().unwrap_or_else(|e| e.into_inner());
+                let old = unsafe { libc::umask(0o022) };
+                Self { old, _lock: lock }
+            }
+        }
+
+        impl Drop for Umask022 {
+            fn drop(&mut self) {
+                unsafe { libc::umask(self.old) };
+            }
+        }
+
+        fn under_umask_022(body: impl FnOnce()) {
+            let _umask = Umask022::set();
+            body();
+        }
+
+        fn write_some(store: &SessionStore) {
+            store
+                .create_session("s1", &SessionState::default())
+                .unwrap();
+            store.append_event(&event("s1", 1, "token")).unwrap();
+        }
+
+        #[test]
+        fn new_store_is_owner_only_including_wal_and_shm() {
+            under_umask_022(|| {
+                let root = tempfile::tempdir().unwrap();
+                let path = root.path().join("data").join("ish").join("sessions.db");
+                let store = SessionStore::open(&path).unwrap();
+                write_some(&store);
+                // Checked while the connection is open, when -wal and -shm exist.
+                assert_eq!(mode(&path), 0o600);
+                assert_eq!(mode(&root.path().join("data/ish/sessions.db-wal")), 0o600);
+                assert_eq!(mode(&root.path().join("data/ish/sessions.db-shm")), 0o600);
+                assert_eq!(mode(path.parent().unwrap()), 0o700);
+            });
+        }
+
+        #[test]
+        fn existing_database_is_tightened_and_existing_folder_is_left_alone() {
+            under_umask_022(|| {
+                let root = tempfile::tempdir().unwrap();
+                // A user's project folder: ish must not change it.
+                let folder = root.path().join("project");
+                std::fs::create_dir(&folder).unwrap();
+                std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+                let path = folder.join("sessions.db");
+                // A database from an earlier version, still open elsewhere (so its -wal and -shm exist):
+                // world-readable.
+                let earlier = SessionStore::open(&path).unwrap();
+                write_some(&earlier);
+                for suffix in ["", "-wal", "-shm"] {
+                    let file = folder.join(format!("sessions.db{suffix}"));
+                    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644))
+                        .unwrap();
+                }
+                let _store = SessionStore::open(&path).unwrap();
+                for suffix in ["", "-wal", "-shm"] {
+                    let file = folder.join(format!("sessions.db{suffix}"));
+                    assert_eq!(mode(&file), 0o600, "sessions.db{suffix}");
+                }
+                assert_eq!(mode(&folder), 0o755, "an existing folder keeps its mode");
+            });
         }
     }
 

@@ -92,6 +92,7 @@
     "requires_skill": "sample",
     "skill_catalog_handle": "FILLED:OperationToolDescriptor.skill_catalog_handle",
     "result_text_field": "sample",
+    "result_parts_field": "sample",
     "entity_type": "sample",
     "output_schema": {},
     "inputSchema": {}

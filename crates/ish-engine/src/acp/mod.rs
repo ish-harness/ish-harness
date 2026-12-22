@@ -90,8 +90,9 @@ pub async fn serve_acp_stdio(config: AcpServerConfig) -> Result<(), AcpError> {
     serve_acp(tokio::io::stdin(), tokio::io::stdout(), config).await
 }
 
-/// Serve ACP until `reader` ends (the client disconnected). Running turns are cancelled; the
-/// sessions and their stored logs stay.
+/// Serve ACP until `reader` ends (the client disconnected) or writing to `writer` fails (the client
+/// can no longer hear the server, though it may keep the input open). Running turns are
+/// cancelled; the sessions and their stored logs stay.
 pub async fn serve_acp<R, W>(reader: R, writer: W, config: AcpServerConfig) -> Result<(), AcpError>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -99,7 +100,17 @@ where
 {
     let (out, queue) = mpsc::unbounded_channel::<Value>();
     let stop_writer = CancellationToken::new();
-    let writer_task = tokio::spawn(write_loop(writer, queue, stop_writer.clone()));
+    let writer_failed = CancellationToken::new();
+    let writer_task = {
+        let (stop, failed) = (stop_writer.clone(), writer_failed.clone());
+        tokio::spawn(async move {
+            let written = write_loop(writer, queue, stop).await;
+            if written.is_err() {
+                failed.cancel();
+            }
+            written
+        })
+    };
     let link = Link::new(out);
     let server = Arc::new(Server::new(config, link.clone()));
 
@@ -108,13 +119,20 @@ where
     let mut buffer = Vec::new();
     loop {
         buffer.clear();
-        match reader.read_until(b'\n', &mut buffer).await {
+        let read = tokio::select! {
+            read = reader.read_until(b'\n', &mut buffer) => read,
+            _ = writer_failed.cancelled() => break,
+        };
+        match read {
             Ok(0) => break,
             Ok(_) => {
                 let line = String::from_utf8_lossy(&buffer);
                 let line = line.trim();
                 if !line.is_empty() {
-                    server.handle_line(line).await;
+                    tokio::select! {
+                        _ = server.handle_line(line) => {}
+                        _ = writer_failed.cancelled() => break,
+                    }
                 }
             }
             Err(error) => {

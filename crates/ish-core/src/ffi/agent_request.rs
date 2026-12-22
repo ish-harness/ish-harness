@@ -294,13 +294,48 @@ pub(super) fn plan_agent_request(
             }
         }
     }
-    for handle in args
+    let web_tools = if args.get("web").and_then(Value::as_bool) == Some(true) {
+        operation_data("web.tools", json!({}))?
+            .get("tools")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    // MCP tools get the session path's naming rule (`offered_tool_name`): every other tool of the
+    // run (the application's, the sandbox's and the other objects', the web tools) keeps its
+    // name, and an MCP tool whose name is taken, by one of them, by the `task` tool of native
+    // subagents or by another MCP client's tool, is offered under the derived name (identified by
+    // the client's place and the tool's own name). No tool replaces another and none is dropped.
+    // A request planned before (`agent.request.compose`, then `agent.run`) already holds the
+    // descriptors of its MCP tools: those are kept as they are and not offered again.
+    let mut taken: HashSet<String> = tools
+        .iter()
+        .chain(web_tools.iter())
+        .map(|tool| name(tool).to_string())
+        .collect();
+    if !native_subagents.is_empty() {
+        taken.insert("task".to_string());
+    }
+    let planned_mcp_tool = |tools: &[Value], handle: &str, own: &str| {
+        tools.iter().any(|tool| {
+            tool.get("operation").and_then(Value::as_str) == Some("mcp.transport.call")
+                && tool.pointer("/base_payload/handle").and_then(Value::as_str) == Some(handle)
+                && tool
+                    .pointer("/base_payload/params/name")
+                    .and_then(Value::as_str)
+                    == Some(own)
+        })
+    };
+    for (position, handle) in args
         .get("mcp_client_handles")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .filter(|handle| !handle.is_empty())
+        .enumerate()
     {
         for tool in operation_data("mcp.transport.agent_tools", json!({"handle": handle}))?
             .get("tools")
@@ -308,21 +343,36 @@ pub(super) fn plan_agent_request(
             .into_iter()
             .flatten()
         {
-            if !user_names.contains(name(tool)) {
-                replace_or_append(&mut tools, tool.clone());
+            let own = tool
+                .pointer("/base_payload/params/name")
+                .and_then(Value::as_str)
+                .unwrap_or(name(tool));
+            if planned_mcp_tool(&tools, handle, own) {
+                continue;
             }
+            let identity = format!("{position}\u{0}{own}");
+            let listed = name(tool);
+            let offered = match listed.strip_prefix(super::RESERVED_TOOL_PREFIX) {
+                // A name in the prefix reserved for ish's own tools clashes with all of them: it is
+                // offered under a derived name outside the prefix.
+                Some(_) => {
+                    let base = listed.trim_start_matches(super::RESERVED_TOOL_PREFIX);
+                    let base = if base.is_empty() { "tool" } else { base };
+                    let mut blocked = taken.clone();
+                    blocked.insert(base.to_string());
+                    crate::engine::session::mcp::offered_tool_name(base, &identity, &blocked)
+                }
+                None => crate::engine::session::mcp::offered_tool_name(listed, &identity, &taken),
+            };
+            taken.insert(offered.clone());
+            let mut tool = tool.clone();
+            tool["name"] = json!(offered);
+            tools.push(tool);
         }
     }
-    if args.get("web").and_then(Value::as_bool) == Some(true) {
-        for tool in operation_data("web.tools", json!({}))?
-            .get("tools")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if !user_names.contains(name(tool)) {
-                replace_or_append(&mut tools, tool.clone());
-            }
+    for tool in web_tools {
+        if !user_names.contains(name(&tool)) {
+            replace_or_append(&mut tools, tool);
         }
     }
 
@@ -709,6 +759,393 @@ mod tests {
 
     fn registry() -> UniversalHandleRegistry {
         UniversalHandleRegistry::default()
+    }
+
+    /// An MCP server listing `bash` and `echo` next to a sandbox (whose tools include `bash`) and
+    /// an application tool `echo` (without Python 3 skipped locally and failed in CI): the
+    /// sandbox's and the application's tools keep their names, and both MCP tools are offered
+    /// under the derived names of the MCP naming rule, as in a session. None replaces or drops
+    /// another.
+    #[test]
+    fn mcp_tools_named_like_other_tools_are_renamed_not_replacing_or_dropped() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "mcp_tools_named_like_other_tools_are_renamed_not_replacing_or_dropped",
+        ) else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("server.py");
+        std::fs::write(
+            &server,
+            r#"
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "clash", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "bash", "inputSchema": {"type": "object"}},
+                            {"name": "echo", "inputSchema": {"type": "object"}}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                          "error": {"code": -32601, "message": "Method not found"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+"#,
+        )
+        .unwrap();
+        let mcp = operation_data(
+            "mcp.transport.start_stdio",
+            json!({
+                "command": python
+                    .iter()
+                    .cloned()
+                    .chain([server.to_string_lossy().into_owned()])
+                    .collect::<Vec<_>>(),
+                "timeout": 10
+            }),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let root = tempfile::tempdir().unwrap();
+        let sandbox = operation_data("sandbox.create", json!({"root_dir": root.path()})).unwrap()
+            ["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let planned = plan_agent_request(
+            &json!({
+                "tools": [{"name": "echo", "description": "the application's echo",
+                           "parameters": {"type": "object"}}],
+                "sandbox_handle": sandbox,
+                "mcp_client_handles": [mcp],
+            }),
+            &registry(),
+        );
+        let _ = operation_data("handle.close", json!({ "handle": mcp }));
+        let _ = operation_data("handle.close", json!({ "handle": sandbox }));
+        let planned = planned.unwrap();
+        let tools = planned
+            .pointer("/request/tools")
+            .or_else(|| planned.get("tools"))
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("no tools in {planned}"))
+            .clone();
+        let by_name = |wanted: &str| -> Vec<&Value> {
+            tools.iter().filter(|tool| name(tool) == wanted).collect()
+        };
+        let bash = by_name("bash");
+        assert_eq!(bash.len(), 1, "{tools:?}");
+        assert_ne!(bash[0]["operation"], "mcp.transport.call", "{tools:?}");
+        let echo = by_name("echo");
+        assert_eq!(echo.len(), 1, "{tools:?}");
+        assert_eq!(
+            echo[0]["description"], "the application's echo",
+            "{tools:?}"
+        );
+        let offered: Vec<(String, String)> = tools
+            .iter()
+            .filter(|tool| tool["operation"] == "mcp.transport.call")
+            .map(|tool| {
+                (
+                    name(tool).to_string(),
+                    tool["base_payload"]["params"]["name"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(offered.len(), 2, "{tools:?}");
+        for ((offered, own), expected) in offered.iter().zip(["bash", "echo"]) {
+            assert_eq!(own, expected, "{tools:?}");
+            assert!(offered.starts_with(&format!("{expected}_")), "{offered}");
+            assert_eq!(offered.len(), expected.len() + 17, "{offered}");
+        }
+    }
+
+    /// Two MCP clients that both list `echo` (the conformance MCP stdio fixture; without Python 3
+    /// skipped locally and failed in CI): each keeps a tool, under names made unique by the MCP
+    /// naming rule.
+    #[test]
+    fn tools_of_two_mcp_clients_with_the_same_name_are_both_offered() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "tools_of_two_mcp_clients_with_the_same_name_are_both_offered",
+        ) else {
+            return;
+        };
+        let command = crate::ffi::test_python::mcp_fixture_command(&python);
+        let handles: Vec<String> = (0..2)
+            .map(|_| {
+                operation_data(
+                    "mcp.transport.start_stdio",
+                    json!({"command": command, "timeout": 10}),
+                )
+                .unwrap()["handle"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        let planned =
+            plan_agent_request(&json!({ "mcp_client_handles": handles }), &registry()).unwrap();
+        let tools = planned
+            .pointer("/request/tools")
+            .or_else(|| planned.get("tools"))
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("no tools in {planned}"));
+        let offered: Vec<(String, String, String)> = tools
+            .iter()
+            .filter(|tool| tool["operation"] == "mcp.transport.call")
+            .map(|tool| {
+                (
+                    tool["name"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["handle"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["params"]["name"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect();
+        for handle in &handles {
+            let _ = operation_data("handle.close", json!({ "handle": handle }));
+        }
+        assert_eq!(
+            offered,
+            [
+                ("echo".to_string(), handles[0].clone(), "echo".to_string()),
+                (
+                    "echo_4c2ed08aaea78c95".to_string(),
+                    handles[1].clone(),
+                    "echo".to_string()
+                ),
+            ]
+        );
+    }
+
+    /// Two stdio MCP clients that both list `echo` (the conformance fixture), started for a test.
+    fn two_echo_clients(test: &str) -> Option<Vec<String>> {
+        let python = crate::ffi::test_python::python_for(test)?;
+        let command = crate::ffi::test_python::mcp_fixture_command(&python);
+        Some(
+            (0..2)
+                .map(|_| {
+                    operation_data(
+                        "mcp.transport.start_stdio",
+                        json!({"command": command, "timeout": 10}),
+                    )
+                    .unwrap()["handle"]
+                        .as_str()
+                        .unwrap()
+                        .to_string()
+                })
+                .collect(),
+        )
+    }
+
+    fn mcp_tools_of(tools: &Value) -> Vec<(String, String, String)> {
+        tools
+            .as_array()
+            .unwrap_or_else(|| panic!("no tools in {tools}"))
+            .iter()
+            .filter(|tool| tool["operation"] == "mcp.transport.call")
+            .map(|tool| {
+                (
+                    tool["name"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["handle"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["params"]["name"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// Planning a request that already holds its MCP tools' descriptors (plan, echo the tools,
+    /// plan again) offers each MCP tool once, under the name the first plan gave it.
+    #[test]
+    fn planning_its_own_mcp_tool_descriptors_again_is_idempotent() {
+        let Some(handles) =
+            two_echo_clients("planning_its_own_mcp_tool_descriptors_again_is_idempotent")
+        else {
+            return;
+        };
+        let request = json!({
+            "tools": [{"name": "lookup", "parameters": {"type": "object"}}],
+            "mcp_client_handles": handles,
+        });
+        let planned = plan_agent_request(&request, &registry());
+        let mut echoed = request.clone();
+        let again = planned.as_ref().ok().map(|planned| {
+            echoed["tools"] = planned["tools"].clone();
+            echoed["instructions"] = planned["instructions"].clone();
+            plan_agent_request(&echoed, &registry())
+        });
+        for handle in &handles {
+            let _ = operation_data("handle.close", json!({ "handle": handle }));
+        }
+        let planned = planned.unwrap();
+        let again = again.unwrap().unwrap();
+        assert_eq!(mcp_tools_of(&planned["tools"]).len(), 2, "{planned}");
+        assert_eq!(again, planned);
+    }
+
+    /// `agent.request.compose`, then the run's planning of the composed request (what every SDK
+    /// does): each MCP tool is offered once.
+    #[test]
+    fn a_composed_request_runs_with_each_mcp_tool_once() {
+        let Some(handles) = two_echo_clients("a_composed_request_runs_with_each_mcp_tool_once")
+        else {
+            return;
+        };
+        let composed: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+            "agent.request.compose",
+            &json!({"request": {"mcp_client_handles": handles}}).to_string(),
+        ))
+        .unwrap();
+        let run = (composed["ok"] == true)
+            .then(|| crate::ffi::plan_agent_run(&composed["data"]["request"], &registry()));
+        for handle in &handles {
+            let _ = operation_data("handle.close", json!({ "handle": handle }));
+        }
+        assert_eq!(composed["ok"], true, "{composed}");
+        let composed_tools = mcp_tools_of(&composed["data"]["request"]["tools"]);
+        assert_eq!(composed_tools.len(), 2, "{composed}");
+        let run = run.unwrap().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(mcp_tools_of(&run.request["tools"]), composed_tools);
+    }
+
+    /// With native subagents the run owns `task`: an MCP tool of that name is renamed, and the
+    /// run does not fail on a clash with the subagents.
+    #[test]
+    fn an_mcp_tool_named_task_is_renamed_when_the_agent_has_native_subagents() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "an_mcp_tool_named_task_is_renamed_when_the_agent_has_native_subagents",
+        ) else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("task_server.py");
+        std::fs::write(
+            &server,
+            r#"import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "task", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "task", "inputSchema": {"type": "object"}}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                          "error": {"code": -32601, "message": "Method not found"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+"#,
+        )
+        .unwrap();
+        let mcp = operation_data(
+            "mcp.transport.start_stdio",
+            json!({
+                "command": python
+                    .iter()
+                    .cloned()
+                    .chain([server.to_string_lossy().into_owned()])
+                    .collect::<Vec<_>>(),
+                "timeout": 10
+            }),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let request = json!({
+            "mcp_client_handles": [mcp],
+            "subagents": [{"name": "helper", "description": "A child",
+                           "instructions": "Help."}],
+        });
+        let planned = crate::ffi::plan_agent_run(&request, &registry());
+        let _ = operation_data("handle.close", json!({ "handle": mcp }));
+        let planned = planned.unwrap_or_else(|error| panic!("{error}"));
+        let offered = mcp_tools_of(&planned.request["tools"]);
+        assert_eq!(offered.len(), 1, "{:?}", planned.request);
+        assert!(offered[0].0.starts_with("task_"), "{offered:?}");
+        assert_eq!(offered[0].2, "task", "{offered:?}");
+    }
+
+    /// An MCP tool named in the prefix reserved for ish's own tools is offered under a derived
+    /// name outside it, and the run's plan of the composed request accepts it.
+    #[test]
+    fn an_mcp_tool_in_the_reserved_prefix_is_renamed() {
+        let Some(python) =
+            crate::ffi::test_python::python_for("an_mcp_tool_in_the_reserved_prefix_is_renamed")
+        else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("reserved_server.py");
+        std::fs::write(
+            &server,
+            r#"import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "reserved", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "__ish_probe", "inputSchema": {"type": "object"}}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                          "error": {"code": -32601, "message": "Method not found"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+"#,
+        )
+        .unwrap();
+        let mcp = operation_data(
+            "mcp.transport.start_stdio",
+            json!({
+                "command": python
+                    .iter()
+                    .cloned()
+                    .chain([server.to_string_lossy().into_owned()])
+                    .collect::<Vec<_>>(),
+                "timeout": 10
+            }),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let composed: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+            "agent.request.compose",
+            &json!({"request": {"mcp_client_handles": [mcp]}}).to_string(),
+        ))
+        .unwrap();
+        let run = (composed["ok"] == true)
+            .then(|| crate::ffi::plan_agent_run(&composed["data"]["request"], &registry()));
+        let _ = operation_data("handle.close", json!({ "handle": mcp }));
+        assert_eq!(composed["ok"], true, "{composed}");
+        let offered = mcp_tools_of(&composed["data"]["request"]["tools"]);
+        assert_eq!(offered.len(), 1, "{composed}");
+        assert!(offered[0].0.starts_with("probe_"), "{offered:?}");
+        assert_eq!(offered[0].2, "__ish_probe", "{offered:?}");
+        let run = run.unwrap().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(mcp_tools_of(&run.request["tools"]), offered);
     }
 
     #[test]
@@ -1323,6 +1760,31 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_model_handler_beside_an_async_model_handler_is_refused() {
+        let model = |member: &str| json!({"member": member, "model_arguments": [{"field": "model_provider", "host_provider": true}]});
+        // In one layer or across layers: both would serve `__ish_model`.
+        for layers in [
+            json!([{"members": [model("model_handler"), model("async_model_handler")]}]),
+            json!([{"members": [model("model_handler")]}, {"members": [model("async_model_handler")]}]),
+        ] {
+            let error = compose_layers(json!({}), json!({ "layers": layers })).unwrap_err();
+            assert!(
+                error.starts_with(super::super::INVALID_ARGUMENT_PREFIX),
+                "{error}"
+            );
+            assert!(
+                error.contains("an agent takes one model handler"),
+                "{error}"
+            );
+        }
+        // Either one alone is served.
+        for member in ["model_handler", "async_model_handler"] {
+            let layers = json!([{"members": [model(member)]}]);
+            assert!(compose_layers(json!({}), json!({ "layers": layers })).is_ok());
+        }
     }
 
     #[test]

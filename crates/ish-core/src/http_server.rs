@@ -241,6 +241,7 @@ pub fn stream_event_sse(event: &Value) -> Result<(String, Value), String> {
         "session_id",
         "sequence",
         "tool_call_id",
+        "attempt",
     ] {
         if let Some(value) = event.get(field).filter(|value| !value.is_null()) {
             payload.insert(field.into(), value.clone());

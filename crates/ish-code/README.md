@@ -10,22 +10,19 @@ For CLI installation and usage documentation, see the [ISH Code guide](https://i
 
 ## Install
 
-The installer builds the `ish` CLI (which includes `ish code`) from the public
-`ish-harness` source repository:
-
-- Runs on macOS or Linux and needs Git and Rust 1.97 or newer.
-- Installs to `~/.local/bin` without `sudo` and leaves shell startup files alone.
+Install the `ish` binary, which includes `ish code`, with Cargo (Rust 1.97 or newer):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-harness/main/crates/ish-code/install.sh | sh
-export PATH="$HOME/.local/bin:$PATH"
+cargo install ish-cli
 ish code --help
 ```
 
-| Variable | Effect |
-| --- | --- |
-| `ISH_CODE_INSTALL_DIR` | Install directory (default `~/.local/bin`) |
-| `ISH_HARNESS_REF` | `ish-harness` branch or tag to build (default `main`) |
+On Linux a static binary is also attached to each `ish-harness` GitHub release, for x86_64 and aarch64.
+`scripts/install_ish.sh` in the repository downloads it, checks its sha256 and installs it to `~/.local/bin`:
+
+```sh
+ISH_VERSION=<version> sh install_ish.sh
+```
 
 ## Build from source
 
@@ -66,7 +63,7 @@ model/tool loop.
 
 ### Every `run` option
 
-After installing with `install.sh`, this invocation uses every option `run`
+After installing, this invocation uses every option `run`
 accepts. Replace the model and paths for your environment:
 
 ```sh

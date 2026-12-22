@@ -1021,6 +1021,7 @@ async fn events_between_turns_arrive_as_ish_session_events() {
             state: String::new(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     s.client
@@ -1927,5 +1928,56 @@ async fn end_to_end_new_prompt_with_tool_permission_cancel_and_load() {
         .params_of("session/request_permission")
         .is_empty());
     second_client.finish().await;
+    s.client.finish().await;
+}
+
+// ----- the transport -----
+
+/// A writer whose every write fails, like stdout whose reader went away.
+struct BrokenWriter;
+
+impl tokio::io::AsyncWrite for BrokenWriter {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        _: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+    }
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn the_server_ends_when_its_output_breaks_while_its_input_stays_open() {
+    use tokio::io::AsyncWriteExt;
+    let s = setup(vec![], vec![], defaults());
+    let config = super::AcpServerConfig::new(s.host.clone());
+    let (mut client, server_input) = tokio::io::duplex(64 * 1024);
+    client
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}\n",
+        )
+        .await
+        .unwrap();
+    // `client` stays open: the input never ends
+    let served = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::serve_acp(server_input, BrokenWriter, config),
+    )
+    .await
+    .expect("serve_acp returned once its output broke");
+    assert!(served.is_err(), "the broken output is the error");
+    drop(client);
     s.client.finish().await;
 }

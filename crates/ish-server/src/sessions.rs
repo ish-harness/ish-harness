@@ -4,6 +4,11 @@
 //! Credentials come from the server's settings (`ControlPlaneSettings.provider_api_keys` and the
 //! provider environment variables), never from a request body: an `agent` member that names a key
 //! is rejected with `invalid_request`, at session creation and again when a turn is built.
+//!
+//! Two operator policies ([`ResolvedSettings`]) bound what the admin API may ask for: MCP servers
+//! with the `stdio` transport (a command run on this host) are refused unless
+//! `ISH_ALLOW_STDIO_MCP` enables them, and an `agent.base_url` is accepted only when it is on
+//! `ISH_ALLOWED_BASE_URLS`, since the server's own provider key is sent there.
 
 use crate::{
     append_persistent_audit_event, json_response, AppState, AuthIdentity, ResolvedSettings,
@@ -12,7 +17,7 @@ use async_trait::async_trait;
 use http_body_util::{combinators::BoxBody, BodyExt, StreamBody};
 use hyper::body::{Bytes, Frame};
 use hyper::{HeaderMap, Method, Response, StatusCode};
-use ish_data_plane::events::{ConfigOption, UiError, UiErrorCode};
+use ish_data_plane::events::{ConfigOption, McpServerSpec, UiError, UiErrorCode};
 use ish_data_plane::tool_backend::ToolBackend;
 use ish_data_plane::types::{ChatMessage, ModelResponse, ToolCall};
 use ish_engine::http_api::{ApiReply, ApiRequest};
@@ -377,14 +382,27 @@ impl ServerSessionFactory {
                 .clone();
             return Ok(model);
         }
-        let Some(key) = self.settings.provider_api_key(&options.provider) else {
-            return Err(UiError::new(
-                UiErrorCode::AuthRequired,
-                format!(
-                    "no server-side API key is configured for provider '{}'",
-                    options.provider
-                ),
-            ));
+        // a session's agent carries no key member (`admit` refuses one): its key is the server's
+        let key = match self.settings.model_key(
+            &options.provider,
+            None,
+            options.base_url.as_deref(),
+            true,
+        ) {
+            Ok(Some(key)) => key,
+            Ok(None) => {
+                return Err(UiError::new(
+                    UiErrorCode::AuthRequired,
+                    format!(
+                        "no server-side API key is configured for provider '{}'",
+                        options.provider
+                    ),
+                ))
+            }
+            Err(crate::KeyRefusal::BaseUrl(message)) => return Err(invalid(message)),
+            Err(crate::KeyRefusal::ServerKeyNotAllowed) => {
+                return Err(invalid(crate::KeyRefusal::SERVER_KEY_NOT_ALLOWED))
+            }
         };
         let normalized = match options.provider.as_str() {
             "openai" | "openai-compatible" => "openai_chat",
@@ -451,6 +469,26 @@ fn resolve_cwd(workspace: &Path, cwd: &str) -> Result<PathBuf, UiError> {
 }
 
 impl SessionFactory for ServerSessionFactory {
+    /// The operator's policy, on the options the session API parsed: the `agent` member is
+    /// checked (no key members; a `base_url` only from `ISH_ALLOWED_BASE_URLS` unless the
+    /// provider is `mock`), and a `stdio` MCP server is refused unless `ISH_ALLOW_STDIO_MCP` is
+    /// set.
+    fn admit(&self, agent: Option<&Value>, mcp_servers: &[McpServerSpec]) -> Result<(), UiError> {
+        if let Some(agent) = agent {
+            let agent = AgentOptions::parse(Some(agent))?;
+            if let (Some(url), false) = (&agent.base_url, agent.provider == "mock") {
+                self.settings.check_base_url(url).map_err(invalid)?;
+            }
+        }
+        if !self.settings.allow_stdio_mcp && mcp_servers.iter().any(|s| s.transport == "stdio") {
+            return Err(invalid(
+                "this server does not start MCP servers with the stdio transport (they run a \
+                 command on the server's host); the operator enables them with ISH_ALLOW_STDIO_MCP",
+            ));
+        }
+        Ok(())
+    }
+
     fn config_options(&self) -> Vec<ConfigOption> {
         vec![ConfigOption {
             key: "model".into(),
@@ -558,20 +596,9 @@ pub(crate) async fn handle(
     headers: &HeaderMap,
     body: Vec<u8>,
 ) -> Option<Response<ResponseBody>> {
-    // A key in `agent` must never reach the store: check before the session is created.
-    if *method == Method::POST && path == "/api/sessions" {
-        if let Ok(Value::Object(request)) = serde_json::from_slice::<Value>(&body) {
-            if let Some(agent) = request.get("options").and_then(|o| o.get("agent")) {
-                if let Err(error) = AgentOptions::parse(Some(agent)) {
-                    return Some(json_response(
-                        StatusCode::from_u16(error.code.http_status())
-                            .unwrap_or(StatusCode::BAD_REQUEST),
-                        error.to_body(),
-                    ));
-                }
-            }
-        }
-    }
+    // A key in `agent`, a stdio MCP server or a base_url the operator did not allow never
+    // reaches the store: `ServerSessionFactory::admit` checks the parsed options of every session
+    // the session API creates or loads, whatever spelling of the route reached it.
     let request = ApiRequest {
         method: method.as_str().to_string(),
         path: path.to_string(),
@@ -635,28 +662,21 @@ fn audit(state: &AppState, auth: &AuthIdentity, method: &Method, path: &str, rep
 
 /// A session API over an in-memory store with the mock factory, for tests that build `AppState` by hand.
 #[cfg(test)]
-pub(crate) fn in_memory_api() -> (
-    ish_engine::http_api::SessionApi,
-    Arc<ish_engine::session::ProcessJobs>,
-) {
-    let jobs = ish_engine::session::ProcessJobs::new();
+pub(crate) fn in_memory_api() -> ish_engine::http_api::SessionApi {
     let host = ish_engine::session::SessionHost::new(ish_engine::session::SessionHostConfig {
         store: Arc::new(ish_engine::session::SessionStore::open_in_memory().unwrap()),
         factory: Arc::new(ServerSessionFactory::new(
             std::env::temp_dir(),
-            std::env::temp_dir().join("ish-session-unit.sqlite3"),
+            std::env::temp_dir().join(format!("ish-session-unit-{}.sqlite3", uuid::Uuid::new_v4())),
             ResolvedSettings::default(),
         )),
-        jobs: jobs.clone(),
+        jobs: Arc::new(ish_engine::session::NoJobs),
     });
-    (
-        ish_engine::http_api::SessionApi::new(
-            host,
-            ish_engine::http_api::ApiPolicy {
-                allow_agent_options: true,
-                legacy_session_routes: true,
-            },
-        ),
-        jobs,
+    ish_engine::http_api::SessionApi::new(
+        host,
+        ish_engine::http_api::ApiPolicy {
+            allow_agent_options: true,
+            legacy_session_routes: true,
+        },
     )
 }

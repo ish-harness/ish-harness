@@ -27,7 +27,7 @@ Agent.g/Agent: public IReadOnlyList<string>? KnownSecrets { get; set; }
 Agent.g/Agent: public IReadOnlyList<string>? McpServers { get; set; }
 Agent.g/Agent: public IReadOnlyList<string>? RegisteredTools { get; set; }
 Agent.g/Agent: public IReadOnlyList<string>? SkillPaths { get; set; }
-Agent.g/Agent: public Ish.Harness.AgentHttpServer ServeHttp(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default)
+Agent.g/Agent: public Ish.Harness.AgentHttpServer ServeHttp(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, long? maxConnections = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default)
 Agent.g/Agent: public Ish.Harness.AgentSession LoadSession(string sessionId, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
 Agent.g/Agent: public Ish.Harness.AgentSession StartSession(Ish.Harness.Types.SessionMode? mode = default, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
 Agent.g/Agent: public Ish.Harness.BlobTable? BlobTable { get; set; }
@@ -51,7 +51,7 @@ Agent.g/Agent: public Task ServeAcpAsync(IReadOnlyList<string>? authEnvNames = d
 Agent.g/Agent: public Task ValidateAsync()
 Agent.g/Agent: public Task<AgentRunResponse> RunAsync(string prompt, Cancellation? cancellation = default, string? name = default, string? model = default, object? modelConfig = default, string? instructions = default, IReadOnlyList<Ish.Harness.Tool>? tools = default, IReadOnlyList<Ish.Harness.Subagent>? subagents = default, IReadOnlyList<Ish.Harness.Types.SubagentDefinition>? subagentDefinitions = default, IReadOnlyList<Ish.Harness.Tool>? workflows = default, long? circuitBreakerThreshold = default, IReadOnlyList<Ish.Harness.Types.LifecycleObserver>? lifecycleObservers = default, string? reasoningEffort = default, long? maxTurns = default, string? preset = default, bool? sovereign = default, Ish.Harness.ModelConfig? speculativeDraftModel = default, string? speculativeGate = default, long? maxDepth = default, bool? passByReference = default, double? timeout = default, double? maxCostUsd = default, Ish.Harness.Types.CostRateProvenance? costRateProvenance = default, double? promptCostPerMillionTokens = default, double? completionCostPerMillionTokens = default, double? cachedPromptCostPerMillionTokens = default, double? cacheWriteCostPerMillionTokens = default, long? maxTotalTokens = default, object? structuredOutputSchema = default, long? structuredOutputRetries = default, Ish.Harness.Types.BudgetExitPolicy? onBudgetExceeded = default, Ish.Harness.Types.ToolErrorPolicy? toolErrors = default, bool? enableCircuitBreaker = default, bool? skipRustDeref = default, bool? resolveSourceDataInRust = default, bool? sanitizeLiteralArguments = default, long? maxUnfoldedCalls = default, IReadOnlyList<string>? knownSecrets = default, IReadOnlyList<string>? expectedArtifacts = default, bool? artifactBarrier = default, long? maxArtifactRetries = default, IReadOnlyDictionary<string, string>? initialSourceData = default, IReadOnlyDictionary<string, string>? inheritedSourceData = default, long? workerId = default, Ish.Harness.Types.GuardrailSet? guardrails = default, Ish.Harness.BlobTable? blobTable = default, Ish.Harness.ObjectTable? objectTable = default, Ish.Harness.Persistence? persistence = default, string? sessionId = default, Ish.Harness.DataPolicy? dataPolicy = default, Ish.Harness.SecretMasker? secretMasker = default, object? dataPlanePolicy = default, string? executionFingerprint = default, long? contextWindowTokens = default, bool? compaction = default, long? compactionCeiling = default, Ish.Harness.Types.ToolToggles? toolToggles = default, bool? finishGate = default, Ish.Harness.Skills? skills = default, IReadOnlyList<string>? registeredTools = default, object? delegation = default, Ish.Harness.Context? context = default, IReadOnlyList<string>? contextKeys = default, string? contextStorageDir = default, string? contextDefaultKey = default, long? maxActiveSkills = default, long? maxSkillPromptItems = default, string? catalogFormat = default, IReadOnlyList<object>? contextTools = default, IReadOnlyList<object>? contextHostEntries = default, IReadOnlyList<Ish.Harness.Types.ContextBinding>? contextProjections = default, string? contextPrompt = default, string? skillPrompt = default, IReadOnlyList<string>? hostWarnings = default, Ish.Harness.Memory? memory = default, Ish.Harness.Sandbox? sandbox = default, Ish.Harness.Plan? plan = default, Ish.Harness.EventBus? eventBus = default, IReadOnlyList<Ish.Harness.McpClient>? mcpClients = default, IReadOnlyList<string>? mcpServers = default, IReadOnlyList<string>? skillPaths = default, bool? web = default, IReadOnlyDictionary<string, Func<JsonObject, Cancellation, object>>? persistenceHooks = default, Action<Ish.Harness.StreamEvent>? onEvent = default, Func<Ish.Harness.Types.LifecycleRequest, object>? onLifecycle = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? modelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Task<Ish.Harness.Types.ModelResponse>>? asyncModelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? draftModelHandler = default, Func<object?, object>? policyHandler = default, Func<JsonObject, Cancellation, object>? onToolStage = default, string? traceId = default, IReadOnlyList<Ish.Harness.Types.ChatMessage>? history = default, IReadOnlyList<Ish.Harness.Types.ToolInvocation>? approvedActions = default, string? checkpointRunId = default, bool? resumeCheckpoint = default, Ish.Harness.Types.TraceContext? traceContext = default, string? streamHandle = default, CancellationToken cancellationToken = default)
 Agent.g/Agent: public Task<AgentStream> StreamAsync(string prompt, Cancellation? cancellation = default, string? name = default, string? model = default, object? modelConfig = default, string? instructions = default, IReadOnlyList<Ish.Harness.Tool>? tools = default, IReadOnlyList<Ish.Harness.Subagent>? subagents = default, IReadOnlyList<Ish.Harness.Types.SubagentDefinition>? subagentDefinitions = default, IReadOnlyList<Ish.Harness.Tool>? workflows = default, long? circuitBreakerThreshold = default, IReadOnlyList<Ish.Harness.Types.LifecycleObserver>? lifecycleObservers = default, string? reasoningEffort = default, long? maxTurns = default, string? preset = default, bool? sovereign = default, Ish.Harness.ModelConfig? speculativeDraftModel = default, string? speculativeGate = default, long? maxDepth = default, bool? passByReference = default, double? timeout = default, double? maxCostUsd = default, Ish.Harness.Types.CostRateProvenance? costRateProvenance = default, double? promptCostPerMillionTokens = default, double? completionCostPerMillionTokens = default, double? cachedPromptCostPerMillionTokens = default, double? cacheWriteCostPerMillionTokens = default, long? maxTotalTokens = default, object? structuredOutputSchema = default, long? structuredOutputRetries = default, Ish.Harness.Types.BudgetExitPolicy? onBudgetExceeded = default, Ish.Harness.Types.ToolErrorPolicy? toolErrors = default, bool? enableCircuitBreaker = default, bool? skipRustDeref = default, bool? resolveSourceDataInRust = default, bool? sanitizeLiteralArguments = default, long? maxUnfoldedCalls = default, IReadOnlyList<string>? knownSecrets = default, IReadOnlyList<string>? expectedArtifacts = default, bool? artifactBarrier = default, long? maxArtifactRetries = default, IReadOnlyDictionary<string, string>? initialSourceData = default, IReadOnlyDictionary<string, string>? inheritedSourceData = default, long? workerId = default, Ish.Harness.Types.GuardrailSet? guardrails = default, Ish.Harness.BlobTable? blobTable = default, Ish.Harness.ObjectTable? objectTable = default, Ish.Harness.Persistence? persistence = default, string? sessionId = default, Ish.Harness.DataPolicy? dataPolicy = default, Ish.Harness.SecretMasker? secretMasker = default, object? dataPlanePolicy = default, string? executionFingerprint = default, long? contextWindowTokens = default, bool? compaction = default, long? compactionCeiling = default, Ish.Harness.Types.ToolToggles? toolToggles = default, bool? finishGate = default, Ish.Harness.Skills? skills = default, IReadOnlyList<string>? registeredTools = default, object? delegation = default, Ish.Harness.Context? context = default, IReadOnlyList<string>? contextKeys = default, string? contextStorageDir = default, string? contextDefaultKey = default, long? maxActiveSkills = default, long? maxSkillPromptItems = default, string? catalogFormat = default, IReadOnlyList<object>? contextTools = default, IReadOnlyList<object>? contextHostEntries = default, IReadOnlyList<Ish.Harness.Types.ContextBinding>? contextProjections = default, string? contextPrompt = default, string? skillPrompt = default, IReadOnlyList<string>? hostWarnings = default, Ish.Harness.Memory? memory = default, Ish.Harness.Sandbox? sandbox = default, Ish.Harness.Plan? plan = default, Ish.Harness.EventBus? eventBus = default, IReadOnlyList<Ish.Harness.McpClient>? mcpClients = default, IReadOnlyList<string>? mcpServers = default, IReadOnlyList<string>? skillPaths = default, bool? web = default, IReadOnlyDictionary<string, Func<JsonObject, Cancellation, object>>? persistenceHooks = default, Action<Ish.Harness.StreamEvent>? onEvent = default, Func<Ish.Harness.Types.LifecycleRequest, object>? onLifecycle = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? modelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Task<Ish.Harness.Types.ModelResponse>>? asyncModelHandler = default, Func<Ish.Harness.Types.HostModelRequest, ModelChunks, Ish.Harness.Types.ModelResponse>? draftModelHandler = default, Func<object?, object>? policyHandler = default, Func<JsonObject, Cancellation, object>? onToolStage = default, string? traceId = default, IReadOnlyList<Ish.Harness.Types.ChatMessage>? history = default, IReadOnlyList<Ish.Harness.Types.ToolInvocation>? approvedActions = default, string? checkpointRunId = default, bool? resumeCheckpoint = default, Ish.Harness.Types.TraceContext? traceContext = default, string? streamHandle = default, CancellationToken cancellationToken = default)
-Agent.g/Agent: public Task<Ish.Harness.AgentHttpServer> ServeHttpAsync(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default)
+Agent.g/Agent: public Task<Ish.Harness.AgentHttpServer> ServeHttpAsync(string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, long? maxConnections = default, double? requestTimeoutSeconds = default, double? keepaliveSeconds = default)
 Agent.g/Agent: public Task<Ish.Harness.AgentSession> LoadSessionAsync(string sessionId, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
 Agent.g/Agent: public Task<Ish.Harness.AgentSession> StartSessionAsync(Ish.Harness.Types.SessionMode? mode = default, string? cwd = default, IReadOnlyList<Ish.Harness.Types.McpServerSpec>? mcpServers = default)
 Agent.g/Agent: public bool? ArtifactBarrier { get; set; }
@@ -113,7 +113,7 @@ Agent.g/AgentStream: public ValueTask DisposeAsync()
 Agent.g/AgentStream: public void Close()
 Agent.g/AgentStream: public void Dispose()
 Agent.g/AsyncSubagent: public AsyncSubagent(string name, string description, Func<JsonObject, Cancellation, Task<object>> function, bool? returnDirect = default, bool? requiresApproval = default)
-Agent.g/AsyncTool: public AsyncTool(string name, string description, string parameters, Func<JsonObject, Cancellation, Task<object>> function, string? operation = default, object? schema = default, object? basePayload = default, string? argumentsField = default, bool? requiresApproval = default, IReadOnlyList<string>? secretInputs = default, bool? rawHandles = default, bool? exposedToModel = default, bool? readOnly = default, bool? returnDirect = default, bool? parallelSafe = default, bool? mutates = default, bool? staged = default, bool? unfoldable = default, Ish.Harness.Types.UnfoldStrategy? unfoldStrategy = default, string? requiresSkill = default, string? skills = default, string? resultTextField = default, string? entityType = default, object? outputSchema = default, object? inputSchema = default)
+Agent.g/AsyncTool: public AsyncTool(string name, string description, string parameters, Func<JsonObject, Cancellation, Task<object>> function, string? operation = default, object? schema = default, object? basePayload = default, string? argumentsField = default, bool? requiresApproval = default, IReadOnlyList<string>? secretInputs = default, bool? rawHandles = default, bool? exposedToModel = default, bool? readOnly = default, bool? returnDirect = default, bool? parallelSafe = default, bool? mutates = default, bool? staged = default, bool? unfoldable = default, Ish.Harness.Types.UnfoldStrategy? unfoldStrategy = default, string? requiresSkill = default, string? skills = default, string? resultTextField = default, string? resultPartsField = default, string? entityType = default, object? outputSchema = default, object? inputSchema = default)
 Agent.g/Subagent: public Func<JsonObject, Cancellation, object> Function { get; }
 Agent.g/Subagent: public Subagent(string name, string description, Func<JsonObject, Cancellation, object> function, bool? returnDirect = default, bool? requiresApproval = default)
 Agent.g/Subagent: public bool IsAsync { get; }
@@ -124,7 +124,7 @@ Agent.g/Subagent: public string Name { get; set; } = default!
 Agent.g/Tool: public Func<JsonObject, Cancellation, object> Function { get; }
 Agent.g/Tool: public IReadOnlyList<string>? SecretInputs { get; set; }
 Agent.g/Tool: public Ish.Harness.Types.UnfoldStrategy? UnfoldStrategy { get; set; }
-Agent.g/Tool: public Tool(string name, string description, string parameters, Func<JsonObject, Cancellation, object> function, string? operation = default, object? schema = default, object? basePayload = default, string? argumentsField = default, bool? requiresApproval = default, IReadOnlyList<string>? secretInputs = default, bool? rawHandles = default, bool? exposedToModel = default, bool? readOnly = default, bool? returnDirect = default, bool? parallelSafe = default, bool? mutates = default, bool? staged = default, bool? unfoldable = default, Ish.Harness.Types.UnfoldStrategy? unfoldStrategy = default, string? requiresSkill = default, string? skills = default, string? resultTextField = default, string? entityType = default, object? outputSchema = default, object? inputSchema = default)
+Agent.g/Tool: public Tool(string name, string description, string parameters, Func<JsonObject, Cancellation, object> function, string? operation = default, object? schema = default, object? basePayload = default, string? argumentsField = default, bool? requiresApproval = default, IReadOnlyList<string>? secretInputs = default, bool? rawHandles = default, bool? exposedToModel = default, bool? readOnly = default, bool? returnDirect = default, bool? parallelSafe = default, bool? mutates = default, bool? staged = default, bool? unfoldable = default, Ish.Harness.Types.UnfoldStrategy? unfoldStrategy = default, string? requiresSkill = default, string? skills = default, string? resultTextField = default, string? resultPartsField = default, string? entityType = default, object? outputSchema = default, object? inputSchema = default)
 Agent.g/Tool: public bool IsAsync { get; }
 Agent.g/Tool: public bool? ExposedToModel { get; set; }
 Agent.g/Tool: public bool? Mutates { get; set; }
@@ -146,6 +146,7 @@ Agent.g/Tool: public string? ArgumentsField { get; set; }
 Agent.g/Tool: public string? EntityType { get; set; }
 Agent.g/Tool: public string? Operation { get; set; }
 Agent.g/Tool: public string? RequiresSkill { get; set; }
+Agent.g/Tool: public string? ResultPartsField { get; set; }
 Agent.g/Tool: public string? ResultTextField { get; set; }
 Agent.g/Tool: public string? Skills { get; set; }
 Agent.g: public class Subagent
@@ -558,7 +559,7 @@ Classes.g/Guardrail: public static Ish.Harness.Types.StageViolation? CheckAll(IR
 Classes.g/Guardrail: public static Task<Ish.Harness.Types.StageViolation?> CheckAllAsync(IReadOnlyList<Ish.Harness.Guardrail> guardrails, string command, Ish.Harness.Types.GuardrailStage? stage = default)
 Classes.g/Guardrail: public void Close()
 Classes.g/Guardrail: public void Dispose()
-Classes.g/HttpServer: public HttpServer(IReadOnlyList<Ish.Harness.Tool> tools, string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, double? requestTimeoutSeconds = default, long? handlerTimeoutMs = default, double? keepaliveSeconds = default, string? publicBaseUrl = default, string? webhookUrl = default, double? webhookTimeoutSeconds = default, long? webhookMaxRedirects = default, bool? streamEvents = default, bool? allowPrivateWebhooks = default)
+Classes.g/HttpServer: public HttpServer(IReadOnlyList<Ish.Harness.Tool> tools, string? host = default, long? port = default, string? authToken = default, long? maxBodyBytes = default, long? maxConnections = default, double? requestTimeoutSeconds = default, long? handlerTimeoutMs = default, double? keepaliveSeconds = default, string? publicBaseUrl = default, string? webhookUrl = default, double? webhookTimeoutSeconds = default, long? webhookMaxRedirects = default, bool? streamEvents = default, bool? allowPrivateWebhooks = default)
 Classes.g/HttpServer: public IReadOnlyList<Ish.Harness.Tool> Tools { get; internal set; } = default!
 Classes.g/HttpServer: public Ish.Harness.Types.HttpServerAddressResponse Address()
 Classes.g/HttpServer: public Ish.Harness.Types.HttpServerStartResponse Start()
@@ -575,6 +576,7 @@ Classes.g/HttpServer: public double? RequestTimeoutSeconds { get; internal set; 
 Classes.g/HttpServer: public double? WebhookTimeoutSeconds { get; internal set; }
 Classes.g/HttpServer: public long? HandlerTimeoutMs { get; internal set; }
 Classes.g/HttpServer: public long? MaxBodyBytes { get; internal set; }
+Classes.g/HttpServer: public long? MaxConnections { get; internal set; }
 Classes.g/HttpServer: public long? Port { get; internal set; }
 Classes.g/HttpServer: public long? WebhookMaxRedirects { get; internal set; }
 Classes.g/HttpServer: public string? AuthToken { get; internal set; }
@@ -613,6 +615,7 @@ Classes.g/McpClient: public IReadOnlyDictionary<string, string>? Headers { get; 
 Classes.g/McpClient: public IReadOnlyList<object> Prompts()
 Classes.g/McpClient: public IReadOnlyList<object> Resources()
 Classes.g/McpClient: public IReadOnlyList<object> Tools()
+Classes.g/McpClient: public Ish.Harness.Types.McpTransportCallToolResponse CallTool(string name, object? arguments = default)
 Classes.g/McpClient: public Ish.Harness.Types.McpTransportKind? Transport()
 Classes.g/McpClient: public McpClient(string? command = default, string? url = default, string? cwd = default, IReadOnlyDictionary<string, string>? env = default, IReadOnlyDictionary<string, string>? headers = default, double? timeout = default, string? clientName = default, string? clientVersion = default, long? maxCatalogPages = default)
 Classes.g/McpClient: public Task CloseAsync()
@@ -620,17 +623,16 @@ Classes.g/McpClient: public Task NotifyAsync(string method, Cancellation? cancel
 Classes.g/McpClient: public Task<IReadOnlyList<object>> PromptsAsync()
 Classes.g/McpClient: public Task<IReadOnlyList<object>> ResourcesAsync()
 Classes.g/McpClient: public Task<IReadOnlyList<object>> ToolsAsync()
+Classes.g/McpClient: public Task<Ish.Harness.Types.McpTransportCallToolResponse> CallToolAsync(string name, object? arguments = default)
 Classes.g/McpClient: public Task<object> PromptAsync(string name, IReadOnlyDictionary<string, string>? arguments = default)
 Classes.g/McpClient: public Task<object> ReadResourceAsync(string uri)
 Classes.g/McpClient: public Task<object> RequestAsync(string method, object? @params = default)
-Classes.g/McpClient: public Task<string> CallToolAsync(string name, object? arguments = default)
 Classes.g/McpClient: public ValueTask DisposeAsync()
 Classes.g/McpClient: public double? Timeout { get; internal set; }
 Classes.g/McpClient: public long? MaxCatalogPages { get; internal set; }
 Classes.g/McpClient: public object Prompt(string name, IReadOnlyDictionary<string, string>? arguments = default)
 Classes.g/McpClient: public object ReadResource(string uri)
 Classes.g/McpClient: public object Request(string method, object? @params = default)
-Classes.g/McpClient: public string CallTool(string name, object? arguments = default)
 Classes.g/McpClient: public string? ClientName { get; internal set; }
 Classes.g/McpClient: public string? ClientVersion { get; internal set; }
 Classes.g/McpClient: public string? Command { get; internal set; }
@@ -1100,6 +1102,11 @@ Errors.g/CheckpointDetails: public string? Reason { get; set; }
 Errors.g/CheckpointError: public CheckpointError(string message, CheckpointDetails details)
 Errors.g/CheckpointError: public new CheckpointDetails? Details
 Errors.g/CheckpointError: public override string Type
+Errors.g/ChunkRefusedDetails: public long? Status { get; set; }
+Errors.g/ChunkRefusedDetails: public string? Reason { get; set; }
+Errors.g/ChunkRefusedError: public ChunkRefusedError(string message, ChunkRefusedDetails details)
+Errors.g/ChunkRefusedError: public new ChunkRefusedDetails? Details
+Errors.g/ChunkRefusedError: public override string Type
 Errors.g/CircularDelegationDetails: public IReadOnlyList<JsonElement>? Chain { get; set; }
 Errors.g/CircularDelegationDetails: public long? Depth { get; set; }
 Errors.g/CircularDelegationDetails: public long? MaxDepth { get; set; }
@@ -1197,6 +1204,10 @@ Errors.g/IshException: public IshException(string message, string? code, IReadOn
 Errors.g/IshException: public override string ToString()
 Errors.g/IshException: public string? Code { get; }
 Errors.g/IshException: public virtual string Type
+Errors.g/JobNotEndedDetails: public string? JobId { get; set; }
+Errors.g/JobNotEndedError: public JobNotEndedError(string message, JobNotEndedDetails details)
+Errors.g/JobNotEndedError: public new JobNotEndedDetails? Details
+Errors.g/JobNotEndedError: public override string Type
 Errors.g/JobNotFoundDetails: public string? JobId { get; set; }
 Errors.g/JobNotFoundError: public JobNotFoundError(string message, JobNotFoundDetails details)
 Errors.g/JobNotFoundError: public new JobNotFoundDetails? Details
@@ -1329,6 +1340,7 @@ Errors.g: public sealed class BlobNotFoundError : IshException
 Errors.g: public sealed class BudgetExceededError : IshException
 Errors.g: public sealed class CancelledError : IshException
 Errors.g: public sealed class CheckpointError : IshException
+Errors.g: public sealed class ChunkRefusedError : IshException
 Errors.g: public sealed class CircularDelegationError : IshException
 Errors.g: public sealed class CodecError : IshException
 Errors.g: public sealed class ContextKeyNotFoundError : IshException
@@ -1350,6 +1362,7 @@ Errors.g: public sealed class InvalidDelegationError : IshException
 Errors.g: public sealed class InvalidOptionValueError : IshException
 Errors.g: public sealed class InvalidRequestError : IshException
 Errors.g: public sealed class InvalidTypeError : IshException
+Errors.g: public sealed class JobNotEndedError : IshException
 Errors.g: public sealed class JobNotFoundError : IshException
 Errors.g: public sealed class LifecycleHookFailedError : IshException
 Errors.g: public sealed class ManualReconciliationRequiredError : IshException
@@ -1384,6 +1397,7 @@ Errors.g: public sealed record ApprovalRequiredDetails
 Errors.g: public sealed record AuthRequiredDetails
 Errors.g: public sealed record BudgetExceededDetails
 Errors.g: public sealed record CheckpointDetails
+Errors.g: public sealed record ChunkRefusedDetails
 Errors.g: public sealed record CircularDelegationDetails
 Errors.g: public sealed record ContextKeyNotFoundDetails
 Errors.g: public sealed record ContextOverflowDetails
@@ -1398,6 +1412,7 @@ Errors.g: public sealed record InterruptedDetails
 Errors.g: public sealed record InvalidDelegationDetails
 Errors.g: public sealed record InvalidOptionValueDetails
 Errors.g: public sealed record InvalidTypeDetails
+Errors.g: public sealed record JobNotEndedDetails
 Errors.g: public sealed record JobNotFoundDetails
 Errors.g: public sealed record LifecycleHookFailedDetails
 Errors.g: public sealed record MissingHandleDetails
@@ -1484,6 +1499,7 @@ TopTypes.g/ProviderKind: public static readonly ProviderKind Gemini
 TopTypes.g/ProviderKind: public static readonly ProviderKind OpenaiChat
 TopTypes.g/ProviderKind: public static readonly ProviderKind OpenaiResponses
 TopTypes.g/ProviderKind: public string Value { get; }
+TopTypes.g/StreamEvent: public long? Attempt { get; set; }
 TopTypes.g/StreamEvent: public long? Sequence { get; set; }
 TopTypes.g/StreamEvent: public object Data { get; set; } = default!
 TopTypes.g/StreamEvent: public string EventType { get; set; } = default!
@@ -1995,6 +2011,7 @@ Types.g/AsyncFleetToolActionResponse: public bool? CancelCallback { get; set; }
 Types.g/AsyncFleetToolActionResponse: public object? Job { get; set; }
 Types.g/AsyncFleetToolActionResponse: public string Text { get; set; } = default!
 Types.g/AsyncFleetToolDefinitionsResponse: public IReadOnlyList<Ish.Harness.Types.OperationToolDescriptor> Tools { get; set; } = default!
+Types.g/AsyncJob: public Ish.Harness.Types.JobUsage? Usage { get; set; }
 Types.g/AsyncJob: public double StartedAt { get; set; }
 Types.g/AsyncJob: public double? CompletedAt { get; set; }
 Types.g/AsyncJob: public string JobId { get; set; } = default!
@@ -2690,6 +2707,7 @@ Types.g/DecisionQuestion: public string Name { get; set; } = default!
 Types.g/DelegationState: public IReadOnlyList<string> Chain { get; set; } = default!
 Types.g/DelegationState: public long Depth { get; set; }
 Types.g/DelegationState: public long? MaxDepth { get; set; }
+Types.g/DelegationState: public string? UsageScope { get; set; }
 Types.g/DeliveryGap: public double? Timestamp { get; set; }
 Types.g/DeliveryGap: public long FirstMissingSequence { get; set; }
 Types.g/DeliveryGap: public long GapCount { get; set; }
@@ -3122,6 +3140,7 @@ Types.g/ExecutorSupport: public bool Execute { get; set; }
 Types.g/ExecutorSupport: public bool? AcceptsContext { get; set; }
 Types.g/FileEdit: public string NewString { get; set; } = default!
 Types.g/FileEdit: public string OldString { get; set; } = default!
+Types.g/FleetSubagentRequest: public Ish.Harness.Types.DelegationState Delegation { get; set; } = default!
 Types.g/FleetSubagentRequest: public string JobId { get; set; } = default!
 Types.g/FleetSubagentRequest: public string Prompt { get; set; } = default!
 Types.g/FunctionSignature: public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -3203,6 +3222,7 @@ Types.g/GuardrailStage: public string Value { get; }
 Types.g/GuardrailViolation: public Ish.Harness.Types.GuardrailErrorType Type { get; set; } = default!
 Types.g/GuardrailViolation: public string Message { get; set; } = default!
 Types.g/HandleCloseResponse: public bool Closed { get; set; }
+Types.g/HandleReleaseResponse: public bool Closed { get; set; }
 Types.g/HandlerOperation: public HandlerOperation(string value)
 Types.g/HandlerOperation: public bool Equals(HandlerOperation other)
 Types.g/HandlerOperation: public override bool Equals(object? obj)
@@ -3410,6 +3430,7 @@ Types.g/HttpServerOptions: public double? RequestTimeoutSeconds { get; set; }
 Types.g/HttpServerOptions: public double? WebhookTimeoutSeconds { get; set; }
 Types.g/HttpServerOptions: public long? HandlerTimeoutMs { get; set; }
 Types.g/HttpServerOptions: public long? MaxBodyBytes { get; set; }
+Types.g/HttpServerOptions: public long? MaxConnections { get; set; }
 Types.g/HttpServerOptions: public long? Port { get; set; }
 Types.g/HttpServerOptions: public long? WebhookMaxRedirects { get; set; }
 Types.g/HttpServerOptions: public string? AuthToken { get; set; }
@@ -3440,12 +3461,12 @@ Types.g/Job: public long Pid { get; set; }
 Types.g/Job: public long StartedAt { get; set; }
 Types.g/Job: public long? ExitCode { get; set; }
 Types.g/Job: public long? Pgid { get; set; }
-Types.g/Job: public long? Signal { get; set; }
 Types.g/Job: public string CallId { get; set; } = default!
 Types.g/Job: public string Command { get; set; } = default!
 Types.g/Job: public string Id { get; set; } = default!
 Types.g/Job: public string? LogPath { get; set; }
 Types.g/Job: public string? RunId { get; set; }
+Types.g/Job: public string? Signal { get; set; }
 Types.g/JobAction: public JobAction(string value)
 Types.g/JobAction: public bool Equals(JobAction other)
 Types.g/JobAction: public override bool Equals(object? obj)
@@ -3499,6 +3520,8 @@ Types.g/JobTracking: public static readonly JobTracking ProcessGroup
 Types.g/JobTracking: public static readonly JobTracking Session
 Types.g/JobTracking: public static readonly JobTracking Subreaper
 Types.g/JobTracking: public string Value { get; }
+Types.g/JobUsage: public Ish.Harness.Types.UsageCounts InLaunchingRun { get; set; } = default!
+Types.g/JobUsage: public Ish.Harness.Types.UsageCounts Total { get; set; } = default!
 Types.g/JsonlCase: public string Input { get; set; } = default!
 Types.g/LifecycleContext: public Ish.Harness.Types.EntityType EntityType { get; set; } = default!
 Types.g/LifecycleContext: public double? DurationMs { get; set; }
@@ -3733,6 +3756,7 @@ Types.g/McpTransportCallRequest: public Ish.Harness.Types.McpTransportAction Act
 Types.g/McpTransportCallRequest: public object? Params { get; set; }
 Types.g/McpTransportCallToolRequest: public object? Arguments { get; set; }
 Types.g/McpTransportCallToolRequest: public string Name { get; set; } = default!
+Types.g/McpTransportCallToolResponse: public IReadOnlyList<Ish.Harness.Types.ContentPart> Parts { get; set; } = default!
 Types.g/McpTransportCallToolResponse: public string Text { get; set; } = default!
 Types.g/McpTransportGetPromptRequest: public IReadOnlyDictionary<string, string>? Arguments { get; set; }
 Types.g/McpTransportGetPromptRequest: public string Name { get; set; } = default!
@@ -4094,12 +4118,14 @@ Types.g/OperationResultTool: public Dictionary<string, JsonElement>? Extra { get
 Types.g/OperationResultTool: public object? BasePayload { get; set; }
 Types.g/OperationResultTool: public string Operation { get; set; } = default!
 Types.g/OperationResultTool: public string? Name { get; set; }
+Types.g/OperationResultTool: public string? ResultPartsField { get; set; }
 Types.g/OperationResultTool: public string? ResultTextField { get; set; }
 Types.g/OperationTool: public Dictionary<string, JsonElement>? Extra { get; set; }
 Types.g/OperationTool: public object? BasePayload { get; set; }
 Types.g/OperationTool: public string Operation { get; set; } = default!
 Types.g/OperationTool: public string? ArgumentsField { get; set; }
 Types.g/OperationTool: public string? Name { get; set; }
+Types.g/OperationTool: public string? ResultPartsField { get; set; }
 Types.g/OperationTool: public string? ResultTextField { get; set; }
 Types.g/OperationToolDescriptor: public IReadOnlyList<string>? SecretInputs { get; set; }
 Types.g/OperationToolDescriptor: public Ish.Harness.Types.UnfoldStrategy? UnfoldStrategy { get; set; }
@@ -4122,6 +4148,7 @@ Types.g/OperationToolDescriptor: public string? ArgumentsField { get; set; }
 Types.g/OperationToolDescriptor: public string? EntityType { get; set; }
 Types.g/OperationToolDescriptor: public string? Operation { get; set; }
 Types.g/OperationToolDescriptor: public string? RequiresSkill { get; set; }
+Types.g/OperationToolDescriptor: public string? ResultPartsField { get; set; }
 Types.g/OperationToolDescriptor: public string? ResultTextField { get; set; }
 Types.g/OtelBuildSpanRequest: public double? DurationMs { get; set; }
 Types.g/OtelBuildSpanRequest: public long? NowNs { get; set; }
@@ -5078,6 +5105,7 @@ Types.g/SessionHttpAddressResponse: public string Url { get; set; } = default!
 Types.g/SessionHttpServerOptions: public double? KeepaliveSeconds { get; set; }
 Types.g/SessionHttpServerOptions: public double? RequestTimeoutSeconds { get; set; }
 Types.g/SessionHttpServerOptions: public long? MaxBodyBytes { get; set; }
+Types.g/SessionHttpServerOptions: public long? MaxConnections { get; set; }
 Types.g/SessionHttpServerOptions: public long? Port { get; set; }
 Types.g/SessionHttpServerOptions: public string? AuthToken { get; set; }
 Types.g/SessionHttpServerOptions: public string? Host { get; set; }
@@ -5768,6 +5796,12 @@ Types.g/UnfoldStrategy: public static implicit operator UnfoldStrategy(string va
 Types.g/UnfoldStrategy: public static readonly UnfoldStrategy CartesianProduct
 Types.g/UnfoldStrategy: public static readonly UnfoldStrategy Zip
 Types.g/UnfoldStrategy: public string Value { get; }
+Types.g/UsageCounts: public bool CostEstimateComplete { get; set; }
+Types.g/UsageCounts: public double CostUsd { get; set; }
+Types.g/UsageCounts: public long CompletionTokens { get; set; }
+Types.g/UsageCounts: public long PromptTokens { get; set; }
+Types.g/UsageCounts: public long ReasoningTokens { get; set; }
+Types.g/UsageCounts: public long TotalTokens { get; set; }
 Types.g/VerificationStatus: public VerificationStatus(string value)
 Types.g/VerificationStatus: public bool Equals(VerificationStatus other)
 Types.g/VerificationStatus: public override bool Equals(object? obj)
@@ -6563,6 +6597,8 @@ Types.g: public sealed record GuardrailSet
 Types.g: public sealed record GuardrailViolation
 Types.g: public sealed record HandleCloseRequest
 Types.g: public sealed record HandleCloseResponse
+Types.g: public sealed record HandleReleaseRequest
+Types.g: public sealed record HandleReleaseResponse
 Types.g: public sealed record HostCallbackOpenRequest
 Types.g: public sealed record HostCallbackOpenResponse
 Types.g: public sealed record HostContextStore
@@ -6602,6 +6638,7 @@ Types.g: public sealed record IdGenerateResponse
 Types.g: public sealed record IdentifiedToolInvocation
 Types.g: public sealed record ImagePart : Ish.Harness.Types.ContentPart
 Types.g: public sealed record Job
+Types.g: public sealed record JobUsage
 Types.g: public sealed record JsonlCase
 Types.g: public sealed record LifecycleContext
 Types.g: public sealed record LifecycleObserver
@@ -7164,6 +7201,7 @@ Types.g: public sealed record TraceParentFields
 Types.g: public sealed record TraceSpans
 Types.g: public sealed record TraceSummary
 Types.g: public sealed record TransactionalSideEffectRunRequest
+Types.g: public sealed record UsageCounts
 Types.g: public sealed record Warning
 Types.g: public sealed record WebFetchPageRequest
 Types.g: public sealed record WebFetchPageResponse

@@ -409,7 +409,7 @@ class Session:
             if pending is None:
                 self.cancelled_ids.add(rid)
         if pending is not None:
-            pending.cancel()
+            off_notify(pending.cancel)
 
     def finish(self, _name: str, args: str) -> None:
         self.done.put(args)
@@ -423,7 +423,7 @@ class Session:
         action, self.on_closed = self.on_closed, None
         self.release()
         if action is not None:
-            action()
+            off_notify(action)
 
     def handler_cancellation(self) -> Cancellation:
         """The Cancellation of one request: its own Rust token, the call's token as its parent, and whether the call is blocking."""
@@ -469,13 +469,8 @@ class Session:
         return self.reject(rid, result)
 
     def in_loop(self, awaitable: Any, cancel: Cancellation) -> Any:
-        future = asyncio.run_coroutine_threadsafe(_await(awaitable), cast(asyncio.AbstractEventLoop, self.loop))
-
-        def stop() -> None:
-            future.cancel()
-
-        cancel.on_cancel(stop)
-        return future.result()
+        """Runs an async handler on the call's loop to its own end: a cancel notice fires its Cancellation, it never stops the handler."""
+        return asyncio.run_coroutine_threadsafe(_await(awaitable), cast(asyncio.AbstractEventLoop, self.loop)).result()
 
     def reject(self, rid: int, awaitable: Any) -> Any:
         _close_awaitable(awaitable)
@@ -504,6 +499,11 @@ class Session:
 _NOTICES = {"__ish_cancel": Session.abandon, "__ish_done": Session.finish}
 
 
+def off_notify(action: Callable[[], None]) -> None:
+    """Runs user code a notice triggers (on-cancel callbacks, a closed hook) on a thread of its own: Rust's notify returns at once."""
+    threading.Thread(target=action, daemon=True).start()
+
+
 def _on_notify(rid: int, name: bytes | None, args: bytes | None, user_data: int) -> None:
     try:
         session = ctypes.cast(user_data, ctypes.py_object).value
@@ -517,10 +517,27 @@ ctypes.pythonapi.Py_IncRef.argtypes = [ctypes.py_object]
 ctypes.pythonapi.Py_DecRef.argtypes = [ctypes.py_object]
 
 
+def linked(cancellation: Cancellation | None) -> tuple[Cancellation, Callable[[], None]]:
+    """The Cancellation of one call: its own token, cancelled with the caller's (when given), and the function that unlinks the two."""
+    stop = Cancellation()
+    return stop, _noop if cancellation is None else cancellation.on_cancel(stop.cancel)
+
+
 def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation | None, timeout_ms: int = 0, mask: int = 0) -> Any:
-    """Runs a completion entry point to its end; its data or its typed error."""
-    session.spawn(entry, payload, cancel, timeout_ms, mask)
-    return open_envelope(session.done.get(), session)
+    """Runs a completion entry point to its end under a token of its own; its data or its typed error. An interrupt of the wait (Ctrl-C)
+    cancels the call, waits for its end and is raised again."""
+    stop, unlink = linked(cancel)
+    try:
+        session.spawn(entry, payload, stop, timeout_ms, mask)
+        try:
+            envelope = session.done.get()
+        except BaseException:
+            stop.cancel()
+            session.done.get()
+            raise
+    finally:
+        unlink()
+    return open_envelope(envelope, session)
 
 
 def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 0) -> Any:
@@ -535,12 +552,16 @@ def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 
 
 
 def adopt(hint: Any, data: Any, session: Session) -> Any:
-    """The typed answer of an open call; one that cannot be decoded closes the handle it carries and releases the session."""
+    """The typed answer of an open call; one that cannot be decoded closes the handle it carries (Rust's closed notice then releases the
+    session) or, when it carries none, releases the session."""
     try:
         return decode(hint, data)
     except BaseException:
-        close_handle(data.get("handle"))
-        session.release()
+        handle = data.get("handle")
+        if handle:
+            close_handle(handle)
+        else:
+            session.release()
         raise
 
 
@@ -561,8 +582,9 @@ async def in_thread(function: Callable[..., Any], *args: Any) -> Any:
 
 
 async def offload(cancellation: Cancellation | None, function: Callable[..., Any], *args: Any) -> Any:
-    """Runs a blocking call (its last arguments: the cancellation token and the running loop) in a worker thread; cancelling the task cancels Rust."""
-    stop = cancellation if cancellation is not None else Cancellation()
+    """Runs a blocking call (its last arguments: the cancellation token and the running loop) in a worker thread; cancelling the task cancels
+    Rust's call through a token of the call's own, never the caller's Cancellation."""
+    stop, unlink = linked(cancellation)
     task = asyncio.ensure_future(asyncio.to_thread(function, *args, stop, asyncio.get_running_loop()))
     try:
         return await asyncio.shield(task)
@@ -570,6 +592,8 @@ async def offload(cancellation: Cancellation | None, function: Callable[..., Any
         stop.cancel()
         await asyncio.gather(task, return_exceptions=True)
         raise
+    finally:
+        unlink()
 
 
 def settle_sync(result: Any) -> Any:
@@ -657,8 +681,14 @@ def close_handle(handle: str | None) -> None:
         native_call(_ops.HANDLE_CLOSE, encode({"handle": handle}))
 
 
+def release_handle(handle: str | None) -> None:
+    """The finalizer's call: the SDK no longer refers to the handle; Rust decides whether to close it now or when its last user ends."""
+    if handle:
+        native_call(_ops.HANDLE_RELEASE, encode({"handle": handle}))
+
+
 class HandleCell:
-    """The handle of a class: released by `close` (when owned) or, as the finalizer, when the class is collected."""
+    """The handle of a class: closed by `close` (when owned) or, as the finalizer, released to Rust when the class is collected."""
 
     def __init__(self, handle: str, owned: bool, label: str, subject: str = "handle") -> None:
         self.handle, self.owned, self.label, self.subject, self.closed = handle, owned, label, subject, False
@@ -676,7 +706,9 @@ class HandleCell:
 
     def __del__(self) -> None:
         try:
-            self.close()
+            released, self.closed = self.closed, True
+            if not released and self.owned:
+                release_handle(self.handle)
         except Exception:
             return None
 

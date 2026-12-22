@@ -64,6 +64,9 @@ pub struct JobInfo {
     pub id: String,
     pub call_id: String,
     pub run_id: Option<String>,
+    /// Who started the job (a session id), from [`with_job_owner`] around the call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     pub pid: u32,
     pub pgid: Option<u32>,
     pub command: String,
@@ -82,9 +85,44 @@ pub struct JobInfo {
     pub procs: Vec<(u32, u64)>,
 }
 
+impl JobInfo {
+    /// The job as the public `Job` type reports it: no process list or owner, and the signal by name
+    /// ([`signal_name`]).
+    pub fn public_json(&self) -> serde_json::Value {
+        let mut value = serde_json::to_value(self).unwrap_or(serde_json::Value::Null);
+        if let Some(object) = value.as_object_mut() {
+            object.remove("procs");
+            object.remove("owner");
+            object.insert(
+                "signal".into(),
+                self.signal
+                    .map(signal_name)
+                    .map_or(serde_json::Value::Null, Into::into),
+            );
+        }
+        value
+    }
+}
+
+/// The name of the signal ish sent to end a job, as every job report gives it: `SIGTERM`, `SIGKILL` (`SIG<n>` for
+/// any other number); on Windows, which has no signals, `TERMINATE` (the process was ended with `TerminateProcess`).
+pub fn signal_name(signal: i32) -> String {
+    if cfg!(windows) {
+        return "TERMINATE".to_string();
+    }
+    match signal {
+        9 => "SIGKILL".to_string(),
+        15 => "SIGTERM".to_string(),
+        other => format!("SIG{other}"),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum JobEvent {
     Started(JobInfo),
+    /// A running job's processes or command changed (a child started or ended, the program exec'd): what a
+    /// store keeps to find the job again after a restart ([`JobController::persisted_job`]) changed with it.
+    Updated(JobInfo),
     Ended {
         job_id: String,
         exit_code: Option<i32>,
@@ -102,6 +140,9 @@ pub enum JobEvent {
 pub enum JobError {
     /// `job_not_found`.
     NotFound(String),
+    /// `job_not_ended`: processes of the job survived the end (after the grace period and the forced kill);
+    /// the job stays listed. The text names them.
+    NotEnded(String),
     /// A configuration error (`ISH_JOB_SUPERVISOR` unusable, no bash): never falls back.
     Config(String),
     Launch(String),
@@ -111,7 +152,7 @@ impl std::fmt::Display for JobError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             JobError::NotFound(id) => write!(f, "job not found: {id}"),
-            JobError::Config(m) | JobError::Launch(m) => f.write_str(m),
+            JobError::Config(m) | JobError::Launch(m) | JobError::NotEnded(m) => f.write_str(m),
         }
     }
 }
@@ -129,6 +170,8 @@ pub struct TestHooks {
     /// Extra environment for the supervisor itself (`ISH_SUPERVISOR_NO_CGROUP`, `ISH_SUPERVISOR_TEST_NO_CGROUP_KILL`,
     /// `ISH_SUPERVISOR_TEST_STICKY_PID`, `ISH_SUPERVISOR_STDERR`).
     pub supervisor_env: Vec<(String, String)>,
+    /// `end_job` sends nothing, as when ending the job's processes is not permitted: they all survive.
+    pub end_refused: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -170,6 +213,8 @@ pub struct CallRequest {
     pub call_id: String,
     /// The run this call belongs to (for `background_jobs` in the run's result).
     pub run_id: Option<String>,
+    /// Who the call's jobs belong to (a session id); [`with_job_owner`] sets it for the launcher's calls.
+    pub owner: Option<String>,
     /// The command line as the model wrote it (job display text when the OS cannot give one).
     pub command: String,
     pub shell: PathBuf,
@@ -202,6 +247,7 @@ impl CallRequest {
         CallRequest {
             call_id: call_id.into(),
             run_id: None,
+            owner: current_job_owner(),
             shell_args: vec!["-c".into(), command.clone().into()],
             command,
             shell: shell.into(),
@@ -248,6 +294,8 @@ pub struct PersistedCall {
     pub key: String,
     pub call_id: String,
     pub run_id: Option<String>,
+    #[serde(default)]
+    pub owner: Option<String>,
     pub command: String,
     pub endpoint: String,
     pub supervisor_pid: u32,
@@ -257,12 +305,45 @@ pub struct PersistedCall {
     pub jobs: Vec<JobInfo>,
 }
 
+// ─────────────────────────────── owner ───────────────────────────────
+
+tokio::task_local! {
+    static JOB_OWNER: String;
+}
+
+/// Runs `future` with `owner` (a session id) as the owner of the jobs its shell calls start: a
+/// [`CallRequest`] made inside takes it, so the session's job host finds them, lists them and can find them
+/// again after a restart. `None` runs `future` as it is.
+pub async fn with_job_owner<F: std::future::Future>(owner: Option<String>, future: F) -> F::Output {
+    match owner {
+        Some(owner) => JOB_OWNER.scope(owner, future).await,
+        None => future.await,
+    }
+}
+
+/// The owner [`with_job_owner`] set for the running task, if any. Code that moves work to another task or
+/// thread reads it first and sets it again there.
+pub fn current_job_owner() -> Option<String> {
+    JOB_OWNER.try_with(|owner| owner.clone()).ok()
+}
+
+/// A [`JobController`] handle that does not keep it alive.
+#[derive(Clone)]
+pub struct WeakJobController(std::sync::Weak<Inner>);
+
+impl WeakJobController {
+    pub fn upgrade(&self) -> Option<JobController> {
+        self.0.upgrade().map(|inner| JobController { inner })
+    }
+}
+
 // ─────────────────────────────── controller ───────────────────────────────
 
-type Sink = Arc<dyn Fn(JobEvent) + Send + Sync>;
+/// An event sink; one that returns `false` is removed.
+type Sink = Arc<dyn Fn(JobEvent) -> bool + Send + Sync>;
 
-/// One call snapshot for `end_all`: (call key, supervisor endpoint, (pid, start) pairs).
-type EndAllCall = (String, Option<String>, Vec<(u32, u64)>);
+/// One call snapshot for `end_all`: (call key, supervisor, (pid, start) pairs).
+type EndAllCall = (String, Option<client::Server>, Vec<(u32, u64)>);
 
 enum Backend {
     Supervisor {
@@ -270,16 +351,36 @@ enum Backend {
         pid: u32,
         start: u64,
     },
+    /// `shell_line`: the shell's own command line, which a process it forked keeps until it execs.
     #[cfg(unix)]
-    Group { pgid: u32 },
+    Group { pgid: u32, shell_line: String },
     /// Found after a restart with no supervisor: controlled per recorded process.
     Identity,
+}
+
+impl Backend {
+    /// The supervisor to ask, for a supervised call.
+    fn server(&self) -> Option<client::Server> {
+        match self {
+            Backend::Supervisor {
+                endpoint,
+                pid,
+                start,
+            } => Some(client::Server {
+                endpoint: endpoint.clone(),
+                pid: *pid,
+                start: *start,
+            }),
+            _ => None,
+        }
+    }
 }
 
 struct CallRec {
     key: String,
     call_id: String,
     run_id: Option<String>,
+    owner: Option<String>,
     command: String,
     backend: Backend,
     tracking: Tracking,
@@ -292,13 +393,21 @@ struct CallRec {
 struct Inner {
     cfg: JobsConfig,
     calls: parking_lot::Mutex<HashMap<String, CallRec>>,
-    sink: parking_lot::Mutex<Option<Sink>>,
+    sinks: parking_lot::Mutex<Vec<Sink>>,
     poller: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 #[derive(Clone)]
 pub struct JobController {
     inner: Arc<Inner>,
+}
+
+impl std::fmt::Debug for JobController {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JobController")
+            .field("isolated", &self.inner.cfg.isolated)
+            .finish()
+    }
 }
 
 fn sanitize(s: &str) -> String {
@@ -319,9 +428,13 @@ fn sanitize(s: &str) -> String {
     }
 }
 
+/// A call key: 64 random bits (part of job ids, socket and pipe names).
 fn short_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
+    uuid::Uuid::new_v4().simple().to_string()[..16].to_string()
 }
+
+/// Finished calls whose jobs have all ended that are kept (for `jobs()` and run results); older ones are dropped.
+const KEPT_FINISHED_CALLS: usize = 256;
 
 impl JobController {
     pub fn new(cfg: JobsConfig) -> Self {
@@ -329,7 +442,7 @@ impl JobController {
             inner: Arc::new(Inner {
                 cfg,
                 calls: Default::default(),
-                sink: Default::default(),
+                sinks: Default::default(),
                 poller: Default::default(),
             }),
         }
@@ -339,15 +452,39 @@ impl JobController {
         self.inner.cfg.isolated
     }
 
+    /// Replaces every event sink with `sink`.
     pub fn set_event_sink(&self, sink: impl Fn(JobEvent) + Send + Sync + 'static) {
-        *self.inner.sink.lock() = Some(Arc::new(sink));
+        *self.inner.sinks.lock() = vec![Arc::new(move |ev| {
+            sink(ev);
+            true
+        })];
+    }
+
+    /// Adds an event sink; the others keep receiving events. The sink stays while it returns `true`: one that
+    /// returns `false` (its receiver is gone) is removed.
+    pub fn add_event_sink(&self, sink: impl Fn(JobEvent) -> bool + Send + Sync + 'static) {
+        self.inner.sinks.lock().push(Arc::new(sink));
     }
 
     fn emit(&self, ev: JobEvent) {
-        let s = self.inner.sink.lock().clone();
-        if let Some(s) = s {
-            s(ev);
+        let sinks = self.inner.sinks.lock().clone();
+        let gone: Vec<Sink> = sinks.into_iter().filter(|s| !s(ev.clone())).collect();
+        if !gone.is_empty() {
+            self.inner
+                .sinks
+                .lock()
+                .retain(|s| !gone.iter().any(|g| Arc::ptr_eq(g, s)));
         }
+    }
+
+    /// Whether `other` is a handle to this same controller.
+    pub fn same(&self, other: &JobController) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    /// A handle that does not keep the controller alive (for an event sink that needs to call back).
+    pub fn downgrade(&self) -> WeakJobController {
+        WeakJobController(Arc::downgrade(&self.inner))
     }
 
     /// Runs one shell call under its own supervisor and returns when the call returns (the shell exited, the
@@ -368,12 +505,27 @@ impl JobController {
         req: CallRequest,
         log_path: PathBuf,
     ) -> Result<CallOutcome, JobError> {
-        let key = short_id();
+        let key = {
+            let calls = self.inner.calls.lock();
+            loop {
+                let key = short_id();
+                if !calls.contains_key(&key) {
+                    break key;
+                }
+            }
+        };
         if let Some(d) = log_path.parent() {
-            let _ = std::fs::create_dir_all(d);
+            // A folder in ish's per-user temp folder is used only when that folder is this user's.
+            crate::os_sandbox::ensure_user_temp_root(d).map_err(|e| {
+                JobError::Launch(format!(
+                    "could not use the jobs folder '{}': {e}",
+                    d.display()
+                ))
+            })?;
+            let _ = crate::private::create_dir_all(d);
         }
         if let Some(d) = req.output_path.parent() {
-            let _ = std::fs::create_dir_all(d);
+            let _ = crate::private::create_dir_all(d);
         }
         let cfg = self.inner.cfg.clone();
         let rotate = cfg.rotate_bytes;
@@ -416,6 +568,7 @@ impl JobController {
                 key: key.clone(),
                 call_id: req.call_id.clone(),
                 run_id: req.run_id.clone(),
+                owner: req.owner.clone(),
                 command: req.command.clone(),
                 backend: Backend::Supervisor {
                     endpoint: l.endpoint.clone(),
@@ -429,8 +582,12 @@ impl JobController {
                 cancel,
             },
         );
-        let endpoint = l.endpoint.clone();
-        let reply = tokio::task::spawn_blocking(move || client::request(&endpoint, "WAIT", None))
+        let server = client::Server {
+            endpoint: l.endpoint.clone(),
+            pid: l.pid,
+            start: sup_start,
+        };
+        let reply = tokio::task::spawn_blocking(move || client::request(&server, "WAIT", None))
             .await
             .map_err(|e| JobError::Launch(e.to_string()))?
             .map_err(|e| JobError::Launch(format!("lost the job supervisor: {e}")))?;
@@ -472,7 +629,7 @@ impl JobController {
         for j in &jobs {
             self.emit(JobEvent::Started(j.clone()));
         }
-        // A call whose jobs already ended needs no further bookkeeping.
+        self.forget_finished(&key);
         self.ensure_poller();
         Ok(CallOutcome {
             call_id: req.call_id,
@@ -508,8 +665,12 @@ impl JobController {
                 key: key.clone(),
                 call_id: req.call_id.clone(),
                 run_id: req.run_id.clone(),
+                owner: req.owner.clone(),
                 command: req.command.clone(),
-                backend: Backend::Group { pgid: 0 },
+                backend: Backend::Group {
+                    pgid: 0,
+                    shell_line: shell_line(&req),
+                },
                 tracking: Tracking::ProcessGroup,
                 log_path: log_path.clone(),
                 jobs: Vec::new(),
@@ -534,12 +695,30 @@ impl JobController {
             .iter()
             .filter(|p| p.pid != done.bash_pid)
             .collect();
-        let mut jobs = Vec::new();
-        for (n, p) in live
+        let roots: Vec<&&procid::ProcInfo> = live
             .iter()
             .filter(|p| !live.iter().any(|q| q.pid == p.ppid))
-            .enumerate()
-        {
+            .collect();
+        // A job is first reported with the command it runs, not the shell's: one still between fork and exec
+        // gets a short while to exec (as with the supervisor). A subshell that never execs keeps the call's
+        // command; either way every later look reads the command again.
+        let shell = shell_line(&req);
+        let settle_end = std::time::Instant::now() + SETTLE;
+        let commands: Vec<String> = loop {
+            let read: Vec<(String, bool)> = roots
+                .iter()
+                .map(|p| {
+                    shown_command(p.pid, &shell, &req.command)
+                        .unwrap_or_else(|| (req.command.clone(), true))
+                })
+                .collect();
+            if read.iter().all(|(_, settled)| *settled) || std::time::Instant::now() >= settle_end {
+                break read.into_iter().map(|(c, _)| c).collect();
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        };
+        let mut jobs = Vec::new();
+        for (n, (p, command)) in roots.iter().zip(commands).enumerate() {
             let procs: Vec<(u32, u64)> = std::iter::once((p.pid, p.start))
                 .chain(descendants(&live, p))
                 .collect();
@@ -547,9 +726,10 @@ impl JobController {
                 id: format!("{key}-{}", n + 1),
                 call_id: req.call_id.clone(),
                 run_id: req.run_id.clone(),
+                owner: req.owner.clone(),
                 pid: p.pid,
                 pgid: Some(done.pgid),
-                command: req.command.clone(),
+                command,
                 started_at: now_ms(),
                 state: JobState::Running,
                 exit_code: None,
@@ -563,7 +743,10 @@ impl JobController {
         {
             let mut calls = self.inner.calls.lock();
             if let Some(rec) = calls.get_mut(&key) {
-                rec.backend = Backend::Group { pgid: done.pgid };
+                rec.backend = Backend::Group {
+                    pgid: done.pgid,
+                    shell_line: shell,
+                };
                 rec.jobs = jobs.clone();
                 rec.started_announced = true;
             }
@@ -571,6 +754,7 @@ impl JobController {
         for j in &jobs {
             self.emit(JobEvent::Started(j.clone()));
         }
+        self.forget_finished(&key);
         self.ensure_poller();
         Ok(CallOutcome {
             call_id: req.call_id,
@@ -592,12 +776,13 @@ impl JobController {
     }
 
     fn parse_reply(&self, key: &str, reply: &[String]) -> Vec<JobInfo> {
-        let (call_id, run_id, log_path, tracking) = {
+        let (call_id, run_id, owner, log_path, tracking) = {
             let calls = self.inner.calls.lock();
             match calls.get(key) {
                 Some(c) => (
                     c.call_id.clone(),
                     c.run_id.clone(),
+                    c.owner.clone(),
                     c.log_path.clone(),
                     c.tracking,
                 ),
@@ -624,6 +809,7 @@ impl JobController {
                     id: format!("{key}-{n}"),
                     call_id: call_id.clone(),
                     run_id: run_id.clone(),
+                    owner: owner.clone(),
                     pid: k.get("pid").and_then(|v| v.parse().ok()).unwrap_or(0),
                     pgid: k.get("pgid").and_then(|v| v.parse().ok()),
                     command: k.get("cmd").map(|c| client::unhex(c)).unwrap_or_default(),
@@ -651,22 +837,46 @@ impl JobController {
             calls
                 .values()
                 .find(|c| c.call_id == call_id)
-                .map(|c| match &c.backend {
-                    Backend::Supervisor { endpoint, .. } => {
-                        (Some(endpoint.clone()), c.cancel.clone())
-                    }
-                    _ => (None, c.cancel.clone()),
-                })
+                .map(|c| (c.backend.server(), c.cancel.clone()))
         };
         match target {
-            Some((Some(ep), _)) => {
+            Some((Some(server), _)) => {
                 let _ = tokio::task::spawn_blocking(move || {
-                    client::request(&ep, "CANCEL", Some(Duration::from_secs(5)))
+                    client::request(&server, "CANCEL", Some(Duration::from_secs(5)))
                 })
                 .await;
             }
             Some((None, flag)) => flag.store(1, Ordering::SeqCst),
             None => {}
+        }
+    }
+
+    /// A finished call with no jobs is forgotten; of the finished calls whose jobs have all ended, only the
+    /// newest [`KEPT_FINISHED_CALLS`] are kept.
+    fn forget_finished(&self, key: &str) {
+        let mut calls = self.inner.calls.lock();
+        if calls
+            .get(key)
+            .is_some_and(|c| c.started_announced && c.jobs.is_empty())
+        {
+            calls.remove(key);
+        }
+        let mut ended: Vec<(u64, String)> = calls
+            .values()
+            .filter(|c| c.started_announced && c.jobs.iter().all(|j| j.state == JobState::Exited))
+            .map(|c| {
+                (
+                    c.jobs.iter().map(|j| j.started_at).max().unwrap_or(0),
+                    c.key.clone(),
+                )
+            })
+            .collect();
+        if ended.len() > KEPT_FINISHED_CALLS {
+            ended.sort();
+            let drop = ended.len() - KEPT_FINISHED_CALLS;
+            for (_, key) in ended.into_iter().take(drop) {
+                calls.remove(&key);
+            }
         }
     }
 
@@ -695,35 +905,38 @@ impl JobController {
 
     /// Brings every call's jobs up to date and emits `Ended` for jobs that finished since the last look.
     pub async fn refresh(&self) {
-        let targets: Vec<(String, Option<String>)> = {
+        let targets: Vec<(String, Option<client::Server>)> = {
             let calls = self.inner.calls.lock();
             calls
                 .values()
                 .filter(|c| {
                     c.started_announced && c.jobs.iter().any(|j| j.state != JobState::Exited)
                 })
-                .map(|c| {
-                    (
-                        c.key.clone(),
-                        if let Backend::Supervisor { endpoint, .. } = &c.backend {
-                            Some(endpoint.clone())
-                        } else {
-                            None
-                        },
-                    )
-                })
+                .map(|c| (c.key.clone(), c.backend.server()))
                 .collect()
         };
-        for (key, endpoint) in targets {
-            let fresh: Option<Vec<JobInfo>> = match endpoint {
-                Some(ep) => {
+        let mut finished: Vec<String> = Vec::new();
+        for (key, server) in targets {
+            let fresh: Option<Vec<JobInfo>> = match server {
+                Some(server) => {
+                    let asked = server.clone();
                     let r = tokio::task::spawn_blocking(move || {
-                        client::request(&ep, "LIST", Some(Duration::from_secs(5)))
+                        client::request(&asked, "LIST", Some(Duration::from_secs(5)))
                     })
                     .await
                     .ok()
                     .and_then(|r| r.ok());
-                    r.map(|reply| self.parse_reply(&key, &reply))
+                    match r {
+                        Some(reply) => Some(self.parse_reply(&key, &reply)),
+                        // No answer from a supervisor that is still there (busy, or a timeout): nothing is
+                        // known, nothing changes. Only a supervisor that is gone leaves the recorded identities.
+                        None if server.start != 0
+                            && procid::start_time(server.pid) == Some(server.start) =>
+                        {
+                            continue
+                        }
+                        None => None,
+                    }
                 }
                 None => None,
             };
@@ -733,6 +946,12 @@ impl JobController {
                 let Some(rec) = calls.get_mut(&key) else {
                     continue;
                 };
+                let before: Vec<JobLook> = rec
+                    .jobs
+                    .iter()
+                    .filter(|j| j.state != JobState::Exited)
+                    .map(|j| (j.id.clone(), sorted(&j.procs), j.command.clone()))
+                    .collect();
                 match fresh {
                     Some(list) => {
                         for old in rec.jobs.iter_mut().filter(|j| j.state != JobState::Exited) {
@@ -753,11 +972,64 @@ impl JobController {
                     }
                     None => refresh_by_identity(rec, &mut ended),
                 }
+                for (id, procs, command) in before {
+                    if let Some(j) = rec
+                        .jobs
+                        .iter()
+                        .find(|j| j.id == id && j.state != JobState::Exited)
+                    {
+                        if sorted(&j.procs) != procs || j.command != command {
+                            ended.push(JobEvent::Updated(j.clone()));
+                        }
+                    }
+                }
+            }
+            if !ended.is_empty() {
+                finished.push(key.clone());
             }
             for e in ended {
                 self.emit(e);
             }
         }
+        for key in finished {
+            self.forget_finished(&key);
+        }
+    }
+
+    /// Every job as of the last look (the poller looks every 200 ms while a job runs), without asking anyone.
+    pub fn jobs_now(&self) -> Vec<JobInfo> {
+        self.snapshot()
+    }
+
+    /// What a store keeps so a later process can find job `job_id` again ([`reattach`](Self::reattach)): its
+    /// call's supervisor and the job with its current processes. `None` for an unknown job, or one under
+    /// process-group control, which a later process cannot take over.
+    pub fn persisted_job(&self, job_id: &str) -> Option<PersistedCall> {
+        let calls = self.inner.calls.lock();
+        let c = calls
+            .values()
+            .find(|c| c.jobs.iter().any(|j| j.id == job_id))?;
+        let Backend::Supervisor {
+            endpoint,
+            pid,
+            start,
+        } = &c.backend
+        else {
+            return None;
+        };
+        Some(PersistedCall {
+            key: c.key.clone(),
+            call_id: c.call_id.clone(),
+            run_id: c.run_id.clone(),
+            owner: c.owner.clone(),
+            command: c.command.clone(),
+            endpoint: endpoint.clone(),
+            supervisor_pid: *pid,
+            supervisor_start: *start,
+            tracking: c.tracking,
+            log_path: c.log_path.clone(),
+            jobs: c.jobs.iter().filter(|j| j.id == job_id).cloned().collect(),
+        })
     }
 
     /// Every job ish knows, running or ended, newest call last.
@@ -783,6 +1055,9 @@ impl JobController {
     }
 
     /// Ends one job (host control). An unknown id is `JobError::NotFound`; ending an ended job returns it unchanged.
+    /// It succeeds only when the job's processes have ended: processes that survive the end are
+    /// `JobError::NotEnded` and the job stays listed (`end_all`, the close, reports them as a `cleanup_incomplete`
+    /// warning instead).
     pub async fn end_job(&self, job_id: &str) -> Result<JobInfo, JobError> {
         self.refresh().await;
         let (key, ep, ident) = {
@@ -797,19 +1072,17 @@ impl JobController {
             if job.state == JobState::Exited {
                 return Ok(job.clone());
             }
-            let ep = if let Backend::Supervisor { endpoint, .. } = &rec.backend {
-                Some(endpoint.clone())
-            } else {
-                None
-            };
-            (rec.key.clone(), ep, job.procs.clone())
+            (rec.key.clone(), rec.backend.server(), job.procs.clone())
         };
         let n = job_id.rsplit('-').next().unwrap_or("0").to_string();
         let mut pids_left: Vec<u32> = Vec::new();
         match ep {
-            Some(ep) => {
+            _ if self.inner.cfg.test_hooks.end_refused => {
+                pids_left = ident.iter().map(|(pid, _)| *pid).collect();
+            }
+            Some(server) => {
                 let reply = tokio::task::spawn_blocking(move || {
-                    client::request(&ep, &format!("END {n}"), Some(Duration::from_secs(10)))
+                    client::request(&server, &format!("END {n}"), Some(Duration::from_secs(10)))
                 })
                 .await
                 .map_err(|e| JobError::Launch(e.to_string()))?;
@@ -829,13 +1102,21 @@ impl JobController {
             None => kill_identity(&ident, &mut pids_left),
         }
         if !pids_left.is_empty() {
-            self.emit(JobEvent::Warning {
-                code: "cleanup_incomplete".into(),
-                message: format!("processes could not be ended: {pids_left:?}"),
-                pids: pids_left,
-            });
+            return Err(JobError::NotEnded(format!(
+                "processes could not be ended: {pids_left:?}"
+            )));
         }
-        self.mark_signalled(&key, Some(job_id), 9);
+        // Its processes have ended: the signal is recorded before the look that reports the end, so the `Ended`
+        // event and this result agree.
+        if let Some(job) = self
+            .inner
+            .calls
+            .lock()
+            .get_mut(&key)
+            .and_then(|rec| rec.jobs.iter_mut().find(|j| j.id == job_id))
+        {
+            job.signal.get_or_insert(9);
+        }
         self.refresh().await;
         self.mark_signalled(&key, Some(job_id), 9);
         let calls = self.inner.calls.lock();
@@ -876,11 +1157,7 @@ impl JobController {
                 .map(|c| {
                     (
                         c.key.clone(),
-                        if let Backend::Supervisor { endpoint, .. } = &c.backend {
-                            Some(endpoint.clone())
-                        } else {
-                            None
-                        },
+                        c.backend.server(),
                         c.jobs
                             .iter()
                             .filter(|j| j.state != JobState::Exited)
@@ -893,9 +1170,9 @@ impl JobController {
         for (key, ep, procs) in calls {
             let mut left: Vec<u32> = Vec::new();
             match ep {
-                Some(ep) => {
+                Some(server) => {
                     let r = tokio::task::spawn_blocking(move || {
-                        client::request(&ep, "ENDALL", Some(Duration::from_secs(15)))
+                        client::request(&server, "ENDALL", Some(Duration::from_secs(15)))
                     })
                     .await
                     .ok()
@@ -965,6 +1242,7 @@ impl JobController {
                     key: c.key.clone(),
                     call_id: c.call_id.clone(),
                     run_id: c.run_id.clone(),
+                    owner: c.owner.clone(),
                     command: c.command.clone(),
                     endpoint: endpoint.clone(),
                     supervisor_pid: *pid,
@@ -981,16 +1259,45 @@ impl JobController {
     /// After an ish restart: if the call's supervisor answers, all control goes through it again. Otherwise each
     /// recorded process is checked by identity: still the same process → `Orphaned` (endable through its
     /// identity), gone → `Exited` with an unknown code.
+    ///
+    /// Records of one call may come separately (a store keeps one per job): they are merged, and a call this
+    /// controller already controls keeps its record (only jobs it does not know are added).
     pub async fn reattach(&self, saved: Vec<PersistedCall>) -> Vec<JobInfo> {
+        let mut merged: Vec<PersistedCall> = Vec::new();
         for p in saved {
-            let ep = p.endpoint.clone();
-            let alive = tokio::task::spawn_blocking(move || client::answers(&ep))
+            match merged.iter_mut().find(|m| m.key == p.key) {
+                Some(m) => {
+                    for j in p.jobs {
+                        if !m.jobs.iter().any(|k| k.id == j.id) {
+                            m.jobs.push(j);
+                        }
+                    }
+                }
+                None => merged.push(p),
+            }
+        }
+        for p in merged {
+            if let Some(rec) = self.inner.calls.lock().get_mut(&p.key) {
+                for j in p.jobs {
+                    if !rec.jobs.iter().any(|k| k.id == j.id) {
+                        rec.jobs.push(j);
+                    }
+                }
+                continue;
+            }
+            let server = client::Server {
+                endpoint: p.endpoint.clone(),
+                pid: p.supervisor_pid,
+                start: p.supervisor_start,
+            };
+            let alive = tokio::task::spawn_blocking(move || client::answers(&server))
                 .await
                 .unwrap_or(false);
             let mut rec = CallRec {
                 key: p.key.clone(),
                 call_id: p.call_id.clone(),
                 run_id: p.run_id.clone(),
+                owner: p.owner.clone(),
                 command: p.command.clone(),
                 backend: Backend::Identity,
                 tracking: p.tracking,
@@ -1104,6 +1411,11 @@ fn kill_identity(procs: &[(u32, u64)], left: &mut Vec<u32>) {
     for (pid, start) in procs {
         #[cfg(unix)]
         {
+            // A recorded process whose pid now belongs to another process (other start time) is not the job's:
+            // neither it nor its children are touched.
+            if procid::start_time(*pid) != Some(*start) {
+                continue;
+            }
             // Include descendants the recorded process has now: they are part of the job.
             let mut targets = vec![(*pid, *start)];
             let all = procid::all();
@@ -1135,17 +1447,62 @@ fn kill_identity(procs: &[(u32, u64)], left: &mut Vec<u32>) {
     }
 }
 
+/// A running job's id, processes (sorted) and command, to tell whether a look changed them.
+type JobLook = (String, Vec<(u32, u64)>, String);
+
+fn sorted(procs: &[(u32, u64)]) -> Vec<(u32, u64)> {
+    let mut v = procs.to_vec();
+    v.sort_unstable();
+    v
+}
+
+/// How long a new job still between fork and exec may take to exec before it is first reported.
+#[cfg(unix)]
+const SETTLE: Duration = Duration::from_millis(50);
+
+/// The shell's own command line as the OS shows it (the shell path and its arguments).
+#[cfg(unix)]
+fn shell_line(req: &CallRequest) -> String {
+    std::iter::once(req.shell.as_os_str())
+        .chain(req.shell_args.iter().map(|a| a.as_os_str()))
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .to_string()
+}
+
+/// What a job's process shows as its command (B.0): its own command line. A process the shell forked that has
+/// not exec'd yet (a command between fork and exec) or never will (a `( … ) &` subshell) still carries the
+/// shell's command line; it shows the call's command instead, and the flag (settled) is false. The supervisor
+/// applies the same rule. `None` when the command line cannot be read.
+#[cfg(unix)]
+fn shown_command(pid: u32, shell_line: &str, call_command: &str) -> Option<(String, bool)> {
+    let now = procid::cmdline(pid)?;
+    if now == shell_line {
+        Some((call_command.to_string(), false))
+    } else {
+        Some((now, true))
+    }
+}
+
 /// No supervisor to ask: a job is running while any recorded process keeps its identity.
 fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
     for j in rec.jobs.iter_mut().filter(|j| j.state != JobState::Exited) {
         #[cfg(unix)]
         {
             // Group-only calls: also pick up new members of the group that descend from a recorded process.
-            if let Backend::Group { pgid } = &rec.backend {
+            if let Backend::Group { pgid, shell_line } = &rec.backend {
                 let members = procid::group_members(*pgid);
                 for m in members {
                     if is_new_child(&j.procs, &m) {
                         j.procs.push((m.pid, m.start));
+                    }
+                }
+                // The command follows the job's process (it may exec later): read again while it runs.
+                if procid::start_time(j.pid).is_some_and(|s| j.procs.contains(&(j.pid, s))) {
+                    if let Some((now, _)) = shown_command(j.pid, shell_line, &rec.command) {
+                        j.command = now;
                     }
                 }
             }
@@ -1155,7 +1512,7 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
             // Group-only calls track the call's process group: a process that left it (`setsid`,
             // `setpgid`) is no longer tracked, even though its pid and start time are unchanged.
             let group = match &rec.backend {
-                Backend::Group { pgid } => Some(*pgid),
+                Backend::Group { pgid, .. } => Some(*pgid),
                 _ => None,
             };
             j.procs.retain(|(pid, start)| {
@@ -1206,6 +1563,42 @@ mod reuse_tests {
         assert!(!is_new_child(&[(100, 50), (200, 60)], &pi(200, 100, 60)));
     }
 
+    /// A recorded process whose pid now belongs to another process (here the recorded start time is earlier
+    /// than the live process's): neither it nor its children are signalled.
+    #[test]
+    fn kill_identity_leaves_the_children_of_a_reused_pid_alone() {
+        let mut parent = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & wait"])
+            .spawn()
+            .unwrap();
+        let pid = parent.id();
+        let start = procid::start_time(pid).unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        let child = loop {
+            if let Some(c) = procid::all()
+                .into_iter()
+                .find(|p| p.ppid == pid && !p.zombie)
+            {
+                break c;
+            }
+            assert!(std::time::Instant::now() < end, "the child started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let mut left = Vec::new();
+        kill_identity(&[(pid, start - 1)], &mut left);
+        let child_alive = procid::start_time(child.pid) == Some(child.start);
+        let parent_alive = parent.try_wait().unwrap().is_none();
+        unsafe { libc::kill(child.pid as i32, libc::SIGKILL) };
+        let _ = parent.kill();
+        let _ = parent.wait();
+        assert!(
+            child_alive,
+            "the child of the other process was not signalled"
+        );
+        assert!(parent_alive, "the other process was not signalled");
+        assert!(left.is_empty(), "{left:?}");
+    }
+
     #[test]
     fn descendants_skip_children_older_than_their_parent() {
         let root = pi(100, 1, 50);
@@ -1217,5 +1610,59 @@ mod reuse_tests {
         let mut d = descendants(&all, &root);
         d.sort();
         assert_eq!(d, vec![(200, 60), (400, 70)]);
+    }
+}
+
+#[cfg(test)]
+mod controller_tests {
+    use super::*;
+
+    #[test]
+    fn a_sink_whose_receiver_is_gone_is_removed() {
+        let c = JobController::new(JobsConfig::new(std::env::temp_dir(), false));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n = calls.clone();
+        c.add_event_sink(move |_| {
+            n.fetch_add(1, Ordering::SeqCst);
+            false
+        });
+        let warning = || JobEvent::Warning {
+            code: "x".into(),
+            message: String::new(),
+            pids: Vec::new(),
+        };
+        c.emit(warning());
+        c.emit(warning());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(c.inner.sinks.lock().is_empty());
+    }
+
+    #[test]
+    fn call_keys_carry_64_random_bits() {
+        let key = short_id();
+        assert_eq!(key.len(), 16);
+        assert!(key.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    /// A finished call that left no job is not kept.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_finished_call_without_jobs_is_not_kept() {
+        let shell = crate::shell::resolve_shell();
+        if !shell.is_file() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = JobsConfig::new(dir.path().join("jobs"), false);
+        cfg.cache_dir = Some(dir.path().join("cache"));
+        #[cfg(unix)]
+        {
+            let short = PathBuf::from(format!("/tmp/ish-ct-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&short);
+            cfg.runtime_dir = Some(short);
+        }
+        let c = JobController::new(cfg);
+        let req = CallRequest::bash("c1", "true", shell, dir.path(), dir.path().join("c1.out"));
+        c.run_call(req).await.unwrap();
+        assert!(c.inner.calls.lock().is_empty());
     }
 }

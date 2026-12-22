@@ -1,0 +1,364 @@
+//! The session job host backed by the job supervisor (B.0): sessions list, end and, after a restart, take over
+//! the background jobs their turns' `bash` calls started under per-call supervisors.
+//!
+//! A turn runs under [`ish_caps::jobs::with_job_owner`] with its session id, so each job the turn starts carries
+//! its session as `owner`. The host follows the [`JobController`]s it is given ([`SupervisedJobs::attach`]):
+//! their `Started`, `Updated` and `Ended` events become [`JobNotice`]s, and each notice carries the job's
+//! [`PersistedCall`] (its call's supervisor endpoint, pid and start time, and every process of the job by pid
+//! and start time), which the session keeps in its job record. After the process hosting the session died,
+//! [`adopt`](JobHost::adopt) hands those records to a controller ([`JobController::reattach`]): when the
+//! supervisor still answers, listing and `end_job` go through it; when it is gone, each recorded process is
+//! checked by its start time and only a process that still is the recorded one is ever signalled.
+
+use super::jobs::{job_not_found, JobEnd, JobHost, JobNotice};
+use super::store::JobRecord;
+use ish_caps::jobs::{
+    JobController, JobEvent, JobInfo as CapsJob, JobState, JobsConfig, PersistedCall, Tracking,
+};
+use ish_data_plane::events::{JobInfo, UiError, UiErrorCode};
+use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
+use tokio::sync::broadcast;
+
+/// The job host of sessions whose `bash` calls run under the job supervisor.
+pub struct SupervisedJobs {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    controllers: Mutex<Vec<JobController>>,
+    tx: broadcast::Sender<JobNotice>,
+    /// Jobs taken over from an earlier process: listed as `orphaned` while they run.
+    adopted: Mutex<HashSet<String>>,
+}
+
+/// The runtime the host's synchronous calls drive the controllers' asynchronous work on (never dropped, so it
+/// is never shut down inside another runtime).
+fn runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("ish-session-jobs")
+            .enable_all()
+            .build()
+            .expect("session jobs runtime")
+    })
+}
+
+/// Runs `future` to its end from synchronous code, inside or outside a runtime.
+fn block<T: Send>(future: impl std::future::Future<Output = T> + Send) -> T {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| runtime().block_on(future))
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// The error of an `end` the controller refused: an unknown job is `job_not_found`, any other failure is
+/// `job_not_ended` (the job stays listed).
+fn end_error(job_id: &str, error: ish_caps::jobs::JobError) -> UiError {
+    match error {
+        ish_caps::jobs::JobError::NotFound(_) => job_not_found(job_id),
+        other => UiError::new(UiErrorCode::JobNotEnded, other.to_string())
+            .with_details(serde_json::json!({"job_id": job_id})),
+    }
+}
+
+/// Where the host's own controller (for jobs taken over after a restart) keeps background logs: in ish's
+/// per-user temp folder.
+fn own_jobs_dir() -> std::path::PathBuf {
+    ish_caps::user_temp_dir("session-jobs")
+}
+
+fn tracking_name(tracking: Tracking) -> &'static str {
+    match tracking {
+        Tracking::Subreaper => "subreaper",
+        Tracking::Session => "session",
+        Tracking::JobObject => "job_object",
+        Tracking::ProcessGroup => "process_group",
+    }
+}
+
+fn signal_name(signal: Option<i32>) -> Option<String> {
+    signal.map(ish_caps::jobs::signal_name)
+}
+
+impl Default for SupervisedJobs {
+    fn default() -> Self {
+        let (tx, _) = broadcast::channel(256);
+        Self {
+            shared: Arc::new(Shared {
+                controllers: Mutex::new(Vec::new()),
+                tx,
+                adopted: Mutex::new(HashSet::new()),
+            }),
+        }
+    }
+}
+
+impl SupervisedJobs {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    /// Follow `controller`: the jobs its calls start under a session's owner become that session's jobs. A
+    /// controller already followed is not added twice.
+    pub fn attach(&self, controller: &JobController) {
+        {
+            let mut controllers = self.shared.controllers.lock();
+            if controllers.iter().any(|c| c.same(controller)) {
+                return;
+            }
+            controllers.push(controller.clone());
+        }
+        let weak_shared = Arc::downgrade(&self.shared);
+        let weak_controller = controller.downgrade();
+        controller.add_event_sink(move |event| {
+            let (Some(shared), Some(controller)) =
+                (weak_shared.upgrade(), weak_controller.upgrade())
+            else {
+                // This host is gone: the sink is removed.
+                return false;
+            };
+            shared.forward(&controller, event);
+            true
+        });
+    }
+
+    /// The controllers this host follows (the first takes over jobs after a restart).
+    pub fn controllers(&self) -> Vec<JobController> {
+        self.shared.controllers.lock().clone()
+    }
+
+    /// The controller a restarted session's jobs are taken over by: the first one followed, else one of the
+    /// host's own (which only ever controls taken-over jobs).
+    fn home(&self) -> JobController {
+        if let Some(first) = self.shared.controllers.lock().first() {
+            return first.clone();
+        }
+        let own = JobController::new(JobsConfig::new(own_jobs_dir(), false));
+        self.attach(&own);
+        own
+    }
+
+    /// The running job `job_id` of `session_id` and the controller that has it (an ended job is not found, as
+    /// with the other hosts).
+    fn find(&self, session_id: &str, job_id: &str) -> Option<(JobController, CapsJob)> {
+        self.shared.controllers.lock().iter().find_map(|c| {
+            c.jobs_now()
+                .into_iter()
+                .find(|j| {
+                    j.id == job_id
+                        && j.owner.as_deref() == Some(session_id)
+                        && j.state != JobState::Exited
+                })
+                .map(|j| (c.clone(), j))
+        })
+    }
+}
+
+impl Shared {
+    fn info(&self, job: &CapsJob) -> JobInfo {
+        let state = match job.state {
+            JobState::Exited => "exited",
+            JobState::Orphaned => "orphaned",
+            _ if self.adopted.lock().contains(&job.id) => "orphaned",
+            _ => "running",
+        };
+        JobInfo {
+            job_id: job.id.clone(),
+            pid: job.pid as i64,
+            command: job.command.clone(),
+            started_at: job.started_at as i64,
+            state: state.into(),
+            exit_code: job.exit_code.map(i64::from),
+            tracking: Some(tracking_name(job.tracking).into()),
+            log_path: job.log_path.as_ref().map(|p| p.display().to_string()),
+        }
+    }
+
+    fn forward(&self, controller: &JobController, event: JobEvent) {
+        let control = |id: &str| {
+            controller
+                .persisted_job(id)
+                .and_then(|p| serde_json::to_value(p).ok())
+        };
+        let notice = match event {
+            JobEvent::Started(job) => {
+                let Some(session_id) = job.owner.clone() else {
+                    return;
+                };
+                let control = control(&job.id);
+                // A job no later process can take over (process-group control) keeps its process's identity,
+                // so a restarted ish can still tell whether it runs.
+                let start_token = control
+                    .is_none()
+                    .then(|| ish_caps::jobs::procid::start_time(job.pid).map(|s| s.to_string()))
+                    .flatten();
+                JobNotice::Started {
+                    session_id,
+                    job: self.info(&job),
+                    start_token,
+                    control,
+                }
+            }
+            JobEvent::Updated(job) => {
+                let Some(session_id) = job.owner.clone() else {
+                    return;
+                };
+                JobNotice::Updated {
+                    session_id,
+                    job: self.info(&job),
+                    control: control(&job.id),
+                }
+            }
+            JobEvent::Ended {
+                job_id,
+                exit_code,
+                signal,
+            } => {
+                let owner = controller
+                    .jobs_now()
+                    .into_iter()
+                    .find(|j| j.id == job_id)
+                    .and_then(|j| j.owner);
+                let Some(session_id) = owner else { return };
+                self.adopted.lock().remove(&job_id);
+                JobNotice::Ended {
+                    session_id,
+                    job_id,
+                    exit_code: exit_code.map(i64::from),
+                    signal: signal_name(signal),
+                }
+            }
+            JobEvent::Warning { .. } => return,
+        };
+        let _ = self.tx.send(notice);
+    }
+}
+
+impl JobHost for SupervisedJobs {
+    fn subscribe(&self) -> broadcast::Receiver<JobNotice> {
+        self.shared.tx.subscribe()
+    }
+
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        let mut jobs: Vec<JobInfo> = self
+            .shared
+            .controllers
+            .lock()
+            .iter()
+            .flat_map(|c| c.jobs_now())
+            .filter(|j| j.owner.as_deref() == Some(session_id) && j.state != JobState::Exited)
+            .map(|j| self.shared.info(&j))
+            .collect();
+        jobs.sort_by(|a, b| {
+            a.started_at
+                .cmp(&b.started_at)
+                .then(a.job_id.cmp(&b.job_id))
+        });
+        jobs
+    }
+
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        let Some((controller, _)) = self.find(session_id, job_id) else {
+            return Err(job_not_found(job_id));
+        };
+        let ended = block(async { controller.end_job(job_id).await })
+            .map_err(|error| end_error(job_id, error))?;
+        self.shared.adopted.lock().remove(job_id);
+        Ok(JobEnd {
+            job_id: job_id.to_string(),
+            exit_code: ended.exit_code.map(i64::from),
+            signal: signal_name(ended.signal),
+        })
+    }
+
+    fn end_all(&self, session_id: &str) -> Vec<JobEnd> {
+        let running: Vec<String> = self
+            .list(session_id)
+            .into_iter()
+            .map(|j| j.job_id)
+            .collect();
+        // Each job is ended through its own supervisor (or identity), all at once.
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = running
+                .iter()
+                .map(|id| scope.spawn(move || self.end(session_id, id).ok()))
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+                .collect()
+        })
+    }
+
+    fn adopt(&self, session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
+        let calls: Vec<PersistedCall> = recorded
+            .iter()
+            .filter(|r| r.state != "exited")
+            .filter_map(|r| {
+                let mut call: PersistedCall = serde_json::from_value(r.control.clone()?).ok()?;
+                // Only the recorded job, as this session's.
+                call.jobs.retain(|j| j.id == r.job_id);
+                call.owner = Some(session_id.to_string());
+                for job in call.jobs.iter_mut() {
+                    job.owner = Some(session_id.to_string());
+                }
+                Some(call)
+            })
+            .collect();
+        let taken: HashMap<String, CapsJob> = if calls.is_empty() {
+            HashMap::new()
+        } else {
+            let home = self.home();
+            block(async { home.reattach(calls).await })
+                .into_iter()
+                .filter(|j| j.owner.as_deref() == Some(session_id))
+                .map(|j| (j.id.clone(), j))
+                .collect()
+        };
+        recorded
+            .iter()
+            .map(|record| {
+                let mut record = record.clone();
+                if record.state == "exited" {
+                    return record;
+                }
+                match taken.get(&record.job_id) {
+                    Some(job) if job.state != JobState::Exited => {
+                        self.shared.adopted.lock().insert(job.id.clone());
+                        record.state = "orphaned".into();
+                        record.command = job.command.clone();
+                    }
+                    // A job under process-group control has no supervisor record: no later process can take it
+                    // over (it is not listed, and ending it is `job_not_found`), but its recorded process is
+                    // checked: one still running is reported `orphaned`, not ended.
+                    None if record.control.is_none()
+                        && record.start_token.is_some()
+                        && u32::try_from(record.pid)
+                            .ok()
+                            .and_then(ish_caps::jobs::procid::start_time)
+                            .map(|s| s.to_string())
+                            == record.start_token =>
+                    {
+                        record.state = "orphaned".into();
+                    }
+                    // Gone.
+                    _ => {
+                        record.state = "exited".into();
+                        record.exit_code = None;
+                    }
+                }
+                record
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "supervised_jobs_tests.rs"]
+mod tests;

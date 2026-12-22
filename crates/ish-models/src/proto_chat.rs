@@ -174,11 +174,19 @@ pub(crate) struct ChatStream {
     reasoning: BTreeMap<&'static str, String>,
     details: Vec<Value>,
     details_by_index: BTreeMap<u64, usize>,
-    calls: BTreeMap<u64, PartialCall>,
+    /// Tool calls in the order they started.
+    calls: Vec<PartialCall>,
+    /// The call each `index` currently names.
+    call_by_index: BTreeMap<u64, usize>,
+    /// The call the last fragment went to (a fragment without `index` or `id` continues it).
+    last_call: Option<usize>,
     usage: Usage,
     finish: Option<FinishReason>,
     refusal: bool,
+    /// A finish reason was seen: the reply is complete.
     done: bool,
+    /// `[DONE]` was seen: nothing follows.
+    ended: bool,
 }
 
 const REASONING_FIELDS: [(&str, &str); 2] = [
@@ -187,6 +195,43 @@ const REASONING_FIELDS: [(&str, &str); 2] = [
 ];
 
 impl ChatStream {
+    /// The call a tool-call fragment belongs to. `index` names a call unless it arrives with an
+    /// id other than that call's (a server that reuses one index for parallel calls). Without
+    /// `index`, the id names the call; a fragment with neither continues the previous call,
+    /// unless it is not the first in its chunk or carries a name while the previous call already
+    /// has one, which starts a new call.
+    fn call_slot(&mut self, call: &Value, position: usize) -> usize {
+        let id = call
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty());
+        let named = call
+            .pointer("/function/name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| !name.is_empty());
+        let found = match call.get("index").and_then(Value::as_u64) {
+            Some(index) => self.call_by_index.get(&index).copied().filter(|&slot| {
+                let existing = &self.calls[slot].id;
+                id.is_none_or(|id| existing.is_empty() || existing == id)
+            }),
+            None => match id {
+                Some(id) => self.calls.iter().position(|existing| existing.id == id),
+                None => self
+                    .last_call
+                    .filter(|&slot| position == 0 && !(named && !self.calls[slot].name.is_empty())),
+            },
+        };
+        let slot = found.unwrap_or_else(|| {
+            self.calls.push(PartialCall::default());
+            self.calls.len() - 1
+        });
+        if let Some(index) = call.get("index").and_then(Value::as_u64) {
+            self.call_by_index.insert(index, slot);
+        }
+        self.last_call = Some(slot);
+        slot
+    }
+
     fn merge_detail(&mut self, fragment: &Value) {
         let index = fragment.get("index").and_then(Value::as_u64);
         let slot = index.and_then(|index| self.details_by_index.get(&index).copied());
@@ -226,17 +271,22 @@ impl StreamParser for ChatStream {
     ) -> Result<(), StreamFailure> {
         if data.as_str() == Some("[DONE]") {
             self.done = true;
+            self.ended = true;
             return Ok(());
         }
-        if let Some(error) = data.get("error").filter(|error| !error.is_null()) {
-            return Err(StreamFailure::Fatal(format!(
-                "Provider stream error: {error}"
-            )));
-        }
-        if data.get("type").and_then(Value::as_str) == Some("error") {
-            return Err(StreamFailure::Fatal(format!(
-                "Provider stream error: {data}"
-            )));
+        let error = data.get("error").filter(|error| !error.is_null());
+        if error.is_some() || data.get("type").and_then(Value::as_str) == Some("error") {
+            let detail = error.unwrap_or(data);
+            return Err(crate::proto::stream_error(
+                format!("Provider stream error: {detail}"),
+                &[
+                    detail.get("type"),
+                    detail.get("code"),
+                    detail.get("status"),
+                    data.get("code"),
+                    data.get("status"),
+                ],
+            ));
         }
         if let Some(usage) = data.get("usage").filter(|usage| usage.is_object()) {
             if let Some(prompt) = usage_u64(usage, "/prompt_tokens") {
@@ -289,11 +339,8 @@ impl StreamParser for ChatStream {
             }
             if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
                 for (position, call) in calls.iter().enumerate() {
-                    let index = call
-                        .get("index")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(position as u64);
-                    let entry = self.calls.entry(index).or_default();
+                    let slot = self.call_slot(call, position);
+                    let entry = &mut self.calls[slot];
                     if let Some(id) = call.get("id").and_then(Value::as_str) {
                         if !id.is_empty() {
                             entry.id = id.to_string();
@@ -319,7 +366,11 @@ impl StreamParser for ChatStream {
                 out.text.push(text.to_string());
             }
         }
-        if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+        if let Some(reason) = choice
+            .get("finish_reason")
+            .and_then(Value::as_str)
+            .filter(|reason| !reason.is_empty())
+        {
             self.done = true;
             // A repeated finish reason is tolerated: the first one wins unless it was `stop`.
             let mapped = match reason {
@@ -338,6 +389,10 @@ impl StreamParser for ChatStream {
 
     fn terminal(&self) -> bool {
         self.done
+    }
+
+    fn ended(&self) -> bool {
+        self.ended
     }
 
     fn usage(&self) -> Usage {
@@ -371,15 +426,11 @@ impl StreamParser for ChatStream {
             }
             parsed.reasoning.push(part);
         }
-        for (index, call) in self.calls {
-            let id = if call.id.is_empty() {
-                format!("call_{index}")
-            } else {
-                call.id
-            };
-            match parse_arguments(&id, &call.name, &call.arguments) {
+        // A call without an id gets one when the reply is complete (`assign_call_ids`).
+        for call in self.calls {
+            match parse_arguments(&call.id, &call.name, &call.arguments) {
                 Ok(arguments) => parsed.tool_calls.push(ToolCall {
-                    id,
+                    id: call.id,
                     name: call.name,
                     arguments,
                 }),

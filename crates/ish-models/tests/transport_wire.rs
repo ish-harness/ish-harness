@@ -176,6 +176,30 @@ async fn a_response_whose_headers_take_longer_than_headers_timeout_is_retried() 
 }
 
 #[tokio::test]
+async fn a_configured_deadline_ends_the_call_with_one_error_and_no_retry() {
+    // the deadline is a single limit: whichever part of the request is slow, the call ends with
+    // the same error, once, and nothing is sent again
+    for round in 0..20 {
+        let server = StubServer::start(vec![
+            chat_stop("late").with_delay_headers(Duration::from_millis(1500)),
+            chat_stop("never asked for"),
+        ])
+        .await;
+        let m = model("openai_chat", "gpt-4.1", &server).with_timeout_seconds(0.1);
+        let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
+        match result {
+            Err(ModelError::RequestTransport(text)) => assert_eq!(
+                text, "request exceeded the configured deadline of 0.1 s",
+                "round {round}"
+            ),
+            other => panic!("round {round}: {other:?}"),
+        }
+        assert!(retries(&events).is_empty(), "round {round}");
+        assert_eq!(server.request_count(), 1, "round {round}");
+    }
+}
+
+#[tokio::test]
 async fn an_idle_gap_longer_than_idle_timeout_is_a_broken_stream_and_is_retried() {
     let slow = Reply::sse_slow(vec![
         (

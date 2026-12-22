@@ -28,4 +28,64 @@ class CancelNoticeTest {
       session.release();
     }
   }
+
+  /** Rust's notifying thread is never held by a user callback: a slow on-cancel callback does not delay the next request reaching its handler. */
+  @Test
+  void aSlowOnCancelCallbackDoesNotDelayAnotherRequest() throws Exception {
+    CountDownLatch registered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch other = new CountDownLatch(1);
+    Session.Route slow = (name, arguments, cancel, id) -> {
+      cancel.onCancel(() -> {
+        try {
+          release.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+        }
+      });
+      registered.countDown();
+      return new CompletableFuture<JsonNode>();
+    };
+    Session.Route quick = (name, arguments, cancel, id) -> {
+      other.countDown();
+      return new CompletableFuture<JsonNode>();
+    };
+    Session session = new Session(Map.of("slow", slow, "quick", quick), null, true, List.of());
+    try {
+      session.notify(7, "slow", "{}");
+      assertTrue(registered.await(5, TimeUnit.SECONDS));
+      // Rust's notifying thread: the cancel notice, then the next request.
+      CompletableFuture.runAsync(() -> {
+        session.notify(0, "__ish_cancel", "{\"id\":7}");
+        session.notify(8, "quick", "{}");
+      });
+      assertTrue(other.await(2, TimeUnit.SECONDS), "the next request waited for a slow on-cancel callback on Rust's notifying thread");
+    } finally {
+      release.countDown();
+      session.release();
+    }
+  }
+
+  /** A slow close function does not hold Rust's notifying thread either. */
+  @Test
+  void aSlowCloseFunctionDoesNotHoldTheNotifyingThread() throws Exception {
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch closing = new CountDownLatch(1);
+    Session session = new Session(Map.of(), null, true, List.of("closed"));
+    session.onClosed(() -> {
+      closing.countDown();
+      try {
+        release.await(10, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    });
+    try {
+      CompletableFuture<Void> notified = CompletableFuture.runAsync(() -> session.notify(0, "closed", "{}"));
+      notified.get(2, TimeUnit.SECONDS);
+      assertTrue(closing.await(5, TimeUnit.SECONDS), "the close function never ran");
+    } finally {
+      release.countDown();
+    }
+  }
 }

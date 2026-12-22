@@ -155,12 +155,15 @@ impl StopReason {
     }
 }
 
-/// The ten stable control and turn error codes of F's table.
+/// The stable control and turn error codes of F's table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UiErrorCode {
     SessionNotFound,
     JobNotFound,
+    /// A known job whose processes could not be ended (not permitted, or still running after the
+    /// last signal). The job stays listed.
+    JobNotEnded,
     UnknownOption,
     InvalidOptionValue,
     UnknownPermissionOption,
@@ -172,9 +175,10 @@ pub enum UiErrorCode {
 }
 
 impl UiErrorCode {
-    pub const ALL: [UiErrorCode; 10] = [
+    pub const ALL: [UiErrorCode; 11] = [
         UiErrorCode::SessionNotFound,
         UiErrorCode::JobNotFound,
+        UiErrorCode::JobNotEnded,
         UiErrorCode::UnknownOption,
         UiErrorCode::InvalidOptionValue,
         UiErrorCode::UnknownPermissionOption,
@@ -189,6 +193,7 @@ impl UiErrorCode {
         match self {
             UiErrorCode::SessionNotFound => "session_not_found",
             UiErrorCode::JobNotFound => "job_not_found",
+            UiErrorCode::JobNotEnded => "job_not_ended",
             UiErrorCode::UnknownOption => "unknown_option",
             UiErrorCode::InvalidOptionValue => "invalid_option_value",
             UiErrorCode::UnknownPermissionOption => "unknown_permission_option",
@@ -214,9 +219,10 @@ impl UiErrorCode {
             | UiErrorCode::UnknownPermissionOption => -32602,
             UiErrorCode::InvalidRequest => -32600,
             UiErrorCode::AuthRequired => -32000,
-            UiErrorCode::ContextOverflow | UiErrorCode::Interrupted | UiErrorCode::ModelFailure => {
-                -32603
-            }
+            UiErrorCode::JobNotEnded
+            | UiErrorCode::ContextOverflow
+            | UiErrorCode::Interrupted
+            | UiErrorCode::ModelFailure => -32603,
         }
     }
 
@@ -230,7 +236,7 @@ impl UiErrorCode {
             | UiErrorCode::InvalidRequest => 400,
             UiErrorCode::AuthRequired => 401,
             UiErrorCode::ContextOverflow => 422,
-            UiErrorCode::Interrupted => 409,
+            UiErrorCode::JobNotEnded | UiErrorCode::Interrupted => 409,
             UiErrorCode::ModelFailure => 502,
         }
     }
@@ -501,7 +507,8 @@ pub struct NameValue {
 }
 
 /// An MCP server a session starts and owns: the same members ACP's `session/new` carries.
-/// `transport` is `stdio` (`command`, `args`, `env`), `http` or `sse` (`url`, `headers`).
+/// `transport` is `stdio` (`command`, `args`, `env`) or `http` (Streamable HTTP: `url`,
+/// `headers`); the legacy `sse` transport is refused by [`McpServerSpec::validate`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerSpec {
     pub name: String,
@@ -518,12 +525,19 @@ pub struct McpServerSpec {
     pub headers: Vec<NameValue>,
 }
 
+/// Why an MCP server spec with transport `sse` is refused, wherever a spec is accepted.
+pub const MCP_SSE_TRANSPORT_UNSUPPORTED: &str = "the legacy MCP `sse` transport (HTTP+SSE, protocol 2024-11-05) is not supported; use `http` (Streamable HTTP)";
+
 impl McpServerSpec {
     pub fn validate(&self) -> Result<(), UiError> {
         match self.transport.as_str() {
+            "sse" => Err(UiError::invalid_request(format!(
+                "MCP server '{}': {MCP_SSE_TRANSPORT_UNSUPPORTED}",
+                self.name
+            ))),
             "stdio" if self.command.as_deref().is_some_and(|c| !c.is_empty()) => Ok(()),
-            "http" | "sse" if self.url.as_deref().is_some_and(|u| !u.is_empty()) => Ok(()),
-            "stdio" | "http" | "sse" => Err(UiError::invalid_request(format!(
+            "http" if self.url.as_deref().is_some_and(|u| !u.is_empty()) => Ok(()),
+            "stdio" | "http" => Err(UiError::invalid_request(format!(
                 "MCP server '{}' lacks its {}",
                 self.name,
                 if self.transport == "stdio" {
@@ -606,9 +620,13 @@ pub struct JobInfo {
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i64>,
-    /// `process_group` (tracked by group) or `supervisor` (tracked by the per-call supervisor).
+    /// How the job's processes are followed: `subreaper` (Linux supervisor), `session` (macOS supervisor),
+    /// `job_object` (Windows supervisor) or `process_group` (no supervisor).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracking: Option<String>,
+    /// The job's background log, where its output written after its call returned goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_path: Option<String>,
 }
 
 /// The **history view** of a raw event log: the log without the chunks a later `stream_retry`
@@ -683,6 +701,7 @@ mod tests {
         let table = [
             (UiErrorCode::SessionNotFound, -32602, 404),
             (UiErrorCode::JobNotFound, -32602, 404),
+            (UiErrorCode::JobNotEnded, -32603, 409),
             (UiErrorCode::UnknownOption, -32602, 400),
             (UiErrorCode::InvalidOptionValue, -32602, 400),
             (UiErrorCode::UnknownPermissionOption, -32602, 400),

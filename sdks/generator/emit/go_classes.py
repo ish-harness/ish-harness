@@ -207,7 +207,7 @@ class ClassesMixin:
         extra_lines = "".join(self.handle_extra(m, request) for m in extras)
         alternatives = creator.get("alternatives") or []
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{a}\n" for a in assigns)
-                + "\t\textra := core.NewExtra()\n" + extra_lines
+                + "\t\textra := core.NewExtra()\n\t\tdefer extra.KeepAlive()\n" + extra_lines
                 + f"\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {{\n\t\t\treturn \"\", err\n\t\t}}\n"
                 + f"\t\traw, err := core.Call[core.Raw]({json.dumps(creator['op'])}, payload)\n"
                 + self.handle_of_response(c, response, creator))
@@ -239,7 +239,7 @@ class ClassesMixin:
         method = pascal_words(alt["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         opener = "open" + field
         body = (f"\trequest := types.{request}{{}}\n" + "".join(f"\t{a}\n" for a in assigns)
-                + "\textra := core.NewExtra()\n" + extras
+                + "\textra := core.NewExtra()\n\tdefer extra.KeepAlive()\n" + extras
                 + "\tpayload, err := extra.Opening(request)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n"
                 + "\tlibrary, err := core.LoadedLibrary()\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n"
                 + f"\tsession := core.NewSession(nil, map[string]core.Route{{}}, {route.replace(chr(10) + chr(9), chr(10))}, true, []string{{{json.dumps(alt['close_notice'])}}})\n"
@@ -287,7 +287,7 @@ class ClassesMixin:
                          f"\t\textra.Set({json.dumps(wire)}, names)\n")
         method = pascal_words(creator["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{x}\n" for x in assigns)
-                + "\t\textra := core.NewExtra()\n\t\troutes := map[string]core.Route{}\n" + extras + "".join(lines)
+                + "\t\textra := core.NewExtra()\n\t\tdefer extra.KeepAlive()\n\t\troutes := map[string]core.Route{}\n" + extras + "".join(lines)
                 + "\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n"
                 + "\t\tlibrary, err := core.LoadedLibrary()\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n"
                 + f"\t\tsession := core.NewSession(nil, routes, nil, true, []string{{{json.dumps(creator['close_notice'])}}})\n"
@@ -436,6 +436,8 @@ class ClassesMixin:
         routes, registered = self.routes_go(m, functions, host_options)
         cancellation = self.cancellation_expr(m, with_options)
         body = "".join(lines) + "".join(extra) + routes
+        # the receiver and the objects given stay reachable for the whole native call
+        body = body.replace("\textra := core.NewExtra()\n", "\textra := core.NewExtra()\n\tdefer extra.KeepAlive()\n", 1)
         body += self.payload_go(c, carried, request, registered, m)
         later = re.search(r"\textra\.(Set|SetWhen)\((?:(.+?), )?(\"registered_handlers\"), names\)\n", body)
         if later and request is not None:
@@ -693,6 +695,8 @@ class ClassesMixin:
         rs = "core.Raw" if m["result"]["kind"] == "object" else f"types.{response}"  # the handle member is the SDK's: the type does not carry it
         call_expr = (f"core.CallCancellable[{rs}]({cancel}, {json.dumps(call['op'])}, payload, allowAsync)" if m.get("cancellable") else
                      f"core.Call[{rs}]({json.dumps(call['op'])}, payload)")
+        keep = "c, options" if with_options else "c"
+        body = f"\tdefer core.KeepAlive({keep})\n" + body  # the value and what it holds stay reachable for the whole native call
         body += self.finish_go(m, call_expr, response, result).replace("return ZERO, err", "return result, err")
         impl_params = ", ".join(x for x in (impl_sig, f"options {opts_type}" if with_options else "", "allowAsync bool") if x)
         out = [f"func {recv} {impl}({impl_params}) {sig_ret} {{\n{body}}}\n\n"]

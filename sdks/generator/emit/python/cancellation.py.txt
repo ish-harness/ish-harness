@@ -46,7 +46,9 @@ class Cancellation:
         """Blocks until cancelled or the timeout, in seconds, passes (no timeout: the longest wait); whether it was cancelled. Rust decides
         how long the wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument and a
         timeout beyond the longest delay a host timer accepts waits that long."""
-        self._event.wait(native_union_answer("WaitTimeout", timeout)["milliseconds"] / 1000)
+        limit = native_union_answer("WaitTimeout", timeout)["milliseconds"] / 1000
+        if not self.is_cancelled():
+            self._event.wait(limit)
         return self.is_cancelled()
 
     def on_cancel(self, callback: Callable[[], None]) -> Callable[[], None]:

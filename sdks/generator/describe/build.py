@@ -17,6 +17,7 @@ Every emitter reads api.json and nothing else. `--check` fails when the committe
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import sys
@@ -532,7 +533,8 @@ def filled_cases(description: dict) -> str:
             continue
         cases.append({"type": name, "direction": t["direction"], "filled": keys, "sentinels": [f"FILLED:{name}.{k}" for k in keys],
                       "sample": sample({"k": "type", "name": name}, 0)})
-    return json.dumps({"description": filled_cases.__doc__, "cases": cases}, indent=1, ensure_ascii=False) + "\n"
+    # cleandoc: Python 3.13 strips a docstring's indentation at compile time and older versions do not
+    return json.dumps({"description": inspect.cleandoc(filled_cases.__doc__), "cases": cases}, indent=1, ensure_ascii=False) + "\n"
 
 
 def main(argv: list[str]) -> int:

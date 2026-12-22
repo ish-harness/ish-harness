@@ -15,7 +15,10 @@ pub mod http_api;
 pub mod session;
 pub mod speculative;
 pub mod sse;
+#[cfg(test)]
+mod stream_attempt_tests;
 pub mod subagents;
+pub mod usage_scopes;
 
 use std::collections::HashMap;
 use std::sync::Arc;

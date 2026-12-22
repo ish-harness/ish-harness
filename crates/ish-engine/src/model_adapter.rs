@@ -65,7 +65,8 @@ pub enum FailureKind {
 /// Classify a model error. The model layer decides what a provider's 400
 /// means; the loop only reads its verdict.
 pub fn classify_failure(error: &ModelError) -> FailureKind {
-    match error {
+    // A failure after billed attempts is classified by the failure itself.
+    match error.cause() {
         ModelError::ContextOverflow(_) => FailureKind::ContextOverflow,
         ModelError::RoomTooSmall { .. } => FailureKind::RoomTooSmall,
         ModelError::LengthError(_) => FailureKind::LengthError,
@@ -186,6 +187,7 @@ impl Summarizer for ModelSummarizer {
                 SummaryReply {
                     text: result,
                     usage,
+                    failed_attempts: reply.failed_attempts.clone(),
                 }
             }
             Err(error) => SummaryReply {
@@ -196,6 +198,7 @@ impl Summarizer for ModelSummarizer {
                     _ => SummaryFailure::Error(error.to_string()),
                 }),
                 usage: None,
+                failed_attempts: error.failed_attempts().to_vec(),
             },
         }
     }

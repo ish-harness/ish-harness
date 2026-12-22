@@ -35,7 +35,13 @@ pub struct SessionScope(Arc<Session>);
 
 impl SessionScope {
     pub async fn run<F: std::future::Future>(&self, future: F) -> F::Output {
-        CURRENT_SESSION.scope(self.0.clone(), future).await
+        let owner = Some(self.0.id.clone());
+        CURRENT_SESSION
+            .scope(
+                self.0.clone(),
+                ish_caps::jobs::with_job_owner(owner, future),
+            )
+            .await
     }
 }
 
@@ -290,10 +296,16 @@ impl Session {
         cancel: CancellationToken,
     ) {
         let session = self.clone();
+        // Background jobs the turn's shell calls start belong to this session (its job host lists them,
+        // ends them and finds them again after a restart).
+        let owner = Some(self.id.clone());
         CURRENT_SESSION
-            .scope(session, async move {
-                self.run_turn_inner(turn_id, parts, cancel).await;
-            })
+            .scope(
+                session,
+                ish_caps::jobs::with_job_owner(owner, async move {
+                    self.run_turn_inner(turn_id, parts, cancel).await;
+                }),
+            )
             .await;
     }
 
@@ -342,11 +354,9 @@ impl Session {
         };
 
         let mut tools: Vec<Arc<dyn ToolBackend>> = agent.tools;
-        for connection in self.mcp.lock().await.iter() {
-            for tool in &connection.tools {
-                tools.push(tool.clone() as Arc<dyn ToolBackend>);
-            }
-        }
+        // MCP tools get names that are unique and short enough for every provider
+        let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
+        tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
         let delegation = if self.host.factory.wraps_client_tools() {
             self.client_backend()
                 .map(|client| super::delegate::Delegation {
@@ -386,7 +396,17 @@ impl Session {
         let partial = Arc::new(Mutex::new(String::new()));
         let sink_partial = partial.clone();
         let session = self.clone();
+        // Chunks get the attempt of the model call they belong to; the partial text keeps only
+        // the current attempt's chunks of the call in progress.
+        let mut attempts = crate::turn_loop::ChunkAttempts::default();
+        let mut call_start = 0usize;
         let mut on_event = move |event: StreamEvent| {
+            let event = attempts.number(event);
+            match event.event_type.as_str() {
+                "stream_retry" => sink_partial.lock().truncate(call_start),
+                "usage" | "compaction" => call_start = sink_partial.lock().len(),
+                _ => {}
+            }
             if event.event_type == "token" {
                 if let Some(text) = event.data.as_str() {
                     sink_partial.lock().push_str(text);
@@ -539,4 +559,108 @@ fn plan_entries(arguments: Option<&Value>, remembered: &Value) -> Option<Vec<Val
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod attempt_tests {
+    use super::super::tests::{host_with, text};
+    use super::super::{SessionFactory, SessionOptions, TurnAgent, TurnBuild, UiError};
+    use crate::models::{ModelBackend, ModelCallOptions, ModelError, ModelEvent, ModelReply};
+    use crate::types::{ChatMessage, ModelResponse};
+    use crate::RunnerConfig;
+    use serde_json::{json, Value};
+    use std::sync::Arc;
+
+    /// A model whose first attempt is overloaded mid-stream and whose retry answers.
+    struct OverloadedOnce;
+
+    #[async_trait::async_trait]
+    impl ModelBackend for OverloadedOnce {
+        async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
+            Err("the model answers through `call`".into())
+        }
+
+        async fn call(
+            &self,
+            _history: &[ChatMessage],
+            _tools: &[Value],
+            _schema: Option<&Value>,
+            _options: &ModelCallOptions,
+            on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        ) -> Result<ModelReply, ModelError> {
+            on_event(ModelEvent::Reasoning {
+                attempt: 0,
+                text: "thinking".into(),
+            });
+            on_event(ModelEvent::Text {
+                attempt: 0,
+                text: "half an ans".into(),
+            });
+            on_event(ModelEvent::Retry {
+                attempt: 1,
+                reason: "overloaded".into(),
+                status: Some(529),
+                delay_ms: 0,
+            });
+            on_event(ModelEvent::Text {
+                attempt: 1,
+                text: "the answer".into(),
+            });
+            let response: ModelResponse = serde_json::from_value(json!({
+                "content": "the answer", "tool_calls": [],
+                "prompt_tokens": 10, "cached_prompt_tokens": 0, "cache_write_tokens": 0,
+                "completion_tokens": 5, "reasoning_tokens": 0, "total_tokens": 15,
+                "latency_ms": 0.0, "provider": "mock", "model": "mock",
+                "estimated_cost_usd": null
+            }))
+            .unwrap();
+            let mut reply = ModelReply::from_response(response);
+            reply.attempt = 1;
+            Ok(reply)
+        }
+    }
+
+    struct Factory;
+
+    impl SessionFactory for Factory {
+        fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+            Ok(TurnAgent {
+                model: Arc::new(OverloadedOnce),
+                tools: vec![],
+                config: RunnerConfig::default(),
+                system_prompt: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_retried_attempts_chunks_carry_its_number_in_the_session_log() {
+        let (host, _) = host_with(Arc::new(Factory));
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        while turn.next().await.is_some() {}
+        let log: Vec<(String, Value)> = host
+            .stored_events(session.id(), 0)
+            .unwrap()
+            .into_iter()
+            .filter(|e| matches!(e.kind.as_str(), "token" | "thought" | "stream_retry"))
+            .map(|e| {
+                let value = if e.kind == "stream_retry" {
+                    json!(e.payload["attempt"])
+                } else {
+                    json!([e.payload["text"], e.payload["attempt"]])
+                };
+                (e.kind, value)
+            })
+            .collect();
+        assert_eq!(
+            log,
+            vec![
+                ("thought".to_string(), json!(["thinking", 1])),
+                ("token".to_string(), json!(["half an ans", 1])),
+                ("stream_retry".to_string(), json!(2)),
+                ("token".to_string(), json!(["the answer", 2])),
+            ]
+        );
+    }
 }

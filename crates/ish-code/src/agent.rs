@@ -36,6 +36,25 @@ pub struct CodingAgentOptions {
     pub images: Option<bool>,
     pub extra_instructions: Option<String>,
     pub database: Option<String>,
+    /// Names of more variables holding secrets. The shell never sees them, nor any variable
+    /// holding the same value (the standard provider key variables are always removed).
+    pub secret_env_vars: Vec<String>,
+    /// Names of the variables ish read its model key from: removed from the shell like
+    /// `secret_env_vars`, but, like the standard provider key variables, a placeholder value
+    /// shorter than a real key (`ollama`, `1`) removes no other variable.
+    pub provider_key_vars: Vec<String>,
+    /// The session this agent serves, when one session builds a new agent for each turn: all of
+    /// its turns store tool output in one folder, so a path stored in one turn is readable in the
+    /// next, and again after a restart that loads the same session id. The folder is not removed
+    /// when the session ends. `None`: a folder of its own for this agent.
+    pub session_id: Option<String>,
+    /// A folder the caller chose for the stored full tool outputs (and the background-job logs),
+    /// which is kept after the run. `None`: the session's folder, else a per-user temp folder of
+    /// this agent's own, removed when the agent is dropped.
+    pub output_dir: Option<PathBuf>,
+    /// The job controller `bash` calls run under, shared by every turn of a session host so the host lists,
+    /// ends and after a restart takes over the jobs of all of them. `None`: one of the agent's own.
+    pub job_controller: Option<ish_caps::jobs::JobController>,
 }
 
 // ish-setting: preset
@@ -119,6 +138,11 @@ impl Default for CodingAgentOptions {
             images: None,
             extra_instructions: None,
             database: None,
+            secret_env_vars: Vec::new(),
+            provider_key_vars: Vec::new(),
+            session_id: None,
+            output_dir: None,
+            job_controller: None,
         }
     }
 }
@@ -149,12 +173,25 @@ pub fn create_coding_agent(
     }
     .to_string();
     let workspace_text = workspace.to_string_lossy().into_owned();
-    let base_sandbox = ish_caps::LocalSandbox::new(&workspace_text).with_isolated(options.isolated);
+    let mut base_sandbox = ish_caps::LocalSandbox::new(&workspace_text)
+        .with_isolated(options.isolated)
+        .with_secret_env_vars(options.secret_env_vars.clone())
+        .with_provider_key_vars(options.provider_key_vars.clone());
+    if let Some(id) = options.session_id.as_deref() {
+        base_sandbox = base_sandbox.with_session_output_dir(id);
+    }
+    if let Some(dir) = &options.output_dir {
+        base_sandbox = base_sandbox.with_output_dir(dir.clone());
+    }
     // The launcher is built here, not by the sandbox, so the run's id can be set on it and the run's
     // background jobs found again at the end.
-    let launcher = Arc::new(ish_caps::jobs::SupervisorLauncher::new(
-        ish_caps::jobs::JobsConfig::new(base_sandbox.output_dir.join("jobs"), options.isolated),
-    ));
+    let launcher = Arc::new(match options.job_controller.clone() {
+        Some(controller) => ish_caps::jobs::SupervisorLauncher::from_controller(controller),
+        None => ish_caps::jobs::SupervisorLauncher::new(ish_caps::jobs::JobsConfig::new(
+            base_sandbox.output_dir.join("jobs"),
+            options.isolated,
+        )),
+    });
     let jobs = launcher.controller();
     let sandbox = Arc::new(base_sandbox.with_shell_launcher(launcher.clone()));
     // ish-setting: max_turns

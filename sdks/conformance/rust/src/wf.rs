@@ -164,7 +164,10 @@ pub fn run_graph(
     cancel: Option<&Cancellation>,
 ) -> Result<Value, Error> {
     let (workflow, graph, initial_state, run) = prepared(handle, request, handlers, cancel)?;
-    to_json(workflow.run_graph_with(graph, initial_state, run)?)
+    let ran = workflow.run_graph_with(graph.clone(), initial_state, run);
+    // The graph the runner built is closed when the call ends, whatever its outcome.
+    let _ = graph.close();
+    to_json(ran?)
 }
 
 /// The asynchronous form of [`run_graph`].
@@ -175,11 +178,22 @@ pub async fn run_graph_async(
     cancel: Option<&Cancellation>,
 ) -> Result<Value, Error> {
     let (workflow, graph, initial_state, run) = prepared(handle, request, handlers, cancel)?;
-    to_json(
-        workflow
-            .run_graph_with_async(graph, initial_state, run)
-            .await?,
-    )
+    // Closed when the call ends, also when its future is dropped before it finished (a cancelled host task).
+    let closing = ClosedOnDrop(graph.clone());
+    let ran = workflow
+        .run_graph_with_async(graph, initial_state, run)
+        .await;
+    drop(closing);
+    to_json(ran?)
+}
+
+/// The graph a runner built, closed when this is dropped.
+struct ClosedOnDrop(Graph);
+
+impl Drop for ClosedOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.close();
+    }
 }
 
 /// `Workflow::run_step_with` of `request` (step_name, step_key and the request members) over the store `handle`.
