@@ -101,8 +101,8 @@ LOADER_ALLOWED = {
     "python": {"lookup": [r"\bos\.path\.(isfile|join|dirname)\b", r"\b__file__\b"]},
 }
 # THE ENVIRONMENT. A lookup reads the variables its documentation names and no other: ISH_NATIVE_LIBRARY (native_library.ENV) in every
-# SDK, and in an SDK that extracts its bundled copy the cache locations the package-root text of targets/native_library.py lists (that
-# text is the README's "Library lookup" section, so a variable the loader reads is a variable the user is told about). ENVIRONMENT_READ
+# SDK, and in an SDK that extracts its bundled copy the cache locations the package-root and cache-root texts of targets/native_library.py list (those
+# texts are the README's "Library lookup" section, so a variable the loader reads is a variable the user is told about). ENVIRONMENT_READ
 # is the one read of each language with the variable it names; a read is allowed inside a lookup function when that argument is a name of
 # loader_environment(), written as a string literal or as a constant the file binds to ISH_NATIVE_LIBRARY. ENVIRONMENT_HANDED is the
 # whole environment handed to the cache-folder rule (an extracting loader only); the names read from it are string literals of the same
@@ -122,7 +122,7 @@ def loader_environment(lang: str) -> frozenset[str]:
     """The environment variables the documented lookup of `lang` reads, from the spec's own text (`~` is HOME)."""
     names = {native_library.ENV}
     if "extract" in LOADER_CAPABILITIES.get(lang, ()):
-        documented = native_library.PACKAGE_ROOT[lang]
+        documented = native_library.PACKAGE_ROOT[lang] + native_library.CACHE_ROOTS
         names.update(re.findall(r"`([A-Z][A-Z0-9_]+)`", documented))
         if "`~/" in documented:
             names.add("HOME")

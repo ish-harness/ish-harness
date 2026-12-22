@@ -189,11 +189,16 @@ func (c *Cancellation) waitFor(limit time.Duration) bool {
 	}
 	deadline, release := context.WithTimeout(context.Background(), limit)
 	defer release()
-	select {
-	case <-c.signal():
-	case <-deadline.Done():
-	}
+	either(c.signal(), deadline.Done())
 	return c.IsCancelled()
+}
+
+// either blocks until one of the two channels is closed.
+func either(first, second <-chan struct{}) {
+	select {
+	case <-first:
+	case <-second:
+	}
 }
 
 // waitLimit is how long Wait lasts: the milliseconds Rust answers for the caller's timeout.

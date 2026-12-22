@@ -87,7 +87,7 @@ public final class Kernel {
   }
 
   private static String mustBeFile(String path) {
-    if (!new File(path).isFile()) {
+    if (!new File(path).isFile() || !new File(path).isAbsolute()) {
       throw HostErrors.raise("library_not_found", Map.of("path", Wire.str(path)), null);
     }
     return path;
@@ -327,10 +327,10 @@ public final class Kernel {
 
   /**
    * The library to load, always by its absolute path (never a bare name the system loader would search for): the file ISH_NATIVE_LIBRARY names
-   * (an existing file), else the bundled copy, else library_not_found.
+   * (an existing file, by an absolute path), else the bundled copy, else library_not_found.
    */
   public static String locate(String configured) {
-    Optional<String> found = text(configured).map(Kernel::mustBeFile).map(given -> Path.of(given).toAbsolutePath().toString()).or(Kernel::bundled);
+    Optional<String> found = text(configured).map(Kernel::mustBeFile).or(Kernel::bundled);
     return found.orElseThrow(() -> HostErrors.raise("library_not_found", Map.of("path", Wire.str(FILES.get(system()))), null));
   }
 

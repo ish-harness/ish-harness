@@ -5,16 +5,16 @@ The library is reached through ctypes, so the wheel is not tied to a Python vers
 """
 
 import os
-import sysconfig
 from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
+from packaging.tags import platform_tags
 
 LIBRARIES = ("libish_core.dylib", "libish_core.so", "ish_core.dll")  # the file names of the generator's one platform table
 
 
 def platform_tag() -> str:
-    return os.environ.get("ISH_WHEEL_PLATFORM") or sysconfig.get_platform().replace("-", "_").replace(".", "_")
+    return os.environ.get("ISH_WHEEL_PLATFORM") or next(iter(platform_tags()))
 
 
 class NativeLibraryHook(BuildHookInterface):

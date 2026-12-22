@@ -188,7 +188,7 @@ class ClassesMixin(AgentMixin):
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, HandleCell, ModelChunks, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
                 "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
-                "  routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
+                "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
                 + self.type_imports(body) + "\n")
@@ -371,7 +371,7 @@ class ClassesMixin(AgentMixin):
                 reg = p["registers"]
                 prelude += (f"    const registered: [string, ToolHandler][] = [];\n    for (const tool of {src}) {{\n"
                             f"      const entry = {aw}callOp{suffix}({lit(reg['op'])}, {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, descriptor: tool[DESCRIPTOR](), has_handler: true }}, undefined) as {{ handler: string; added: boolean }};\n"
-                            f"      if (entry.added) this.served.set(entry.handler, tool[HANDLER]());\n      registered.push([entry.handler, this.served.get(entry.handler) as ToolHandler]);\n    }}\n")
+                            f"      registered.push(registeredHandler(this.served, entry, () => tool[HANDLER]()));\n    }}\n")
                 entries.append("...registered")
             elif p["kind"] == "tools":
                 entries.append(f"...{src}.map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")

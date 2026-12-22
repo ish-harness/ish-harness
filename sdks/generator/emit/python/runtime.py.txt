@@ -708,7 +708,10 @@ def adopt(hint: Any, data: Any, session: Session) -> Any:
     try:
         return decode(hint, data)
     except BaseException:
-        handle = data.get("handle") if isinstance(data, dict) else None
+        try:
+            handle = data["handle"]
+        except (KeyError, TypeError):
+            handle = None
         if handle:
             close_handle(handle)
         else:
@@ -841,7 +844,7 @@ def release_handle(handle: str | None) -> None:
 class HandleCell:
     """The handle of a class: closed by `close` (when owned) or, as the finalizer, released to Rust when the class is collected."""
 
-    def __init__(self, handle: str, owned: bool, label: str, subject: str = "handle") -> None:
+    def __init__(self, handle: str, owned: bool, label: str, subject: str) -> None:
         self.handle, self.owned, self.label, self.subject, self.closed = handle, owned, label, subject, False
 
     def id(self) -> str:

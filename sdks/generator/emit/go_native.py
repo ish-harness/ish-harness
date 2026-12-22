@@ -178,6 +178,17 @@ static wchar_t *widen(const char *text) {{
     return wide;
 }}
 
+/* A wide text as an allocated UTF-8 copy, or NULL. */
+static char *utf8_of(const wchar_t *text) {{
+    int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
+    char *copy = size > 0 ? malloc((size_t)size) : NULL;
+    if (copy && WideCharToMultiByte(CP_UTF8, 0, text, -1, copy, size, NULL, NULL) != size) {{
+        free(copy);
+        copy = NULL;
+    }}
+    return copy;
+}}
+
 /* The operating system's text of the last error, as UTF-8 (malloc'd), or NULL. */
 static char *win_error(void) {{
     DWORD err = GetLastError();
@@ -186,12 +197,7 @@ static char *win_error(void) {{
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
         NULL, err, 0, (LPWSTR)&buf, 0, NULL);
     if (!len || !buf) return NULL;
-    int size = WideCharToMultiByte(CP_UTF8, 0, buf, -1, NULL, 0, NULL, NULL);
-    char *copy = size > 0 ? malloc((size_t)size) : NULL;
-    if (copy && WideCharToMultiByte(CP_UTF8, 0, buf, -1, copy, size, NULL, NULL) != size) {{
-        free(copy);
-        copy = NULL;
-    }}
+    char *copy = utf8_of(buf);
     LocalFree(buf);
     return copy;
 }}

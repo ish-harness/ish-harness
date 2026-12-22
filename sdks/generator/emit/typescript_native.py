@@ -63,7 +63,7 @@ def native_ts(d: dict, header_text: str) -> str:
 {lib.comment("//")}
 import koffi from "koffi";
 import {{ statSync }} from "node:fs";
-import {{ resolve as resolvePath }} from "node:path";
+import {{ isAbsolute }} from "node:path";
 import {{ fileURLToPath }} from "node:url";
 import {{ fromEnvelope }} from "./error-core.js";
 
@@ -115,7 +115,8 @@ function isFile(path: string): boolean {{
 
 function mustBeFile(path: string): string {{
   if (path.includes("\\0")) throw hostError("nul_byte", {{}});
-  if (!isFile(path)) throw hostError("library_not_found", {{ path }});
+  // An absolute path only: a relative one would be read from the current folder.
+  if (!isAbsolute(path) || !isFile(path)) throw hostError("library_not_found", {{ path }});
   return path;
 }}
 
@@ -138,7 +139,7 @@ function bundledLibrary(): string | undefined {{
  * ISH_NATIVE_LIBRARY; blank is none), an existing file; else the bundled copy; else library_not_found. */
 export function locateLibrary(configured?: string): string {{
   const given = configured?.replace(TRIMMED, "");
-  if (given) return resolvePath(mustBeFile(given));
+  if (given) return mustBeFile(given);
   const bundled = bundledLibrary();
   if (bundled === undefined) throw hostError("library_not_found", {{ path: FILES[systemKey()] as string }});
   return bundled;
@@ -191,7 +192,7 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
 /** Rust decides whether the library can serve this SDK's ABI (library_abi_mismatch is its answer, normalised by ish_ffi_envelope_normalize
  * like every answer). The library under check is not yet the process's library: when its normalize answers no text (native_null) or text
  * that is not JSON (envelope_malformed), the loader words the failure itself; it never asks that library and never starts the lookup again. */
-export function checkAbi(native: Native, major: number = ABI_MAJOR, minor: number = ABI_MINOR): void {{
+export function checkAbi(native: Native, major: number, minor: number): void {{
   const answer = native.ish_ffi_envelope_normalize(native.ish_ffi_abi_check(major, minor) as string | null) as string | null;
   if (answer === null) throw hostError("native_null", {{}});
   const envelope = parsed(answer);
@@ -228,7 +229,7 @@ export function loadNative(): Native {{
     registerTypes();
     freePtr = bind(lib, "ish_ffi_free");
     const native = Object.fromEntries(Object.keys(PROTOS).map((name) => [name, name === "ish_ffi_free" ? freePtr! : bind(lib, name)])) as Native;
-    checkAbi(native);
+    checkAbi(native, ABI_MAJOR, ABI_MINOR);
     loaded = {{ lib, native, path }};
     return native;
   }} catch (error) {{

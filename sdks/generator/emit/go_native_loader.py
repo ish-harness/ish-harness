@@ -94,15 +94,13 @@ func readPath(text string) (string, bool, *Failure) {
 	return path, path != "", nil
 }
 
+// mustBeFile answers the configured library: an existing file named by an absolute path (a relative one would be read from the current
+// folder).
 func mustBeFile(path string) (string, *Failure) {
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(path) {
 		return "", hostError("library_not_found", nil, map[string]any{"path": path})
 	}
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return "", hostError("library_not_found", err, map[string]any{"path": path})
-	}
-	return absolute, nil
+	return path, nil
 }
 
 // BundledRelative is the package-relative path of the bundled copy for an operating system key and a processor name, if the table lists it.
@@ -358,6 +356,11 @@ func Locate(configured string) (string, *Failure) {
 	if ok {
 		return mustBeFile(given)
 	}
+	return secondStep()
+}
+
+// secondStep is the lookup's second step: the bundled library, or library_not_found naming the platform file.
+func secondStep() (string, *Failure) {
 	path, found, failure := bundled()
 	if failure != nil || found {
 		return path, failure

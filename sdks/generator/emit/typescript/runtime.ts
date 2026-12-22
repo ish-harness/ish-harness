@@ -372,6 +372,12 @@ export function openEnvelope(text: string | null, session?: Session): unknown {
   return openText(text, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, parseJson, session === undefined ? undefined : (details) => session.causeOf(details));
 }
 
+/** The name of a failure's type: Rust's error class, the host's error name, or what JavaScript calls the thrown value. */
+function typeName(error: unknown): string {
+  if (error instanceof IshError) return error.type;
+  return error instanceof Error ? error.name : typeof error;
+}
+
 /**
  * A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error that has a code; Rust derives
  * everything else. An error whose own text cannot be read (its message or its conversion to text throws) is reported by its type: the
@@ -380,8 +386,7 @@ export function openEnvelope(text: string | null, session?: Session): unknown {
 export function report(error: unknown): string {
   try {
     const known = error instanceof IshError ? error : undefined;
-    const type = known !== undefined ? known.type : error instanceof Error ? error.name : typeof error;
-    return encode({ type, message: messageOf(error), code: known?.code, details: known?.details });
+    return encode({ type: typeName(error), message: messageOf(error), code: known?.code, details: known?.details });
   } catch {
     return encode({ type: "HostError", message: typeof error });
   }
@@ -529,8 +534,6 @@ export class Session {
   /** The keys of the host failures this session raised in `Host.failures`; they are forgotten when its call ends. */
   private raised = new Set<string>();
   done: ((text: string) => void) | undefined;
-  /** Its notifications queue in the host's shared pump. */
-  isRouted = false;
   onClosed: (() => void) | undefined;
   /** The Rust token the call runs under (0: none); the Cancellation of each of its requests reads it too. */
   callToken: Id | undefined;
@@ -590,8 +593,8 @@ export class Host {
   /** The host errors of failed callbacks by callback id, until the call that served them ends. */
   readonly failures = new Map<string, unknown>();
   readonly trampoline: unknown;
-  /** The sessions routed to the shared pump now: while there is one, a blocking call runs on a Rust thread and serves them. */
-  routed = 0;
+  /** The sessions routed to the shared pump now. */
+  private readonly routed = new Set<Session>();
   private shared: unknown;
   private counter = 1;
   private waiting = 0;
@@ -599,6 +602,11 @@ export class Host {
 
   constructor(readonly native: Native) {
     this.trampoline = registerCallback("ish_completion_callback", (id: Id, name: string, args: string, user: number) => this.notify(id, name, args, user));
+  }
+
+  /** Whether a session is routed: a blocking call then runs on a Rust thread and serves it. */
+  routing(): boolean {
+    return this.routed.size > 0;
   }
 
   nextId(): number {
@@ -619,15 +627,11 @@ export class Host {
 
   route(session: Session): void {
     this.native.ish_ffi_pump_route(this.pump(), this.trampoline, session.id);
-    session.isRouted = true;
-    this.routed += 1;
+    this.routed.add(session);
   }
 
   unroute(session: Session): void {
-    if (!session.isRouted) return;
-    this.native.ish_ffi_pump_route(0, this.trampoline, session.id);
-    session.isRouted = false;
-    this.routed -= 1;
+    this.routed.delete(session) && this.native.ish_ffi_pump_route(0, this.trampoline, session.id);
   }
 
   /** Takes what the routed sessions sent while this thread was free. */
@@ -655,11 +659,16 @@ export class Host {
       if (name === "__ish_pump") return void setImmediate(() => this.drain());
       const session = this.sessions.get(user);
       if (session === undefined) return;
-      if (String(id) === "0") setImmediate(() => this.notice(session, name, args));
-      else void serve(this, session, id, name, args);
+      this.deliver(session, id, name, args);
     } catch {
       // Never unwind into native koffi trampoline
     }
+  }
+
+  /** One notification of a session: a notice (id 0) runs on a later turn of the event loop, a request is served. */
+  private deliver(session: Session, id: Id, name: string, args: string): void {
+    if (String(id) === "0") setImmediate(() => this.notice(session, name, args));
+    else void serve(this, session, id, name, args);
   }
 
   /** The reserved notices (id 0): none of them runs a handler. */
@@ -766,7 +775,7 @@ export class Core {
    */
   call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session, waited?: Session): unknown {
     const payload = encode(request);
-    const plain = this.host.routed === 0 && cancellation === undefined;
+    const plain = !this.host.routing() && cancellation === undefined;
     return plain ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload, this.needed(request, waited)), cancellation, causeSession);
   }
 
@@ -917,6 +926,11 @@ function nextPumpItem(core: Core, id: unknown): Item {
   return text === null ? (openEnvelope(null) as never) : (decode(text) as Item);
 }
 
+/** Whether the item is the final notice of call `call` of a pump (its response envelope is `args`). */
+function ended(item: Item, call: number): boolean {
+  return item.name === "__ish_done" && !item.routed && item.call === call;
+}
+
 /** The items of a pump: the events of a stream (when the call has events) and, at its end, the response envelope. */
 export function* pump(core: Core, call: Call, tokenId: Id): Generator<string, string> {
   const native = core.native;
@@ -926,7 +940,7 @@ export function* pump(core: Core, call: Call, tokenId: Id): Generator<string, st
     for (;;) {
       const item = nextPumpItem(core, id);
       if (item.event !== undefined) yield item.event;
-      else if (item.name === "__ish_done" && !item.routed && item.call === 1) return item.args as string;
+      else if (ended(item, 1)) return item.args as string;
       else serveItem(core, call, item);
     }
   } finally {
@@ -945,13 +959,22 @@ function spawnPump(core: Core, call: Call, id: unknown, tokenId: Id): void {
  * A request the call cannot end without answers at once or is rejected; another session's answers when it can, as on the event loop.
  */
 function serveItem(core: Core, call: Call, item: Item): void {
-  const session = item.routed ? core.host.sessions.get(item.session as number) : call.session;
+  const session = sessionOf(core, call, item);
   if (session === undefined) return;
   const id = item.id as Id;
   const name = item.name as string;
   const args = item.args as string;
   if (String(id) === "0") core.host.notice(session, name, args);
-  else (item.routed && !call.needs.includes(session) ? serve : serveInline)(core.host, session, id, name, args);
+  else serverOf(call, item, session)(core.host, session, id, name, args);
+}
+
+function sessionOf(core: Core, call: Call, item: Item): Session | undefined {
+  return item.routed ? core.host.sessions.get(item.session as number) : call.session;
+}
+
+/** How a blocked thread serves a request: at once, or as on the event loop when the call can end without it. */
+function serverOf(call: Call, item: Item, session: Session): typeof serveInline {
+  return item.routed && !call.needs.includes(session) ? serve : serveInline;
 }
 
 /** Releases the pump of a blocking stream that is collected without having been released. */
@@ -994,13 +1017,8 @@ export class StreamPump {
   }
 
   private serve(item: Item): void {
-    if (this.ended(item, 1)) this.done = item.args;
+    if (ended(item, 1)) this.done = item.args;
     else serveItem(this.core, this.call, item);
-  }
-
-  /** Whether the item is the final notice of call `call` of the pump (its response envelope is `args`). */
-  private ended(item: Item, call: number): boolean {
-    return item.name === "__ish_done" && !item.routed && item.call === call;
   }
 
   /** Spawns one operation on the pump and returns its call number. */
@@ -1016,7 +1034,7 @@ export class StreamPump {
     const call = this.spawnCall(operation, request);
     for (;;) {
       const item = this.next();
-      if (this.ended(item, call)) {
+      if (ended(item, call)) {
         const [, answered] = typesOf(operation);
         return decodeShape(openEnvelope(item.args as string, this.call.session), answered);
       }
@@ -1079,7 +1097,7 @@ export const HANDLE_ASYNC = Symbol("ish.handle.async");
  * the handle it was given. `close()` releases it, and, best effort, so does garbage collection.
  */
 export class HandleCell {
-  private state: "unset" | "open" | "closed" = "unset";
+  private phase: "unset" | "open" | "closed" = "unset";
   private owned: Owned | undefined;
 
   constructor(
@@ -1097,13 +1115,13 @@ export class HandleCell {
   /** Takes the handle `id` as this cell's own. */
   adopt(id: string): string {
     this.owned = { id, open: true };
-    this.state = "open";
+    this.phase = "open";
     finalizer.register(this, this.owned, this.owned);
     return id;
   }
 
   private assertOpen(): void {
-    if (this.state === "closed") requireState(core().native, this.subject, "closed", this.label || undefined);
+    if (this.phase === "closed") requireState(core().native, this.subject, "closed", this.label || undefined);
   }
 
   /** The handle id; Rust's `handle_closed` error once the class is closed. */
@@ -1119,13 +1137,13 @@ export class HandleCell {
 
   /** Whether close() was called. */
   closed(): boolean {
-    return this.state === "closed";
+    return this.phase === "closed";
   }
 
   /** Releases the handle if one was created (Rust's answer is authoritative); idempotent. */
   close(): void {
     const owned = this.owned;
-    this.state = "closed";
+    this.phase = "closed";
     if (owned === undefined) return;
     const was = owned.open;
     owned.open = false;
@@ -1136,7 +1154,7 @@ export class HandleCell {
   /** The asynchronous counterpart of close(). */
   async closeAsync(): Promise<void> {
     const owned = this.owned;
-    this.state = "closed";
+    this.phase = "closed";
     if (owned === undefined) return;
     const was = owned.open;
     owned.open = false;
@@ -1275,6 +1293,12 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
   } catch {
     // Best-effort close hook; never unwind into native koffi trampoline
   }
+}
+
+/** A tool a server registered, under the handler name Rust answered: the server keeps the handler of the registration Rust says was added. */
+export function registeredHandler<T>(served: Map<string, T>, entry: { handler: string; added: boolean }, handler: () => T): [string, T] {
+  if (entry.added) served.set(entry.handler, handler());
+  return [entry.handler, served.get(entry.handler) as T];
 }
 
 /** The handle a creator answered: Rust's answer carries it; an answer without one is an error of the call. */

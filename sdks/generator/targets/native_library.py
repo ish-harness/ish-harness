@@ -7,8 +7,8 @@ the loader of every SDK (Python, TypeScript, Go, C#, Java; Rust links the core i
 
 The lookup, in this order; the first step that yields a path decides:
 
-1. the environment variable ISH_NATIVE_LIBRARY (trimmed; blank is none): it must name an existing regular file; a relative value is
-   resolved against the current folder when the lookup runs. There is no client or options object, so no public API can hand the loader
+1. the environment variable ISH_NATIVE_LIBRARY (trimmed; blank is none): it must name an existing regular file by an absolute path; a relative value is
+   refused, so nothing is ever loaded from the current folder. There is no client or options object, so no public API can hand the loader
    a path (rule 1 of docs/design/simple-agent-api.md). Trimming removes the characters of TRIM from both ends and no others: the six
    ASCII white-space characters. Each language's own "trim" removes a different set (a no-break space, U+001C to U+001F, a byte order
    mark), so no loader uses it;
@@ -126,7 +126,7 @@ FAILURES = {
 }
 # The lookup tests: (name, configured, outcome), `configured` being the value of ISH_NATIVE_LIBRARY (None: unset). `{file}` is an
 # existing regular file, `{directory}` an existing directory, `{missing}` a path that does not exist, `{relative}` the relative name of an
-# existing regular file in the current folder. An outcome is `absolute:<text>` (the absolute path of that relative file), `path:<text>` (that
+# existing regular file in the current folder. An outcome is `path:<text>` (that
 # path), `not_found:<text>` (library_not_found with that `path` detail), `nul_byte` (the catalogue's nul_byte) or `platform` (the bundled copy or the platform file name: the
 # file name of this platform).
 CASES = [
@@ -138,7 +138,7 @@ CASES = [
     ("environment_information_separator_is_not_trimmed", "{file}\x1f", "not_found:{file}\x1f"),
     ("environment_byte_order_mark_is_not_trimmed", "\ufeff{file}", "not_found:\ufeff{file}"),
     ("environment_next_line_is_not_blank", "\u0085", "not_found:\u0085"),
-    ("environment_relative_file_is_made_absolute", "{relative}", "absolute:{relative}"),
+    ("environment_relative_file_is_refused", "{relative}", "not_found:{relative}"),
     ("environment_missing", "{missing}", "not_found:{missing}"),
     ("environment_directory", "{directory}", "not_found:{directory}"),
     ("environment_nul_byte", "a\x00b", "nul_byte"),
@@ -180,7 +180,7 @@ def comment(prefix: str) -> str:
     """The lookup as the comment every loader carries."""
     lines = [
         "Library lookup, the same in every ISH SDK. The first step that yields a path decides:",
-        f"1. {ENV}, trimmed (blank is none); it must name an existing regular file (a relative one is made absolute);",
+        f"1. {ENV}, trimmed (blank is none); it must name an existing regular file by an absolute path;",
         f"2. the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root, when that file exists.",
         "The system loader is handed that absolute path, never a bare file name. A path that is not an existing regular file in step 1 is",
         "library_not_found, and so is a lookup where neither step finds a file. The library is loaded once, on first use.",
@@ -195,7 +195,7 @@ def describe() -> dict:
                        "The lookup is one algorithm, identical in every SDK that loads a library.",
         "environment": ENV,
         "lookup": [
-            {"step": "environment", "source": f"{ENV} (trimmed; blank is none)", "rule": "must name an existing regular file, else library_not_found {path}; a relative path is resolved against the current folder"},
+            {"step": "environment", "source": f"{ENV} (trimmed; blank is none)", "rule": "must name an existing regular file, else library_not_found {path}; named by an absolute path: a relative one is library_not_found (nothing is loaded from the current folder)"},
             {"step": "bundled", "source": f"the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root",
              "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed file in a folder only the user can write (extraction)"},
         ],
@@ -228,7 +228,7 @@ def markdown(sdk: str) -> str:
 
 The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-1. The `{ENV}` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file; a relative path is resolved against the current folder. The SDKs have no client or options object, so this is the only way to name a library.
+1. The `{ENV}` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.
 {bundled}
 
 The library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `{ENV}`.

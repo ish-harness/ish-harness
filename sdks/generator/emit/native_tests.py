@@ -115,9 +115,6 @@ def test_the_lookup_outcome_is_the_same_in_every_sdk(name, configured, outcome, 
         assert refused.value.code == "nul_byte"
     elif kind == "path":
         assert _kernel.locate(configured) == text
-    elif kind == "absolute":
-        found = _kernel.locate(configured)
-        assert os.path.isabs(found) and os.path.samefile(found, text)
     else:
         try:
             found = _kernel.locate(configured)
@@ -170,7 +167,7 @@ def test_a_library_that_cannot_answer_fails_the_abi_check_once_and_is_never_aske
     monkeypatch.setattr(_loader, "_unload", unloaded.append)
     monkeypatch.setattr(_loader._PROCESS, "library", None)  # the library under check is not yet the process's: asking for one would load again
     with pytest.raises(IshError) as refused:
-        _loader._open(path, _kernel._check_abi)
+        _loader._open(path, lambda opened: _kernel._check_abi(opened, _kernel.ABI_MAJOR, _kernel.ABI_MINOR))
     assert (refused.value.code, str(refused.value)) == (code, message)
     assert opened == [path] and len(unloaded) == 1
 
@@ -234,9 +231,6 @@ for (const [name, configured, outcome] of CASES) {{
       assert.throws(() => locateLibrary(fill(configured)), (error) => error instanceof IshError && error.code === "nul_byte");
     }} else if (kind === "path") {{
       assert.equal(locateLibrary(fill(configured)), text);
-    }} else if (kind === "absolute") {{
-      const found = locateLibrary(fill(configured));
-      assert.ok(isAbsolute(found) && realpathSync(found) === realpathSync(text), found);
     }} else {{
       let found;
       try {{
@@ -264,7 +258,7 @@ for (const [code, message, normalized] of {_js(_unanswered(description))}) {{
       const normalized = ${{JSON.stringify(normalized)}};
       const silent = new Proxy({{}}, {{ get: (_target, name) => () => (name === "ish_ffi_envelope_normalize" ? normalized : null) }});
       try {{
-        checkAbi(silent);
+        checkAbi(silent, 0, 0);
         console.log(JSON.stringify(["answered"]));
       }} catch (error) {{
         console.log(JSON.stringify([error.code, error.message]));
@@ -360,12 +354,6 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 			case "path":
 				if failure != nil || path != text {{
 					t.Fatalf("Locate(%q) = %q, %v, want %q", configured, path, failure, text)
-				}}
-			case "absolute":
-				found, err := os.Stat(path)
-				given, _ := os.Stat(text)
-				if failure != nil || !filepath.IsAbs(path) || err != nil || !os.SameFile(found, given) {{
-					t.Fatalf("Locate(%q) = %q, %v, want the absolute path of %q", configured, path, failure, text)
 				}}
 			default:
 				if failure != nil {{
@@ -1011,7 +999,6 @@ public static class GeneratedLibraryLookupTests
             Check.That(false, "Locate answered; want nul_byte");
         }}
         else if (kind == "path") Check.That(Library.Locate(configured) == text, "Locate answered another path than " + text);
-        else if (kind == "absolute") Check.That(Library.Locate(configured) == Path.GetFullPath(text), "Locate answered another path than the absolute path of " + text);
         else
         {{
             string found;

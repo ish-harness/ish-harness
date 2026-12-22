@@ -148,7 +148,8 @@ def bundled_relative(system: str, machine: str) -> str | None:
 def _must_be_file(path: str) -> str:
     if "\\0" in path:
         raise _host_error("nul_byte", {{}})
-    if not os.path.isfile(path):
+    # An absolute path only (a relative one would be read from the current folder): joining a rooted path to "." answers that path alone.
+    if os.path.join(".", path) != path or not os.path.isfile(path):
         raise _host_error("library_not_found", {{"path": path}})
     return path
 
@@ -170,7 +171,7 @@ def locate(configured: str | None = None) -> str:
     ISH_NATIVE_LIBRARY, trimmed; blank is none), an existing file; else the bundled copy; else library_not_found."""
     given = _clean(configured)
     if given:
-        return os.path.abspath(_must_be_file(given))
+        return _must_be_file(given)
     bundled = _bundled()
     if not bundled:
         raise _host_error("library_not_found", {{"path": FILES[_system()]}})
@@ -247,10 +248,10 @@ def native_library() -> Any:
 
 def load_native() -> Any:
     """Loads the native library once per process, checked against the ABI this SDK was generated for."""
-    return _load(_check_abi)
+    return _load(lambda opened: _check_abi(opened, ABI_MAJOR, ABI_MINOR))
 
 
-def _check_abi(opened: Any, major: int = ABI_MAJOR, minor: int = ABI_MINOR) -> None:
+def _check_abi(opened: Any, major: int, minor: int) -> None:
     """Rust decides whether the library can serve this SDK's ABI: its answer is an envelope (the error is library_abi_mismatch)."""
     pointer = opened.ish_ffi_abi_check(major, minor)
     text = C.string_at(pointer).decode("utf-8", "replace") if pointer else None

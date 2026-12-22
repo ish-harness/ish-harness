@@ -180,8 +180,9 @@ internal static unsafe class Library
         return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }}
 
+    // An absolute path only (a relative one would be read from the current folder): combining "." with a rooted path answers that path alone.
     private static string MustBeFile(string path) =>
-        new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+        Path.Combine(".", path) == path && new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
 
     /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent). The processor is the
     /// process's (an x64 process on an ARM64 Windows runs the x64 library under emulation), not the operating system's.</summary>
@@ -196,7 +197,7 @@ internal static unsafe class Library
     internal static string Locate(string? configured)
     {{
         var given = Present(configured);
-        if (given is not null) return Path.GetFullPath(MustBeFile(given));
+        if (given is not null) return MustBeFile(given);
         return BundledCopy() ?? HostErrors.Raise<string>("library_not_found", null, ("path", FileName));
     }}
 

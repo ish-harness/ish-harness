@@ -89,9 +89,6 @@ def lookup(description: dict) -> str:
            '.replace("{missing}", root.resolve("missing").resolve("libish_core.test").toString()).replace("{relative}", RELATIVE);\n  }\n\n'
            "  /** The relative name of an existing regular file in the current folder (made by the test that names it). */\n"
            '  private static final String RELATIVE = "ish-lookup-" + ProcessHandle.current().pid() + ".test";\n\n'
-           "  private static void absolute(Path root, String configured, String relative) throws IOException {\n    prepare(root);\n"
-           '    Path file = Path.of(fill(relative, root));\n    Files.writeString(file, "not a library");\n    try {\n'
-           "      assertEquals(file.toAbsolutePath().toString(), Kernel.locate(fill(configured, root)));\n    } finally {\n      Files.delete(file);\n    }\n  }\n\n"
            "  private static void prepare(Path root) throws IOException {\n"
            '    Files.writeString(root.resolve("libish_core.test"), "not a library");\n    Files.createDirectories(root.resolve("directory"));\n  }\n\n'
            "  private static void notFound(Path root, String configured, String path) throws IOException {\n    prepare(root);\n    String text = fill(path, root);\n"
@@ -110,7 +107,6 @@ def lookup(description: dict) -> str:
         kind, _, rest = o.partition(":")
         configured = json.dumps(c) if c is not None else "null"
         call = (f"notFound(root, {configured}, {json.dumps(rest)})" if kind == "not_found" else f"located(root, {configured}, {json.dumps(rest)})" if kind == "path"
-                else f"absolute(root, {configured}, {json.dumps(rest)})" if kind == "absolute"
                 else f"nulByte(root, {configured})" if kind == "nul_byte" else f"bundledOrSystem(root, {configured})")
         out.append(f"\n  @Test\n  void {name}(@TempDir Path root) throws IOException {{\n    {call};\n  }}\n")
     out.append("\n  @Test\n  void aLibraryInAFolderWhoseNameIsNotAsciiLoads(@TempDir Path root) throws IOException {\n"

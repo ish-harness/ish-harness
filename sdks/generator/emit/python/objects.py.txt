@@ -26,7 +26,7 @@ class Object:
     _open: Callable[[], None]  # runs the creator with the members of this value (generated per class); the constructor calls it
 
     def _own(self, handle: str, created: Any = None) -> None:
-        self._cell, self._created = HandleCell(handle, True, type(self).__name__), created
+        self._cell, self._created = HandleCell(handle, True, type(self).__name__, "handle"), created
 
     def close(self) -> None:
         """Releases the Rust handle, when there is one. Idempotent; a later call fails with Rust's `handle_closed` error."""

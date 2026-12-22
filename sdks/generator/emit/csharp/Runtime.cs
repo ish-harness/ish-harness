@@ -420,20 +420,13 @@ internal static class Codec
     {
         try
         {
-            return RestoreNonFinite(JsonSerializer.Serialize(value, value.GetType(), Options));
+            return JsonSerializer.Serialize(value, value.GetType(), Options);
         }
         catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
             return HostErrors.Raise<string>("encode_failed", error);
         }
     }
-
-    /// <summary>A non-finite number held in an untyped value (a JsonElement cannot hold one) is the marker text every SDK shares; it is written as the bare token
-    /// NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
-    private static string RestoreNonFinite(string text) =>
-        text.Replace("\"\\u0000ish:NaN\\u0000\"", "NaN", StringComparison.Ordinal)
-            .Replace("\"\\u0000ish:+Inf\\u0000\"", "Infinity", StringComparison.Ordinal)
-            .Replace("\"\\u0000ish:-Inf\\u0000\"", "-Infinity", StringComparison.Ordinal);
 
     /// <summary>The open enum `T` of a text (null stays null).</summary>
     internal static T? Enum<T>(string? text) where T : struct => text is null ? null : (T?)Activator.CreateInstance(typeof(T), text);
