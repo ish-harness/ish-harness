@@ -1803,6 +1803,29 @@ mod tests {
         assert_eq!(claimed["ok"], true, "{claimed}");
     }
 
+    /// With no thread to release on, ending a run still does not call the host on the thread that
+    /// ends it; the claim is left to the next claim of the run.
+    #[test]
+    fn with_no_release_thread_a_claim_is_left_to_the_next_one() {
+        let (store, _, asked_on) = busy_host_store();
+        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+        let run = prepare_run(&store, &run_id)["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        asked_on.lock().clear();
+        REFUSE_THREADS.with(|refuse| refuse.set(true));
+        let closed = invoke("handle.close", serde_json::json!({"handle": run}));
+        REFUSE_THREADS.with(|refuse| refuse.set(false));
+        assert_eq!(closed["closed"], true);
+        assert!(asked_on.lock().is_empty(), "the close called the host");
+        let again = prepare_run(&store, &run_id)["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        invoke("handle.close", serde_json::json!({"handle": again}));
+    }
+
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
     /// state nor a guard of the store map held: the store may call the host, whose handler may
     /// open or close another store or use the run.
