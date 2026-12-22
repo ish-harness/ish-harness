@@ -52,14 +52,24 @@ internal sealed class TextConverter : JsonConverter<string>
 }
 
 /// <summary>A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every
-/// SDK; a date goes as the text the caller chose.</summary>
+/// SDK; a date goes as the text the caller chose. (No generated type has a date member, so none is read either.)</summary>
 internal sealed class RefusedDate<T> : JsonConverter<T>
 {
-    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        throw new NotSupportedException($"a {typeof(T).Name} is not a JSON value");
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => HostErrors.Raise<T>("decode_failed", null);
 
-    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
-        throw new NotSupportedException($"a {typeof(T).Name} is not a JSON value: send its text");
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => HostErrors.Fail("encode_failed", null);
+}
+
+/// <summary>A bytes member: base64 text on the wire. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any
+/// other text is refused with decode_failed, as every SDK refuses it.</summary>
+internal sealed class BytesConverter : JsonConverter<byte[]>
+{
+    public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String && reader.TryGetBytesFromBase64(out var bytes) && Convert.ToBase64String(bytes) == reader.GetString()
+            ? bytes
+            : HostErrors.Raise<byte[]>("decode_failed", null);
+
+    public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options) => writer.WriteBase64StringValue(value);
 }
 
 /// <summary>An open enum is a string: any string is carried to Rust, which validates it.</summary>
@@ -130,6 +140,10 @@ internal sealed class HandleListConverter<T> : JsonConverter<IReadOnlyList<T>> w
 }
 
 /// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
+/// <summary>Marks a plain text member (`empty_unset` in api.json): the empty string is not set, so the codec leaves the member out.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+internal sealed class EmptyUnsetAttribute : Attribute;
+
 internal sealed class JsonValueConverter : JsonConverter<JsonElement>
 {
     public override JsonElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => JsonElement.ParseValue(ref reader);
@@ -289,6 +303,7 @@ internal static class Codec
         options.Converters.Add(new FloatConverter());
         options.Converters.Add(new TextConverter());
         options.Converters.Add(new JsonValueConverter());
+        options.Converters.Add(new BytesConverter());
         options.Converters.Add(new RefusedDate<DateTime>());
         options.Converters.Add(new RefusedDate<DateTimeOffset>());
         options.Converters.Add(new RefusedDate<DateOnly>());
@@ -326,14 +341,17 @@ internal static class Codec
     private static bool NullSent(JsonPropertyInfo property) =>
         property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), false).OfType<JsonIgnoreAttribute>().Any(ignore => ignore.Condition == JsonIgnoreCondition.Never) == true;
 
+    private static bool EmptyUnset(JsonPropertyInfo property) =>
+        property.AttributeProvider?.IsDefined(typeof(EmptyUnsetAttribute), false) == true;
+
     private static void WriteRecordedNulls(JsonTypeInfo info)
     {
         if (info.Kind != JsonTypeInfoKind.Object || info.Type.Namespace != "Ish.Harness.Types") return;
-        foreach (var property in info.Properties)
+        foreach (var property in info.Properties.Where(property => !NullSent(property))) // a required any-JSON member is always sent, null as JSON null
         {
-            if (NullSent(property)) continue; // a required any-JSON member is always sent, null as JSON null
             var name = property.Name;
-            property.ShouldSerialize = (owner, value) => value is not null || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
+            var plain = EmptyUnset(property); // a plain text member is not set while it holds the empty string
+            property.ShouldSerialize = (owner, value) => (plain ? Core.Plain(value as string) : value) is not null || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
         }
     }
 

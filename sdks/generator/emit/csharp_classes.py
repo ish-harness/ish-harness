@@ -90,6 +90,8 @@ class ClassesMixin:
             if h.get("list"):
                 return f"Core.Handles({name}, item => item.Handle())"
             return f"{name}.Handle()" if m.get("required") else f"{name}?.Handle()"
+        if m.get("empty_unset"):
+            return f"Core.Plain({name})"  # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
         return name
 
     def result_info(self, m: dict, resp: str | None) -> tuple[str | None, str]:
@@ -764,7 +766,8 @@ def names_of(self, c, m):
 # ====================================================================================================================
 class AgentMixin:
     def descriptor_cs(self, name: str, c: dict, names: dict[str, str]) -> str:
-        puts = "".join(f"        Core.Put(body, {lit(m['key'])}, {names[m['name']]});\n" for m in c["members"] if not m.get("host") and m["name"] != "is_async")
+        puts = "".join(f"        Core.Put(body, {lit(m['key'])}, {names[m['name']] if m.get('handle') else self.value_expr(m, names[m['name']])});\n"
+                       for m in c["members"] if not m.get("host") and m["name"] != "is_async")
         return (f"    /// <summary>The descriptor Rust sees (the members that are set; the function never leaves the host).</summary>\n    internal Dictionary<string, object?> Descriptor()\n    {{\n"
                 f"        var body = new Dictionary<string, object?>();\n{puts}        return body;\n    }}\n\n")
 

@@ -68,6 +68,9 @@ internal static partial class Core
         if (value is not null) body[key] = value;
     }
 
+    /// <summary>A plain text member (`empty_unset` in api.json): the empty string is not set, like null, so the member is not sent.</summary>
+    internal static string? Plain(string? value) => value is "" ? null : value;
+
     /// <summary>Sets a member of the object a request holds under `parent` when it is given; the object exists once one member is.</summary>
     internal static void PutIn(Dictionary<string, object?> body, string parent, string key, object? value)
     {
