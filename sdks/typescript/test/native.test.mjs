@@ -165,11 +165,20 @@ test("an asynchronous call keeps the object it was made on reachable until it se
   }
 });
 
-/** A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model). */
-async function modelServer() {
+/**
+ * A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model). With `held`, the
+ * reply waits until `release()` is called, and `asked` resolves when a request has arrived.
+ */
+async function modelServer(held = false) {
+  let release;
+  const released = held ? new Promise((resolve) => (release = resolve)) : Promise.resolve();
+  let arrived;
+  const asked = new Promise((resolve) => (arrived = resolve));
   const server = createServer((request, response) => {
     request.resume();
-    request.on("end", () => {
+    request.on("end", async () => {
+      arrived();
+      await released;
       const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" } }] };
       const end = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
       response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
@@ -178,7 +187,7 @@ async function modelServer() {
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const model_config = { provider: "openai_chat", name: "fixture", base_url: `http://127.0.0.1:${server.address().port}/v1`, api_key: "fixture", retry_attempts: 0 };
-  return { model_config, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { model_config, asked, release: () => release?.(), close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 test("a session prompted after its agent and context are unreachable still works", { timeout: TEST_TIMEOUT_MS }, async () => {
@@ -718,6 +727,47 @@ test("a null host member or option counts as not given", { timeout: TEST_TIMEOUT
   assert.equal(agent.run("x").content, "done");
   assert.equal(agent.run("x", { model_handler: null, tools: null }).content, "done");
   assert.equal((await agent.runAsync("x", { model_handler: null })).content, "done");
+});
+
+/** Whether Rust still has the session behind `id` (asked by the handle id, past the SDK object). */
+function sessionOpen(id) {
+  try {
+    callOp("session.config", { handle: id });
+    return true;
+  } catch (error) {
+    assert.match(String(error?.message ?? error), /closed or never opened/);
+    return false;
+  }
+}
+
+test("a session released while its turn runs stays open until its prompt stream is read to the end", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the end,
+  // closed or released. The model holds its reply, so the turn is still running when the session is collected.
+  const served = await modelServer(true);
+  try {
+    let id;
+    let refs;
+    const open = () => {
+      const session = new ish.Agent({ model_config: served.model_config }).startSession();
+      id = session[HANDLE]();
+      refs = weakly(session);
+      return session.prompt("x"); // only the running turn keeps the session open now
+    };
+    const stream = open();
+    await served.asked;
+    assert.ok(await collected(refs), "the session was never collected: the test would prove nothing");
+    assert.ok(sessionOpen(id), "the session closed under its running turn");
+    served.release();
+    let count = 0;
+    for await (const _event of stream) count += 1; // the loopback server answers on this event loop
+    assert.ok(count > 0);
+    assert.equal((await stream.resultAsync()).content, "done");
+    stream.close();
+    assert.ok(await eventually(() => !sessionOpen(id)), "the session stayed open after its turn's stream was read and closed");
+  } finally {
+    served.release();
+    await served.close();
+  }
 });
 
 test("a session's prompt stream and event stream are read to the end after the session is unreachable", { timeout: TEST_TIMEOUT_MS }, async () => {

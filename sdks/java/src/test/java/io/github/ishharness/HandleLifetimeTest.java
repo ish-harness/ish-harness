@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,9 +36,16 @@ class HandleLifetimeTest {
 
   @BeforeAll
   static void startModel() throws IOException {
-    server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-    server.createContext("/", exchange -> {
+    server = modelServer(() -> {});
+    modelConfig = configOf(server);
+  }
+
+  /** A loopback model server that streams a `done` reply to every request once `beforeReply` returns. */
+  private static HttpServer modelServer(Runnable beforeReply) throws IOException {
+    HttpServer started = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    started.createContext("/", exchange -> {
       exchange.getRequestBody().readAllBytes();
+      beforeReply.run();
       String text = "{\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"done\"}}]}";
       String end = "{\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}";
       byte[] body = ("data: " + text + "\n\ndata: " + end + "\n\ndata: [DONE]\n\n").getBytes(StandardCharsets.UTF_8);
@@ -46,13 +54,19 @@ class HandleLifetimeTest {
       exchange.getResponseBody().write(body);
       exchange.close();
     });
-    server.start();
-    modelConfig = new LinkedHashMap<>();
-    modelConfig.put("provider", "openai_chat");
-    modelConfig.put("name", "fixture");
-    modelConfig.put("base_url", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1");
-    modelConfig.put("api_key", "fixture");
-    modelConfig.put("retry_attempts", 0);
+    started.start();
+    return started;
+  }
+
+  /** The model config that names the loopback server. */
+  private static Map<String, Object> configOf(HttpServer model) {
+    Map<String, Object> config = new LinkedHashMap<>();
+    config.put("provider", "openai_chat");
+    config.put("name", "fixture");
+    config.put("base_url", "http://127.0.0.1:" + model.getAddress().getPort() + "/v1");
+    config.put("api_key", "fixture");
+    config.put("retry_attempts", 0);
+    return config;
   }
 
   @AfterAll
@@ -195,22 +209,45 @@ class HandleLifetimeTest {
     }
   }
 
-  private static AgentStream promptOfTemporarySession(String[] handle, List<WeakReference<Object>> watched) {
-    AgentSession session = new Agent().withModelConfig(modelConfig).startSession();
+  private static AgentStream promptOfTemporarySession(Map<String, Object> model, String[] handle, List<WeakReference<Object>> watched) {
+    AgentSession session = new Agent().withModelConfig(model).startSession();
     handle[0] = session.handleId();
     watched.add(new WeakReference<>(session));
     return session.prompt("x");
   }
 
+  /**
+   * A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the end, closed
+   * or released. The model holds its reply, so the turn is still running when the session is collected: Rust still has the session then, the
+   * stream is read to its end once the reply is let go, and the session closes when the stream is closed.
+   */
   @Test
-  void aSessionsPromptStreamIsReadToTheEndAfterTheSessionIsUnreachable() {
-    String[] handle = new String[1];
-    List<WeakReference<Object>> watched = new ArrayList<>();
-    AgentStream stream = promptOfTemporarySession(handle, watched); // the session is unreachable now: only its turn keeps it open
-    requireCollected(watched);
-    assertEquals("done", drain(stream));
-    stream.close();
-    waitSessionClosed(handle[0]);
+  void aSessionsPromptStreamIsReadToTheEndAfterTheSessionIsUnreachable() throws Exception {
+    CountDownLatch asked = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    HttpServer held = modelServer(() -> {
+      asked.countDown();
+      try {
+        release.await(60, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    });
+    try {
+      String[] handle = new String[1];
+      List<WeakReference<Object>> watched = new ArrayList<>();
+      AgentStream stream = promptOfTemporarySession(configOf(held), handle, watched); // the session is unreachable now: only its running turn keeps it open
+      assertTrue(asked.await(20, TimeUnit.SECONDS), "the turn never reached the model");
+      requireCollected(watched);
+      assertTrue(sessionIsOpen(handle[0]), "the session closed under its running turn");
+      release.countDown();
+      assertEquals("done", drain(stream));
+      stream.close();
+      waitSessionClosed(handle[0]);
+    } finally {
+      release.countDown();
+      held.stop(0);
+    }
   }
 
   private static SessionEventStream logOfTemporarySession(String[] handle, List<WeakReference<Object>> watched) {

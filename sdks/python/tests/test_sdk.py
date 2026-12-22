@@ -242,14 +242,14 @@ def core_context_is_open(handle):
     return True
 
 
-@pytest.fixture
-def model_config():
-    """A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model)."""
+def _model_server(before_reply=lambda: None):
+    """A loopback model server that streams a `done` reply to every request, after `before_reply()` returns; the server and its model config."""
     import http.server
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            before_reply()
             text = {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "done"}}]}
             end = {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}}
             body = f"data: {json.dumps(text)}\n\ndata: {json.dumps(end)}\n\ndata: [DONE]\n\n".encode()
@@ -265,9 +265,37 @@ def model_config():
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield {"provider": "openai_chat", "name": "fixture", "base_url": f"http://127.0.0.1:{server.server_address[1]}/v1", "api_key": "fixture", "retry_attempts": 0}
+    return server, {"provider": "openai_chat", "name": "fixture", "base_url": f"http://127.0.0.1:{server.server_address[1]}/v1", "api_key": "fixture", "retry_attempts": 0}
+
+
+@pytest.fixture
+def model_config():
+    """A loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model)."""
+    server, config = _model_server()
+    yield config
     server.shutdown()
     server.server_close()
+
+
+class HeldModel:
+    """A loopback model server that holds its reply: `asked` is set when a request arrived, and the reply is sent once `release` is set."""
+
+    def __init__(self):
+        self.asked, self.release = threading.Event(), threading.Event()
+        self.server, self.config = _model_server(self._hold)
+
+    def _hold(self):
+        self.asked.set()
+        self.release.wait(60)
+
+
+@pytest.fixture
+def held_model():
+    model = HeldModel()
+    yield model
+    model.release.set()
+    model.server.shutdown()
+    model.server.server_close()
 
 
 def test_a_stream_of_a_dropped_agent_still_runs_with_its_context():
@@ -1076,6 +1104,24 @@ def core_session_is_open(handle):
         assert "closed or never opened" in error.message
         return False
     return True
+
+
+def test_a_session_released_while_its_turn_runs_stays_open_until_its_prompt_stream_is_read_to_the_end(held_model):
+    # A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the
+    # end, closed or released. The model holds its reply, so the turn is still running when the session is collected.
+    session = Agent(model_config=held_model.config).start_session()
+    handle = session._cell.handle
+    stream = session.prompt("x")
+    assert held_model.asked.wait(20), "the turn never reached the model"
+    refs = collected(session, session._cell)
+    del session  # only the running turn keeps the session open now
+    assert dead(refs), "the session was never collected: the test would prove nothing"
+    assert core_session_is_open(handle), "the session closed under its running turn"
+    held_model.release.set()
+    assert list(stream)
+    assert stream.result().content == "done"
+    stream.close()
+    assert eventually(lambda: not core_session_is_open(handle)), "the session stayed open after its turn's stream was read and closed"
 
 
 def test_an_unread_prompt_stream_keeps_its_unreachable_session_open_until_the_stream_is_collected(model_config):

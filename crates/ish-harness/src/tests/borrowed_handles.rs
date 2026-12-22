@@ -65,6 +65,11 @@ fn an_event_stream_of_a_session_works_after_its_agent_and_context_are_dropped() 
 
 /// A loopback model server: every request is answered with a streamed `done` reply. Returns the base URL.
 fn model_server() -> String {
+    model_server_that(|| {})
+}
+
+/// The loopback model server: every request is answered with a streamed `done` reply once `before_reply` returns.
+fn model_server_that(before_reply: impl Fn() + Send + 'static) -> String {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -90,6 +95,7 @@ fn model_server() -> String {
                 .unwrap_or(0);
             let mut body = vec![0_u8; length];
             let _ = stream.read_exact(&mut body);
+            before_reply();
             let text = json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "done"}}]});
             let end = json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}});
             let body = format!("data: {text}\n\ndata: {end}\n\ndata: [DONE]\n\n");
@@ -207,6 +213,52 @@ fn a_sessions_prompt_stream_and_event_stream_are_read_to_the_end_after_the_sessi
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
     assert!(closed, "the session outlived the streams that used it");
+}
+
+/// A session released by its handle (its last SDK reference was dropped) stays alive until its running turn's prompt stream is
+/// read to the end, closed or released. The model holds its reply, so the turn is still running when the session is dropped:
+/// Rust still has the session then, the stream is read to its end once the reply is let go, and the session closes when the
+/// stream is closed.
+#[test]
+fn a_session_dropped_while_its_turn_runs_stays_open_until_its_prompt_stream_is_read_to_the_end() {
+    use std::sync::{mpsc, Mutex};
+    use std::time::{Duration, Instant};
+    let (asked, arrived) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
+    let (asked, released) = (Mutex::new(asked), Mutex::new(released));
+    let base_url = model_server_that(move || {
+        let _ = asked.lock().unwrap().send(());
+        let _ = released
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(60));
+    });
+    let session = Agent::new()
+        .model_config(json!({"provider": "openai_chat", "name": "fixture", "base_url": base_url, "api_key": "fixture", "retry_attempts": 0}))
+        .start_session()
+        .unwrap();
+    let id = session.handle_id().unwrap();
+    let stream = session.prompt("go").unwrap();
+    arrived
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the turn never reached the model");
+    drop(session); // the last SDK reference: its handle is released now; only the running turn keeps the session open
+    assert!(
+        session_open(&id),
+        "the session closed under its running turn"
+    );
+    release.send(()).unwrap();
+    while stream.next().unwrap().is_some() {}
+    assert_eq!(stream.result().unwrap().content, "done");
+    stream.close().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while session_open(&id) {
+        assert!(
+            Instant::now() < deadline,
+            "the session stayed open after its turn's stream was read and closed"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Whether Rust still knows the session handle `id` (a closed session is refused).

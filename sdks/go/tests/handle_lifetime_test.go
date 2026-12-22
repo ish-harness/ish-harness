@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 	"weak"
@@ -43,7 +44,31 @@ func contextOpen(id string) bool {
 // mockModel is a loopback model server that streams a `done` reply to every request (a session turn is served by Rust's own model; no provider, no key).
 func mockModel(t *testing.T) map[string]any {
 	t.Helper()
+	return modelServer(t, func() {})
+}
+
+// heldModel is a mockModel that holds its reply: asked is closed when a request arrived, and the reply is sent once release is called.
+func heldModel(t *testing.T) (model map[string]any, asked <-chan struct{}, release func()) {
+	t.Helper()
+	arrived, released := make(chan struct{}), make(chan struct{})
+	var arrive, let sync.Once
+	release = func() { let.Do(func() { close(released) }) }
+	model = modelServer(t, func() {
+		arrive.Do(func() { close(arrived) })
+		select {
+		case <-released:
+		case <-time.After(60 * time.Second):
+		}
+	})
+	t.Cleanup(release) // registered after the server's: a held request is let go before the server closes
+	return model, arrived, release
+}
+
+// modelServer is the loopback model server: it streams a `done` reply to every request once beforeReply returns.
+func modelServer(t *testing.T, beforeReply func()) map[string]any {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		beforeReply()
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"done"}}]}`+"\n\n")
 		fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`+"\n\n")
@@ -216,11 +241,23 @@ func promptOfTemporarySession(t *testing.T, model map[string]any) (*ish.AgentStr
 	return stream, handle, weak.Make(session)
 }
 
-// A turn's stream is read to its end after the session object was collected: the turn keeps its session open, which closes when the turn is over.
+// A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the end, closed or
+// released. The model holds its reply, so the turn is still running when the session is collected: Rust still has the session then, the
+// stream is read to its end once the reply is let go, and the session closes when the stream is closed.
 func TestASessionsPromptStreamIsReadToTheEndAfterTheSessionIsUnreachable(t *testing.T) {
 	load(t)
-	stream, id, session := promptOfTemporarySession(t, mockModel(t))
+	model, asked, release := heldModel(t)
+	stream, id, session := promptOfTemporarySession(t, model)
+	select {
+	case <-asked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the turn never reached the model")
+	}
 	requireCollected(t, "the session", session)
+	if !sessionOpen(id) {
+		t.Fatal("the session closed under its running turn")
+	}
+	release()
 	drain(t, stream)
 	if err := stream.Close(); err != nil {
 		t.Fatal(err)
