@@ -293,6 +293,22 @@ mod host_callback_threads {
     }
 }
 
+/// Start a thread Rust owns, named `name`. When none can be started the caller gets the error to
+/// return, where `std::thread::spawn` panics.
+pub(crate) fn spawn_thread<T: Send + 'static>(
+    name: &'static str,
+    body: impl FnOnce() -> T + Send + 'static,
+) -> Result<std::thread::JoinHandle<T>, String> {
+    #[cfg(test)]
+    if test_pause::thread_refused(name) {
+        return Err(format!("failed to start {name} thread: refused"));
+    }
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(body)
+        .map_err(|error| format!("failed to start {name} thread: {error}"))
+}
+
 fn run_on_host_callback_thread_sync<T, F>(name: &'static str, callback: F) -> Result<T, String>
 where
     T: Send + 'static,

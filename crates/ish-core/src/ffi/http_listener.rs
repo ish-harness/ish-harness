@@ -108,10 +108,10 @@ impl Callbacks {
         let (sender, receiver) = std::sync::mpsc::channel();
         let callbacks = Arc::clone(self);
         let (owned_name, owned_args) = (name.to_owned(), args.clone());
-        std::thread::spawn(move || {
+        super::spawn_thread("ish-http-handler", move || {
             let result = callbacks.host.call(&owned_name, &owned_args);
             let _ = sender.send(result);
-        });
+        })?;
         loop {
             match receiver.recv_timeout(POLL) {
                 Ok(result) => return result,
@@ -158,7 +158,7 @@ impl Callbacks {
         let (owned_name, owned_args) = (name.to_owned(), args.clone());
         let (owned_handoff, owned_token, owned_shutdown) =
             (Arc::clone(&handoff), token.clone(), shutdown.clone());
-        std::thread::spawn(move || {
+        super::spawn_thread("ish-http-handler", move || {
             let result = if callbacks.sync_form {
                 callbacks.host.call(&owned_name, &owned_args)
             } else {
@@ -178,7 +178,7 @@ impl Callbacks {
                 state.delivered = true;
                 let _ = sender.send(result);
             }
-        });
+        })?;
         loop {
             match receiver.recv_timeout(POLL) {
                 Ok(result) => return result,
@@ -501,12 +501,12 @@ fn start(args: &Value) -> Result<Value, String> {
     listener
         .set_nonblocking(true)
         .map_err(|error| super::coded_error("bind_failed", error))?;
+    let accepting = Arc::clone(&server);
+    state.accept = Some(super::spawn_thread("ish-http-accept", move || {
+        accept_loop(&accepting, &listener)
+    })?);
     state.started = true;
     state.address = Some(address);
-    let accepting = Arc::clone(&server);
-    state.accept = Some(std::thread::spawn(move || {
-        accept_loop(&accepting, &listener)
-    }));
     Ok(address_json(Some(address)))
 }
 
@@ -1573,6 +1573,65 @@ mod tests {
         assert!(stopped().handles.len() <= STOPPED_REMEMBERED);
         // The oldest is forgotten: it is an unknown handle now.
         assert!(stop(&json!({ "handle": first })).is_err());
+    }
+
+    #[test]
+    fn a_handler_call_that_gets_no_thread_fails_and_the_host_is_not_called() {
+        let host = Arc::new(Host::default());
+        let callbacks = Callbacks::new(
+            Arc::clone(&host) as Arc<dyn HostCall + Send>,
+            true,
+            Box::new(|| {}),
+        );
+        let token = CancellationToken::new();
+        let refused = crate::ffi::test_pause::refuse_threads("ish-http-handler");
+        let args = json!({"prompt": "hi"});
+        let called = callbacks.call("run", &args, &token).unwrap_err();
+        assert_eq!(called, "failed to start ish-http-handler thread: refused");
+        let opened = callbacks
+            .call_open("stream", &args, &token, &token)
+            .unwrap_err();
+        assert_eq!(opened, called);
+        assert!(host.calls.lock().is_empty());
+        drop(refused);
+        assert!(callbacks.call("run", &args, &token).is_ok());
+    }
+
+    #[test]
+    fn a_server_whose_accept_thread_cannot_start_is_not_started() {
+        let callbacks = Callbacks::new(
+            Arc::new(Host::default()) as Arc<dyn HostCall + Send>,
+            true,
+            Box::new(|| {}),
+        );
+        let opened = open(
+            &json!({"handlers": ["run"], "options": {"port": 0}}),
+            callbacks,
+        )
+        .unwrap();
+        let handle = opened["handle"].as_str().unwrap().to_owned();
+        let refused = crate::ffi::test_pause::refuse_threads("ish-http-accept");
+        let error = start(&json!({ "handle": handle })).unwrap_err();
+        assert_eq!(error, "failed to start ish-http-accept thread: refused");
+        assert_eq!(
+            address(&json!({ "handle": handle })).unwrap()["port"],
+            Value::Null
+        );
+        drop(refused);
+        // Not started: a second start binds and serves.
+        let started = start(&json!({ "handle": handle })).unwrap();
+        let port = started["port"].as_u64().unwrap() as u16;
+        let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        socket
+            .write_all(post("/run", r#"{"prompt":"hi"}"#).as_bytes())
+            .unwrap();
+        let mut answer = String::new();
+        let _ = socket.read_to_string(&mut answer);
+        assert!(answer.starts_with("HTTP/1.1 "), "{answer}");
+        stop(&json!({ "handle": handle })).unwrap();
     }
 
     #[test]

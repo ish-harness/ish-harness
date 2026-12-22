@@ -2,7 +2,7 @@
 //! named point and the code calls it there. In a build without tests `at` does nothing.
 
 #[cfg(test)]
-pub(crate) use points::{at, clear, set};
+pub(crate) use points::{at, clear, refuse_threads, set, thread_refused};
 
 #[cfg(not(test))]
 #[inline(always)]
@@ -31,6 +31,32 @@ mod points {
     /// Forget every pause of `handle`.
     pub(crate) fn clear(handle: &str) {
         pauses().lock().unwrap().retain(|(_, key), _| key != handle);
+    }
+
+    std::thread_local! {
+        /// The names of the threads that cannot be started from this thread ([`refuse_threads`]).
+        static REFUSED_THREADS: std::cell::RefCell<Vec<&'static str>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// Ends a [`refuse_threads`] when dropped.
+    pub(crate) struct RefusedThreads(&'static str);
+
+    impl Drop for RefusedThreads {
+        fn drop(&mut self) {
+            REFUSED_THREADS.with(|refused| refused.borrow_mut().retain(|name| *name != self.0));
+        }
+    }
+
+    /// Until the answer is dropped, no thread named `name` can be started from this thread
+    /// (`spawn_thread` fails as it does when the system has no thread to give).
+    pub(crate) fn refuse_threads(name: &'static str) -> RefusedThreads {
+        REFUSED_THREADS.with(|refused| refused.borrow_mut().push(name));
+        RefusedThreads(name)
+    }
+
+    pub(crate) fn thread_refused(name: &str) -> bool {
+        REFUSED_THREADS.with(|refused| refused.borrow().contains(&name))
     }
 
     pub(crate) fn at(point: &'static str, handle: &str) {
