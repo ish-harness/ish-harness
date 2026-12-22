@@ -26,13 +26,17 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  * (runtime.json json_codec: only JSON values are sent; a date is sent as the text the caller chose). `raw` is the value before its toJSON. */
 function encodeRaw(raw: unknown, value: unknown): unknown {
   if (raw instanceof Uint8Array) return encodeBytes(raw);
-  if (raw instanceof Date) throw new TypeError("a Date is not a JSON value: send its text");
+  if (raw instanceof Date) throw hostError("encode_failed", {});
   return value;
 }
 
-function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown {
-  const written = encodeRaw(this[key], value);
+/** A number JSON.stringify has no exact form for: a bigint as its digits, a non-finite number as its mark (`bareTokens`). */
+function encodeNumber(written: unknown): unknown {
   return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? NON_FINITE[String(written)] : written;
+}
+
+function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown {
+  return encodeNumber(encodeRaw(this[key], value));
 }
 
 function bareTokens(text: string): string {
@@ -48,32 +52,35 @@ export function encode(value: unknown): string {
   }
 }
 
-// Rust decides what every JSON number literal is (`ish_ffi_union_variant("JsonNumber", literal)`):
-// - Integer53: exact in IEEE-754 double -> native number
+// Rust decides what every JSON number literal is (`ish_ffi_union_variant("JsonNumbers", [literals])`), in one answer for all the numbers
+// of a text:
+// - Integer53: exact in IEEE-754 double -> the native number the parser read
 // - Integer64: fits in signed 64-bit integer (beyond 2^53 - 1) -> bigint (TS has no native i64; observable value is exact)
 // - WideInteger: integer beyond signed 64-bit -> bigint
-// - Float: fraction or exponent -> native number
-const EXACT_NUMBER_KINDS: Record<string, (value: unknown, source: string) => unknown> = {
-  Integer53: (value) => value,
-  Integer64: (_value, source) => BigInt(source),
-  WideInteger: (_value, source) => BigInt(source),
-  Float: (value) => value,
-};
+// - Float: fraction or exponent -> the native number the parser read
+// The table holds the kinds whose value is not the number the parser read.
+const EXACT_NUMBER_KINDS: Record<string, (source: string) => unknown> = { Integer64: BigInt, WideInteger: BigInt };
 
-function decodeExact(_key: string, value: unknown, context: { source: string }): unknown {
-  const answer = openEnvelope(loadNative().ish_ffi_union_variant("JsonNumber", context.source) as string | null) as { variant: string };
-  const map = EXACT_NUMBER_KINDS[answer.variant];
-  return map ? map(value, context.source) : value;
+type NumberReviver = (value: number, source: string) => unknown;
+
+/** Parses JSON text, every number literal through `number` (a string, a boolean and a null are what the parser read). */
+function parseNumbers(text: string, number: NumberReviver): unknown {
+  return JSON.parse(text, ((_key: string, value: unknown, context: { source: string }) => (typeof value === "number" ? number(value, context.source) : value)) as never);
 }
 
-// The reviver asks Rust about the numbers only: a string, a boolean and a null are what the parser read.
-function decodeNumbers(key: string, value: unknown, context: { source: string }): unknown {
-  return value !== null && typeof value === "number" ? decodeExact(key, value, context) : value;
+/** The kind Rust names for each number literal, in the order given: one native call for all of them. */
+function numberKinds(sources: string[]): string[] {
+  return (openEnvelope(loadNative().ish_ffi_union_variant("JsonNumbers", `[${sources.join(",")}]`) as string | null) as { kinds: string[] }).kinds;
 }
 
-/** Parses JSON text; an integer beyond 2^53 is an exact bigint. */
+/** Parses JSON text; an integer beyond 2^53 is an exact bigint. Rust is asked once, about all the numbers of the text (not at all for a
+ * text without a number); the text is read again only when one of them is not the number the parser read. */
 function parseJson(text: string): unknown {
-  return JSON.parse(text, decodeNumbers as never);
+  const sources: string[] = [];
+  const read = parseNumbers(text, (value, source) => (sources.push(source), value));
+  const exact = (sources.length > 0 ? numberKinds(sources) : []).map((kind) => EXACT_NUMBER_KINDS[kind]);
+  let index = 0;
+  return exact.some(Boolean) ? parseNumbers(text, (value, source) => exact[index++]?.(source) ?? value) : read;
 }
 
 /** Parses JSON; an integer beyond 2^53 is an exact bigint. */
@@ -106,23 +113,60 @@ function encodeBytes(value: unknown): unknown {
 }
 
 /** The encoder of each scalar kind of the shape table; a kind with no entry is written as it is. */
-const ENCODE_SCALARS: { [kind: string]: (value: unknown) => unknown } = { y: encodeBytes, n: encodeFloat };
+const ENCODE_SCALARS: { [kind: string]: (value: unknown, floats: TypedFloat[]) => unknown } = { y: encodeBytes, n: encodeFloat };
 
-/** A typed float member: a whole value keeps its fraction part (150.0), as every SDK writes a float, so Rust reads a float. */
-function encodeFloat(value: unknown): unknown {
-  return typeof value === "number" && Number.isFinite(value) && !/[.e]/.test(String(value)) ? rawJSON(`${value}.0`) : value;
+/** A typed float member on its way out: `written` is what JSON.stringify writes for it, the number itself until Rust has named the kind of its
+ * literal (`writeFloats`). */
+type TypedFloat = { value: number; written: unknown; toJSON: () => unknown };
+
+/** A typed float member: a number is noted in `floats`, to be written as Rust says (`writeFloats`); any other value goes as it is. */
+function encodeFloat(value: unknown, floats: TypedFloat[]): unknown {
+  return typeof value === "number" ? notedFloat(value, floats) : value;
+}
+
+function notedFloat(value: number, floats: TypedFloat[]): TypedFloat {
+  const float: TypedFloat = { value, written: value, toJSON: () => float.written };
+  floats.push(float);
+  return float;
 }
 
 function asItIs(value: unknown): unknown {
   return value;
 }
 
-export function encodeShape(value: unknown, ref: Ref): unknown {
-  return typeof ref === "object" ? encodeWalk(value, ref) : (ENCODE_SCALARS[ref] ?? asItIs)(value);
+/** A typed float whose literal is an integer keeps its fraction part (150.0), as every SDK writes a float, so Rust reads a float. */
+function wholeFloat(value: number): unknown {
+  return rawJSON(`${value}.0`);
 }
 
-function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>): unknown {
-  return typeof value === "object" && value !== null ? (ENCODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never) : value;
+/** How a typed float is written, by the kind Rust names for its literal (`ish_ffi_union_variant("JsonNumbers", ..)`). */
+const FLOAT_WRITERS: Record<string, (value: number) => unknown> = { Integer53: wholeFloat, Integer64: wholeFloat, WideInteger: wholeFloat, Float: asItIs };
+
+/** Rust names the kind of every typed float of a value in one answer (it is not asked for a value without one) and refuses a non-finite one
+ * itself; each float is then written by its kind. */
+function writeFloats(floats: TypedFloat[]): void {
+  if (floats.length === 0) return;
+  numberKinds(floats.map((float) => String(float.value))).forEach((kind, index) => {
+    floats[index]!.written = FLOAT_WRITERS[kind]!(floats[index]!.value);
+  });
+}
+
+/** `value` as a value of the generated type `ref` is sent (shapes.ts). */
+export function encodeShape(value: unknown, ref: Ref): unknown {
+  const floats: TypedFloat[] = [];
+  const out = encodeTyped(value, ref, floats);
+  writeFloats(floats);
+  return out;
+}
+
+function encodeTyped(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
+  return typeof ref === "object" ? encodeWalk(value, ref, floats) : (ENCODE_SCALARS[ref] ?? asItIs)(value, floats);
+}
+
+type EncodeWalk = (value: never, of: never, floats: TypedFloat[]) => unknown;
+
+function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>, floats: TypedFloat[]): unknown {
+  return typeof value === "object" && value !== null ? (ENCODE_WALKS[ref[0]] as EncodeWalk)(value as never, ref[1] as never, floats) : value;
 }
 
 /** The members a `keep` type did not know when it was decoded, written back as they were. A `send` type's `extra` is a member like the
@@ -138,25 +182,31 @@ function nullsOf(value: JsonObject): Set<string> | undefined {
   return (value as { [NULLS]?: Set<string> })[NULLS];
 }
 
-function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref): void {
-  if (item !== null && item !== undefined) out[key] = encodeShape(item, ref);
+function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref, floats: TypedFloat[]): void {
+  if (item !== null && item !== undefined) out[key] = encodeTyped(item, ref, floats);
 }
 
-/** A declared member: null or undefined is left out, except for a required any-JSON member (`sent`), which goes as JSON null. */
-function encodeDeclaredField(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
+/** A plain text member (`unset`) is not set while it holds the empty string. */
+function setText(item: unknown, key: string, shape: StructShape): unknown {
+  return item === "" && shape.unset?.includes(key) ? undefined : item;
+}
+
+/** A declared member: null or undefined is left out, except for a required any-JSON member (`sent`), which goes as JSON null; a plain
+ * text member given as the empty string is left out too (`setText`). */
+function encodeDeclaredField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {
   if (item == null && shape.sent?.includes(key)) out[key] = null;
-  else encodeKnownField(out, key, item, shape.fields[key]!);
+  else encodeKnownField(out, key, setText(item, key, shape), shape.fields[key]!, floats);
 }
 
-function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
-  if (key in shape.fields) encodeDeclaredField(out, key, item, shape);
+function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {
+  if (key in shape.fields) encodeDeclaredField(out, key, item, shape, floats);
   else out[key] = item;
 }
 
-function encodeStructFields(value: JsonObject, shape: StructShape): JsonObject {
+function encodeStructFields(value: JsonObject, shape: StructShape, floats: TypedFloat[]): JsonObject {
   const out = encodeExtra(value, shape);
-  for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape);
-  for (const [key, item] of Object.entries(hiddenOf(value))) encodeKnownField(out, key, item, shape.fields[key]!);
+  for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape, floats);
+  for (const [key, item] of Object.entries(hiddenOf(value))) encodeKnownField(out, key, item, shape.fields[key]!, floats);
   return encodeNulls(out, value, shape);
 }
 
@@ -166,26 +216,30 @@ function encodeNulls(out: JsonObject, value: JsonObject, shape: StructShape): Js
   return out;
 }
 
-function encodeStruct(value: JsonObject, name: string): JsonObject {
-  return encodeStructFields(value, SHAPES[name]!);
+function encodeStruct(value: JsonObject, name: string, floats: TypedFloat[]): JsonObject {
+  return encodeStructFields(value, SHAPES[name]!, floats);
 }
 
-function encodeUnion(value: JsonObject, name: string): JsonObject {
-  return encodeStructFields(value, UNION_SHAPES[name]!);
+function encodeUnion(value: JsonObject, name: string, floats: TypedFloat[]): JsonObject {
+  return encodeStructFields(value, UNION_SHAPES[name]!, floats);
 }
 
-function encodeList(value: unknown[], of: Ref): unknown[] {
-  return Array.isArray(value) ? value.map((item) => encodeShape(item, of)) : value;
+function encodeList(value: unknown[], of: Ref, floats: TypedFloat[]): unknown[] {
+  return Array.isArray(value) ? value.map((item) => encodeTyped(item, of, floats)) : value;
 }
 
-function encodeMap(value: JsonObject, of: Ref): JsonObject {
-  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeShape(item, of)])) : value;
+function encodeMap(value: JsonObject, of: Ref, floats: TypedFloat[]): JsonObject {
+  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeTyped(item, of, floats)])) : value;
 }
 
 const ENCODE_WALKS = { s: encodeStruct, u: encodeUnion, l: encodeList, m: encodeMap };
 
-/** Standard base64 with its padding: other text is refused with decode_failed, as every SDK refuses it. */
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+/** The bytes of a base64 text. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any other text is
+ * refused with decode_failed, as every SDK refuses it. */
+function decodeBytes(text: string): Uint8Array {
+  const bytes = Buffer.from(text, "base64");
+  return bytes.toString("base64") === text ? new Uint8Array(bytes) : decodeError();
+}
 
 function decodeScalar(value: unknown, kind: string): unknown {
   const table: Record<string, (v: unknown) => unknown> = {
@@ -194,7 +248,7 @@ function decodeScalar(value: unknown, kind: string): unknown {
     b: (v) => (typeof v === "boolean" ? v : decodeError()),
     i: (v) => (typeof v === "number" || typeof v === "bigint" ? v : decodeError()),
     n: (v) => (typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : decodeError()),
-    y: (v) => (typeof v === "string" && BASE64.test(v) ? new Uint8Array(Buffer.from(v, "base64")) : decodeError()),
+    y: (v) => (typeof v === "string" ? decodeBytes(v) : decodeError()),
   };
   return table[kind]!(value);
 }
@@ -1237,12 +1291,23 @@ export function rejectUnknown(options: object | undefined, allowed: readonly str
   }
 }
 
-/** The members of `from` that are given (not undefined or null), set in `request` under their wire key, inside `parent` when the row names one. */
-export function setGiven(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, parent?: string])[]): void {
+type MemberRows = readonly (readonly [name: string, key: string, parent?: string])[];
+
+function setWhere(request: JsonObject, from: object | undefined, members: MemberRows, given: (value: unknown) => boolean): void {
   for (const [name, key, parent] of members) {
     const value = (from as JsonObject | undefined)?.[name];
-    if (value != null) holderOf(request, parent)[key] = value;
+    if (given(value)) holderOf(request, parent)[key] = value;
   }
+}
+
+/** The members of `from` that are given (not undefined or null), set in `request` under their wire key, inside `parent` when the row names one. */
+export function setGiven(request: JsonObject, from: object | undefined, members: MemberRows): void {
+  setWhere(request, from, members, (value) => value != null);
+}
+
+/** The plain text members of `from` that are given (`empty_unset` in api.json: the empty string is not set, like undefined and null), set like `setGiven`. */
+export function setGivenText(request: JsonObject, from: object | undefined, members: MemberRows): void {
+  setWhere(request, from, members, (value) => value != null && value !== "");
 }
 
 /** The handle members of `from` that are given, set in `request` as the ids of their objects (a list as a list of ids). */

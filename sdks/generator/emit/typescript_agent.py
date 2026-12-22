@@ -20,20 +20,20 @@ class AgentMixin:
         suffix = "Async" if is_async else ""
         aw = "await " if is_async else ""
         members = [m for m in c["members"] if not m.get("host")]
-        plain = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}]" for m in members if not m.get("handle"))
+        own_rows = [(m["name"], m["key"], None, m) for m in members if not m.get("handle")]
         handles = ", ".join(f"[{lit(m['name'])}, {lit(m['key'])}, {'true' if m['handle'].get('list') else 'false'}]" for m in members if m.get("handle"))
         # The per-run options (run and stream options beside the agent's own members), from the description.
         own_names = {m["name"] for m in c["members"]}
-        per_run: dict[str, str] = {}
+        per_run: dict[str, dict] = {}
         for method in c.get("methods", []):
             if method["call"]["kind"] in ("agent_run", "agent_stream"):
                 for m in method["options"]["members"]:
                     if m["name"] not in own_names and not m.get("host") and not m.get("handle"):
-                        per_run[m["name"]] = m["key"]
-        run_only = ", ".join(f"[{lit(n)}, {lit(k)}]" for n, k in per_run.items())
-        over_plain = f"{plain}, {run_only}" if run_only else plain
+                        per_run[m["name"]] = m
+        over_rows = own_rows + [(n, m["key"], None, m) for n, m in per_run.items()]
         allowed = ", ".join(lit(n) for n in [m["name"] for m in c["members"]] + list(per_run) + ["cancellation"])
-        lines = [f"  rejectUnknown(options, [{allowed}]);\n", f"  setGiven(own, agent, [{plain}]);\n", f"  setGiven(over, options, [{over_plain}]);\n",
+        # a member that is not set is in neither layer: one in the options would replace the agent's own (`setGivenText`: plain text left empty)
+        lines = [f"  rejectUnknown(options, [{allowed}]);\n", self.set_given("own", "agent", own_rows, "  "), self.set_given("over", "options", over_rows, "  "),
                  f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n", f"  {aw}setHandles{suffix}(over, options, [{handles}]);\n"]
         prompt_key = (self.agent_run_call(c) or {}).get("prompt_key", "user_prompt")
         head = (f"async function agentWireAsync(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): Promise<JsonObject> {{\n" if is_async
