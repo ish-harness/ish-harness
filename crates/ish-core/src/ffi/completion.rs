@@ -202,8 +202,10 @@ impl Drop for HandlerSlot {
 type GateKey = (usize, usize);
 
 /// The gate of each `(notify, user_data)` pair and the bounded calls that share it.
-fn gates() -> &'static Mutex<HashMap<GateKey, (Arc<HandlerGate>, usize)>> {
-    static GATES: OnceLock<Mutex<HashMap<GateKey, (Arc<HandlerGate>, usize)>>> = OnceLock::new();
+type Gates = Mutex<HashMap<GateKey, (Arc<HandlerGate>, usize)>>;
+
+fn gates() -> &'static Gates {
+    static GATES: OnceLock<Gates> = OnceLock::new();
     GATES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 

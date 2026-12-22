@@ -2,6 +2,13 @@
 //! named point and the code calls it there. In a build without tests `at` does nothing.
 
 #[cfg(test)]
+pub(crate) use points::{at, clear, set};
+
+#[cfg(not(test))]
+#[inline(always)]
+pub(crate) fn at(_point: &'static str, _handle: &str) {}
+
+#[cfg(test)]
 mod points {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
@@ -37,10 +44,3 @@ mod points {
         }
     }
 }
-
-#[cfg(test)]
-pub(crate) use points::{at, clear, set};
-
-#[cfg(not(test))]
-#[inline(always)]
-pub(crate) fn at(_point: &'static str, _handle: &str) {}

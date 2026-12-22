@@ -690,7 +690,7 @@ fn a_close_under_a_cancelled_token_runs_without_the_token() {
             token,
         )
     });
-    unsafe { ish_ffi_cancellation_token_free(token as *mut IshCancellationToken) };
+    unsafe { ish_ffi_cancellation_token_free(token) };
     crate::ffi::test_pause::clear(&context);
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(out["data"]["closed"], true, "{out}");

@@ -491,9 +491,10 @@ pub(super) fn release_handle(reg: &UniversalHandleRegistry, handle: &str) -> Res
 }
 
 /// The waiters on each handle's pins and release ([`watch_pins`]), and how many watch it.
-fn pin_watchers() -> &'static ParkingMutex<HashMap<String, (Arc<tokio::sync::Notify>, usize)>> {
-    static WATCHERS: OnceLock<ParkingMutex<HashMap<String, (Arc<tokio::sync::Notify>, usize)>>> =
-        OnceLock::new();
+type PinWatchers = ParkingMutex<HashMap<String, (Arc<tokio::sync::Notify>, usize)>>;
+
+fn pin_watchers() -> &'static PinWatchers {
+    static WATCHERS: OnceLock<PinWatchers> = OnceLock::new();
     WATCHERS.get_or_init(Default::default)
 }
 
