@@ -1719,6 +1719,27 @@ mod tests {
         }
     }
 
+    /// The reaper takes an abandoned run whose store was closed since: there is nothing left to
+    /// release, and the run does not hold its slot for ever.
+    #[test]
+    fn the_reaper_takes_a_run_whose_store_was_closed() {
+        let store = invoke(
+            "persistence.create",
+            serde_json::json!({"db_path": ":memory:"}),
+        )["handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+        let run = prepare_run(&store, &run_id)["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        invoke("handle.close", serde_json::json!({"handle": store}));
+        super::super::eval::reap_for_test(global_registry(), &run);
+        assert!(!global_registry().eval_runs.contains_key(&run));
+    }
+
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
     /// state nor a guard of the store map held: the store may call the host, whose handler may
     /// open or close another store or use the run.

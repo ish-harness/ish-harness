@@ -249,10 +249,11 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
         let claim = begin_release(&mut state);
         drop(state);
         let released = match claim {
+            // A store closed since holds nothing this process can release.
             (Some(persistence_handle), Some(run_id), Some(owner)) => {
-                store_of(reg, &persistence_handle)
-                    .and_then(|logger| release_claim(&persistence_handle, &run_id, owner, logger))
-                    .is_ok()
+                store_of(reg, &persistence_handle).map_or(true, |logger| {
+                    release_claim(&persistence_handle, &run_id, owner, logger).is_ok()
+                })
             }
             _ => true,
         };
