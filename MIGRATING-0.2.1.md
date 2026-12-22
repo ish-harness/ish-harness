@@ -81,6 +81,13 @@ The summary lists every change. Section 2 shows the construction call of each la
   on Windows, the profile and system folders and `PATHEXT`) without ish's provider credentials, plus the spec's own `env`, which wins. Anything else a
   server needs, such as a proxy or a CA bundle, goes in the spec's `env`. On Windows a command such as `npx` or `uvx` is found through `PATH` and
   `PATHEXT`, so `.cmd` and `.bat` launchers start.
+- **C ABI 6.0.** The ABI major goes from 5 to 6: the entry points `ish_ffi_agent_run_completion` and `ish_ffi_agent_stream_completion` are
+  removed (`ish_ffi_agent_run_completion_v2` and `ish_ffi_agent_stream_completion_v2` stay). An SDK and a native library of different majors
+  are refused at load (`library_abi_mismatch`).
+- **Evaluation run claims:** closing or releasing an `EvalRun` whose claim is in a host storage connector returns without waiting for the
+  store: the claim is released after the call returned (`finish` with status `failed` or `cancelled` releases it before it returns). The next
+  claim of that run in the same process takes it over, also when the release failed. A claim left by a process that ended can be claimed
+  again after 24 hours, or released with the operation `eval.run.release`.
 - **Packages:** the bundled Linux libraries use rustls with the system's root certificates and need glibc 2.28: OpenSSL configuration and FIPS
   mode no longer apply and TLS 1.0/1.1 are not supported. Java and Go extract the library to a per-user cache folder.
 
