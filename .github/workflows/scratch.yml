@@ -39,5 +39,5 @@ jobs:
         run: |
           for round in $(seq 1 20); do
             echo "round $round"
-            cargo test -p ish-core --locked --lib -- does_not_deadlock cancelling_a_plain_agent_run_call registered_while_its_policy_closes closes_outside_the_callback_map_lock closing_a_store_flushes released_connector_store chunk_after_the_waiter races_the_timeout share_the_handler_bound second_run_naming drops_its_pins_before not_utf8_ends closes_its_host_before sleeps_until_its_session_is_released storage_callback_made_on_a_runtime_worker follows_the_runs_own_token close_under_a_cancelled_token gets_no_thread_is_closed stopped_servers_are_remembered || exit 1
+            cargo test -p ish-core --locked --lib -- does_not_deadlock cancelling_a_plain_agent_run_call cancelling_a_spawned_plain registered_while_its_policy_closes closes_outside_the_callback_map_lock closing_a_store_flushes released_connector_store released_eval_run_claimed chunk_after_the_waiter a_chunk_being_delivered races_the_timeout share_the_handler_bound second_run_naming drops_its_pins_before not_utf8_ends sleeps_until_its_session_is_released storage_callback_made_on_a_runtime_worker follows_the_runs_own_token a_failing_event_handler_tells close_under_a_cancelled_token gets_no_thread stopped_servers_are_remembered || exit 1
           done
