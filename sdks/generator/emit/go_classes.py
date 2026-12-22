@@ -152,6 +152,8 @@ class ClassesMixin:
                        f"// CloseAsync is the async form of Close.\nfunc {recv} CloseAsync() *Future[struct{{}}] {{\n\treturn core.Spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, c.Close() }})\n}}\n\n")
         for p in c.get("properties", []):
             out.append(self.property_go(c, p, creator))
+        for p in c.get("close_properties", []):
+            out.append(self.close_property_go(c, p))
         for p in c.get("shadowed_properties", []):  # named like a member (a Go struct cannot have a field and a method of one name): read as Get<Name>, Rust's answer only
             out.append(self.property_go(c, p, creator, "Get"))
         return "".join(out)
@@ -307,6 +309,14 @@ class ClassesMixin:
                 f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\tif _, err := c.handleID(); err != nil {{\n\t\treturn zero, err\n\t}}\n"
                 f"\tif c.created == nil {{ // the other creator (the storage connector) answers no such member\n\t\treturn zero, nil\n\t}}\n\treturn c.created.{self.go_field(f['name'])}, nil\n}}\n\n")
 
+    def close_property_go(self, c: dict, p: dict) -> str:
+        n, response, name = c["name"], p["response"], pascal_words(p["name"])
+        f = self.struct_field(response, p["field"])
+        ty = self.qualify(self.field_ty(self.T[response], f)[0])
+        return (f"// {name} is `{p['field']}` of Rust's answer to Close; empty before it, and when it holds none.\n"
+                f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\traw := c.cell.CloseAnswer()\n\tif raw == nil {{\n\t\treturn zero, nil\n\t}}\n"
+                f"\tanswer, err := core.DecodeAs[types.{response}](raw)\n\treturn answer.{self.go_field(f['name'])}, err\n}}\n\n")
+
     # ---- the struct of a class ----
     def class_struct_go(self, c: dict) -> str:
         n = c["name"]
@@ -321,7 +331,7 @@ class ClassesMixin:
             fields.append("\tstored core.Routes\n")
         if kind == "handle":
             fields.append("\tcell *core.HandleCell\n")
-            if (c.get("properties") or c.get("shadowed_properties")) and (c.get("creator") or {}).get("kind") == "operation":
+            if (c.get("properties") or c.get("shadowed_properties")) and (c.get("creator") or {}).get("kind") in ("operation", "entry"):
                 fields.append(f"\tcreated *types.{c['creator']['response']}\n")
         return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n"
 

@@ -830,9 +830,9 @@ def _lookup(table: dict[str, Any], subject: str, key: str) -> Any:
 # ---- handles -----------------------------------------------------------------------------------------------------
 
 
-def close_handle(handle: str | None) -> None:
+def close_handle(handle: str | None) -> Any:
     if handle:
-        native_call(_ops.HANDLE_CLOSE, encode({"handle": handle}))
+        return native_call(_ops.HANDLE_CLOSE, encode({"handle": handle}))
 
 
 def release_handle(handle: str | None) -> None:
@@ -846,6 +846,7 @@ class HandleCell:
 
     def __init__(self, handle: str, owned: bool, label: str, subject: str) -> None:
         self.handle, self.owned, self.label, self.subject, self.closed = handle, owned, label, subject, False
+        self.answer: Any = None  # what Rust answered to `close`
 
     def id(self) -> str:
         if self.closed:
@@ -856,7 +857,7 @@ class HandleCell:
     def close(self) -> None:
         released, self.closed = self.closed, True
         if not released and self.owned:
-            close_handle(self.handle)
+            self.answer = close_handle(self.handle)
 
     def __del__(self) -> None:
         try:

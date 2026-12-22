@@ -133,6 +133,12 @@ def created_response(owner: Object) -> Any:
     return owner._created
 
 
+def closed_member(owner: Object, response: Any, field: str) -> Any:
+    """A member of what Rust answered to `close`; None before the close."""
+    answer = cast(HandleCell, owner._cell).answer
+    return None if answer is None else getattr(decode(response, answer), field)
+
+
 def adopt_object(cls: type, handle: str, created: Any = None) -> Any:
     """An object over a handle Rust answered (a method that returns one): it owns the handle and keeps the answer for its properties."""
     adopted: Any = object.__new__(cls)

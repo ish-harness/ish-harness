@@ -409,6 +409,7 @@ type HandleState struct {
 	id     string
 	owned  bool
 	closed atomic.Bool
+	answer atomic.Pointer[json.RawMessage]
 }
 
 type HandleCell struct {
@@ -445,8 +446,20 @@ func (s *HandleState) close() error {
 	if s.closed.Swap(true) || !s.owned {
 		return nil
 	}
-	_, err := CallNative[any](OpHandleClose, map[string]any{"handle": s.id})
+	answer, err := CallNative[json.RawMessage](OpHandleClose, map[string]any{"handle": s.id})
+	s.answer.Store(&answer)
 	return err
+}
+
+// CloseAnswer is what Rust answered to Close; nil before it.
+func (c *HandleCell) CloseAnswer() json.RawMessage {
+	if !c.bound() {
+		return nil
+	}
+	if answer := c.state.answer.Load(); answer != nil {
+		return *answer
+	}
+	return nil
 }
 
 // bound is whether the cell holds a handle: the zero value of a class (or of a stream) holds none, and reads as closed.

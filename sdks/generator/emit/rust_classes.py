@@ -286,6 +286,8 @@ class ClassesMixin:
             body.append(self.property_fn(c, p))
         for p in c.get("shadowed_properties", []):
             body.append(self.property_fn(c, p, shadowed=True))
+        for p in c.get("close_properties", []):
+            body.append(self.close_property_fn(p))
         return "".join(body)
 
     def creator_fn(self, c: dict, creator: dict) -> str:
@@ -348,6 +350,14 @@ class ClassesMixin:
                 f"        let answer: {resp} = decode(response)?;\n        Ok(answer.{self.fident(mf)}.clone())\n")
         pname = ident(p["name"])  # handles hold no member fields or setters (their options are a separate builder), so the name is free
         return (f"    /// `{p['field']}` of the creator's answer.\n    pub fn {pname}(&self) -> Result<{ret}, Error> {{\n{body}    }}\n\n")
+
+    def close_property_fn(self, p: dict) -> str:
+        resp = p["response"]
+        mf = self.member(resp, p["field"])
+        ty = self.shape(self.T[resp], mf)["ty"]
+        body = (f"        let answer: Option<{resp}> = decode(self.held.close_answer())?;\n"
+                f"        Ok(answer.and_then(|answer| answer.{self.fident(mf)}))\n")
+        return (f"    /// `{p['field']}` of Rust's answer to `close`; none before it, and when it holds none.\n    pub fn {ident(p['name'])}(&self) -> Result<{ty}, Error> {{\n{body}    }}\n\n")
 
     # ---- methods ----
     def static_method_head(self, c: dict, m: dict) -> bool:

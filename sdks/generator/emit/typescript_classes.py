@@ -570,6 +570,8 @@ class ClassesMixin(AgentMixin):
             out.append(self.close_methods())
         for p in props:
             out.append(self.property_ts(c, p))
+        for p in c.get("close_properties", []):
+            out.append(self.close_property_ts(p))
         ifaces = []
         methods = []
         for m in c.get("methods", []):
@@ -585,6 +587,11 @@ class ClassesMixin(AgentMixin):
         name = prop(p["name"])  # a property: the wire name, like every member
         read = f"this.created?.{prop(p['field'])}" if prop(p["field"]) == p["field"] else f"this.created?.[{lit(p['field'])}]"
         return (f"  /** `{p['field']}` of the creator's answer, or undefined when it holds none. */\n  {name}(): {ty} | undefined {{\n    this[CELL].id();\n    return ({read}) ?? undefined;\n  }}\n\n")
+
+    def close_property_ts(self, p: dict) -> str:
+        answer = f"(this[CELL].closeAnswer as {self.resp_ty(p['response'])} | undefined)"
+        return (f"  /** `{p['field']}` of Rust's answer to `close`; undefined before it, and when it holds none. */\n  {prop(p['name'])}(): {self.tty(p['type'])} | undefined {{\n"
+                f"    return {answer}?.{prop(p['field'])};\n  }}\n\n")
 
     # ---- static classes ----
     def static_class_ts(self, c: dict) -> str:

@@ -196,6 +196,10 @@ class ClassesMixin:
         return (f"    def {ident(p['name'])}(self) -> {text}:\n        \"\"\"The `{p['field']}` Rust answered when it created the handle.\"\"\"\n"
                 f"        return created_response(self).{field}\n")
 
+    def close_property_py(self, p: dict) -> str:
+        return (f"    def {ident(p['name'])}(self) -> {self.pty(p['type'], 'types.')} | None:\n        \"\"\"The `{p['field']}` Rust answered to `close`; None before it, and when it holds none.\"\"\"\n"
+                f"        return closed_member(self, types.{p['response']}, {json.dumps(ident(p['field']))})\n")
+
     # ---- classes ----
     def class_init(self, c: dict) -> str:
         """`Cls(positional, **options)`: a handle class keeps its members and runs its creator at once (construction can fail with Rust's error);
@@ -261,6 +265,7 @@ class ClassesMixin:
         elif c.get("close"):
             parts.append("    def close(self) -> None:\n        \"\"\"Releases nothing: this class holds no Rust handle.\"\"\"\n        return None\n\n    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        return None\n")
         parts += [self.property_py(c, p) for p in c.get("properties", [])]
+        parts += [self.close_property_py(p) for p in c.get("close_properties", [])]
         parts += [self.property_py(c, p) for p in c.get("shadowed_properties", [])]
         # A method named like a builtin type (`list`) is defined after every other member of the class: an annotation `list[...]` below
         # its definition would name the method for the type checkers.
@@ -285,7 +290,7 @@ class ClassesMixin:
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
                 "from .streams import " + ", ".join(sorted(c["name"] for c in self.d["classes"].values() if c["kind"] == "stream")) + "\n"
-                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
+                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, closed_member, created_response, filled_member, in_thread, layered, open_entry, open_operation\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
 

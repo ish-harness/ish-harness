@@ -86,10 +86,10 @@ final class Ish {
   }
 
   /** Releases a handle (`handle.close`). */
-  static void closeHandle(String id) {
+  static JsonNode closeHandle(String id) {
     ObjectNode payload = Wire.object();
     payload.put("handle", id);
-    Wire.readEnvelope(library().call("handle.close", Wire.text(payload)));
+    return Wire.readEnvelope(library().call("handle.close", Wire.text(payload)));
   }
 
   /** Tells Rust the SDK no longer refers to a handle (the finalizer's `%%HANDLE_RELEASE_OPERATION%%`): Rust closes it unless the core still uses it. */

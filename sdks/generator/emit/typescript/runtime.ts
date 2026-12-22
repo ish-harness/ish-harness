@@ -1140,6 +1140,9 @@ export class HandleCell {
     return this.phase === "closed";
   }
 
+  /** What Rust answered to the close; undefined before it. */
+  closeAnswer?: unknown;
+
   /** Releases the handle if one was created (Rust's answer is authoritative); idempotent. */
   close(): void {
     const owned = this.owned;
@@ -1148,7 +1151,7 @@ export class HandleCell {
     const was = owned.open;
     owned.open = false;
     finalizer.unregister(owned);
-    was && core().call("@@CLOSE_OP@@", { handle: owned.id });
+    if (was) this.closeAnswer = core().call("@@CLOSE_OP@@", { handle: owned.id });
   }
 
   /** The asynchronous counterpart of close(). */
@@ -1159,7 +1162,7 @@ export class HandleCell {
     const was = owned.open;
     owned.open = false;
     finalizer.unregister(owned);
-    was && (await core().callAsync("@@CLOSE_OP@@", { handle: owned.id }));
+    if (was) this.closeAnswer = await core().callAsync("@@CLOSE_OP@@", { handle: owned.id });
   }
 }
 

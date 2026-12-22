@@ -939,8 +939,13 @@ internal sealed class HandleCell
     {
         GC.SuppressFinalize(this);
         if (Interlocked.Exchange(ref _closed, 1) != 0 || !_owned) return;
-        Runtime.NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(_id)}}}");
+        _answer = Runtime.NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(_id)}}}");
     }
+
+    private object? _answer;
+
+    /// <summary>What Rust answered to the close; null before it.</summary>
+    internal JsonElement? CloseAnswer => (JsonElement?)Volatile.Read(ref _answer);
 
     /// <summary>The finalizer: tells Rust the SDK no longer refers to the handle (`%%handle_release%%`), best effort, never raising.</summary>
     ~HandleCell()

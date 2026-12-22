@@ -129,6 +129,8 @@ class ClassesMixin(CallsMixin):
                         "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return CompletableFuture.completedFuture(null);\n  }\n\n")
         for p in c.get("properties", []):
             body.append(self.property_java(p))
+        for p in c.get("close_properties", []):
+            body.append(self.close_property_java(p))
         for m in c.get("methods", []):
             body.append(self.method_java(c, m))
         return (head(self.package_of(n)) + ALL_IMPORTS + javadoc(c["doc"] or f"The {n} class.")
@@ -207,6 +209,11 @@ class ClassesMixin(CallsMixin):
         ty = self.jty(p["type"])
         return (javadoc(f"The `{p['field']}` of the answer Rust gave when it made the handle (null when this class did not make it).", "  ")
                 + f"  public {ty} {ident(p['name'])}() {{\n    cell.id();\n    JsonNode data = created;\n"
+                f"    return data == null ? null : Wire.get(data, {lit(p['field'])}, {self.dec(p['type'])});\n  }}\n\n")
+
+    def close_property_java(self, p: dict) -> str:
+        return (javadoc(f"The `{p['field']}` of Rust's answer to the close; null before it, and when it holds none.", "  ")
+                + f"  public {self.jty(p['type'])} {ident(p['name'])}() {{\n    JsonNode data = cell.closeAnswer();\n"
                 f"    return data == null ? null : Wire.get(data, {lit(p['field'])}, {self.dec(p['type'])});\n  }}\n\n")
 
     # ---- methods ----
