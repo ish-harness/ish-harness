@@ -1381,10 +1381,16 @@ mod tests {
     /// writer of the part of the map that holds `handle` (what opening or closing a store there
     /// is) does not get in while the call lasts.
     fn store_map_is_held(handle: &str) -> bool {
-        let (in_tx, in_rx) = std::sync::mpsc::channel();
         let handle = handle.to_owned();
+        map_is_held(move || global_registry().persistence.write_through(&handle))
+    }
+
+    /// Whether a guard of a map is held across the call this runs in: `write` (a writer of the
+    /// part of the map in question) does not get in while the call lasts.
+    fn map_is_held(write: impl FnOnce() + Send + 'static) -> bool {
+        let (in_tx, in_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            global_registry().persistence.write_through(&handle);
+            write();
             let _ = in_tx.send(());
         });
         in_rx
@@ -1806,6 +1812,61 @@ mod tests {
                 families.contains(family),
                 "no {family} operation reached the store (of {called} called): {reached:?}"
             );
+        }
+    }
+    /// A context and a memory bound to a store are written to it with no guard of their own
+    /// maps held (the store may call the host, whose handler may open or close another context
+    /// or memory).
+    #[test]
+    fn a_bound_context_and_memory_are_persisted_with_no_map_guard_held() {
+        for kind in ["context", "memory"] {
+            let held = Arc::new(ParkingMutex::new(Vec::new()));
+            let named = Arc::new(OnceLock::<String>::new());
+            let (record, name) = (held.clone(), named.clone());
+            let store = connector_store(move || {
+                let Some(handle) = name.get().cloned() else {
+                    return Ok(());
+                };
+                let mut held = record.lock();
+                if !held.contains(&true) {
+                    let reg = global_registry();
+                    held.push(map_is_held(move || {
+                        if kind == "context" {
+                            drop(reg.contexts.get_mut(&handle));
+                            drop(reg.context_persistence.get_mut(&handle));
+                        } else {
+                            drop(reg.memories.get_mut(&handle));
+                            drop(reg.memory_persistence.get_mut(&handle));
+                        }
+                    }));
+                }
+                Ok(())
+            });
+            let bound = invoke(
+                &format!("{kind}.create"),
+                serde_json::json!({"persistence_handle": store, "namespace": "n"}),
+            )["handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            named.set(bound.clone()).unwrap();
+            let (operation, text) = if kind == "context" {
+                ("context.set", "value")
+            } else {
+                ("memory.store", "content")
+            };
+            invoke(
+                operation,
+                serde_json::json!({"handle": bound, "key": "k", text: "v"}),
+            );
+            let held = held.lock().clone();
+            assert!(!held.is_empty(), "{operation} never wrote to its store");
+            assert!(
+                !held.contains(&true),
+                "{operation} wrote to its store with a guard of its map held"
+            );
+            invoke("handle.close", serde_json::json!({"handle": bound}));
+            global_registry().persistence.remove(&store);
         }
     }
 }
