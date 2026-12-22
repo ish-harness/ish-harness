@@ -83,16 +83,14 @@ fn eval_run_state(
     reg.eval_runs.get(handle).map(|state| state.value().clone())
 }
 
-/// The store `handle` names, as a reference of its own (a store is shared by its clones) and not a
-/// guard of the store map. A store call can reach the host (a store a host connector backs), whose
-/// handler may open or close another store, and that must not wait for a guard held here.
+/// The store `handle` names (the store itself, never a guard of the store map: see
+/// [`super::handles::Stores`]).
 fn store_of(
     reg: &UniversalHandleRegistry,
     handle: &str,
 ) -> Result<crate::persistence::SqliteWalLogger, String> {
     reg.persistence
         .get(handle)
-        .map(|logger| logger.clone())
         .ok_or_else(|| "Invalid persistence handle".to_string())
 }
 
@@ -1038,13 +1036,7 @@ pub(super) fn dispatch(
                 );
             }
             let logger = match handle {
-                Some(handle) => Some(
-                    reg.persistence
-                        .get(handle)
-                        .ok_or("Invalid persistence handle")?
-                        .value()
-                        .clone(),
-                ),
+                Some(handle) => Some(store_of(reg, handle)?),
                 None => None,
             };
             let claimed_at = if handle.is_some() {

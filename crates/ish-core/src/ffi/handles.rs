@@ -86,6 +86,41 @@ pub(crate) struct ApprovalSessionState {
     pub finished: bool,
 }
 
+/// The persistence stores by handle. A lookup answers the store itself (a store is shared by its
+/// clones), never a guard of the map: a store call can reach the host (a store a host connector
+/// backs), whose handler may open or close another store, and that must not wait for a guard held
+/// across the call. The map is private to this type, so no caller can hold one.
+#[derive(Default)]
+pub struct Stores(DashMap<String, SqliteWalLogger>);
+
+impl Stores {
+    /// The store open under `handle`.
+    pub fn get(&self, handle: &str) -> Option<SqliteWalLogger> {
+        self.0.get(handle).map(|store| store.value().clone())
+    }
+
+    /// Open `store` under `handle`; answers the store it replaces.
+    pub fn insert(&self, handle: String, store: SqliteWalLogger) -> Option<SqliteWalLogger> {
+        self.0.insert(handle, store)
+    }
+
+    /// Take the store out from under `handle`.
+    pub fn remove(&self, handle: &str) -> Option<SqliteWalLogger> {
+        self.0.remove(handle).map(|(_, store)| store)
+    }
+
+    pub fn contains_key(&self, handle: &str) -> bool {
+        self.0.contains_key(handle)
+    }
+
+    /// For a test: wait for the part of the map that holds `handle` as a writer does (an open or a
+    /// close of a store there). It returns once no guard of that part is held.
+    #[cfg(test)]
+    pub(crate) fn write_through(&self, handle: &str) {
+        drop(self.0.get_mut(handle));
+    }
+}
+
 /// Process-wide storage for opaque handles exposed by the C ABI.
 pub struct UniversalHandleRegistry {
     pub sandboxes: DashMap<String, LocalSandbox>,
@@ -105,7 +140,7 @@ pub struct UniversalHandleRegistry {
     pub(crate) host_callbacks:
         DashMap<(String, String), Arc<super::host_ops::RegisteredHostCallback>>,
     pub maskers: DashMap<String, SecretMasker>,
-    pub persistence: DashMap<String, SqliteWalLogger>,
+    pub persistence: Stores,
     pub(crate) approval_sessions: DashMap<String, Arc<ParkingMutex<ApprovalSessionState>>>,
     pub(crate) durable_state_locks: DashMap<String, Arc<ParkingMutex<()>>>,
     pub workflow_stores: DashMap<String, Arc<dyn crate::workflows::DurableStepStore>>,
@@ -164,7 +199,7 @@ impl Default for UniversalHandleRegistry {
             data_plane_policies: DashMap::new(),
             host_callbacks: DashMap::new(),
             maskers: DashMap::new(),
-            persistence: DashMap::new(),
+            persistence: Stores::default(),
             approval_sessions: DashMap::new(),
             durable_state_locks: DashMap::new(),
             workflow_stores: DashMap::new(),
@@ -386,9 +421,9 @@ pub(super) fn close_registered_handle(
         HandleKind::WorkflowGraph => reg.workflow_graphs.remove(handle).is_some(),
         HandleKind::McpServer => reg.mcp_servers.remove(handle).is_some(),
         HandleKind::Persistence => {
-            // Cloned out of the map first: the flush may call a host connector, which may open or
-            // close another store meanwhile, so no shard guard is held across it.
-            let logger = reg.persistence.get(handle).map(|logger| logger.clone());
+            // The flush may call a host connector, which may open or close another store
+            // meanwhile: the store is taken out of the map, with no guard of it ([`Stores`]).
+            let logger = reg.persistence.get(handle);
             if let Some(logger) = logger {
                 // Closing a persistence handle is a durability boundary. Flush
                 // before removing it so callers in every language observe the
@@ -1342,6 +1377,21 @@ mod tests {
         }
     }
 
+    /// Whether a guard of the global store map is held across the store call this runs in: a
+    /// writer of the part of the map that holds `handle` (what opening or closing a store there
+    /// is) does not get in while the call lasts.
+    fn store_map_is_held(handle: &str) -> bool {
+        let (in_tx, in_rx) = std::sync::mpsc::channel();
+        let handle = handle.to_owned();
+        std::thread::spawn(move || {
+            global_registry().persistence.write_through(&handle);
+            let _ = in_tx.send(());
+        });
+        in_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .is_err()
+    }
+
     /// A connector-backed store in the global registry with one write waiting for its flush.
     fn connector_store(probe: impl Fn() -> Result<(), String> + Send + Sync + 'static) -> String {
         use crate::persistence::{LogOperation, OverflowPolicy, WalMode};
@@ -1377,11 +1427,7 @@ mod tests {
         let probed = handle_slot.clone();
         let handle = connector_store(move || {
             let handle = probed.get().expect("the store's handle");
-            let locked = matches!(
-                global_registry().persistence.try_get_mut(handle),
-                dashmap::try_result::TryResult::Locked
-            );
-            let _ = seen_tx.lock().send(locked);
+            let _ = seen_tx.lock().send(store_map_is_held(handle));
             Ok(())
         });
         handle_slot.set(handle.clone()).unwrap();
@@ -1603,10 +1649,7 @@ mod tests {
             let (record, names) = (seen.clone(), named.clone());
             let store = connector_store(move || {
                 if let Some((store, run)) = names.get() {
-                    let store_locked = matches!(
-                        global_registry().persistence.try_get_mut(store),
-                        dashmap::try_result::TryResult::Locked
-                    );
+                    let store_locked = store_map_is_held(store);
                     let run_locked = super::super::eval::run_is_locked(global_registry(), run);
                     record.lock().push((store_locked, run_locked));
                 }
@@ -1649,42 +1692,120 @@ mod tests {
             );
         }
     }
-    /// The evaluation operations on a store call it with no guard of the store map held (the store
-    /// may call the host, whose handler may open or close another store).
-    #[test]
-    fn eval_store_operations_hold_no_guard_of_the_store_map() {
-        let seen = Arc::new(ParkingMutex::new(Vec::new()));
-        let named = Arc::new(OnceLock::<String>::new());
-        let (record, name) = (seen.clone(), named.clone());
-        let store = connector_store(move || {
-            if let Some(store) = name.get() {
-                record.lock().push(matches!(
-                    global_registry().persistence.try_get_mut(store),
-                    dashmap::try_result::TryResult::Locked
-                ));
+    /// A request for an operation made from its schema: every member it requires, with a value of
+    /// the member's type, and `store` for every member that takes a store.
+    fn request_naming_the_store(schema: &serde_json::Value, store: &str) -> serde_json::Value {
+        fn value_of(schema: &serde_json::Value) -> serde_json::Value {
+            if let Some(first) = schema["enum"].as_array().and_then(|values| values.first()) {
+                return first.clone();
             }
-            Ok(())
-        });
-        named.set(store.clone()).unwrap();
-        let run = serde_json::json!({"handle": store, "run_id": "run-guard"});
-        for (operation, request) in [
-            ("eval.run.claim", run.clone()),
-            ("eval.run.release", run.clone()),
-            ("eval.run.get", run.clone()),
-            ("eval.run.list", serde_json::json!({"handle": store})),
-        ] {
-            let before = seen.lock().len();
-            invoke(operation, request);
-            let seen = seen.lock();
-            assert!(seen.len() > before, "{operation} never called the store");
+            match schema["type"].as_str() {
+                Some("string") => "x".into(),
+                Some("integer") => 1.into(),
+                Some("number") => 1.0.into(),
+                Some("boolean") => false.into(),
+                Some("array") => serde_json::json!([]),
+                _ => serde_json::json!({}),
+            }
+        }
+        let mut request = serde_json::Map::new();
+        let required: Vec<&str> = schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        for (name, member) in schema["properties"].as_object().into_iter().flatten() {
+            if takes_a_store(name, member) {
+                request.insert(name.clone(), store.into());
+            } else if required.contains(&name.as_str()) {
+                request.insert(name.clone(), value_of(member));
+            }
+        }
+        request.into()
+    }
+
+    /// Whether the request member `name` can name a persistence store: the member of that kind, or
+    /// the `handle` of an operation on a handle.
+    fn takes_a_store(name: &str, member: &serde_json::Value) -> bool {
+        member["x-ish-handle"] == "persistence" || matches!(name, "handle" | "persistence_handle")
+    }
+
+    /// No operation of the catalog calls a store with a guard of the store map held (the store may
+    /// call the host, whose handler may open or close another store). Every operation whose
+    /// request can name a store is called with a store a connector backs, on a request made from
+    /// its schema, so an operation added to the catalog is checked too; the connector looks at the
+    /// map at each of its requests.
+    #[test]
+    fn no_operation_calls_a_store_with_the_store_map_held() {
+        let catalog = super::super::abi_operation_schemas();
+        let mut reached = std::collections::BTreeSet::new();
+        let mut called = 0;
+        for (operation, entry) in catalog["operations"].as_object().unwrap() {
+            let schema = &entry["request_schema"];
+            let names_a_store = schema["properties"].as_object().is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|(name, member)| takes_a_store(name, member))
+            });
+            // A cancellable operation runs an agent, a workflow or a server: it needs a model or a
+            // host, not a request made from a schema.
+            if !names_a_store || entry["cancellable"] == true {
+                continue;
+            }
+            let held = Arc::new(ParkingMutex::new(Vec::new()));
+            let named = Arc::new(OnceLock::<String>::new());
+            let (record, name) = (held.clone(), named.clone());
+            let store = connector_store(move || {
+                if let Some(store) = name.get() {
+                    let mut held = record.lock();
+                    // One held guard is enough to fail; the wait for it is not repeated.
+                    if !held.contains(&true) {
+                        held.push(store_map_is_held(store));
+                    }
+                }
+                Ok(())
+            });
+            named.set(store.clone()).unwrap();
+            // Most of these operations refuse the request (a store where they take another
+            // handle, a value that is only of the right type): what counts is what the store saw.
+            let request = request_naming_the_store(schema, &store).to_string();
+            let answer: serde_json::Value =
+                serde_json::from_str(&crate::ffi::ish_invoke_json(operation, &request)).unwrap();
+            called += 1;
+            let held = held.lock().clone();
             assert!(
-                seen[before..].iter().all(|locked| !locked),
-                "{operation} called the store with the store map locked"
+                !held.contains(&true),
+                "{operation} called its store with the store map held"
+            );
+            if !held.is_empty() {
+                reached.insert(operation.clone());
+            }
+            // What the operation opened goes, and the store with it (a close could fail on what
+            // the operation left in it).
+            if let Some(opened) = answer["data"]["handle"].as_str() {
+                let close = serde_json::json!({"handle": opened}).to_string();
+                crate::ffi::ish_invoke_json("handle.close", &close);
+            }
+            global_registry().persistence.remove(&store);
+        }
+        // The check is of something: operations of every family that works on a store reached it.
+        let families: std::collections::BTreeSet<&str> = reached
+            .iter()
+            .filter_map(|operation| operation.split('.').next())
+            .collect();
+        for family in [
+            "approval",
+            "eval",
+            "handle",
+            "persistence",
+            "runner",
+            "workflow",
+        ] {
+            assert!(
+                families.contains(family),
+                "no {family} operation reached the store (of {called} called): {reached:?}"
             );
         }
-        assert_eq!(
-            invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
-            true
-        );
     }
 }
