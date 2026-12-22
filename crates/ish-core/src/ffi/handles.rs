@@ -562,15 +562,19 @@ fn close_waits(handle: &str, disk_io: bool) -> bool {
 }
 
 /// Whether closing `handle` calls back into the host: a store a host connector backs flushes
-/// through it. Such a close runs on a Rust thread of its own even when the last pin dropped: the
+/// through it, and an evaluation run with a claim in such a store releases the claim through it.
+/// Such a close runs on a Rust thread of its own even when the last pin dropped: the
 /// thread that dropped it may be the host thread that has to answer the flush (a JavaScript thread
 /// blocked in the call that dropped the pin), so flushing there would never end.
 fn close_calls_host(reg: &UniversalHandleRegistry, handle: &str) -> bool {
-    handle_kind(handle) == Some(HandleKind::Persistence)
-        && reg
+    match handle_kind(handle) {
+        Some(HandleKind::Persistence) => reg
             .persistence
             .get(handle)
-            .is_some_and(|logger| logger.is_connector_backed())
+            .is_some_and(|logger| logger.is_connector_backed()),
+        Some(HandleKind::EvalRun) => super::eval::close_calls_host(reg, handle),
+        _ => false,
+    }
 }
 
 /// Whether `handle`, of a kind whose close can wait ([`close_waits`]), is open.
@@ -596,7 +600,8 @@ fn waiting_kind_is_open(reg: &UniversalHandleRegistry, handle: &str) -> bool {
 /// `from_finalizer` (`handle.release` itself) a close that writes to disk does too; a handle whose
 /// last pin dropped flushes on the thread that dropped it, which is never a runtime worker
 /// ([`Pins`]), so the object that held it has finished its writes when it is gone; except a store a
-/// host connector backs, which flushes on a thread of its own ([`close_calls_host`]).
+/// host connector backs, which flushes on a thread of its own, and an evaluation run with a claim
+/// in such a store ([`close_calls_host`]).
 fn close_released(
     reg: &UniversalHandleRegistry,
     handle: &str,
@@ -1440,6 +1445,71 @@ mod tests {
         assert!(
             flushed_on.iter().all(|thread| *thread != host_thread),
             "the flush ran on the host thread"
+        );
+    }
+
+    /// The last pin of a released evaluation run dropped on a host thread does not release the
+    /// run's claim there when a host connector backs the claim's store: the host answers once that
+    /// call returned, and the run closes.
+    #[test]
+    fn a_released_eval_run_claimed_in_a_connector_store_closes_off_the_thread_that_dropped_its_last_pin(
+    ) {
+        // The host thread (this test's thread) answers storage requests only when it is free.
+        let host_free = Arc::new((std::sync::Mutex::new(true), std::sync::Condvar::new()));
+        let asked_on = Arc::new(ParkingMutex::new(Vec::new()));
+        let (gate, threads) = (host_free.clone(), asked_on.clone());
+        let store = connector_store(move || {
+            threads.lock().push(std::thread::current().id());
+            let (free, changed) = &*gate;
+            let (free, _) = changed
+                .wait_timeout_while(
+                    free.lock().unwrap(),
+                    std::time::Duration::from_secs(10),
+                    |free| !*free,
+                )
+                .unwrap();
+            if *free {
+                Ok(())
+            } else {
+                Err("the host never answered".into())
+            }
+        });
+        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+        let run = invoke(
+            "eval.run.prepare",
+            serde_json::json!({"cases": [{"input": "x"}], "handle": store, "run_id": run_id}),
+        )["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let pins = Pins::of(&serde_json::json!({"run_handle": run}));
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": run}))["closed"],
+            false
+        );
+        // The host thread's call ends and drops the last pin; then the host is free.
+        *host_free.0.lock().unwrap() = false;
+        asked_on.lock().clear();
+        drop(pins);
+        *host_free.0.lock().unwrap() = true;
+        host_free.1.notify_all();
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while global_registry().eval_runs.contains_key(&run) {
+            assert!(Instant::now() < deadline, "the released run never closed");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let host_thread = std::thread::current().id();
+        {
+            let asked_on = asked_on.lock();
+            assert!(!asked_on.is_empty(), "the run's claim was never released");
+            assert!(
+                asked_on.iter().all(|thread| *thread != host_thread),
+                "the claim was released on the host thread"
+            );
+        }
+        assert_eq!(
+            invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
+            true
         );
     }
 }

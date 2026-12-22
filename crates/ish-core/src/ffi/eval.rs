@@ -83,6 +83,23 @@ fn eval_run_state(
     reg.eval_runs.get(handle).map(|state| state.value().clone())
 }
 
+/// Whether closing the prepared run `handle` releases a claim through a host connector: the run
+/// holds a claim in a store a host connector backs. A run in use right now (its state is locked)
+/// counts, so the caller never waits for the run to learn the answer.
+pub(super) fn close_calls_host(reg: &UniversalHandleRegistry, handle: &str) -> bool {
+    let Some(state) = eval_run_state(reg, handle) else {
+        return false;
+    };
+    let Some(state) = state.try_lock() else {
+        return true;
+    };
+    state.persistence_handle.as_deref().is_some_and(|store| {
+        reg.persistence
+            .get(store)
+            .is_some_and(|logger| logger.is_connector_backed())
+    })
+}
+
 fn pause_at(point: &'static str, handle: &str) {
     super::test_pause::at(point, handle);
 }
