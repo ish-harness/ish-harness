@@ -746,6 +746,58 @@ mod evaluation_run_store_tests {
         }
     }
 
+    /// The owner of a claim goes with the claim, however it ends.
+    #[test]
+    fn a_claim_that_ends_takes_its_owner_record_with_it() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let sql = |statement: &str| {
+            logger
+                .sqlite_connection()
+                .unwrap()
+                .lock()
+                .query_row(statement, [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        let owners = || sql("SELECT COUNT(*) FROM evaluation_run_claim_owners");
+
+        logger
+            .claim_eval_run_as("a", 1.0, "one", &|_| false)
+            .unwrap();
+        assert!(logger.release_eval_run_claim_of("a", "one").unwrap());
+        assert_eq!(owners(), 0, "release of an owner");
+        logger.claim_eval_run("a", 1.0).unwrap();
+        assert!(logger.release_eval_run_claim("a").unwrap());
+        assert_eq!(owners(), 0, "release");
+        let cases = vec![json!(
+            {"id": "c", "input": "x", "observed": {"output": "x"}, "expected": {"contains": "x"}}
+        )];
+        let artifact = crate::protocols::evaluate_case_suite(&cases).unwrap();
+        logger.claim_eval_run("saved", 1.0).unwrap();
+        logger
+            .save_claimed_eval_run("saved", &artifact.to_string(), 2.0)
+            .unwrap();
+        assert_eq!(owners(), 0, "save");
+    }
+
+    /// A claim made by a process that records no owner is not taken over because of an owner
+    /// record an earlier claim of the run id left behind.
+    #[test]
+    fn a_claim_with_no_owner_is_not_judged_by_a_record_left_behind() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        logger
+            .sqlite_connection()
+            .unwrap()
+            .lock()
+            .execute_batch(
+                "INSERT INTO evaluation_run_claim_owners (run_id, owner, lease_until) \
+                 VALUES ('old', 'gone', 1.0); \
+                 INSERT INTO evaluation_run_claims (run_id, claimed_at) VALUES ('old', 2.0);",
+            )
+            .unwrap();
+        let held = logger.claim_eval_run("old", 3.0).unwrap_err();
+        assert!(held.contains("already in progress"), "{held}");
+    }
+
     #[test]
     fn claimed_eval_run_rebuilds_artifact_after_json_number_normalization() {
         let logger = SqliteWalLogger::in_memory().unwrap();
