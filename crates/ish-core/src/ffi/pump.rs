@@ -69,9 +69,12 @@ impl Pump {
 /// Pull the agent stream `handle` for pump `id` one event at a time: the next event (or the end) is
 /// pulled only once the host took the previous one and acknowledged it, so the stream's own bounded
 /// buffer keeps the back-pressure and the run waits for the handler of its last event.
-/// Ends when the stream is done or the pump is released.
-fn forward_stream(pump: Arc<Pump>, handle: String) {
-    std::thread::spawn(move || loop {
+/// Ends when the stream is done or the pump is released. The thread starts first and pulls once the
+/// answer is told (the call was spawned); it ends at once when the answer is dropped. The error
+/// when no thread can start.
+fn forward_stream(pump: Arc<Pump>, handle: String) -> Result<std::sync::mpsc::Sender<()>, String> {
+    let (start, started) = std::sync::mpsc::channel::<()>();
+    let forward = move || loop {
         {
             let mut queue = pump.queue.lock();
             while queue.held
@@ -101,7 +104,13 @@ fn forward_stream(pump: Arc<Pump>, handle: String) {
             super::stream::reach_end(&handle);
             return;
         }
-    });
+    };
+    super::spawn_thread("ish-pump-stream", move || {
+        if started.recv().is_ok() {
+            forward()
+        }
+    })?;
+    Ok(start)
 }
 
 #[derive(Default)]
@@ -192,8 +201,9 @@ pub extern "C" fn ish_ffi_pump_create() -> u64 {
 /// `ish_ffi_spawn_completion` whose notifications queue in pump `pump` instead of reaching a host
 /// callback. When `events` is nonzero the payload names an agent stream (`stream_handle`, from
 /// `agent.stream.open`): Rust pulls it for the host and queues each event as `{"event"}`, one at a
-/// time. Statuses as `ish_ffi_spawn_completion`; 3 when `events` is set without a stream handle; 5
-/// for an unknown pump.
+/// time. Statuses as `ish_ffi_spawn_completion` (4 also when no thread could be started to pull the
+/// stream: the call is then not spawned); 3 when `events` is set without a stream handle; 5 for an
+/// unknown pump.
 ///
 /// # Safety
 /// `entry` and `payload_json` must be valid NUL-terminated strings.
@@ -219,6 +229,15 @@ pub unsafe extern "C" fn ish_ffi_pump_spawn(
             None => return 3,
         }
     };
+    // The thread that pulls the stream starts before the call: a call whose events nobody could
+    // pull is never spawned.
+    let forward = match stream {
+        Some(handle) => match forward_stream(target, handle) {
+            Ok(start) => Some(start),
+            Err(_) => return 4,
+        },
+        None => None,
+    };
     let status = ish_ffi_spawn_completion(
         entry,
         payload_json,
@@ -229,8 +248,8 @@ pub unsafe extern "C" fn ish_ffi_pump_spawn(
         callback_timeout_ms,
         handlers,
     );
-    if let (0, Some(handle)) = (status, stream) {
-        forward_stream(target, handle);
+    if let (0, Some(start)) = (status, forward) {
+        let _ = start.send(());
     }
     status
 }
@@ -379,6 +398,40 @@ mod tests {
             json!({"operation": "abi.schema", "payload": {}, "stream_handle": stream}).to_string(),
         )
         .unwrap();
+        assert_eq!(
+            unsafe { ish_ffi_pump_spawn(pump, entry.as_ptr(), payload.as_ptr(), 1, 0, 0, 0) },
+            0
+        );
+        assert_eq!(next(pump)["name"], "__ish_done");
+        assert_eq!(ish_ffi_pump_release(pump), 0);
+    }
+
+    /// When no thread can be started to pull the stream, the call is not spawned (status 4, as
+    /// when the call's own thread cannot start), and the pump and the stream serve the next call.
+    #[test]
+    fn a_pumped_stream_whose_puller_cannot_start_spawns_no_call() {
+        let pump = ish_ffi_pump_create();
+        let entry = CString::new("ish_ffi_call").unwrap();
+        let stream = crate::ffi::stream::dispatch("agent.stream.open", &json!({}))
+            .unwrap()
+            .unwrap()["stream"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        crate::ffi::stream::dispatch("agent.stream.close", &json!({"stream": stream}))
+            .unwrap()
+            .unwrap();
+        let payload = CString::new(
+            json!({"operation": "abi.schema", "payload": {}, "stream_handle": stream}).to_string(),
+        )
+        .unwrap();
+        {
+            let _refused = crate::ffi::test_pause::refuse_threads("ish-pump-stream");
+            assert_eq!(
+                unsafe { ish_ffi_pump_spawn(pump, entry.as_ptr(), payload.as_ptr(), 1, 0, 0, 0) },
+                4
+            );
+        }
         assert_eq!(
             unsafe { ish_ffi_pump_spawn(pump, entry.as_ptr(), payload.as_ptr(), 1, 0, 0, 0) },
             0

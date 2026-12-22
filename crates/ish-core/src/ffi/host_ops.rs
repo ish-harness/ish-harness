@@ -700,12 +700,12 @@ enum StdioInput {
 }
 
 impl StdioInput {
-    fn open(host_reads: bool) -> Self {
+    fn open(host_reads: bool) -> Result<Self, String> {
         if host_reads {
-            return Self::Host;
+            return Ok(Self::Host);
         }
         let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        super::spawn_thread("ish-stdio-input", move || {
             use std::io::Read as _;
             let mut stdin = std::io::stdin();
             let mut buffer = vec![0u8; STDIO_CHUNK_BYTES as usize];
@@ -722,8 +722,8 @@ impl StdioInput {
                     }
                 }
             }
-        });
-        Self::Process(receiver)
+        })?;
+        Ok(Self::Process(receiver))
     }
 
     /// The next chunk; empty at end of input.
@@ -846,7 +846,7 @@ fn mcp_server_serve_stdio(args: &Value, host: &dyn HostCall) -> Result<Value, St
             .is_some_and(|names| names.contains(name))
     };
     let (host_reads, host_writes) = (lists(STDIO_READ), lists(STDIO_WRITE));
-    let input = StdioInput::open(host_reads);
+    let input = StdioInput::open(host_reads)?;
     let mut pending: Vec<u8> = Vec::new();
     let mut overlong = false;
     let mut handled: u64 = 0;
@@ -1687,5 +1687,16 @@ mod tests {
         });
         let error = run("mcp.server.serve_stdio", stdio_payload(json!({})), &host).unwrap_err();
         assert!(error.contains("disk gone"));
+    }
+
+    /// Without a host read handler the process's standard input is read on a thread: when that
+    /// thread cannot start, the serve call fails with the error instead of panicking.
+    #[test]
+    fn stdio_fails_when_the_input_thread_cannot_start() {
+        let host = stdio_host(Vec::new(), |_, _| Ok(Value::Null));
+        let _refused = crate::ffi::test_pause::refuse_threads("ish-stdio-input");
+        let payload = stdio_payload(json!({"registered_handlers": [STDIO_WRITE, "tool:echo"]}));
+        let error = run("mcp.server.serve_stdio", payload, &host).unwrap_err();
+        assert_eq!(error, "failed to start ish-stdio-input thread: refused");
     }
 }
