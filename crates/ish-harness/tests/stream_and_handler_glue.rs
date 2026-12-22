@@ -182,7 +182,10 @@ async fn dropping_a_calls_future_leaves_the_callers_shared_cancellation_alone() 
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(answer.content, "done", "a later call under the shared Cancellation");
+    assert_eq!(
+        answer.content, "done",
+        "a later call under the shared Cancellation"
+    );
 }
 
 /// Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a
@@ -212,7 +215,10 @@ fn closing_a_calls_stream_leaves_the_callers_shared_cancellation_alone() {
     let answer = later
         .run_with("x", AgentRunRequest::new().cancellation(&shared))
         .unwrap();
-    assert_eq!(answer.content, "done", "a later call under the shared Cancellation");
+    assert_eq!(
+        answer.content, "done",
+        "a later call under the shared Cancellation"
+    );
     pulling.join().unwrap();
 }
 

@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 
 /// Whether Rust still knows the context handle `id` (asked by id, past the SDK object).
 fn context_open(id: &str) -> bool {
-    native_call("context.get", &json!({"handle": id, "key": "k"}).to_string()).is_ok()
+    native_call(
+        "context.get",
+        &json!({"handle": id, "key": "k"}).to_string(),
+    )
+    .is_ok()
 }
 
 /// Whether Rust still serves the fleet handle `id` (asked by id).
@@ -31,10 +35,16 @@ fn dropping_the_last_reference_to_an_object_releases_its_handle() {
     let id = context.handle_id().unwrap();
     let clone = context.clone();
     drop(context);
-    assert!(context_open(&id), "dropping one clone released the handle another clone still uses");
+    assert!(
+        context_open(&id),
+        "dropping one clone released the handle another clone still uses"
+    );
     clone.set("k", 1).unwrap();
     drop(clone);
-    assert!(!context_open(&id), "the handle of a dropped object no core user pins stayed open");
+    assert!(
+        !context_open(&id),
+        "the handle of a dropped object no core user pins stayed open"
+    );
 }
 
 #[test]
@@ -47,7 +57,10 @@ fn dropping_a_fleet_whose_handler_is_running_returns_at_once_and_releases_it() {
         "Blocks until released.",
         move |_: Map<String, Json>, _: Cancellation| -> Result<Json, crate::errors::Error> {
             let _ = started.lock().unwrap().send(());
-            let _ = released.lock().unwrap().recv_timeout(Duration::from_secs(60));
+            let _ = released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(60));
             Ok(json!("done"))
         },
     );
@@ -70,7 +83,10 @@ fn dropping_a_fleet_whose_handler_is_running_returns_at_once_and_releases_it() {
     }
     let open = fleet_open(&id);
     let _ = release_handler.send(());
-    assert!(outcome.is_ok(), "dropping the fleet waited for its running handler");
+    assert!(
+        outcome.is_ok(),
+        "dropping the fleet waited for its running handler"
+    );
     assert!(!open, "the dropped fleet stayed open while its handler ran");
 }
 
@@ -83,10 +99,19 @@ fn releasing_a_handle_after_its_close_is_harmless() {
     first.close().unwrap();
     let second = Context::new(ContextOptions::new()).unwrap();
     second.set("k", 1).unwrap();
-    assert!(!release(&id) && !release(&id), "a release of the closed handle answered closed");
+    assert!(
+        !release(&id) && !release(&id),
+        "a release of the closed handle answered closed"
+    );
     assert_eq!(first.get("k").unwrap_err().code(), Some("handle_closed"));
     drop(first);
-    assert_eq!(second.get("k").unwrap().map(|entry| entry.value), Some(json!(1)));
-    assert!(!release(&id), "a release of the closed handle answered closed");
+    assert_eq!(
+        second.get("k").unwrap().map(|entry| entry.value),
+        Some(json!(1))
+    );
+    assert!(
+        !release(&id),
+        "a release of the closed handle answered closed"
+    );
     second.close().unwrap();
 }

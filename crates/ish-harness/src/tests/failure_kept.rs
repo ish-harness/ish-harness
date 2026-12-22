@@ -46,7 +46,10 @@ fn a_failed_handlers_error_is_dropped_once_rust_says_no_error_will_name_it() {
     assert_eq!(raised.lock().unwrap().len(), 3);
     let kept = || {
         let raised = raised.lock().unwrap();
-        raised.iter().filter(|error| error.upgrade().is_some()).count()
+        raised
+            .iter()
+            .filter(|error| error.upgrade().is_some())
+            .count()
     };
     let deadline = Instant::now() + Duration::from_secs(5);
     while kept() != 0 && Instant::now() < deadline {
