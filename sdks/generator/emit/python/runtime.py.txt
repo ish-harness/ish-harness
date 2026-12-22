@@ -31,10 +31,15 @@ Route = Callable[[str, Any, Cancellation, int], Any]
 
 def _default(value: Any) -> Any:
     if dataclasses.is_dataclass(value):
-        return _struct_wire(value)
+        return _struct_wire(value) if _is_own(type(value)) else {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
     if isinstance(value, (bytes, bytearray, memoryview)):
         return base64.b64encode(bytes(value)).decode("ascii")
     return json.JSONEncoder().default(value)
+
+
+def _is_own(cls: type) -> bool:
+    """Whether a dataclass is one of this SDK's data types (or derives from one): a caller's own is sent field by field as given."""
+    return any(base.__module__.split(".")[0] == __name__.split(".")[0] for base in cls.__mro__)
 
 
 def _extra_members(obj: Any, plan: _Plan) -> dict[str, Any]:

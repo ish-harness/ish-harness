@@ -48,6 +48,7 @@ def python() -> str:
     return f'''# {BANNER}
 """The rules of the JSON codec (describe/runtime.json json_codec), as every SDK tests them."""
 
+import dataclasses
 import datetime
 
 import pytest
@@ -107,6 +108,23 @@ def test_a_bytes_member_that_is_not_base64_is_decode_failed():
         with pytest.raises(IshError) as caught:
             _kernel.decode(types.DataBlobGetResponse, {{"data": text}})
         assert caught.value.code == "decode_failed", text
+
+
+def test_a_null_inside_a_callers_own_object_is_kept():
+    @dataclasses.dataclass
+    class Inner:
+        note: "str | None" = None
+
+    @dataclasses.dataclass
+    class Own:
+        name: str
+        inner: "Inner | None" = None
+        note: "str | None" = None
+
+    context = Context()
+    context.set("k", Own("a", Inner()))
+    assert context.get("k").value == {{"name": "a", "inner": {{"note": None}}, "note": None}}
+    context.close()
 
 
 def test_a_date_in_an_any_json_value_is_refused():
@@ -245,6 +263,13 @@ test("bytes in an any-JSON value are base64 text", () => {{
 
 test("a bytes member that is not base64 is decode_failed", () => {{
   for (const text of {json.dumps(NOT_BASE64)}) assert.throws(() => decodeShape({{ data: text }}, ["s", "DataBlobGetResponse"]), coded("decode_failed"), text);
+}});
+
+test("a null inside a caller's own object is kept", () => {{
+  const context = new ish.Context();
+  context.set("k", new (class {{ name = "a"; note = null; }})());
+  assert.deepEqual(context.get("k").value, {{ name: "a", note: null }});
+  context.close();
 }});
 
 test("a date in an any-JSON value is refused", () => {{
@@ -395,6 +420,21 @@ func TestABytesMemberThatIsNotBase64IsDecodeFailed(t *testing.T) {{
 		if err == nil || codeOf(t, err) != "decode_failed" {{
 			t.Fatalf("decode of %q = %v", text, err)
 		}}
+	}}
+}}
+
+func TestANullInsideACallersOwnObjectIsKept(t *testing.T) {{
+	context := codecContext(t)
+	own := struct {{
+		Name string  `json:"name"`
+		Note *string `json:"note"`
+	}}{{Name: "a"}}
+	if _, err := context.Set("k", own); err != nil {{
+		t.Fatal(err)
+	}}
+	entry, err := context.Get("k")
+	if err != nil || entry == nil || !reflect.DeepEqual(entry.Value, map[string]any{{"name": "a", "note": nil}}) {{
+		t.Fatalf("get = %#v, %v", entry, err)
 	}}
 }}
 
@@ -577,6 +617,14 @@ public static class GeneratedCodecTests
     }}
 
     [Test]
+    public static void ANullInsideACallersOwnObjectIsKept()
+    {{
+        using var context = new Context();
+        context.Set("k", new {{ name = "a", note = (string?)null }});
+        Check.Equal({json.dumps(json.dumps({"name": "a", "note": None}, separators=(",", ":")))}, Codec.Encode(context.Get("k")!.Value), "the value stored");
+    }}
+
+    [Test]
     public static void ADateInAnAnyJsonValueIsRefused()
     {{
         using var context = new Context();
@@ -716,6 +764,19 @@ class GeneratedCodecTest {{
     }}
   }}
 
+  public record Own(String name, String note) {{}}
+
+  @Test
+  void aNullInsideACallersOwnObjectIsKept() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      context.set("k", new Own("a", null));
+      Map<String, Object> expected = new java.util.HashMap<>();
+      expected.put("name", "a");
+      expected.put("note", null);
+      assertEquals(expected, context.get("k").getValue());
+    }}
+  }}
+
   @Test
   void aDateInAnAnyJsonValueIsRefused() {{
     try (Context context = new Context(new ContextOptions())) {{
@@ -825,6 +886,19 @@ fn a_bytes_member_that_is_not_base64_is_decode_failed() {{
         let refused: Result<DataBlobGetResponse, errors::Error> = serde_json::from_value(json!({{"data": text}})).map_err(Into::into);
         assert_eq!(refused.unwrap_err().code(), Some("decode_failed"), "{{text}}");
     }}
+}}
+
+#[test]
+fn a_null_inside_a_callers_own_object_is_kept() {{
+    #[derive(serde::Serialize)]
+    struct Own {{
+        name: &'static str,
+        note: Option<&'static str>,
+    }}
+    let context = Context::new(ContextOptions::new()).unwrap();
+    let own = serde_json::to_value(Own {{ name: "a", note: None }}).unwrap();
+    context.set("k", own).unwrap();
+    assert_eq!(context.get("k").unwrap().unwrap().value, json!({{"name": "a", "note": null}}));
 }}
 
 #[test]

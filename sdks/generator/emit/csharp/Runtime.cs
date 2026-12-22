@@ -296,10 +296,9 @@ internal static class Codec
     {
         var options = new JsonSerializerOptions
         {
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             MaxDepth = int.MaxValue,
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, WriteRecordedNulls } },
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, OmitUnsetOfOwnRecords, WriteRecordedNulls } },
         };
         options.Converters.Add(new FloatConverter<double>());
         options.Converters.Add(new FloatConverter<float>());
@@ -346,6 +345,17 @@ internal static class Codec
 
     private static bool EmptyUnset(JsonPropertyInfo property) =>
         property.AttributeProvider?.IsDefined(typeof(EmptyUnsetAttribute), false) == true;
+
+    /// <summary>The SDK's own records outside the data types leave their null members out; a caller's object is sent exactly as given, its nulls
+    /// included.</summary>
+    private static void OmitUnsetOfOwnRecords(JsonTypeInfo info)
+    {
+        if (info.Kind != JsonTypeInfoKind.Object || info.Type.Assembly != typeof(Codec).Assembly || info.Type.Namespace == "Ish.Harness.Types") return;
+        foreach (var property in info.Properties)
+        {
+            property.ShouldSerialize = (_, value) => value is not null;
+        }
+    }
 
     private static void WriteRecordedNulls(JsonTypeInfo info)
     {
