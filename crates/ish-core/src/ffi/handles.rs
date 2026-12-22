@@ -664,6 +664,9 @@ fn close_released(
             closing_released().lock().remove(handle);
             return Ok(false);
         }
+        if handle_kind(handle) == Some(HandleKind::EvalRun) {
+            super::eval::end_claim(reg, handle);
+        }
         let owned = handle.to_string();
         close_off_thread(move || {
             let _ = close_unpinned(global_registry(), &owned);
@@ -1768,6 +1771,36 @@ mod tests {
             assert!(Instant::now() < deadline, "the released store never closed");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+    }
+
+    /// A run released by its SDK object closes on a thread of its own; a claim of the same run
+    /// made as soon as the release returned does not find it in progress.
+    #[test]
+    fn a_claim_right_after_a_run_was_released_takes_over() {
+        let (store, _, _) = busy_host_store();
+        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+        let run = prepare_run(&store, &run_id)["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        // The closing thread stops before the close has released anything.
+        let (go, gone) = std::sync::mpsc::channel::<()>();
+        let gone = ParkingMutex::new(gone);
+        crate::ffi::test_pause::set("close.state_held", &run, move || {
+            let _ = gone.lock().recv_timeout(std::time::Duration::from_secs(20));
+        });
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": run}))["closed"],
+            true
+        );
+        let claimed: serde_json::Value = serde_json::from_str(&super::super::ish_invoke_json(
+            "eval.run.claim",
+            &serde_json::json!({"handle": store, "run_id": run_id}).to_string(),
+        ))
+        .unwrap();
+        drop(go);
+        crate::ffi::test_pause::clear(&run);
+        assert_eq!(claimed["ok"], true, "{claimed}");
     }
 
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's

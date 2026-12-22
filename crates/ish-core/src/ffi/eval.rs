@@ -138,6 +138,25 @@ fn claim_run(
     Ok(())
 }
 
+/// The run `handle` is about to close on a thread of its own (`handle.release`): from now its
+/// claim can be taken over, so a claim made when the release returns does not find it in progress.
+pub(super) fn end_claim(reg: &UniversalHandleRegistry, handle: &str) {
+    let Some(state) = eval_run_state(reg, handle) else {
+        return;
+    };
+    let state = state.lock();
+    if state.terminal || state.finalizing {
+        return;
+    }
+    if let (Some(store), Some(run_id), Some(owner)) =
+        (&state.persistence_handle, &state.run_id, &state.claim_owner)
+    {
+        ended_claims()
+            .lock()
+            .insert(owner.clone(), (store.clone(), run_id.clone()));
+    }
+}
+
 /// For a test: whether a release of a claim of `run_id` in `store` has not reached the store.
 #[cfg(test)]
 pub(super) fn release_is_pending(store: &str, run_id: &str) -> bool {
@@ -161,7 +180,9 @@ fn release_claim(
     logger: crate::persistence::SqliteWalLogger,
 ) -> Result<(), String> {
     if !logger.is_connector_backed() {
-        return logger.release_eval_run_claim_of(run_id, &owner).map(|_| ());
+        logger.release_eval_run_claim_of(run_id, &owner)?;
+        ended_claims().lock().remove(&owner);
+        return Ok(());
     }
     ended_claims()
         .lock()
