@@ -2945,7 +2945,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_tools(
 ) -> *mut c_char {
     let (Some(on_event), Some(on_tool), Some(release_result)) = (on_event, on_tool, release_result)
     else {
-        return ffi_error("on_event, on_tool, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_tool, and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2973,10 +2976,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_tools_cancelable(
 ) -> *mut c_char {
     let (Some(on_event), Some(on_tool), Some(release_result)) = (on_event, on_tool, release_result)
     else {
-        return ffi_error("on_event, on_tool, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_tool, and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,

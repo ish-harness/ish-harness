@@ -1578,7 +1578,53 @@ fn a_run_refused_before_it_starts_ends_the_stream_it_names() {
             )
         })
     };
-    for refuse in [operation, classic] {
+    // The tool entries with no tool callback, and with no token.
+    let tools: Refuse = |payload| {
+        envelope(unsafe {
+            super::c_api::ish_ffi_agent_stream_with_tools(
+                payload.as_ptr(),
+                None,
+                None,
+                None,
+                std::ptr::null_mut(),
+            )
+        })
+    };
+    let tools_cancelable: Refuse = |payload| {
+        envelope(unsafe {
+            super::c_api::ish_ffi_agent_stream_with_tools_cancelable(
+                payload.as_ptr(),
+                None,
+                None,
+                None,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        })
+    };
+    let no_token: Refuse = |payload| {
+        unsafe extern "C" fn event(_: *const c_char, _: *mut c_void) {}
+        unsafe extern "C" fn tool(
+            _: *const c_char,
+            _: *const c_char,
+            _: *mut *const c_char,
+            _: *mut c_void,
+        ) -> i32 {
+            0
+        }
+        unsafe extern "C" fn free(_: *const c_char, _: *mut c_void) {}
+        envelope(unsafe {
+            super::c_api::ish_ffi_agent_stream_with_tools_cancelable(
+                payload.as_ptr(),
+                Some(event),
+                Some(tool),
+                Some(free),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        })
+    };
+    for refuse in [operation, classic, tools, tools_cancelable, no_token] {
         let stream = open_stream();
         let request = json!({
             "stream_handle": stream,
