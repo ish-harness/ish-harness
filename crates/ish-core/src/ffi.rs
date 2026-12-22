@@ -492,6 +492,8 @@ pub use pump::{
 #[cfg(test)]
 mod portable_helpers_tests;
 #[cfg(test)]
+mod remote_agent_tests;
+#[cfg(test)]
 mod rust_ops_tests;
 mod sandbox_fs;
 mod server_host;
@@ -934,6 +936,62 @@ pub(crate) fn redirect_refusal(response: &reqwest::Response) -> Option<String> {
         response.url().as_str(),
         location,
     ))
+}
+
+/// The largest response `remote_agent.run` reads: a larger one is refused, not buffered.
+const REMOTE_AGENT_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+/// How much of a failed response's body `remote_agent.run` repeats in its error.
+const REMOTE_AGENT_ERROR_BODY_BYTES: usize = 2048;
+
+/// The body of a `remote_agent.run` response. A result (`succeeded`) over
+/// [`REMOTE_AGENT_MAX_RESPONSE_BYTES`] is an error; of a failed response only the first
+/// [`REMOTE_AGENT_ERROR_BODY_BYTES`] are read (whole characters), marked as cut when more came.
+async fn remote_agent_body(
+    mut response: reqwest::Response,
+    succeeded: bool,
+) -> Result<Vec<u8>, String> {
+    let limit = if succeeded {
+        REMOTE_AGENT_MAX_RESPONSE_BYTES
+    } else {
+        REMOTE_AGENT_ERROR_BODY_BYTES
+    };
+    let too_large = || format!("RemoteAgent response is larger than {limit} bytes");
+    if succeeded
+        && response
+            .content_length()
+            .is_some_and(|length| length > limit as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    loop {
+        let chunk = response.chunk().await.map_err(|error| {
+            ish_data_plane::http_wire::redact_error_text_to_origin(
+                &error.to_string(),
+                error.url().map(reqwest::Url::as_str),
+            )
+        })?;
+        let Some(chunk) = chunk else {
+            return Ok(body);
+        };
+        let room = limit - body.len();
+        if chunk.len() <= room {
+            body.extend_from_slice(&chunk);
+            continue;
+        }
+        if succeeded {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk[..room]);
+        // No half character at the cut.
+        if let Err(error) = std::str::from_utf8(&body) {
+            if error.error_len().is_none() {
+                body.truncate(error.valid_up_to());
+            }
+        }
+        body.extend_from_slice("… (truncated)".as_bytes());
+        return Ok(body);
+    }
 }
 
 /// Convert the optional OTel `export_timeout_ms` field (the one unit every SDK sends) to the
@@ -5616,16 +5674,15 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
                         return Err(format!("RemoteAgent error: {refused}"));
                     }
                     let status = response.status();
-                    let body = response.text().await.map_err(|error| {
-                        ish_data_plane::http_wire::redact_error_text_to_origin(
-                            &error.to_string(),
-                            error.url().map(reqwest::Url::as_str),
-                        )
-                    })?;
+                    let body = remote_agent_body(response, status.is_success()).await?;
                     if !status.is_success() {
-                        return Err(format!("RemoteAgent error ({}): {}", status.as_u16(), body));
+                        return Err(format!(
+                            "RemoteAgent error ({}): {}",
+                            status.as_u16(),
+                            String::from_utf8_lossy(&body)
+                        ));
                     }
-                    serde_json::from_str::<Value>(&body)
+                    serde_json::from_slice::<Value>(&body)
                         .map_err(|error| format!("RemoteAgent returned invalid JSON: {error}"))
                 })??;
                 if !request.is_object() {
@@ -10557,7 +10614,7 @@ mod credential_redirect_tests {
         let error = result["error"].as_str().unwrap();
         assert!(error.contains("HTTP 307"), "{error}");
         assert!(
-            error.contains(&format!("host localhost:{target}")),
+            error.contains(&format!("a redirect to http://localhost:{target};")),
             "{error}"
         );
         assert!(!error.contains("remote-agent-test-key"), "{error}");
