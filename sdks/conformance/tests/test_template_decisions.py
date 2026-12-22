@@ -142,12 +142,18 @@ class DefaultTests(Case):
         self.fires("DEFAULT", "java", 'String variant = node.path("variant").asText("");')
         self.fires("DEFAULT", "java", "long limit = node.path(\"limit\").asLong(5);")
 
+    def test_a_default_is_a_finding_whatever_the_member_is_called(self):
+        # no word on the line sets it aside: a member called `extra`, or a line that mentions one, is judged like any other
+        self.fires("DEFAULT", "python", "extra: dict[str, Any] = field(default_factory=dict)")
+        self.fires("DEFAULT", "python", "limit = options.get('limit', 10)  # beside extra\nextra = given or [1]")
+        self.fires("DEFAULT", "typescript", "const extra = options.extra ?? 5;")
+        self.fires("DEFAULT", "rust", "let extra = given.extra.unwrap_or(5);")
+
     def test_quiet_for_absent_values_and_optional_members(self):
         self.quiet("DEFAULT", "python", "value = options.get('timeout')\nother = given or None")
         self.quiet("DEFAULT", "typescript", "const limit = options.limit ?? null;")
         self.quiet("DEFAULT", "rust", "let v = x.unwrap_or(Json::Null);")
         self.quiet("DEFAULT", "rust", '#[serde(rename = "tools", default, skip_serializing_if = "Option::is_none")]\npub tools: Option<Vec<Tool>>,')
-        self.quiet("DEFAULT", "python", "extra: dict[str, Any] = field(default_factory=dict)")
         self.quiet("DEFAULT", "typescript", "export class Session {\n  private raised: string[] = [];\n}\n")
         self.quiet("DEFAULT", "typescript", "function f() {\n  const out: string[] = [];\n  this.items = [];\n}\n")
         self.quiet("DEFAULT", "java", "class Cancellation {\n  private final List<Runnable> listeners = new ArrayList<>();\n}\n")

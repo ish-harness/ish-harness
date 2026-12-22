@@ -588,7 +588,33 @@ def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]],
     return flags
 
 
-NATIVE_VALUE = re.compile(r"(?i)\b(status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)\b")
+# A native status, pointer or error value is not data that crosses the boundary: a test of ONE OF THOSE is no validation. The test is
+# read by its operand, never by what else stands on the line: `error instanceof Error` probes the error, while
+# `typeof value === "string" && !token.cancelled` probes `value` and is a finding.
+NATIVE_VALUE = re.compile(r"(?i)^(?:status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)$")
+OPERAND_FOLLOWS = re.compile(r"^(?:isinstance|len|typeof|Array\.isArray|IsNullOrEmpty|not)\b")
+CHAIN_BEFORE = re.compile(r"([A-Za-z_]\w*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_]\w*|!|\?|\[[^\[\]]*\]|\((?:[^()]|\([^()]*\))*\))*)\s*$")
+CHAIN_AFTER = re.compile(r"[\s(!*&]*([A-Za-z_]\w*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_]\w*|!|\?|\[[^\[\]]*\]|\((?:[^()]|\([^()]*\))*\))*)")
+
+
+def tested_operand(code: str, match: "re.Match[str]") -> str:
+    """The expression a VALIDATE test probes: what follows a prefix test (`isinstance(x`, `typeof x`, `len(x)`), else what stands
+    before the test (`x instanceof`, `x.(type)`, `x == ""`, `x.is_empty()`)."""
+    found = OPERAND_FOLLOWS.match(match.group(0))
+    if found:
+        after = CHAIN_AFTER.match(code, match.start() + found.end())
+        return after.group(1) if after else ""
+    before = CHAIN_BEFORE.search(code[:match.start()])
+    return before.group(1) if before else ""
+
+
+def probes_native_value(code: str, match: "re.Match[str]") -> bool:
+    """Whether the operand of a VALIDATE test is a native status, pointer or error value: one of the names of its own access chain
+    (`error`, `self.status`, `error.details`), calls' arguments and indexes left out."""
+    chain = re.sub(r"\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\]", "", tested_operand(code, match))
+    return any(NATIVE_VALUE.match(name) for name in re.findall(r"[A-Za-z_]\w*", chain))
+
+
 VALIDATE = {
     "python": [r"\bisinstance\(", r"\blen\([^)]*\)\s*(?:==|!=|<|>|<=|>=)\s*\d", r"[!=]=\s*\"\"", r"\bnot\s+\w+\.strip\(\)"],
     "typescript": [r"\btypeof\s+[\w.\[\]]+\s*[!=]==?\s*\"…?\"", r"\binstanceof\b", r"\bArray\.isArray\(", r"[!=]==?\s*\"\"",
@@ -1508,14 +1534,14 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if not catalogue and re.search(CODE_COMPARE[lang], code):
             add("ERR-CODE", line, idx)
         # ---- DEFAULT
-        if any(re.search(p, code) for p in DEFAULT[lang]) and not re.search(r"\bextra\b", code) \
+        if any(re.search(p, code) for p in DEFAULT[lang]) \
                 and not zero_init_of_plain_member(lang, lines, idx) \
                 and not struct_update_of_zero_safe_class(lang, lines, idx, origin) \
                 and not (lang == "rust" and origin == "emitter" and re.fullmatch(r"[^\n]*Default::default\(\)[^\n]*", code.strip())
                          and not re.search(r"\b(?:let|=)\s*[^=]*\b\d", code)):  # the open-struct bag is the SDK's own member; an emitter's zero is judged in the generated code
             add("DEFAULT", line, idx)
         # ---- VALIDATE
-        if not codec[idx] and not lookup[idx] and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
+        if not codec[idx] and not lookup[idx] and any(not probes_native_value(code, m) for p in VALIDATE[lang] for m in re.finditer(p, code)):
             add("VALIDATE", line, idx)
         # ---- VARIANT
         if any(re.search(p, code) for p in VARIANT) or any(VARIANT_TEXT.search(t) for t in line.lits):
