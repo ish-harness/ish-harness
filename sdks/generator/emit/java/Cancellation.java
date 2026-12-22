@@ -106,7 +106,7 @@ public final class Cancellation {
    * lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument error and a timeout beyond the
    * longest delay a host timer accepts waits that long.
    */
-  public boolean await(Double timeout) {
+  public boolean %%WAIT%%(Double timeout) {
     long limit = Wire.waitMilliseconds(timeout);
     if (!isCancelled()) {
       signal.copy().completeOnTimeout(null, limit, TimeUnit.MILLISECONDS).join();
@@ -114,9 +114,9 @@ public final class Cancellation {
     return isCancelled();
   }
 
-  /** Waits until the cancellation fires (the longest wait); whether it fired. The same as `await(null)`. */
-  public boolean await() {
-    return await(null);
+  /** Waits until the cancellation fires (the longest wait); whether it fired. The same as `%%WAIT%%(null)`. */
+  public boolean %%WAIT%%() {
+    return %%WAIT%%(null);
   }
 
   /** Releases a token once, whoever asks first (the owner or the cleaner). */

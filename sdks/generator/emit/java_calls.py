@@ -4,7 +4,7 @@ the persistence connector). Generated from `classes` and `runtime` of the descri
 
 from __future__ import annotations
 
-from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident, pascal, setter
 
 AITER = """\
   /** Asynchronous iteration: a publisher whose subscriber pulls one event through `nextAsync` for every unit it requests; cancelling the subscription closes the stream. */
@@ -367,7 +367,7 @@ class CallsMixin:
     def connector_method(self, c: dict, m: dict) -> str:
         con = self.d["runtime"]["connector"]
         req = m["request"]
-        name = ident(m["name"])
+        name = method_ident(m["name"])
         fn = next(p for p in m["params"] if p["kind"] == "function")
         fvar = ident(fn["name"])
         ty = self.param_ty(fn)

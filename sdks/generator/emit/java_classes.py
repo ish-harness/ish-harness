@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from java_calls import CallsMixin
-from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident, pascal, setter
 
 def java_literal(value) -> str:
     """A constant of the description (a string, boolean or number) as a Java expression."""
@@ -330,7 +330,7 @@ class ClassesMixin(CallsMixin):
 
     def call_method(self, c: dict, m: dict) -> str:
         m = self.prepare(m)
-        name = ident(m["name"])
+        name = method_ident(m["name"])
         call = m["call"]
         kind = call["kind"]
         params = m["params"]
@@ -432,7 +432,7 @@ class ClassesMixin(CallsMixin):
     def operations_java(self) -> str:
         parts = []
         for m in self.d["operation_methods"]:
-            name, rq, rs = ident(m["name"]), m["request"], m["response"]
+            name, rq, rs = method_ident(m["name"]), m["request"], m["response"]
             body = self.encode_call({"k": "type", "name": rq}, "request") if rq else "null"
             call = f"Ish.call({lit(m['op'])}, {body})"
             if rs:

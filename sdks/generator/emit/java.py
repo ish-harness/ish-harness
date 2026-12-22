@@ -22,7 +22,7 @@ from pathlib import Path
 
 from java_classes import ClassesMixin
 from java_native import native_java
-from java_util import ALL_IMPORTS, BANNER, PKG, const_name, head, constructors, getter, ident, javadoc, lit, pascal, setter
+from java_util import ALL_IMPORTS, BANNER, PKG, const_name, head, constructors, getter, ident, javadoc, lit, method_ident, pascal, setter
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
@@ -446,7 +446,7 @@ class Emitter(ClassesMixin):
                 if m.get("internal") or m["result"]["kind"] != "object":
                     continue
                 static = bool(m["static"])
-                body = _impl_of(text, ident(m["name"]), static)
+                body = _impl_of(text, method_ident(m["name"]), static)
                 where = f"{c['name']}.{m['name']}"
                 pins = re.search(r"Object\[\] pins_ = \{(.*)\};", body or "")
                 if body is None or pins is None or "reachabilityFence(pins_)" not in body:
@@ -472,6 +472,8 @@ class Emitter(ClassesMixin):
             text = (HERE / "java" / f"{name}.java").read_text(encoding="utf-8")
             if name == "Session":
                 text = text.replace("%%BLOCKING_CALL_MASK%%", f"0x{self.d['runtime']['session']['blocking_call_mask']:X}")
+            if name == "Cancellation":
+                text = text.replace("%%WAIT%%", method_ident("wait"))
             if name == "Ish":
                 text = text.replace("%%HANDLE_RELEASE_OPERATION%%", self.d["runtime"]["finalizers"]["operation"])
             if name == "Kernel":
