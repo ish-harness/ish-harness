@@ -709,6 +709,43 @@ mod evaluation_run_store_tests {
             .contains("already exists"));
     }
 
+    /// A claim left by a process that is gone is free once its lease ran out, and not before;
+    /// a release for another owner leaves a claim alone.
+    #[test]
+    fn an_evaluation_claim_is_free_once_its_lease_ran_out() {
+        let connector = SqliteWalLogger::from_connector(
+            std::sync::Arc::new(crate::connector::InMemoryStorageConnector::default()),
+            crate::wal::WalMode::Tiered,
+            64,
+            crate::wal::OverflowPolicy::Reject,
+        );
+        for logger in [SqliteWalLogger::in_memory().unwrap(), connector] {
+            logger
+                .claim_eval_run_as("left", 1.0, "gone", &|_| false)
+                .unwrap();
+            let held = logger.claim_eval_run("left", 2.0).unwrap_err();
+            assert!(held.contains("already in progress"), "{held}");
+            assert!(!logger.release_eval_run_claim_of("left", "another").unwrap());
+
+            if let Some(store) = logger.storage_connector() {
+                let mut claim = store.get("evaluation_run_claims", "left").unwrap().unwrap();
+                claim["lease_until"] = json!(1.0);
+                store.put("evaluation_run_claims", "left", claim).unwrap();
+            } else {
+                logger
+                    .sqlite_connection()
+                    .unwrap()
+                    .lock()
+                    .execute(
+                        "UPDATE evaluation_run_claim_owners SET lease_until = 1.0",
+                        [],
+                    )
+                    .unwrap();
+            }
+            logger.claim_eval_run("left", 3.0).unwrap();
+        }
+    }
+
     #[test]
     fn claimed_eval_run_rebuilds_artifact_after_json_number_normalization() {
         let logger = SqliteWalLogger::in_memory().unwrap();

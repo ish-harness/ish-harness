@@ -1683,6 +1683,42 @@ mod tests {
         }
     }
 
+    /// A release that fails after the run was closed (the close has answered already) does not
+    /// strand the run id: the next claim of that run takes it over.
+    #[test]
+    fn a_failed_release_is_healed_by_the_next_claim() {
+        for operation in ["eval.run.prepare", "eval.run.claim"] {
+            let store = connector_store(|| {
+                if std::thread::current().name() == Some("ish-handle-release") {
+                    return Err("the network is down".into());
+                }
+                Ok(())
+            });
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let run = prepare_run(&store, &run_id)["run_handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            invoke("handle.close", serde_json::json!({"handle": run}));
+            match operation {
+                "eval.run.prepare" => {
+                    let again = prepare_run(&store, &run_id)["run_handle"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned();
+                    invoke("handle.close", serde_json::json!({"handle": again}));
+                }
+                _ => {
+                    invoke(
+                        operation,
+                        serde_json::json!({"handle": store, "run_id": run_id}),
+                    );
+                }
+            }
+            global_registry().persistence.remove(&store);
+        }
+    }
+
     /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
     /// state nor a guard of the store map held: the store may call the host, whose handler may
     /// open or close another store or use the run.
