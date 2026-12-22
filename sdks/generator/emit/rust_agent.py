@@ -288,39 +288,48 @@ impl AgentStream {
         self.stream.id()
     }
 
-    /// Takes the next event; None at the end (`agent.stream.advance`).
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(&self) -> Result<Option<StreamEvent>, Error> {
-        let id = self.stream.id()?;
-        let response = native_call("agent.stream.advance", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(&self._session));
+    /// One pull of the stream `id` under its call (`agent.stream.advance`).
+    fn pull(id: &str, session: &Session) -> Result<Option<StreamEvent>, Error> {
+        let response = native_call("agent.stream.advance", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(session));
         // The end of the stream (its last event or its error) releases what the call held.
         let event = response.as_ref().ok().and_then(|response| response.get("event")).filter(|event| !event.is_null()).cloned();
         if event.is_none() {
-            self._session.end();
+            session.end();
         }
         response?;
         event.map(decode).transpose()
     }
 
-    /// The asynchronous variant of `next`.
+    /// Takes the next event; None at the end (`agent.stream.advance`).
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&self) -> Result<Option<StreamEvent>, Error> {
+        AgentStream::pull(&self.stream.id()?, &self._session)
+    }
+
+    /// The asynchronous variant of `next`. The pull in flight holds the stream's id and its call, never the stream's handle: a stream
+    /// dropped while it runs is released at once, and Rust ends the pull.
     pub async fn next_async(&self) -> Result<Option<StreamEvent>, Error> {
-        let this = self.clone();
-        blocking(move || this.next()).await
+        let (id, session) = (self.stream.id()?, Arc::clone(&self._session));
+        blocking(move || AgentStream::pull(&id, &session)).await
+    }
+
+    /// The run's response for the stream `id` (`agent.stream.result`).
+    fn outcome(id: &str, session: &Session) -> Result<AgentRunResponse, Error> {
+        // Only a result that was delivered ends the call: a failure (stream_not_finished while the run goes on) leaves the session in place.
+        let response = native_call("agent.stream.result", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(session))?;
+        session.end();
+        decode(response)
     }
 
     /// Waits for the run and returns its response; before the end of the stream it fails with Rust's `stream_not_finished` error (`agent.stream.result`).
     pub fn result(&self) -> Result<AgentRunResponse, Error> {
-        let id = self.stream.id()?;
-        // Only a result that was delivered ends the call: a failure (stream_not_finished while the run goes on) leaves the session in place.
-        let response = native_call("agent.stream.result", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(&self._session))?;
-        self._session.end();
-        decode(response)
+        AgentStream::outcome(&self.stream.id()?, &self._session)
     }
 
-    /// The asynchronous variant of `result`.
+    /// The asynchronous variant of `result`; like a pull in flight, it holds the stream's id and its call only.
     pub async fn result_async(&self) -> Result<AgentRunResponse, Error> {
-        let this = self.clone();
-        blocking(move || this.result()).await
+        let (id, session) = (self.stream.id()?, Arc::clone(&self._session));
+        blocking(move || AgentStream::outcome(&id, &session)).await
     }
 
     /// Adds `n` to the stream's outstanding demand (`agent.stream.demand`); pulls with demanded true take one unit.
@@ -444,18 +453,23 @@ impl SessionEventStream {{
         self.stream.id()
     }}
 
-    /// Takes the next event (`{op}`); None once the session is closed.
-    #[allow(clippy::should_implement_trait)]
-    pub fn next(&self) -> Result<Option<{item}>, Error> {{
-        let id = self.stream.id()?;
+    /// One pull of the stream `id` (`{op}`).
+    fn pull(id: &str) -> Result<Option<{item}>, Error> {{
         let response = native_call({json.dumps(op)}, &encode(&serde_json::json!({{{json.dumps(field)}: id}}))?)?;
         response.get("event").filter(|event| !event.is_null()).cloned().map(decode).transpose()
     }}
 
-    /// The asynchronous variant of `next`.
+    /// Takes the next event (`{op}`); None once the session is closed.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&self) -> Result<Option<{item}>, Error> {{
+        SessionEventStream::pull(&self.stream.id()?)
+    }}
+
+    /// The asynchronous variant of `next`. The pull in flight holds the stream's id, never the stream's handle: a stream dropped while
+    /// it runs is released at once, and Rust ends the pull.
     pub async fn next_async(&self) -> Result<Option<{item}>, Error> {{
-        let this = self.clone();
-        blocking(move || this.next()).await
+        let id = self.stream.id()?;
+        blocking(move || SessionEventStream::pull(&id)).await
     }}
 
     /// Releases the stream (`handle.close`). Idempotent.
