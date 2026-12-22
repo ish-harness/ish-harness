@@ -638,6 +638,15 @@ fn closing_released() -> &'static ParkingMutex<std::collections::HashSet<String>
     CLOSING.get_or_init(Default::default)
 }
 
+/// A released handle while its close runs; it leaves [`closing_released`] however the close ends.
+struct Closing(String);
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        closing_released().lock().remove(&self.0);
+    }
+}
+
 /// Close a released handle. The kinds whose close waits ([`close_waits`]) close on a Rust thread of
 /// their own: the handle closes all the same, and no finalizer or destructor waits for it. With
 /// `from_finalizer` (`handle.release` itself) a close that writes to disk does too; a handle whose
@@ -667,10 +676,9 @@ fn close_released(
         if handle_kind(handle) == Some(HandleKind::EvalRun) {
             super::eval::end_claim(reg, handle);
         }
-        let owned = handle.to_string();
+        let owned = Closing(handle.to_string());
         close_off_thread(move || {
-            let _ = close_unpinned(global_registry(), &owned);
-            closing_released().lock().remove(&owned);
+            let _ = close_unpinned(global_registry(), &owned.0);
         });
         return Ok(true);
     }
@@ -1942,6 +1950,29 @@ mod tests {
             assert_eq!(done["finished"], true, "{kind}: {done}");
             global_registry().persistence.remove(&store);
         }
+    }
+
+    /// A close that panics on its thread does not leave the handle closing for ever: a later
+    /// release closes it.
+    #[test]
+    fn a_close_that_panics_can_be_released_again() {
+        let store = connector_store(|| Ok(()));
+        let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+        let run = prepare_run(&store, &run_id)["run_handle"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        super::super::test_pause::set("release.begun", &run, || panic!("the close fails"));
+        let release = serde_json::json!({"handle": run});
+        assert_eq!(invoke("handle.release", release.clone())["closed"], true);
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while closing_released().lock().contains(&run) {
+            assert!(Instant::now() < deadline, "the handle stayed closing");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        super::super::test_pause::clear(&run);
+        assert_eq!(invoke("handle.release", release)["closed"], true);
+        global_registry().persistence.remove(&store);
     }
 
     /// The evaluation operations that write a run call its store with no guard of the store map
