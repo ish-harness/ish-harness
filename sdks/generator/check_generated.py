@@ -9,7 +9,9 @@
 3. an SDK has any hand-written line (HAND_WRITTEN_CAP is 0). Hand-written code is the kernel PLUS every line of
    glue (hand-authored behaviour templates declared in glue.json, and the Python glue blocks): the same hard cap for every
    SDK, counted by the one rule of check_glue.py (non-blank lines that are not comments or documentation). The cap is a
-   constant of this file, not a budget file: nothing raises it except a reviewed change here;
+   constant of this file, not a budget file: nothing raises it except a reviewed change here. Every SDK file is generated, so this
+   count is 0 by construction; the hand-written text the files are generated FROM (the runtime templates and the emitters under
+   sdks/generator/emit) is counted and ratcheted by sdks/conformance/check_sdk_size_budget.py;
 4. a kernel spells an operation name from sdks/c/abi/operations.json (kernels stay operation-agnostic).
 
 No SDK source is hand-written: the kernels (native loader, FFI binding, runtime) are generated too, and so are the build hook
