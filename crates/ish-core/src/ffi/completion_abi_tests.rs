@@ -218,12 +218,13 @@ fn a_stream_handler_failure_reported_on_the_token_is_a_stream_handler_failed_err
     )
     .unwrap();
     let out = envelope(unsafe {
-        ish_ffi_agent_stream_completion(
+        ish_ffi_agent_stream_completion_v2(
             payload.as_ptr(),
             Some(fail_on_event),
             Some(no_tools),
             token as *mut c_void,
             token,
+            0,
             0,
         )
     });

@@ -3597,7 +3597,6 @@ impl Drop for OwnedCompletionHost {
     fn drop(&mut self) {
         if let Some(host) = self.0.take() {
             host.close();
-            super::test_pause::at("completion_host.closed", &host.user_data.to_string());
             super::completion::retire(host);
         }
     }
@@ -3705,108 +3704,6 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
     CString::new(envelope.to_string())
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
-}
-
-unsafe fn ffi_agent_completion(
-    payload_ptr: *const c_char,
-    on_event: Option<IshStreamEventCallback>,
-    notify: Option<IshCompletionCallback>,
-    user_data: *mut c_void,
-    token: *const IshCancellationToken,
-    callback_timeout_ms: u32,
-) -> *mut c_char {
-    let Some(notify) = notify else {
-        return ffi_error("completion callback is required".into());
-    };
-    let token = token_arg(token);
-    let token = token.as_deref();
-    let host = OwnedCompletionHost::new(notify, user_data, token, u64::from(callback_timeout_ms));
-    // `host` outlives the run; a tool thread the run abandoned finds it closed.
-    let streams = named_streams(payload_ptr);
-    let response = streams.run(|| {
-        agent_run_response(
-            payload_ptr,
-            on_event,
-            None,
-            None,
-            user_data,
-            token.map(IshCancellationToken::run_cancellation),
-            Some((
-                super::completion::tool_trampoline,
-                super::completion::tool_trampoline_release,
-                host.ptr() as usize,
-            )),
-            None,
-            None,
-            super::HostRunExtras::default(),
-        )
-    });
-    // As in the v2 entry: the host is closed (and hears of every request the run abandoned) before
-    // the run's stream has its outcome.
-    drop(host);
-    super::test_pause::at(
-        "agent_completion.recording_outcome",
-        &(user_data as usize).to_string(),
-    );
-    streams.record_outcome(&response);
-    response_envelope(response)
-}
-
-/// Completion-mode agent run: host tools are requested through `notify` as pending ids (see
-/// `ish_ffi_call_with_completion_handlers`) instead of a blocking tool callback, so the tool calls
-/// of one model turn run concurrently and tools may wait on one another. Each tool is requested as
-/// `(tool_name, arguments_json)` and completed with a result text; `ish_ffi_callback_fail` is a
-/// tool failure reported to the model. `callback_timeout_ms` (0 = none) is the per-tool deadline.
-/// `token` may be null.
-///
-/// # Safety
-/// `payload_json` must be null or a valid NUL-terminated UTF-8 string. `notify`, `user_data` and a
-/// non-null `token` must stay valid and thread-safe until the call returns; `notify` must not
-/// block or unwind.
-#[no_mangle]
-pub unsafe extern "C" fn ish_ffi_agent_run_completion(
-    payload_json: *const c_char,
-    notify: Option<IshCompletionCallback>,
-    user_data: *mut c_void,
-    token: *const IshCancellationToken,
-    callback_timeout_ms: u32,
-) -> *mut c_char {
-    ffi_agent_completion(
-        payload_json,
-        None,
-        notify,
-        user_data,
-        token,
-        callback_timeout_ms,
-    )
-}
-
-/// Streaming form of `ish_ffi_agent_run_completion`: `on_event` receives each serialized
-/// `StreamEvent` and must copy it before returning. A host whose event handler fails reports it
-/// with `ish_ffi_cancellation_token_fail(token, message)`; the run is cancelled and the call
-/// returns the `stream_handler_failed` error. `token` may be null (then failures cannot be
-/// reported).
-///
-/// # Safety
-/// As `ish_ffi_agent_run_completion`; `on_event` must also be thread-safe and must not unwind.
-#[no_mangle]
-pub unsafe extern "C" fn ish_ffi_agent_stream_completion(
-    payload_json: *const c_char,
-    on_event: Option<IshStreamEventCallback>,
-    notify: Option<IshCompletionCallback>,
-    user_data: *mut c_void,
-    token: *const IshCancellationToken,
-    callback_timeout_ms: u32,
-) -> *mut c_char {
-    // `on_event` is optional: a stream (`stream_handle` in the payload) is pulled through `agent.stream.advance` / `event`.
-    ffi_agent_completion(
-        payload_json,
-        on_event,
-        notify,
-        user_data,
-        token,
-        callback_timeout_ms,
-    )
 }
 
 /// A run refused before it started: a stream it names is done at once, with the refusal as its
@@ -3964,8 +3861,13 @@ unsafe fn ffi_agent_completion_v2(
     }))
 }
 
-/// As ish_ffi_agent_run_completion / ish_ffi_agent_stream_completion, and the
-/// host can also serve policy decisions, lifecycle events and model calls.
+/// Completion-mode agent run: host tools are requested through `notify` as pending ids (see
+/// `ish_ffi_call_with_completion_handlers`) instead of a blocking tool callback, so the tool calls
+/// of one model turn run concurrently and tools may wait on one another. Each tool is requested as
+/// `(tool_name, arguments_json)` and completed with a result text; `ish_ffi_callback_fail` is a
+/// tool failure reported to the model. `callback_timeout_ms` (0 = none) is the per-tool deadline.
+/// `token` may be null.
+/// The host can also serve policy decisions, lifecycle events and model calls.
 /// `handlers` is a bit mask: 1 policy decision, 2 lifecycle, 4 model, 8 tool
 /// stages, 16 draft model. Each selected kind is requested through notify under
 /// the reserved name "__ish_policy_decision", "__ish_lifecycle", "__ish_model",
@@ -3988,7 +3890,6 @@ unsafe fn ffi_agent_completion_v2(
 /// ("__ish_event", <event>) and the run waits for its completion (the text is
 /// ignored); a failed completion cancels the run, which ends with code
 /// stream_handler_failed naming that request (details.callback_id).
-/// Tools and the other arguments are those of `ish_ffi_agent_run_completion`.
 /// With `"stream_handle"` (from agent.stream.open) in the request, any agent
 /// run entry point streams into that Rust pull stream: the run starts at the
 /// first agent.stream.advance, blocks while the stream holds 64 events and marks
@@ -3996,7 +3897,9 @@ unsafe fn ffi_agent_completion_v2(
 /// cancelled when a run starts fails it with code stream_cancelled.
 ///
 /// # Safety
-/// As `ish_ffi_agent_run_completion`.
+/// `payload_json` must be null or a valid NUL-terminated UTF-8 string. `notify`, `user_data` and a
+/// non-null `token` must stay valid and thread-safe until the call returns; `notify` must not
+/// block or unwind.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_agent_run_completion_v2(
     payload_json: *const c_char,
@@ -4017,11 +3920,14 @@ pub unsafe extern "C" fn ish_ffi_agent_run_completion_v2(
     )
 }
 
-/// Streaming form of `ish_ffi_agent_run_completion_v2`; `on_event` is as in
-/// `ish_ffi_agent_stream_completion`.
+/// Streaming form of `ish_ffi_agent_run_completion_v2`: `on_event` receives each serialized
+/// `StreamEvent` and must copy it before returning. A host whose event handler fails reports it
+/// with `ish_ffi_cancellation_token_fail(token, message)`; the run is cancelled and the call
+/// returns the `stream_handler_failed` error. `token` may be null (then failures cannot be
+/// reported).
 ///
 /// # Safety
-/// As `ish_ffi_agent_stream_completion`.
+/// As `ish_ffi_agent_run_completion_v2`; `on_event` must also be thread-safe and must not unwind.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_agent_stream_completion_v2(
     payload_json: *const c_char,

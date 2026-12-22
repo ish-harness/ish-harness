@@ -256,7 +256,7 @@ Lifecycle callback requests carry `{event, context, chunk}`. The return status d
 
 Hosts with asynchronous handlers (Node.js, Python asyncio) use the completion-based callback mode instead of blocking function pointers.
 
-1. Start the call with `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion` or `ish_ffi_agent_stream_completion`.
+1. Start the call with `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion_v2` or `ish_ffi_agent_stream_completion_v2`.
 2. Rust hands the host pending requests `{id, name, args}`.
 3. The host answers each one with `ish_ffi_callback_complete`, `ish_ffi_callback_fail` or `ish_ffi_callback_cancel`.
 4. A streaming model request also takes text chunks through `ish_ffi_callback_chunk`.

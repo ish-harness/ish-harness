@@ -94,8 +94,6 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_callback_chunk",
     "ish_ffi_callback_reject_async",
     "ish_ffi_call_with_completion_handlers",
-    "ish_ffi_agent_run_completion",
-    "ish_ffi_agent_stream_completion",
     "ish_ffi_agent_run_completion_v2",
     "ish_ffi_agent_stream_completion_v2",
     "ish_ffi_cancellation_token_is_cancelled",
