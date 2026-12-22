@@ -611,53 +611,43 @@ mod tests {
         user: *mut c_void,
     ) {
         if text(name) == "__ish_done" {
-            let sender = &*(user as *const std::sync::mpsc::Sender<String>);
+            let sender = Box::from_raw(user as *mut std::sync::mpsc::Sender<String>);
             let _ = sender.send(text(args));
             // The receiver is awake now and may drop its end while `notify` is still returning.
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 
-    /// The receiving side of a spawned call is dropped the moment the response arrives, while `notify`
-    /// is still returning: the call's thread touches the host only through `notify`, so nothing it
-    /// still uses is freed under it.
+    /// A request that found a stale route (to a pump released since) while the session was routed to a newer
+    /// pump meanwhile is queued on the newer pump, not delivered directly to the host. The request is held
+    /// between its two lookups by the pump registry lock, so the re-pointing happens exactly in between.
     #[test]
-    fn the_done_notification_may_outlive_the_receiving_side() {
-        use crate::ffi::c_api::{
-            ish_ffi_cancellation_token_create, ish_ffi_cancellation_token_release,
-        };
-        let entry = CString::new("ish_ffi_call").unwrap();
-        let request = CString::new(r#"{"operation":"abi.schema","payload":{}}"#).unwrap();
-        for _ in 0..200 {
-            let (sender, receiver) = std::sync::mpsc::channel::<String>();
-            let user = Box::into_raw(Box::new(sender)) as *mut c_void;
-            let token = ish_ffi_cancellation_token_create();
-            assert_eq!(
-                unsafe {
-                    ish_ffi_spawn_completion(
-                        entry.as_ptr(),
-                        request.as_ptr(),
-                        None,
-                        Some(done_into_sender),
-                        user,
-                        token,
-                        0,
-                        0,
-                    )
-                },
-                0
-            );
-            let answer: Value = serde_json::from_str(
-                &receiver
-                    .recv_timeout(std::time::Duration::from_secs(10))
-                    .unwrap(),
-            )
-            .unwrap();
-            assert_eq!(answer["ok"], true, "{answer}");
-            drop(unsafe { Box::from_raw(user as *mut std::sync::mpsc::Sender<String>) });
-            drop(receiver);
-            ish_ffi_cancellation_token_release(token);
+    fn a_request_that_met_a_stale_route_follows_a_route_set_meanwhile() {
+        let old = ish_ffi_pump_create();
+        assert_eq!(ish_ffi_pump_release(old), 0);
+        let newer = ish_ffi_pump_create();
+        let key = (never as *const () as usize, 4_100);
+        registry().routes.lock().insert(key, old);
+        let registry_pumps = registry().pumps.lock();
+        let started = Arc::new(AtomicBool::new(false));
+        let flag = started.clone();
+        let request = std::thread::spawn(move || {
+            flag.store(true, Ordering::SeqCst);
+            routed(never, 4_100, 7, "s", "{}")
+        });
+        while !started.load(Ordering::SeqCst) {
+            std::thread::yield_now();
         }
+        // The request has read the stale route and waits for the pump registry.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        registry().routes.lock().insert(key, newer);
+        drop(registry_pumps);
+        assert!(
+            request.join().unwrap(),
+            "the request was delivered directly although the session was routed to a live pump"
+        );
+        assert_eq!(next(newer)["id"], json!(7));
+        assert_eq!(ish_ffi_pump_release(newer), 0);
     }
 
     /// The cancellable operations stop with `stream_cancelled` when the call's token fires, through both
