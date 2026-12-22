@@ -17,8 +17,11 @@ The lookup, in this order; the first step that yields a path decides:
 
 The system loader is always handed the absolute path of a file the lookup found, never a bare file name: a bare name would be searched
 for (in the current folder too, on Windows and macOS), so a planted library in the folder a program runs in could be loaded. On
-Windows every loader opens the path with the wide (UTF-16) call, so a path any user name or folder can spell loads; where the loader
-can say so, the library's own dependencies are searched for in its folder and the system folders only.
+Windows every loader opens the path with the wide (UTF-16) call, so a path any user name or folder can spell loads, and with the safe
+search flags (WINDOWS_SEARCH), so the library's own dependencies are searched for in its folder, the application's folder and the system
+folders only: never in the current folder or on PATH. A loader whose own load call cannot say the flags (Java, TypeScript) first opens the
+library with LoadLibraryExW and the flags, then loads it, which finds it in the process and searches for nothing, then releases the
+first reference; when LoadLibraryExW refuses, the failure is `library_load_failed` and nothing else is tried.
 
 A path that is not an existing regular file in step 1 is `library_not_found`; so is a lookup where neither step yields a file (details:
 the platform file name, libish_core.so, libish_core.dylib or ish_core.dll). A NUL byte in the configured path (before or after trimming, in any
@@ -53,6 +56,8 @@ PRELOAD_CODES = ("library_not_found", "library_load_failed", "library_symbol_mis
 # Text ish_ffi_envelope_normalize never answers (it is not JSON): what the tests' library answers for `envelope_malformed`.
 NOT_AN_ENVELOPE = "not an envelope"
 FILES = {"linux": "libish_core.so", "macos": "libish_core.dylib", "windows": "ish_core.dll"}
+# LoadLibraryExW flags of every loader on Windows: LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS.
+WINDOWS_SEARCH = 0x00000100 | 0x00001000
 # The names a runtime reports for its processor, mapped to the table's architecture.
 ARCHITECTURES = {"x86_64": "x86_64", "amd64": "x86_64", "x64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
 ARCHITECTURE_KEYS = ("x86_64", "aarch64")
@@ -196,7 +201,7 @@ def describe() -> dict:
         ],
         "extraction": list(EXTRACTION),
         "not_found": "when neither step yields a file the lookup fails with library_not_found {path: the platform file name}; the system loader is always handed the absolute path of the file found, never a bare file name it would search for (in the current folder too, on Windows and macOS)",
-        "windows": "the loader opens the path with the wide (UTF-16) call, so any folder name loads; where the loader can say so (Go, C#, Python), the library's dependencies are searched for in its folder and the system folders only",
+        "windows": "the loader opens the path with the wide (UTF-16) call, so any folder name loads, and with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, so the library's dependencies are searched for in its folder, the application's folder and the system folders only, never in the current folder or on PATH",
         "operating_systems": {"windows": "the Windows family", "macos": "macOS (darwin)", "linux": "every other operating system"},
         "architectures": ARCHITECTURES,
         "platforms": table(),

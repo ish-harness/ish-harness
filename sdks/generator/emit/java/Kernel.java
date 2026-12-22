@@ -352,7 +352,7 @@ public final class Kernel {
     }
     String found = locate(System.getenv(ENV));
     try {
-      loaded = ready(Native.open(found));
+      loaded = ready(posix() ? Native.open(found) : Windows.open(found));
     } catch (LinkageError | IllegalArgumentException | IllegalCallerException error) {
       // the system loader refused the file, or the JVM refuses this code native access (IllegalCallerException)
       throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(found)), error);
@@ -379,6 +379,8 @@ public final class Kernel {
     private static final byte ACCESS_ALLOWED_ACE_TYPE = 0;
     private static final byte ACCESS_DENIED_ACE_TYPE = 1;
     private static final int FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+    /** LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS. */
+    private static final int SAFE_SEARCH = %%WINDOWS_SEARCH%%;
     private static final int OWNER_ONLY_ACL_BYTES = 256;
     private static final long TOKEN_INFORMATION_BYTES = 512;
     private static final long SID_TEXT_BYTES = 512;
@@ -426,6 +428,36 @@ public final class Kernel {
 
     private static MethodHandle kernel32(String name, FunctionDescriptor descriptor) {
       return Linker.nativeLinker().downcallHandle(Libraries.KERNEL32.find(name).orElseThrow(), descriptor);
+    }
+
+    /** Opens the library the way every loader does on Windows: with the safe search flags, so its dependencies are searched for in its
+     * folder, the application's folder and the system folders only, never in the current folder or on PATH. The JVM's own load cannot
+     * say the flags: the library is first opened with LoadLibraryExW and the flags, then loaded by the JVM, which finds it in the
+     * process and searches for nothing; the first reference is released again. */
+    static Native open(String path) {
+      MemorySegment held = searched(path);
+      try {
+        return Native.open(path);
+      } finally {
+        answer(() -> (int) kernel32("FreeLibrary", FunctionDescriptor.of(INT, POINTER)).invokeExact(held), 0);
+      }
+    }
+
+    /** The library, opened with LoadLibraryExW and the safe search flags. A refusal is library_load_failed; nothing else is tried. */
+    private static MemorySegment searched(String path) {
+      try (Arena arena = Arena.ofConfined()) {
+        MemorySegment module = (MemorySegment) kernel32("LoadLibraryExW", FunctionDescriptor.of(POINTER, POINTER, POINTER, INT))
+            .invokeExact(arena.allocateFrom(path, StandardCharsets.UTF_16LE), MemorySegment.NULL, SAFE_SEARCH);
+        if (module.address() == 0) {
+          throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(path)), null);
+        }
+        return module;
+      } catch (RuntimeException | Error error) {
+        throw error;
+      } catch (Throwable error) {
+        // a method handle declares Throwable, but a downcall raises no checked exception
+        throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(path)), error);
+      }
     }
 
     /** The SID that owns this process's new files and folders (the token's default owner), "" when it cannot be read. */

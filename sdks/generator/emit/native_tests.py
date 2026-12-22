@@ -166,7 +166,7 @@ class Silent:
 def test_a_library_that_cannot_answer_fails_the_abi_check_once_and_is_never_asked_to_word_it(code, message, normalized, monkeypatch):
     path = _kernel.locate(os.environ.get(_kernel.ENV))
     opened, unloaded = [], []
-    monkeypatch.setattr(_loader.C, "CDLL", lambda name: opened.append(name) or Silent(normalized))
+    monkeypatch.setattr(_loader.C, "CDLL", lambda name, winmode: opened.append(name) or Silent(normalized))
     monkeypatch.setattr(_loader, "_unload", unloaded.append)
     monkeypatch.setattr(_loader._PROCESS, "library", None)  # the library under check is not yet the process's: asking for one would load again
     with pytest.raises(IshError) as refused:

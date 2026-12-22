@@ -100,6 +100,8 @@ MESSAGES = {{
 {preload}}}
 ABI_MAJOR, ABI_MINOR = {abi["major"]}, {abi["minor"]}
 FILES = {lib.FILES!r}
+# Windows: LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, the search every loader asks for (ctypes ignores it elsewhere).
+WINDOWS_SEARCH = {lib.WINDOWS_SEARCH:#x}
 ARCHITECTURES = {lib.ARCHITECTURES!r}
 BUNDLED = {{
 {"".join(f'    "{s}-{a}": "{lib.bundled_relative(s, a)}",' + chr(10) for s, a in lib.PLATFORMS)}}}
@@ -197,7 +199,7 @@ def _unload(opened: Any) -> None:
 
 def _open(path: str, check: Callable[[Any], None]) -> Any:
     try:
-        opened = C.CDLL(path)
+        opened = C.CDLL(path, winmode=WINDOWS_SEARCH)
     except OSError as error:
         raise _host_error("library_load_failed", {{"path": path}}, error) from error
     try:

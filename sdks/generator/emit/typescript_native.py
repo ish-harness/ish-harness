@@ -144,11 +144,27 @@ export function locateLibrary(configured?: string): string {{
   return bundled;
 }}
 
+/** On Windows: opens the library with LoadLibraryExW and the safe search flags (its dependencies are searched for in its folder, the
+ * application's folder and the system folders only, never in the current folder or on PATH) and answers what releases that reference.
+ * koffi's own load cannot say the flags; once the library is in the process, that load finds it there and searches for nothing.
+ * kernel32 is in every process: for its name the system answers the loaded module. A refusal is library_load_failed; nothing else is tried. */
+function searchedSafely(path: string): () => void {{
+  const kernel32 = koffi.load("kernel32.dll");
+  const module: unknown = kernel32.func("void * __stdcall LoadLibraryExW(str16 path, void *file, uint32_t flags)")(path, null, {lib.WINDOWS_SEARCH:#x});
+  if (module === null) throw hostError("library_load_failed", {{ path }});
+  return () => {{
+    kernel32.func("int __stdcall FreeLibrary(void *module)")(module);
+  }};
+}}
+
 function open(path: string): ReturnType<typeof koffi.load> {{
+  const release = systemKey() === "windows" ? searchedSafely(path) : undefined;
   try {{
     return koffi.load(path);
   }} catch (error) {{
     throw hostError("library_load_failed", {{ path }}, error);
+  }} finally {{
+    release?.();
   }}
 }}
 
