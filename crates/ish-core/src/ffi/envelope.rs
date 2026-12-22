@@ -390,6 +390,29 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_classifies_the_numbers_of_one_text_in_one_answer() {
+        assert_eq!(
+            answer(
+                "JsonNumbers",
+                "[1, 9007199254740993, 1180591620717411303424, 150.0, -1e3]"
+            ),
+            json!({"ok": true, "data": {"variant": "JsonNumbers",
+                   "kinds": ["Integer53", "Integer64", "WideInteger", "Float", "Float"]}})
+        );
+        assert_eq!(
+            answer("JsonNumbers", "[]"),
+            json!({"ok": true, "data": {"variant": "JsonNumbers", "kinds": []}})
+        );
+        for refused in ["1", "[1, \"2\"]", "[null]", "{}"] {
+            assert_eq!(
+                answer("JsonNumbers", refused)["code"],
+                "invalid_argument",
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
     fn rust_decides_how_long_a_cancellation_wait_lasts() {
         for (timeout, variant, milliseconds) in [
             ("null", "Unlimited", 2_147_483_647u64),

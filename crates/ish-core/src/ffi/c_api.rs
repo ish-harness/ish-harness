@@ -175,6 +175,15 @@ fn json_number_kind(value: &Value) -> Result<&'static str, String> {
     }
 }
 
+/// `JsonNumbers`: the kind of each JSON number literal of the array `value`, in its order (see [`json_number_kind`]). A host that
+/// decodes one JSON text asks once for all the numbers of the text.
+fn json_number_kinds(value: &Value) -> Result<Vec<&'static str>, String> {
+    let Value::Array(numbers) = value else {
+        return Err(invalid_argument("a JSON array of numbers is required"));
+    };
+    numbers.iter().map(json_number_kind).collect()
+}
+
 /// `WaitTimeout`: how long `Cancellation.wait(timeout)` waits, as `milliseconds` in every answer: a non-negative number of
 /// seconds is `Limited`, rounded up to the millisecond and no more than [`WAIT_TIMER_LIMIT_MS`] (a longer timeout waits that
 /// long); `null` is `Unlimited`, the longest wait; a negative, non-finite or non-number timeout is invalid_argument. Every
@@ -209,8 +218,8 @@ fn wait_timeout(value: &Value) -> Result<(&'static str, u64), String> {
 /// is not a timeout: the host waits again until the call ends.
 const INTERRUPT_CHECK_MS: u64 = 50;
 
-/// The answer data of a host value Rust classifies (`JsonNumber`, `WaitTimeout`) or of a host question Rust answers
-/// (`InterruptCheck`, whatever the value), or None for another union name.
+/// The answer data of a host value Rust classifies (`JsonNumber`, `JsonNumbers`, `WaitTimeout`) or of a host question Rust
+/// answers (`InterruptCheck`, whatever the value), or None for another union name.
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
@@ -218,6 +227,11 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
             decode()
                 .and_then(|value| json_number_kind(&value))
                 .map(|variant| json!({"variant": variant})),
+        ),
+        "JsonNumbers" => Some(
+            decode()
+                .and_then(|value| json_number_kinds(&value))
+                .map(|kinds| json!({"variant": "JsonNumbers", "kinds": kinds})),
         ),
         "WaitTimeout" => Some(decode().and_then(|value| wait_timeout(&value)).map(
             |(variant, milliseconds)| json!({"variant": variant, "milliseconds": milliseconds}),
@@ -230,8 +244,9 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
 }
 
 /// Decides which variant of a Rust union (`Condition` or `StorageRequest`) `value_json` belongs to, or classifies a host
-/// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`).
-/// `InterruptCheck` answers how often a host's blocking wait wakes for its runtime's interrupts (`Every`, with `milliseconds`).
+/// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float), `JsonNumbers` (an array of number literals, with the kind of
+/// each as `kinds`) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`). `InterruptCheck` answers how often a host's
+/// blocking wait wakes for its runtime's interrupts (`Every`, with `milliseconds`).
 /// Answers `{"ok":true,"data":{"variant":"<VariantName>"}}` or an `invalid_argument` error envelope.
 ///
 /// # Safety
