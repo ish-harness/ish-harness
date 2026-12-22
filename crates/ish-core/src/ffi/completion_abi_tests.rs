@@ -596,8 +596,77 @@ fn a_sequence_step_may_write_non_finite_numbers_and_can_require_an_object_output
     );
 }
 
+/// A model server for one run: it takes every request and answers none, tells the test when the
+/// first one arrived, and counts them until [`UnansweredModel::requests`] ends it.
+struct UnansweredModel {
+    address: std::net::SocketAddr,
+    arrived: mpsc::Receiver<()>,
+    server: JoinHandle<usize>,
+}
+
+impl UnansweredModel {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (arrived_tx, arrived) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            // Held open, unanswered, until the count is taken.
+            let mut requests = Vec::new();
+            loop {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut method = [0u8; 4];
+                if stream.read_exact(&mut method).is_err() || &method == b"STOP" {
+                    return requests.len();
+                }
+                requests.push(stream);
+                let _ = arrived_tx.send(());
+            }
+        });
+        Self {
+            address,
+            arrived,
+            server,
+        }
+    }
+
+    /// The `agent.run` request of a run that asks this server.
+    fn run_request(&self, name: &str) -> CString {
+        CString::new(
+            json!({"operation": "agent.run", "payload": {
+                "name": name,
+                "model_config": {
+                    "provider": "openai_chat",
+                    "name": "fixture-model",
+                    "base_url": format!("http://{}/v1", self.address),
+                    "api_key": "fixture",
+                    "retry_attempts": 0
+                },
+                "user_prompt": "hello"
+            }})
+            .to_string(),
+        )
+        .unwrap()
+    }
+
+    fn wait_for_the_first_request(&self) {
+        self.arrived
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the run's model request never arrived");
+    }
+
+    /// Ends the server; how many model requests it received.
+    fn requests(self) -> usize {
+        std::net::TcpStream::connect(self.address)
+            .unwrap()
+            .write_all(b"STOP")
+            .unwrap();
+        self.server.join().unwrap()
+    }
+}
+
 /// A plain `agent.run` (no `stream_handle`) called under a token stops when the token is cancelled,
-/// while its model request is still unanswered, and ends as a cancelled run.
+/// while its model request is still unanswered: it ends as a cancelled run and asks the model no
+/// more.
 #[test]
 fn cancelling_a_plain_agent_run_call_ends_the_run_as_cancelled() {
     unsafe extern "C" fn no_handlers(id: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
@@ -605,33 +674,9 @@ fn cancelling_a_plain_agent_run_call_ends_the_run_as_cancelled() {
             ish_ffi_callback_fail(id, c"no handlers".as_ptr());
         }
     }
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let (arrived_tx, arrived_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel::<()>();
-    // The model server takes the request and never answers it until the test lets it go.
-    let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        arrived_tx.send(()).unwrap();
-        let _ = release_rx.recv_timeout(Duration::from_secs(60));
-        drop(stream);
-    });
+    let model = UnansweredModel::start();
     let token = ish_ffi_cancellation_token_new() as usize;
-    let request = CString::new(
-        json!({"operation": "agent.run", "payload": {
-            "name": "cancelled-plain-run",
-            "model_config": {
-                "provider": "openai_chat",
-                "name": "fixture-model",
-                "base_url": format!("http://{address}/v1"),
-                "api_key": "fixture",
-                "retry_attempts": 0
-            },
-            "user_prompt": "hello"
-        }})
-        .to_string(),
-    )
-    .unwrap();
+    let request = model.run_request("cancelled-plain-run");
     let (done_tx, done_rx) = mpsc::channel();
     let caller = std::thread::spawn(move || {
         let out = envelope(unsafe {
@@ -644,19 +689,63 @@ fn cancelling_a_plain_agent_run_call_ends_the_run_as_cancelled() {
         });
         let _ = done_tx.send(out);
     });
-    arrived_rx
-        .recv_timeout(Duration::from_secs(20))
-        .expect("the run's model request never arrived");
+    model.wait_for_the_first_request();
     unsafe { ish_ffi_cancellation_token_cancel(token as *const IshCancellationToken) };
     let out = done_rx
         .recv_timeout(Duration::from_secs(20))
         .expect("cancelling the call's token did not end the plain agent.run");
-    release_tx.send(()).unwrap();
-    server.join().unwrap();
     caller.join().unwrap();
     unsafe { ish_ffi_cancellation_token_free(token as *mut IshCancellationToken) };
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(out["data"]["stop_reason"], "cancelled", "{out}");
+    assert_eq!(model.requests(), 1);
+}
+
+/// The same through `ish_ffi_spawn_completion` (entry `ish_ffi_call`): the spawned plain
+/// `agent.run` follows the token of the call.
+#[test]
+fn cancelling_a_spawned_plain_agent_run_call_ends_the_run_as_cancelled() {
+    unsafe extern "C" fn done(
+        _id: u64,
+        name: *const c_char,
+        args: *const c_char,
+        user_data: *mut c_void,
+    ) {
+        if CStr::from_ptr(name).to_bytes() == b"__ish_done" {
+            let sender = &*(user_data as *const Mutex<mpsc::Sender<String>>);
+            let response = CStr::from_ptr(args).to_string_lossy().into_owned();
+            let _ = sender.lock().unwrap().send(response);
+        }
+    }
+    let model = UnansweredModel::start();
+    let request = model.run_request("cancelled-spawned-plain-run");
+    let (done_tx, done_rx) = mpsc::channel();
+    // Leaked: the notify returns into Rust after the test may have read the response.
+    let user: &'static Mutex<mpsc::Sender<String>> = Box::leak(Box::new(Mutex::new(done_tx)));
+    let token = ish_ffi_cancellation_token_create();
+    let status = unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_call".as_ptr(),
+            request.as_ptr(),
+            None,
+            Some(done),
+            user as *const _ as *mut c_void,
+            token,
+            0,
+            0,
+        )
+    };
+    assert_eq!(status, 0);
+    model.wait_for_the_first_request();
+    assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
+    let response = done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("cancelling the call's token did not end the spawned plain agent.run");
+    assert_eq!(ish_ffi_cancellation_token_release(token), 0);
+    let out: Value = serde_json::from_str(&response).unwrap();
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["data"]["stop_reason"], "cancelled", "{out}");
+    assert_eq!(model.requests(), 1);
 }
 
 /// `handle.close` runs with no call token, so a cancelled caller (an agent closing a handle as an
