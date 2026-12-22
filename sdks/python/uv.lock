@@ -90,7 +90,6 @@ wheels = [
 
 [[package]]
 name = "ish-harness"
-version = "0.2.1"
 source = { editable = "." }
 
 [package.optional-dependencies]

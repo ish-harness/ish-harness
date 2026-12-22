@@ -25,6 +25,11 @@ server = ["dep:ish-server"]
 # TLS feature is for tests that make no HTTPS calls.
 native-tls = ["reqwest/native-tls", "ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls", "ish-testkit/native-tls", "ish-server?/native-tls"]
 rustls-tls = ["reqwest/rustls-tls", "ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls", "ish-testkit/rustls-tls", "ish-server?/rustls-tls"]
+# The TLS stack of the Linux libraries the SDK packages bundle (scripts/build_native_library.py): rustls (ring, compiled in) with the
+# system's root certificates, read by rustls-native-certs from the usual locations or from SSL_CERT_FILE / SSL_CERT_DIR. The library
+# then needs no system TLS library (no libssl or libcrypto), so it loads on any glibc Linux from the manylinux baseline on. Every HTTPS
+# call of the build goes through the one reqwest, so the crates below need no TLS feature of their own.
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
 
 [dependencies]
 dunce = "1.0.5"
@@ -57,7 +62,6 @@ async-trait.workspace = true
 futures.workspace = true
 reqwest.workspace = true
 url.workspace = true
-eventsource-stream.workspace = true
 encoding_rs.workspace = true
 regex.workspace = true
 tracing.workspace = true

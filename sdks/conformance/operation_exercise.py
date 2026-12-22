@@ -87,7 +87,7 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
 VOLATILE = re.compile(
     r"(/(?:var|tmp|private|Users|home)/[^\"]*|[A-Za-z]:\\\\[^\"]*"
     r"|\b[a-z][a-z0-9_]*_[0-9a-f]{6,}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
-    r"|\b[0-9a-f]{16,}\b|\d{4}-\d{2}-\d{2}T[0-9:.]+Z?|\$BLOB:[0-9a-f]+|127\.0\.0\.1:\d+|\[SECRET:[0-9a-fA-F]+\]|\\\x22timestamp\\\x22:[0-9.eE+-]+)"
+    r"|(?<=\"job_id\":\")[0-9a-f]{8}-\d+(?=\")|\b[0-9a-f]{16,}\b|\d{4}-\d{2}-\d{2}T[0-9:.]+Z?|\$BLOB:[0-9a-f]+|127\.0\.0\.1:\d+|\[SECRET:[0-9a-fA-F]+\]|\\\x22timestamp\\\x22:[0-9.eE+-]+)"
 )
 
 
@@ -274,34 +274,49 @@ def differential(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[s
     return diffs
 
 
+# How a handle ends. `handle.close` is what an explicit close() sends: deterministic, so every SDK that ran a case must send
+# the same closes, and an SDK that sent none where the others did is reported too (not only the SDKs that reached it).
+# `handle.release` is what a finalizer, Cleaner or destructor sends for an object left unclosed; when it runs depends on the
+# language's collector, so its count is not compared, and a release never stands in for a close the others sent.
+STRICT_EVEN_WHEN_ABSENT = frozenset({"handle.close"})
+COUNTS_NOT_COMPARED = frozenset({"handle.release"})
+
+
 def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[str, list[str]]:
     """Per kind (keys | values | counts): the `case/operation` pairs for which host SDKs sent Rust different requests.
 
     Every host SDK that reaches an operation in a case must hand Rust the same requests: the same top-level fields
     (keys), the same values once machine-specific ones are masked (values) and the same number of calls (counts). A
-    wrapper that adds, drops or rewrites input, or retries or batches, shows up here.
+    wrapper that adds, drops or rewrites input, or retries or batches, shows up here. `handle.close` is compared over every
+    SDK that ran the case (none is a count of 0); the count of `handle.release` is not compared.
     """
     by: dict[str, dict[str, dict[str, Counter]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(Counter)))
+    ran: dict[str, set[str]] = defaultdict(set)
     for (case, sdk), rows in traces.items():
         if sdk not in HOST_SDKS:
             continue
+        ran[case].add(sdk)
         for op, payload in rows:
             by[case][op][sdk][shape(payload, op)] += 1
     out: dict[str, list[str]] = {"keys": [], "values": [], "counts": []}
     for case, ops in sorted(by.items()):
+        for op in STRICT_EVEN_WHEN_ABSENT & set(ops):
+            for sdk in ran[case]:
+                ops[op].setdefault(sdk, Counter())
         for op, per_sdk in sorted(ops.items()):
             if len(per_sdk) < 2:
                 continue
             label = f"{case}/{op}"
-            sets = {sdk: set(c) for sdk, c in per_sdk.items()}
-            if any(sets[sdk] != set().union(*sets.values()) for sdk in sets):
-                keysets = {sdk: {top_keys(p, op) for p in c} for sdk, c in per_sdk.items()}
+            reached = {sdk: c for sdk, c in per_sdk.items() if c}
+            sets = {sdk: set(c) for sdk, c in reached.items()}
+            if len(sets) > 1 and any(sets[sdk] != set().union(*sets.values()) for sdk in sets):
+                keysets = {sdk: {top_keys(p, op) for p in c} for sdk, c in reached.items()}
                 if any(k != set().union(*keysets.values()) for k in keysets.values()):
                     out["keys"].append(f"{label}: " + "; ".join(f"{sdk}={sorted({k for ks in v for k in ks})}" for sdk, v in sorted(keysets.items())))
                 else:
-                    out["values"].append(f"{label}: SDKs {sorted(per_sdk)} sent different request values")
+                    out["values"].append(f"{label}: SDKs {sorted(reached)} sent different request values")
             totals = {sdk: sum(c.values()) for sdk, c in per_sdk.items()}
-            if len(set(totals.values())) > 1:
+            if op not in COUNTS_NOT_COMPARED and len(set(totals.values())) > 1:
                 out["counts"].append(f"{label}: calls per SDK {dict(sorted(totals.items()))}")
     return out
 

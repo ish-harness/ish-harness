@@ -106,10 +106,85 @@ pub fn all() -> Vec<ProcInfo> {
     Vec::new()
 }
 
+/// A process's command line as the OS gives it: its arguments joined by spaces (Linux `/proc/<pid>/cmdline`,
+/// macOS `KERN_PROCARGS2`, so both show the same text). `None` when it cannot be read.
+#[cfg(target_os = "linux")]
+pub fn cmdline(pid: u32) -> Option<String> {
+    let b = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let s = String::from_utf8_lossy(&b).replace('\0', " ");
+    Some(s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[cfg(target_os = "macos")]
+pub fn cmdline(pid: u32) -> Option<String> {
+    let mut argmax: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>();
+    let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+    let ok = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            2,
+            (&mut argmax as *mut libc::c_int).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    let size = if ok && argmax > 0 {
+        argmax as usize
+    } else {
+        1 << 18
+    };
+    let mut buf = vec![0u8; size];
+    let mut len = buf.len();
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as libc::c_int];
+    if unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    } != 0
+    {
+        return None;
+    }
+    procargs2_line(&buf[..len.min(buf.len())])
+}
+
+/// Parses `KERN_PROCARGS2`: argc (int), the executable path, NUL padding, then argc NUL-terminated arguments.
+#[cfg(any(target_os = "macos", test))]
+fn procargs2_line(buf: &[u8]) -> Option<String> {
+    let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?).max(0) as usize;
+    let rest = &buf[4..];
+    let rest = &rest[rest.iter().position(|c| *c == 0)?..];
+    let rest = &rest[rest.iter().position(|c| *c != 0)?..];
+    let args: Vec<String> = rest
+        .split(|c| *c == 0)
+        .take(argc)
+        .map(|a| String::from_utf8_lossy(a).into_owned())
+        .collect();
+    Some(args.join(" ").trim().to_string()).filter(|s| !s.is_empty())
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+pub fn cmdline(_pid: u32) -> Option<String> {
+    None
+}
+
 /// Start time that identifies the process together with its PID (opaque units).
 #[cfg(unix)]
 pub fn start_time(pid: u32) -> Option<u64> {
     info(pid).filter(|p| !p.zombie).map(|p| p.start)
+}
+
+/// Whether the process `(pid, start)` may still run: where a survivor is decided, a process that cannot be
+/// looked at (Windows: opening it is denied) counts as running.
+#[cfg(unix)]
+pub fn may_be_alive(pid: u32, start: u64) -> bool {
+    start_time(pid) == Some(start)
 }
 
 /// Live members of a process group.
@@ -212,7 +287,12 @@ mod win {
         ) -> i32;
         pub fn TerminateProcess(h: Handle, code: u32) -> i32;
         pub fn GetExitCodeProcess(h: Handle, code: *mut u32) -> i32;
+        pub fn GetLastError() -> u32;
+        pub fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
     }
+    pub const SYNCHRONIZE: u32 = 0x0010_0000;
+    pub const WAIT_TIMEOUT: u32 = 258;
+    pub const ERROR_ACCESS_DENIED: u32 = 5;
     pub const QUERY_LIMITED: u32 = 0x1000;
     pub const TERMINATE: u32 = 0x0001;
     pub const STILL_ACTIVE: u32 = 259;
@@ -229,19 +309,77 @@ mod win {
     }
 }
 
+/// What opening a process for a look (`PROCESS_QUERY_LIMITED_INFORMATION` only) finds.
 #[cfg(windows)]
-pub fn start_time(pid: u32) -> Option<u64> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    /// Running, created at this time.
+    Alive(u64),
+    /// Opening it was denied (`ERROR_ACCESS_DENIED`): a process is there, but it cannot be told which.
+    Denied,
+    /// No running process has this pid.
+    Gone,
+}
+
+#[cfg(windows)]
+pub fn look(pid: u32) -> Look {
     unsafe {
-        let h = win::OpenProcess(win::QUERY_LIMITED, 0, pid);
-        if h.is_null() {
-            return None;
+        // With SYNCHRONIZE a process is running until it has fully ended (a terminated process reports its exit
+        // code before it is gone); without it, until it has an exit code.
+        let mut synchronized = true;
+        let mut h = win::OpenProcess(win::QUERY_LIMITED | win::SYNCHRONIZE, 0, pid);
+        if h.is_null() && win::GetLastError() == win::ERROR_ACCESS_DENIED {
+            synchronized = false;
+            h = win::OpenProcess(win::QUERY_LIMITED, 0, pid);
         }
-        let mut code = 0u32;
-        let alive = win::GetExitCodeProcess(h, &mut code) != 0 && code == win::STILL_ACTIVE;
+        if h.is_null() {
+            return if win::GetLastError() == win::ERROR_ACCESS_DENIED {
+                Look::Denied
+            } else {
+                Look::Gone
+            };
+        }
+        let alive = if synchronized {
+            win::WaitForSingleObject(h, 0) == win::WAIT_TIMEOUT
+        } else {
+            let mut code = 0u32;
+            win::GetExitCodeProcess(h, &mut code) != 0 && code == win::STILL_ACTIVE
+        };
         let t = win::creation_time(h);
         win::CloseHandle(h);
-        alive.then_some(t)
+        if alive {
+            Look::Alive(t)
+        } else {
+            Look::Gone
+        }
     }
+}
+
+/// The creation time of a running process that can be looked at; `None` when it is gone or opening it is
+/// denied ([`look`] tells the two apart).
+#[cfg(windows)]
+pub fn start_time(pid: u32) -> Option<u64> {
+    match look(pid) {
+        Look::Alive(t) => Some(t),
+        Look::Denied | Look::Gone => None,
+    }
+}
+
+/// Whether the process `(pid, start)` may still run: where a survivor is decided, a process that cannot be
+/// looked at (opening it is denied) counts as running.
+#[cfg(windows)]
+pub fn may_be_alive(pid: u32, start: u64) -> bool {
+    match look(pid) {
+        Look::Alive(t) => t == start,
+        Look::Denied => true,
+        Look::Gone => false,
+    }
+}
+
+/// The creation time of the process behind `handle` (a handle with query access).
+#[cfg(windows)]
+pub(crate) fn handle_creation_time(handle: std::os::windows::io::RawHandle) -> u64 {
+    win::creation_time(handle)
 }
 
 /// Windows: open a process handle, check its creation time, terminate through the handle.
@@ -260,5 +398,15 @@ pub fn terminate_if_same(pid: u32, start: u64) -> Sent {
         };
         win::CloseHandle(h);
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn procargs2_gives_the_arguments_without_the_path_or_environment() {
+        let mut b = 2i32.to_ne_bytes().to_vec();
+        b.extend_from_slice(b"/bin/sleep\0\0\0\0sleep\x0030\0PATH=/bin\0");
+        assert_eq!(super::procargs2_line(&b).as_deref(), Some("sleep 30"));
     }
 }

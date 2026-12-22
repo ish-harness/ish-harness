@@ -6,21 +6,24 @@ slug: /coding-cli/overview
 
 # ish-code Overview
 
-`ish code` is a [standalone Rust application](https://github.com/ish-harness/ish-code) for coding tasks and IDE
-protocol integrations. It is maintained separately from `ish-harness`, which
-provides the reusable agent runtime, SDKs, C ABI and the optional `ish-server`
-Control Plane.
+`ish code` is the coding agent of the `ish` command-line binary (the `ish-code` crate of
+[ish-harness](https://github.com/ish-harness/ish-harness)) for coding tasks and IDE protocol integrations. It is built on
+the same agent runtime as the SDKs, the C ABI and the optional `ish-server` Control Plane.
 
 ## Build and configure
 
-Build `ish code` with Rust and Cargo. Its Cargo path dependencies expect an
-`ish-harness` 0.2.0 checkout next to the `ish code` checkout (each dependency
-names `version = "0.2.0"`). Set a model provider API key before running it:
+Install the `ish` binary, which includes `ish code`, with Cargo (Rust 1.97 or newer), or build it from an
+`ish-harness` checkout. Set a model provider API key before running it:
 
 ```bash
 export OPENAI_API_KEY="your-api-key"
-cargo install --path .
+cargo install ish-cli
+# or, in an ish-harness checkout:
+cargo build --release -p ish-cli
 ```
+
+On Linux a static binary is also attached to each `ish-harness` GitHub release, for x86_64 and aarch64
+(`scripts/install_ish.sh` downloads it, checks its sha256 and installs it).
 
 By default, the app selects `ISH_MODEL`, then `OPENAI_MODEL`, then
 `AZURE_AI_MODEL`, and falls back to `gpt-4o-mini`.

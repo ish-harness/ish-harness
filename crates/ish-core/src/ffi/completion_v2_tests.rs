@@ -668,6 +668,43 @@ fn a_spawned_call_returns_at_once_and_reports_its_response_through_notify() {
 }
 
 #[test]
+fn a_release_sent_through_a_spawned_call_closes_an_unpinned_handle_at_once() {
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    let user = done_user_data(sender);
+    let spawn = |operation: &str, handle: &str| {
+        let call = CString::new(
+            json!({"operation": operation, "payload": {"handle": handle}}).to_string(),
+        )
+        .unwrap();
+        let status = unsafe {
+            ish_ffi_spawn_completion(
+                c"ish_ffi_call".as_ptr(),
+                call.as_ptr(),
+                None,
+                Some(answer_until_done),
+                user,
+                0,
+                0,
+                0,
+            )
+        };
+        assert_eq!(status, 0);
+        serde_json::from_str::<Value>(&receiver.recv_timeout(Duration::from_secs(30)).unwrap())
+            .unwrap()
+    };
+    for operation in ["handle.release", "handle.close"] {
+        let created: Value =
+            serde_json::from_str(&ish_invoke_json("context.create", "{}")).unwrap();
+        let context = created["data"]["handle"].as_str().unwrap().to_string();
+        // The call that carries the release names the handle, and must not pin it itself.
+        let answer = spawn(operation, &context);
+        assert_eq!(answer["data"]["closed"], true, "{operation}: {answer}");
+        assert!(!super::global_registry().contexts.contains_key(&context));
+        assert_eq!(super::handles::pin_count(&context), 0);
+    }
+}
+
+#[test]
 fn token_ids_are_checked_and_a_spawned_call_holds_its_token() {
     assert_eq!(ish_ffi_cancellation_token_cancel_id(0), TOKEN_INVALID);
     assert_eq!(ish_ffi_cancellation_token_release(0), TOKEN_INVALID);
@@ -1275,4 +1312,124 @@ fn the_catalog_built_from_skill_paths_is_released_at_the_end_of_every_run() {
     assert!(released(&take_seen()));
     FAIL_MODEL.store(false, std::sync::atomic::Ordering::SeqCst);
     std::fs::remove_dir_all(&directory).ok();
+}
+
+/// The pending request of the host tool `slow_write` and the cancel notices received for it.
+static SLOW_WRITE: Mutex<(Option<u64>, usize)> = Mutex::new((None, 0));
+
+/// A host whose model calls the mutating tool `slow_write` once; the tool never finishes on its own and
+/// completes only when its cancel notice arrives (a handler that waits on its cancellation).
+unsafe extern "C" fn mutating_tool_host(
+    id: u64,
+    name: *const c_char,
+    args: *const c_char,
+    _: *mut c_void,
+) {
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let args = CStr::from_ptr(args).to_string_lossy().into_owned();
+    if id == 0 {
+        if name == CANCEL_NOTICE {
+            let cancelled = serde_json::from_str::<Value>(&args).unwrap()["id"].as_u64();
+            let mut slow = SLOW_WRITE.lock();
+            if let Some(id) = cancelled.filter(|id| Some(*id) == slow.0) {
+                slow.1 += 1;
+                std::thread::spawn(move || unsafe {
+                    ish_ffi_callback_complete(id, c"\"stopped\"".as_ptr());
+                });
+            }
+        }
+        return;
+    }
+    match name.as_str() {
+        "__ish_model" => {
+            let first = SLOW_WRITE.lock().0.is_none();
+            let reply = if first {
+                c"{\"content\":null,\"tool_calls\":[{\"id\":\"w1\",\"name\":\"slow_write\",\"arguments\":{}}]}"
+            } else {
+                c"{\"content\":\"after\",\"tool_calls\":[]}"
+            };
+            std::thread::spawn(move || unsafe {
+                ish_ffi_callback_complete(id, reply.as_ptr());
+            });
+        }
+        "slow_write" => {
+            SLOW_WRITE.lock().0 = Some(id);
+        }
+        _ => {
+            std::thread::spawn(move || unsafe {
+                ish_ffi_callback_complete(id, c"null".as_ptr());
+            });
+        }
+    }
+}
+
+#[test]
+fn closing_a_stream_tells_a_mutating_host_tool_its_run_was_cancelled() {
+    *SLOW_WRITE.lock() = (None, 0);
+    let call = |operation: &str, payload: Value| -> Value {
+        serde_json::from_str(&ish_invoke_json(operation, &payload.to_string())).unwrap()
+    };
+    let stream = call("agent.stream.open", json!({}))["data"]["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut request: Value = serde_json::from_str(payload().to_str().unwrap()).unwrap();
+    request["stream_handle"] = json!(stream);
+    request["tools"] = json!([{"name": "slow_write", "description": "writes", "read_only": false}]);
+    let payload = CString::new(request.to_string()).unwrap();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let runner = std::thread::spawn(move || {
+        let outcome = envelope(unsafe {
+            ish_ffi_agent_stream_completion_v2(
+                payload.as_ptr(),
+                None,
+                Some(mutating_tool_host),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                0,
+                HANDLER_MODEL,
+            )
+        });
+        let _ = done_tx.send(outcome);
+    });
+    // The first pull starts the run (a pull blocks, so it runs on a thread of its own and is waited
+    // for with a deadline); the run then reaches the tool with the events it buffers.
+    let (pulled_tx, pulled_rx) = std::sync::mpsc::channel();
+    {
+        let stream = stream.clone();
+        std::thread::spawn(move || {
+            let page: Value = serde_json::from_str(&ish_invoke_json(
+                "agent.stream.advance",
+                &json!({"stream": stream}).to_string(),
+            ))
+            .unwrap();
+            let _ = pulled_tx.send(page);
+        });
+    }
+    let page = pulled_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the first pull never returned");
+    assert_eq!(page["ok"], true, "{page}");
+    assert!(page["data"]["event"].is_object(), "{page}");
+    // Wait until the tool is running on the host.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while SLOW_WRITE.lock().0.is_none() {
+        assert!(std::time::Instant::now() < deadline, "the tool never ran");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The user stops reading: the run is cancelled; Rust awaits the mutating tool, which hears of the
+    // cancel and stops, so the run ends.
+    call("agent.stream.close", json!({"stream": stream}));
+    let outcome = done_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the run waited forever for a mutating tool that was never told of the cancel");
+    runner.join().unwrap();
+    assert_eq!(outcome["ok"], true, "{outcome}");
+    assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
+    assert_eq!(
+        SLOW_WRITE.lock().1,
+        1,
+        "one cancel notice for the tool request"
+    );
+    call("handle.close", json!({"handle": stream}));
 }

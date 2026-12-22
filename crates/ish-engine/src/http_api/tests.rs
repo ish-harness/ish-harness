@@ -950,6 +950,7 @@ async fn jobs_are_listed_and_ended_through_the_routes() {
             state: "running".into(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     let base = format!("/api/sessions/{id}");
@@ -1191,10 +1192,15 @@ async fn a_client_reconnecting_during_replay_gets_every_event_once() {
 
 // ----- load, over a "restart" -----
 
-fn stub_spec(name: &str, prefix: &str, pid_file: &std::path::Path) -> Value {
+fn stub_spec(python: &[String], name: &str, prefix: &str, pid_file: &std::path::Path) -> Value {
+    let args: Vec<&str> = python[1..]
+        .iter()
+        .map(String::as_str)
+        .chain([STUB, prefix, pid_file.to_str().unwrap()])
+        .collect();
     json!({
-        "name": name, "transport": "stdio", "command": "python3",
-        "args": [STUB, prefix, pid_file.to_str().unwrap()], "env": []
+        "name": name, "transport": "stdio", "command": python[0],
+        "args": args, "env": []
     })
 }
 
@@ -1250,13 +1256,18 @@ async fn load_and_list_tools(
 
 #[tokio::test]
 async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
+    let Some(python) =
+        crate::test_python::python_for("load_uses_saved_servers_unless_the_request_gives_a_list")
+    else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("stub.pid");
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let (api0, _) = restart(&store);
     let id = create(
         &api0,
-        json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]}),
+        json!({"mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]}),
     )
     .await;
     kill_stub(&pid_file);
@@ -1277,7 +1288,7 @@ async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
         load_and_list_tools(
             &store,
             &id,
-            Some(json!({"mcp_servers": [stub_spec("alpha", "A", &pid_file)]})),
+            Some(json!({"mcp_servers": [stub_spec(&python, "alpha", "A", &pid_file)]})),
             &pid_file
         )
         .await,
@@ -1288,7 +1299,7 @@ async fn load_uses_saved_servers_unless_the_request_gives_a_list() {
         load_and_list_tools(
             &store,
             &id,
-            Some(json!({"mcp_servers": [stub_spec("beta", "B", &pid_file)]})),
+            Some(json!({"mcp_servers": [stub_spec(&python, "beta", "B", &pid_file)]})),
             &pid_file
         )
         .await,
@@ -1444,4 +1455,107 @@ fn the_api_and_its_replies_can_move_between_tasks() {
     sync::<SessionApi>();
     send::<ApiReply>();
     send::<ApiRequest>();
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_be_read_ends_the_event_stream_with_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    let (api, _) = restart(&store);
+    let (status, created) = json(&api, request("POST", "/api/sessions", Some(json!({})))).await;
+    assert_eq!(status, 200, "{created}");
+    let id = created["session_id"].as_str().unwrap().to_string();
+    for mode in ["ask", "readonly"] {
+        let (status, _) = json(
+            &api,
+            request(
+                "PUT",
+                &format!("/api/sessions/{id}/mode"),
+                Some(json!({"mode": mode})),
+            ),
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+    // the second stored event becomes unreadable
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE ui_events SET payload_json='not json' WHERE session_id=?1 AND sequence=2",
+            [&id],
+        )
+        .unwrap();
+    let stream = sse(
+        &api,
+        request("GET", &format!("/api/sessions/{id}/events?after=1"), None),
+    )
+    .await;
+    let frames = drain(stream).await;
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    let frame = &frames[0];
+    assert_eq!(frame.event.as_deref(), Some("error"));
+    assert_eq!(frame.id, None, "a failure is not a stored event");
+    let data: Value = serde_json::from_str(&frame.data).unwrap();
+    assert!(
+        data["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("session store"),
+        "{data}"
+    );
+}
+
+#[tokio::test]
+async fn mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server() {
+    let Some(python) = crate::test_python::python_for(
+        "mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server",
+    ) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pids: Vec<_> = (0..3)
+        .map(|n| dir.path().join(format!("stub{n}.pid")))
+        .collect();
+    let long_server = "s".repeat(70);
+    // the second server's name sanitizes to the first's; the third's makes a name over 64
+    let deduplicated = "mcp__dup_x__echo_0d8ccd1ff3f02af2";
+    let shortened = format!("mcp__{}_dc0d740406345eb4", "s".repeat(42));
+    let (api, model, _) = api_with(
+        vec![
+            response(None, vec![call("c1", deduplicated, json!({"text": "hi"}))]),
+            response(Some("done"), vec![]),
+        ],
+        vec![],
+        serve_policy(),
+    );
+    let id = create(
+        &api,
+        json!({"mcp_servers": [
+            stub_spec(&python, "dup.x", "A", &pids[0]),
+            stub_spec(&python, "dup_x", "B", &pids[1]),
+            stub_spec(&python, &long_server, "C", &pids[2]),
+        ]}),
+    )
+    .await;
+    prompt_frames(&api, &id, "call the second server").await;
+    for pid in &pids {
+        kill_stub(pid);
+    }
+    let seen = model.seen.lock().clone();
+    let offered: Vec<&str> = seen[0]
+        .tools
+        .iter()
+        .map(String::as_str)
+        .filter(|name| name.starts_with("mcp__"))
+        .collect();
+    assert_eq!(
+        offered,
+        ["mcp__dup_x__echo", deduplicated, shortened.as_str()]
+    );
+    assert!(offered.iter().all(|name| name.len() <= 64));
+    assert_eq!(shortened.len(), 64);
+    // the call by the offered name reached the second server (prefix B), not the first
+    assert!(seen[1].history.contains("B: hi"), "{}", seen[1].history);
+    assert!(!seen[1].history.contains("A: hi"), "{}", seen[1].history);
 }

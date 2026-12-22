@@ -387,17 +387,10 @@ impl StreamParser for AnthropicStream {
                     .pointer("/error/message")
                     .and_then(Value::as_str)
                     .unwrap_or("the provider reported an error");
-                let text = format!("Provider stream error: {error_type}: {message}");
-                return Err(
-                    if matches!(
-                        error_type,
-                        "overloaded_error" | "api_error" | "rate_limit_error"
-                    ) {
-                        StreamFailure::Retryable(text)
-                    } else {
-                        StreamFailure::Fatal(text)
-                    },
-                );
+                return Err(crate::proto::stream_error(
+                    format!("Provider stream error: {error_type}: {message}"),
+                    &[data.pointer("/error/type"), data.pointer("/error/code")],
+                ));
             }
             _ => {}
         }

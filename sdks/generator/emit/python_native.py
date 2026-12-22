@@ -84,6 +84,7 @@ import ctypes as C
 import os
 import platform
 import sys
+import sysconfig
 import threading
 from typing import Any, Callable
 
@@ -146,8 +147,14 @@ def _must_be_file(path: str) -> str:
     return path
 
 
+def _machine() -> str:
+    """The processor of this interpreter, not of the machine: on Windows platform.machine() is the hardware's (ARM64 under an x64 Python
+    that runs emulated), so the interpreter's own platform tag (win-amd64, win-arm64) decides there."""
+    return sysconfig.get_platform().rpartition("-")[2] if sys.platform == "win32" else platform.machine()
+
+
 def _bundled() -> str:
-    relative = bundled_relative(_system(), platform.machine())
+    relative = bundled_relative(_system(), _machine())
     path = os.path.join(os.path.dirname(__file__), *relative.split("/")) if relative else ""
     return path if path and os.path.isfile(path) else ""
 

@@ -42,6 +42,11 @@ index.errors: CheckpointDetails.reason?: string
 index.errors: CheckpointError.constructor(message: string, details: CheckpointDetails)
 index.errors: CheckpointError.get type(): string
 index.errors: CheckpointError.readonly details: CheckpointDetails
+index.errors: ChunkRefusedDetails.reason?: string
+index.errors: ChunkRefusedDetails.status?: number | bigint
+index.errors: ChunkRefusedError.constructor(message: string, details: ChunkRefusedDetails)
+index.errors: ChunkRefusedError.get type(): string
+index.errors: ChunkRefusedError.readonly details: ChunkRefusedDetails
 index.errors: CircularDelegationDetails.chain?: unknown[]
 index.errors: CircularDelegationDetails.depth?: number | bigint
 index.errors: CircularDelegationDetails.max_depth?: number | bigint
@@ -139,6 +144,10 @@ index.errors: IshError.get type(): string
 index.errors: IshError.readonly code: string | undefined
 index.errors: IshError.readonly details: JsonObject
 index.errors: IshError.toString(): string
+index.errors: JobNotEndedDetails.job_id?: string
+index.errors: JobNotEndedError.constructor(message: string, details: JobNotEndedDetails)
+index.errors: JobNotEndedError.get type(): string
+index.errors: JobNotEndedError.readonly details: JobNotEndedDetails
 index.errors: JobNotFoundDetails.job_id?: string
 index.errors: JobNotFoundError.constructor(message: string, details: JobNotFoundDetails)
 index.errors: JobNotFoundError.get type(): string
@@ -270,6 +279,7 @@ index.errors: export declare class BlobNotFoundError extends IshError
 index.errors: export declare class BudgetExceededError extends IshError
 index.errors: export declare class CancelledError extends IshError
 index.errors: export declare class CheckpointError extends IshError
+index.errors: export declare class ChunkRefusedError extends IshError
 index.errors: export declare class CircularDelegationError extends IshError
 index.errors: export declare class CodecError extends IshError
 index.errors: export declare class ContextKeyNotFoundError extends IshError
@@ -292,6 +302,7 @@ index.errors: export declare class InvalidOptionValueError extends IshError
 index.errors: export declare class InvalidRequestError extends IshError
 index.errors: export declare class InvalidTypeError extends IshError
 index.errors: export declare class IshError extends Error
+index.errors: export declare class JobNotEndedError extends IshError
 index.errors: export declare class JobNotFoundError extends IshError
 index.errors: export declare class LifecycleHookFailedError extends IshError
 index.errors: export declare class ManualReconciliationRequiredError extends IshError
@@ -326,6 +337,7 @@ index.errors: export type ApprovalRequiredDetails = { /** The `kind` details mem
 index.errors: export type AuthRequiredDetails = { /** The `variables` details member. */ variables?: unknown[]; }
 index.errors: export type BudgetExceededDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `total_tokens` details member. */ total_tokens?: number | bigint; /** The `total_cost_usd` details member. */ total_cost_usd?: number; }
 index.errors: export type CheckpointDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `message` details member. */ message?: string; }
+index.errors: export type ChunkRefusedDetails = { /** The `status` details member. */ status?: number | bigint; /** The `reason` details member. */ reason?: string; }
 index.errors: export type CircularDelegationDetails = { /** The `depth` details member. */ depth?: number | bigint; /** The `max_depth` details member. */ max_depth?: number | bigint; /** The `chain` details member. */ chain?: unknown[]; /** The `target_agent` details member. */ target_agent?: string; }
 index.errors: export type ContextKeyNotFoundDetails = { /** The `message` details member. */ message?: string; }
 index.errors: export type ContextOverflowDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
@@ -340,6 +352,7 @@ index.errors: export type InterruptedDetails = { /** The `stop_reason` details m
 index.errors: export type InvalidDelegationDetails = { /** The `depth` details member. */ depth?: number | bigint; /** The `max_depth` details member. */ max_depth?: number | bigint; /** The `chain` details member. */ chain?: unknown[]; }
 index.errors: export type InvalidOptionValueDetails = { /** The `key` details member. */ key?: string; /** The `allowed_values` details member. */ allowed_values?: unknown[]; }
 index.errors: export type InvalidTypeDetails = { /** The `message` details member. */ message?: string; }
+index.errors: export type JobNotEndedDetails = { /** The `job_id` details member. */ job_id?: string; }
 index.errors: export type JobNotFoundDetails = { /** The `job_id` details member. */ job_id?: string; }
 index.errors: export type LifecycleHookFailedDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type MissingHandleDetails = { /** The `kind` details member. */ kind?: string; /** The `resolution` details member. */ resolution?: string; /** The `reference` details member. */ reference?: string; /** The `target_tool` details member. */ target_tool?: string; /** The `error_class` details member. */ error_class?: string; /** The `message` details member. */ message?: string; }
@@ -820,6 +833,7 @@ index.types: AsyncJob.result?: string
 index.types: AsyncJob.started_at: number
 index.types: AsyncJob.status: string
 index.types: AsyncJob.subagent_name: string
+index.types: AsyncJob.usage?: JobUsage
 index.types: AsyncJobFormatRequest.action: string
 index.types: AsyncJobFormatRequest.available?: string[]
 index.types: AsyncJobFormatRequest.extra?: Record<string, unknown>
@@ -1408,6 +1422,7 @@ index.types: DecisionQuestion.type: QuestionType
 index.types: DelegationState.chain: string[]
 index.types: DelegationState.depth: number | bigint
 index.types: DelegationState.max_depth?: number | bigint
+index.types: DelegationState.usage_scope?: string
 index.types: DeliveryGap.first_missing_sequence: number | bigint
 index.types: DeliveryGap.gap_count: number | bigint
 index.types: DeliveryGap.last_missing_sequence: number | bigint
@@ -1822,6 +1837,7 @@ index.types: ExecutorSupport.agent: boolean
 index.types: ExecutorSupport.execute: boolean
 index.types: FileEdit.new_string: string
 index.types: FileEdit.old_string: string
+index.types: FleetSubagentRequest.delegation: DelegationState
 index.types: FleetSubagentRequest.job_id: string
 index.types: FleetSubagentRequest.prompt: string
 index.types: FunctionSignature.doc?: string
@@ -1867,6 +1883,7 @@ index.types: GuardrailStage.readonly TOOL_OUTPUT: "tool_output"
 index.types: GuardrailViolation.message: string
 index.types: GuardrailViolation.type: GuardrailErrorType
 index.types: HandleCloseResponse.closed: boolean
+index.types: HandleReleaseResponse.closed: boolean
 index.types: HandlerOperation.readonly A2A_MESSAGE_SEND: "a2a.message.send"
 index.types: HandlerOperation.readonly DATA_POLICY_ENGINE_CHECK: "data_policy.engine.check"
 index.types: HandlerOperation.readonly DATA_POLICY_ENGINE_SANITIZE: "data_policy.engine.sanitize"
@@ -2019,6 +2036,7 @@ index.types: HttpServerOptions.handler_timeout_ms?: number | bigint
 index.types: HttpServerOptions.host?: string
 index.types: HttpServerOptions.keepalive_seconds?: number
 index.types: HttpServerOptions.max_body_bytes?: number | bigint
+index.types: HttpServerOptions.max_connections?: number | bigint
 index.types: HttpServerOptions.port?: number | bigint
 index.types: HttpServerOptions.public_base_url?: string
 index.types: HttpServerOptions.request_timeout_seconds?: number
@@ -2051,7 +2069,7 @@ index.types: Job.log_path?: string
 index.types: Job.pgid?: number | bigint
 index.types: Job.pid: number | bigint
 index.types: Job.run_id?: string
-index.types: Job.signal?: number | bigint
+index.types: Job.signal?: string
 index.types: Job.started_at: number | bigint
 index.types: Job.state: JobState
 index.types: Job.tracking: JobTracking
@@ -2073,6 +2091,8 @@ index.types: JobTracking.readonly JOB_OBJECT: "job_object"
 index.types: JobTracking.readonly PROCESS_GROUP: "process_group"
 index.types: JobTracking.readonly SESSION: "session"
 index.types: JobTracking.readonly SUBREAPER: "subreaper"
+index.types: JobUsage.in_launching_run: UsageCounts
+index.types: JobUsage.total: UsageCounts
 index.types: JsonlCase.input: string
 index.types: LifecycleContext.duration_ms?: number
 index.types: LifecycleContext.ended_at_unix_ms?: number | bigint
@@ -2253,6 +2273,7 @@ index.types: McpTransportCallRequest.action: McpTransportAction
 index.types: McpTransportCallRequest.params?: unknown
 index.types: McpTransportCallToolRequest.arguments?: unknown
 index.types: McpTransportCallToolRequest.name: string
+index.types: McpTransportCallToolResponse.parts: ContentPart[]
 index.types: McpTransportCallToolResponse.text: string
 index.types: McpTransportGetPromptRequest.arguments?: { [key: string]: string; }
 index.types: McpTransportGetPromptRequest.name: string
@@ -2542,12 +2563,14 @@ index.types: OperationResultTool.base_payload?: unknown
 index.types: OperationResultTool.extra?: Record<string, unknown>
 index.types: OperationResultTool.name?: string
 index.types: OperationResultTool.operation: string
+index.types: OperationResultTool.result_parts_field?: string
 index.types: OperationResultTool.result_text_field?: string
 index.types: OperationTool.arguments_field?: string
 index.types: OperationTool.base_payload?: unknown
 index.types: OperationTool.extra?: Record<string, unknown>
 index.types: OperationTool.name?: string
 index.types: OperationTool.operation: string
+index.types: OperationTool.result_parts_field?: string
 index.types: OperationTool.result_text_field?: string
 index.types: OperationToolDescriptor.arguments_field?: string
 index.types: OperationToolDescriptor.base_payload?: unknown
@@ -2564,6 +2587,7 @@ index.types: OperationToolDescriptor.raw_handles?: boolean
 index.types: OperationToolDescriptor.read_only?: boolean
 index.types: OperationToolDescriptor.requires_approval?: boolean
 index.types: OperationToolDescriptor.requires_skill?: string
+index.types: OperationToolDescriptor.result_parts_field?: string
 index.types: OperationToolDescriptor.result_text_field?: string
 index.types: OperationToolDescriptor.return_direct?: boolean
 index.types: OperationToolDescriptor.schema: unknown
@@ -3383,6 +3407,7 @@ index.types: SessionHttpServerOptions.auth_token?: string
 index.types: SessionHttpServerOptions.host?: string
 index.types: SessionHttpServerOptions.keepalive_seconds?: number
 index.types: SessionHttpServerOptions.max_body_bytes?: number | bigint
+index.types: SessionHttpServerOptions.max_connections?: number | bigint
 index.types: SessionHttpServerOptions.port?: number | bigint
 index.types: SessionHttpServerOptions.request_timeout_seconds?: number
 index.types: SessionJobsResponse.jobs: Job[]
@@ -3856,6 +3881,12 @@ index.types: UnaryOperator.readonly EXISTS: "exists"
 index.types: UnaryOperator.readonly IS_EMPTY: "is_empty"
 index.types: UnfoldStrategy.readonly CARTESIAN_PRODUCT: "cartesian_product"
 index.types: UnfoldStrategy.readonly ZIP: "zip"
+index.types: UsageCounts.completion_tokens: number | bigint
+index.types: UsageCounts.cost_estimate_complete: boolean
+index.types: UsageCounts.cost_usd: number
+index.types: UsageCounts.prompt_tokens: number | bigint
+index.types: UsageCounts.reasoning_tokens: number | bigint
+index.types: UsageCounts.total_tokens: number | bigint
 index.types: VerificationStatus.readonly INCOMPLETE: "incomplete"
 index.types: VerificationStatus.readonly NOT_CONFIGURED: "not_configured"
 index.types: VerificationStatus.readonly PASSED: "passed"
@@ -4532,6 +4563,8 @@ index.types: export interface GuardrailSet
 index.types: export interface GuardrailViolation
 index.types: export interface HandleCloseRequest
 index.types: export interface HandleCloseResponse
+index.types: export interface HandleReleaseRequest
+index.types: export interface HandleReleaseResponse
 index.types: export interface HostCallbackOpenRequest
 index.types: export interface HostCallbackOpenResponse
 index.types: export interface HostContextStore
@@ -4571,6 +4604,7 @@ index.types: export interface IdGenerateResponse
 index.types: export interface IdentifiedToolInvocation
 index.types: export interface ImagePart
 index.types: export interface Job
+index.types: export interface JobUsage
 index.types: export interface JsonlCase
 index.types: export interface LifecycleContext
 index.types: export interface LifecycleObserver
@@ -5133,6 +5167,7 @@ index.types: export interface TraceParentFields
 index.types: export interface TraceSpans
 index.types: export interface TraceSummary
 index.types: export interface TransactionalSideEffectRunRequest
+index.types: export interface UsageCounts
 index.types: export interface Warning
 index.types: export interface WebFetchPageRequest
 index.types: export interface WebFetchPageResponse
@@ -5897,6 +5932,7 @@ index: HttpServerOptionsInit.handler_timeout_ms?: number | bigint
 index: HttpServerOptionsInit.host?: string
 index: HttpServerOptionsInit.keepalive_seconds?: number
 index: HttpServerOptionsInit.max_body_bytes?: number | bigint
+index: HttpServerOptionsInit.max_connections?: number | bigint
 index: HttpServerOptionsInit.port?: number | bigint
 index: HttpServerOptionsInit.public_base_url?: string
 index: HttpServerOptionsInit.request_timeout_seconds?: number
@@ -5936,8 +5972,8 @@ index: McpClient.[HANDLE](): string
 index: McpClient.[HANDLE_ASYNC](): Promise<string>
 index: McpClient.[Symbol.asyncDispose](): Promise<void>
 index: McpClient.[Symbol.dispose](): void
-index: McpClient.callTool(name: string, options?: McpClientCallToolOptions): string
-index: McpClient.callToolAsync(name: string, options?: McpClientCallToolOptions): Promise<string>
+index: McpClient.callTool(name: string, options?: McpClientCallToolOptions): McpTransportCallToolResponse
+index: McpClient.callToolAsync(name: string, options?: McpClientCallToolOptions): Promise<McpTransportCallToolResponse>
 index: McpClient.close(): void
 index: McpClient.closeAsync(): Promise<void>
 index: McpClient.constructor(options?: McpClientOptions)
@@ -6381,6 +6417,7 @@ index: Skills.register(name: string, content: string, options?: SkillsRegisterOp
 index: Skills.registerAsync(name: string, content: string, options?: SkillsRegisterOptions): Promise<void>
 index: Skills.search(query: string, options?: SkillsSearchOptions): SkillsSearchResponse
 index: Skills.searchAsync(query: string, options?: SkillsSearchOptions): Promise<SkillsSearchResponse>
+index: StreamEvent.attempt?: number | bigint
 index: StreamEvent.data: unknown
 index: StreamEvent.event_id?: string
 index: StreamEvent.event_type: string
@@ -6418,6 +6455,7 @@ index: Tool.read_only?: boolean
 index: Tool.readonly is_async: boolean
 index: Tool.requires_approval?: boolean
 index: Tool.requires_skill?: string
+index: Tool.result_parts_field?: string
 index: Tool.result_text_field?: string
 index: Tool.return_direct?: boolean
 index: Tool.schema?: unknown

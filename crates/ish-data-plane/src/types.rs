@@ -334,4 +334,9 @@ pub struct StreamEvent {
     pub sequence: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// For `token` and `reasoning` events: the attempt of the model call the chunk belongs to,
+    /// from 1. A `stream_retry` event with `data.attempt = n` comes before the first chunk of
+    /// attempt `n`. Absent for other events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<u32>,
 }

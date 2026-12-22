@@ -454,14 +454,15 @@ pub fn event_bus_wait() -> Value {
         std::thread::sleep(Duration::from_millis(100));
         trigger.cancel();
     });
-    let polled = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default())
-        .poll_with(
-            subscription.unwrap_or_default(),
-            ish_harness::types::EventsPollRequest::new()
-                .wait_ms(10_000)
-                .cancellation(cancel.clone()),
-        );
+    let events = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default());
+    let polled = events.poll_with(
+        subscription.unwrap_or_default(),
+        ish_harness::types::EventsPollRequest::new()
+            .wait_ms(10_000)
+            .cancellation(cancel.clone()),
+    );
     let _ = canceller.join();
+    let _ = events.close();
     call("handle.close", json!({"handle": bus}));
     json!({"code": polled.err().and_then(|error| error.code().map(str::to_string))})
 }

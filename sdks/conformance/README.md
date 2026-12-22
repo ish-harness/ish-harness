@@ -115,10 +115,10 @@ strict run must complete all 1019 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
-The strict gate also runs a generated ABI validation sweep over all 498
+The strict gate also runs a generated ABI validation sweep over all 499
 operations in the C ABI manifest, covering empty, null, array, string,
 and unknown-field payloads plus wrong-type values for every typed top-level
-request property in the 498 published request schemas. The 2026-12-04 historical full report
+request property in the 499 published request schemas. The 2026-12-04 historical full report
 recorded 2,574 validation probes per SDK; the probe total depends on the ABI
 manifest and schema catalog, so use the generated report for the current total. All six SDKs must return
 the same normalized validation outcomes; missing schema entries, omitted
@@ -289,6 +289,20 @@ named test to pass; `check_conformance_coverage.py` requires every named test to
 package, `expected.passed` to list exactly the named tests, and each `expected.codes` literal to appear as `"code"` in the source file of a named
 test. Release items whose behaviour lives inside Rust and cannot be reached by an SDK (the loop, the wire, the coding tools, the event log)
 are asserted this way; everything an SDK can reach is asserted through SDK-level cases.
+
+A suite may carry `platforms`, a list of `linux`, `macos` and `windows`, for tests the source compiles for some systems only (`#[cfg(unix)]`,
+`#[cfg(windows)]`, `#[cfg(target_os = ...)]`, on the function, an enclosing `mod` or the file): process groups, `setsid` and cgroups exist on Unix
+only, Job Objects on Windows only. It is never a way to skip a test:
+
+- `check_conformance_coverage.py` evaluates the source's `cfg` attributes for each of the three systems and requires `platforms` to be exactly the
+  systems the test is compiled for (absent: all three), so a suite cannot name fewer systems than a test runs on, or more.
+- On a listed system `run.py` runs the test and fails if it does not run or does not pass.
+- On an unlisted system `run.py` runs the suite's test binary with `--list` and fails if a named test is in it: the test must be absent, not
+  skipped. The tests that are not applicable are printed (`NOT APPLICABLE on windows: ...`). The observation compared across platforms is the
+  same on every system (each test either passed or was proved absent).
+
+A behaviour both families have is one test that runs everywhere, written portably (Git for Windows' bash on Windows); where Windows does the
+same job another way (a Job Object instead of a process group), the Windows counterpart is a test of its own in a suite for `windows`.
 
 `mock_script` entries answer a streaming request as the provider's own stream frames (chat, responses, anthropic, gemini) and a non-streaming
 one as JSON, so a case writes its reply once. `trace_subsequence` lists operations that must appear, in that order, in the operation trace

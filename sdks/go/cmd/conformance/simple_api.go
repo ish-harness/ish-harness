@@ -221,9 +221,13 @@ func simpleBaseRun(testCase map[string]any, model any) (map[string]any, error) {
 	if err := simpleWriteSkills(testCase); err != nil {
 		return nil, err
 	}
-	agent, _, err := simpleAgentOf(testCase, model, &simpleCalls{}, nil)
+	agent, held, err := simpleAgentOf(testCase, model, &simpleCalls{}, nil)
 	if err != nil {
 		return nil, err
+	}
+	if held != nil {
+		// The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+		defer held.Close()
 	}
 	response, err := agent.Run(simplePrompt(testCase))
 	if err != nil {
@@ -284,6 +288,11 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"optional_function_option":   simpleOptionalFunctionOption,
 	"first_use_error":            simpleFirstUseError,
 	"filled_members":             simpleFilledMembers,
+	"host_subagent_usage":        simpleHostSubagentUsage,
+	"fleet_job_usage":            simpleFleetJobUsage,
+	"stream_attempts":            simpleStreamAttempts,
+	"chunk_refused":              simpleChunkRefused,
+	"pinned_close":               simplePinnedClose,
 }
 
 // ---- the kinds --------------------------------------------------------------------------------------------------------
@@ -447,7 +456,10 @@ func simpleAgentStreamDefinition(_ *IshClient, testCase map[string]any) (map[str
 		return nil, err
 	}
 	events := []any{}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 		events = append(events, event.EventType)
 	}
 	response, err := stream.Result()
@@ -503,6 +515,8 @@ func simpleAgentBorrowsContext(_ *IshClient, testCase map[string]any) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	// The case's own reference to the context ends with the call; the run only borrowed it.
+	defer held.Close()
 	if _, err := agent.Run(simplePrompt(testCase)); err != nil {
 		return nil, err
 	}
@@ -992,8 +1006,10 @@ func simpleStreamResultEarly(_ *IshClient, testCase map[string]any) (map[string]
 		return nil, err
 	}
 	_, afterFirstErr := stream.Result()
-	for range stream.Events() {
-		// drain to the end
+	for _, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 	}
 	done, err := stream.Result()
 	if err != nil {

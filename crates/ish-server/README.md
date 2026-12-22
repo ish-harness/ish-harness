@@ -22,6 +22,21 @@ The server requires `ISH_ADMIN_API_KEY` (at least 32 characters).
 
 The daemon serves plain HTTP. To expose it beyond the local machine, put it behind a TLS-terminating reverse proxy.
 
+## Settings
+
+The daemon reads these environment variables once at start:
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `ISH_ADMIN_API_KEY` | required | The admin key (at least 32 characters). |
+| `ISH_CORS_ORIGIN` | none | The one browser origin that gets CORS headers. |
+| `ISH_ENABLE_RATE_LIMIT` | off | `1` or `true` turns on per-tenant rate limits. |
+| `ISH_DEFAULT_RATE_LIMIT`, `ISH_DECISIONS_RATE_LIMIT` | 10000, 60 | Requests per tenant per minute. |
+| `ISH_BLOB_DIR` | none | Where uploaded blobs are kept. |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `TYPESAFE_API_KEY` (or `JEV_API_KEY`) | none | The server-side provider keys sessions use. |
+| `ISH_ALLOW_STDIO_MCP` | off | `1` or `true` lets `POST /api/sessions` and `POST /api/sessions/{id}/load` start MCP servers with the `stdio` transport. Such a server is a command run on this host, so it is refused by default (`invalid_request`). |
+| `ISH_ALLOWED_BASE_URLS` | none | Comma-separated model endpoints a request may name as `agent.base_url` (sessions) or `base_url` (`/api/chat`) while it uses a server-side provider key. Any other `base_url` with a server-side key is refused (`invalid_request`), so the key goes only to the provider's own endpoint or to one listed here. A trailing `/` is ignored. |
+
 ## Inspect the SQLite state
 
 | Command | Shows |

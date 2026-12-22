@@ -11,6 +11,24 @@ use std::process::Stdio;
 pub(super) struct Launched {
     pub endpoint: String,
     pub pid: u32,
+    /// The supervisor's start time, read while it was still an unreaped child (so its pid was its own).
+    pub start: u64,
+}
+
+/// The supervisor's environment: the request's, without any `ISH_SUPERVISOR_` setting (the supervisor's test
+/// switches, which only `test_hooks.supervisor_env` may set), then the test hooks.
+fn supervisor_env(cfg: &JobsConfig, req: &CallRequest) -> Vec<(OsString, OsString)> {
+    let mut vars: Vec<(OsString, OsString)> = req
+        .env
+        .iter()
+        .filter(|(k, _)| !k.to_string_lossy().starts_with("ISH_SUPERVISOR_"))
+        .cloned()
+        .collect();
+    for (k, v) in &cfg.test_hooks.supervisor_env {
+        vars.retain(|(name, _)| name != std::ffi::OsStr::new(k));
+        vars.push((k.into(), v.into()));
+    }
+    vars
 }
 
 pub(super) enum LaunchError {
@@ -21,14 +39,15 @@ pub(super) enum LaunchError {
 
 #[cfg(unix)]
 fn uid() -> u32 {
-    unsafe { libc::getuid() }
+    crate::private::own_uid()
 }
 
 /// `$XDG_RUNTIME_DIR/ish/` or `/tmp/ish-<uid>/`, mode 0700; the long-path case uses `/tmp/ish-<uid>/`.
 #[cfg(unix)]
 pub(super) fn runtime_dir(configured: Option<&Path>, key: &str) -> Result<PathBuf, JobError> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
-    let tmp = PathBuf::from(format!("/tmp/ish-{}", uid()));
+    // Short socket paths: `/tmp` itself, not the (long, on macOS) temp folder.
+    let tmp = crate::os_sandbox::per_user_root_in(Path::new("/tmp"), uid());
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = configured {
         candidates.push(p.to_path_buf());
@@ -36,12 +55,22 @@ pub(super) fn runtime_dir(configured: Option<&Path>, key: &str) -> Result<PathBu
     if let Some(x) = std::env::var_os("XDG_RUNTIME_DIR") {
         candidates.push(PathBuf::from(x).join("ish"));
     }
-    candidates.push(tmp);
+    candidates.push(tmp.clone());
     let mut last = String::new();
     for dir in candidates {
         // The socket path must fit sun_path (104 bytes on macOS, 108 on Linux).
         if dir.join(key).as_os_str().len() > 100 {
             continue;
+        }
+        if dir == tmp {
+            // The per-user folder in the shared `/tmp`: the one rule for it.
+            match crate::private::ensure_user_dir(&dir, uid()) {
+                Ok(()) => return Ok(dir),
+                Err(e) => {
+                    last = e.to_string();
+                    continue;
+                }
+            }
         }
         let made = std::fs::DirBuilder::new()
             .recursive(true)
@@ -190,12 +219,10 @@ pub(super) fn start(
             #[cfg(target_os = "linux")]
             Candidate::Memfd(_) => cmd = Command::new("ish-job-supervisor"),
         }
+        let vars = supervisor_env(cfg, req);
         cmd.args(&full_args)
             .env_clear()
-            .envs(req.env.iter().map(|(k, v)| (k, v)));
-        for (k, v) in &cfg.test_hooks.supervisor_env {
-            cmd.env(k, v);
-        }
+            .envs(vars.iter().map(|(k, v)| (k, v)));
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -224,12 +251,6 @@ pub(super) fn start(
         #[cfg(target_os = "linux")]
         let (envp_c, envp_ptrs) = {
             use std::os::unix::ffi::OsStrExt;
-            let mut vars: Vec<(std::ffi::OsString, std::ffi::OsString)> =
-                req.env.iter().map(|(k, v)| (k.into(), v.into())).collect();
-            for (k, v) in &cfg.test_hooks.supervisor_env {
-                vars.retain(|(name, _)| name != std::ffi::OsStr::new(k));
-                vars.push((k.into(), v.into()));
-            }
             let cs: Vec<std::ffi::CString> = vars
                 .iter()
                 .filter_map(|(k, v)| {
@@ -296,11 +317,17 @@ pub(super) fn start(
         // Wait for readiness (up to 10 s in total). EOF without the byte means the supervisor failed to start.
         let ready = wait_ready(rd.as_raw_fd(), Duration::from_secs(10));
         if ready {
+            // Unreaped (zombie included), so the pid is still its own.
+            let start = procid::info(pid).map(|p| p.start).unwrap_or(0);
             // Reap the supervisor when it ends; after an ish restart it belongs to init.
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
-            return Ok(Launched { endpoint, pid });
+            return Ok(Launched {
+                endpoint,
+                pid,
+                start,
+            });
         }
         // Not ready: it has not started bash yet, so ending it leaves nothing behind. It is our unreaped
         // child, so the pid cannot have been reused.
@@ -538,17 +565,29 @@ pub(super) fn start(
     }
     cmd.arg("--cwd").arg(&req.cwd);
     cmd.arg("--").arg(&req.shell).args(&req.shell_args);
-    cmd.env_clear().envs(req.env.iter().map(|(k, v)| (k, v)));
-    for (k, v) in &cfg.test_hooks.supervisor_env {
-        cmd.env(k, v);
-    }
+    let vars = supervisor_env(cfg, req);
+    cmd.env_clear().envs(vars.iter().map(|(k, v)| (k, v)));
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000); // DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| LaunchError::Unavailable(format!("could not start the supervisor: {e}")))?;
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            unsafe {
+                CloseHandle(wr);
+                CloseHandle(rd);
+            }
+            // An override that cannot run is a configuration error, as on Unix, not a reason to do without.
+            return Err(match &cfg.supervisor_override {
+                Some(p) => LaunchError::Fatal(JobError::Config(format!(
+                    "ISH_JOB_SUPERVISOR={} cannot be started: {e}",
+                    p.display()
+                ))),
+                None => LaunchError::Unavailable(format!("could not start the supervisor: {e}")),
+            });
+        }
+    };
     unsafe { CloseHandle(wr) };
     let pid = child.id();
     let mut b = [0u8; 1];
@@ -557,14 +596,88 @@ pub(super) fn start(
         && n == 1
         && b[0] == b'R';
     unsafe { CloseHandle(rd) };
+    // Read through the child's own handle, before it is handed to the reaper.
+    let start = {
+        use std::os::windows::io::AsRawHandle;
+        procid::handle_creation_time(child.as_raw_handle())
+    };
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     if ok {
-        Ok(Launched { endpoint, pid })
+        Ok(Launched {
+            endpoint,
+            pid,
+            start,
+        })
+    } else if let Some(p) = &cfg.supervisor_override {
+        Err(LaunchError::Fatal(JobError::Config(format!(
+            "ISH_JOB_SUPERVISOR={} did not become ready",
+            p.display()
+        ))))
     } else {
         Err(LaunchError::Unavailable(
             "the supervisor did not become ready".into(),
         ))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod launch_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// The supervisor's start time is read while it is still ish's unreaped child: a supervisor that has
+    /// already exited (and been reaped) by the time the caller looks still has its start time recorded.
+    #[test]
+    fn the_supervisors_start_time_is_read_before_it_can_be_reaped() {
+        let dir = tempfile::tempdir().unwrap();
+        // Reports ready, stays a moment, exits.
+        let fake = dir.path().join("fake-supervisor");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --ready-fd ] && fd=$2; shift; done\n\
+             printf R > /dev/fd/$fd\nsleep 0.3\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut cfg = JobsConfig::new(dir.path().join("jobs"), false);
+        cfg.supervisor_override = Some(fake);
+        let short = PathBuf::from(format!("/tmp/ish-lt-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&short);
+        cfg.runtime_dir = Some(short.clone());
+        let req = CallRequest::bash(
+            "c1",
+            "true",
+            "/bin/sh",
+            dir.path(),
+            dir.path().join("c1.out"),
+        );
+        let launched = start(
+            &cfg,
+            &req,
+            "lt00000000000001",
+            &dir.path().join("c1.log"),
+            1 << 20,
+        );
+        let _ = std::fs::remove_dir_all(&short);
+        let launched = match launched {
+            Ok(l) => l,
+            Err(LaunchError::Unavailable(why)) => panic!("the fake supervisor started: {why}"),
+            Err(LaunchError::Fatal(e)) => panic!("the fake supervisor started: {e}"),
+        };
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while procid::start_time(launched.pid).is_some() && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            procid::start_time(launched.pid),
+            None,
+            "it exited and was reaped"
+        );
+        assert_ne!(
+            launched.start, 0,
+            "its start time was recorded while it ran"
+        );
     }
 }

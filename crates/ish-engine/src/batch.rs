@@ -66,6 +66,67 @@ pub(crate) async fn call_tool_with_cancellation(
     }
 }
 
+/// How long a cancelled run still waits for a host call it awaits through the cancel (a tool that
+/// can change state, a host persistence hook, a fleet job): the call has its `__ish_cancel` notice, and
+/// when it has not returned within this time the run stops waiting, the call fails with
+/// [`did_not_return_after_cancellation`] and the run ends cancelled. A shorter handler timeout still wins.
+/// One value for every kind of host request. A host persistence hook given up on this way is a write
+/// with an unknown outcome: Rust treats it as failed (as any failed hook), does not retry it, and
+/// ignores the completion if it comes later, so the host's store may or may not hold that record.
+pub const CANCELLED_CALL_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The words every "did not return after cancellation" failure carries.
+pub(crate) const DID_NOT_RETURN_AFTER_CANCELLATION: &str = "did not return after cancellation";
+
+/// The failure of a host call the run stopped waiting for ([`CANCELLED_CALL_GRACE`]); `what` names it.
+pub fn did_not_return_after_cancellation(what: &str) -> String {
+    format!(
+        "{what} {DID_NOT_RETURN_AFTER_CANCELLATION} within {} s: the run stopped waiting for it and ignores its result",
+        CANCELLED_CALL_GRACE.as_secs()
+    )
+}
+
+/// A call awaited through a cancel: its result, or `None` when it had not returned
+/// [`CANCELLED_CALL_GRACE`] after the token fired.
+async fn await_through_cancel<T>(
+    call: impl std::future::Future<Output = T>,
+    cancellation: Option<&CancellationToken>,
+) -> Option<T> {
+    let Some(cancellation) = cancellation else {
+        return Some(call.await);
+    };
+    tokio::pin!(call);
+    tokio::select! {
+        biased;
+        result = &mut call => return Some(result),
+        () = cancellation.cancelled() => {}
+    }
+    tokio::time::timeout(CANCELLED_CALL_GRACE, call).await.ok()
+}
+
+/// The completion of a call awaited through a cancel once the token fired: a call that did not
+/// return in time (here or in its host request) is a failure recorded on the tool call; any other
+/// result of a cancelled call is a cancellation.
+fn after_cancel(
+    tool: &dyn ToolBackend,
+    result: Option<Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError>>,
+) -> Option<ToolPartsCompletion> {
+    let abandoned = match &result {
+        None => true,
+        Some(Err(
+            ToolCallError::Recoverable(text)
+            | ToolCallError::RecoverableObservation(text)
+            | ToolCallError::Fatal(text),
+        )) => text.contains(DID_NOT_RETURN_AFTER_CANCELLATION),
+        Some(Ok(_)) => false,
+    };
+    abandoned.then(|| {
+        ToolPartsCompletion::Completed(Err(ToolCallError::Recoverable(
+            did_not_return_after_cancellation(&format!("tool '{}'", tool.name())),
+        )))
+    })
+}
+
 fn text_parts(text: String) -> ish_data_plane::tool_backend::ToolOutput {
     ish_data_plane::tool_backend::ToolOutput::text(text)
 }
@@ -130,12 +191,21 @@ pub(crate) async fn call_tool_parts_with_cancellation(
                 };
             }
         }
-        let result = call.await;
+        let result = await_through_cancel(call, cancellation)
+            .await
+            .map(|result| result.map(text_parts));
         if cancellation.is_some_and(CancellationToken::is_cancelled) {
+            if let Some(abandoned) = after_cancel(tool.as_ref(), result) {
+                // The host never returned: no stage of it is called again.
+                return abandoned;
+            }
             tool.discard_invocation(&invocation).await;
             ToolPartsCompletion::Cancelled
         } else {
-            ToolPartsCompletion::Completed(result.map(text_parts))
+            match result {
+                Some(result) => ToolPartsCompletion::Completed(result),
+                None => ToolPartsCompletion::Cancelled,
+            }
         }
     } else {
         let call = async {
@@ -161,11 +231,14 @@ pub(crate) async fn call_tool_parts_with_cancellation(
                 ToolPartsCompletion::Completed(call.await)
             }
         } else {
-            let result = call.await;
+            let result = await_through_cancel(call, cancellation).await;
             if cancellation.is_some_and(CancellationToken::is_cancelled) {
-                ToolPartsCompletion::Cancelled
+                after_cancel(tool.as_ref(), result).unwrap_or(ToolPartsCompletion::Cancelled)
             } else {
-                ToolPartsCompletion::Completed(result)
+                match result {
+                    Some(result) => ToolPartsCompletion::Completed(result),
+                    None => ToolPartsCompletion::Cancelled,
+                }
             }
         }
     }

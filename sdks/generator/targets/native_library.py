@@ -40,8 +40,8 @@ PACKAGE_ROOT = {
     "python": "the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel)",
     "typescript": "the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package)",
     "csharp": "the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there)",
-    "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted to a content-addressed temporary file before loading)",
-    "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted to a content-addressed temporary file before loading)",
+    "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading to `ish/native/<abi>-<sha256>/<file>` in a per-user, owner-only folder: the user's cache folder (the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`), else `<temporary directory>/ish-<uid>`; the file's sha256 is checked before it is loaded; a cache folder that cannot be used falls back to the temporary one)",
+    "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading to `ish/native/<abi>-<sha256>/<file>` in a per-user, owner-only folder: the user's cache folder (the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`), else `<temporary directory>/ish-<uid>`; the file's sha256 is checked before it is loaded)",
 }
 # The per-platform Go modules (sdks/go/native/<goos>-<goarch>, module path <GO_MODULE>/native/<goos>-<goarch>): one for every SHIPPED platform, so
 # `go get` downloads the library of the user's platform only. A build tag selects the module of the build; the loader extracts its embedded
@@ -134,7 +134,7 @@ def describe() -> dict:
         "lookup": [
             {"step": "environment", "source": f"{ENV} (trimmed; blank is none)", "rule": "must name an existing regular file, else library_not_found {path}"},
             {"step": "bundled", "source": f"the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root",
-             "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed temporary file"},
+             "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed file in a per-user, owner-only folder (the user's cache folder, else `<temporary directory>/ish-<uid>`) and its sha256 checked"},
             {"step": "system", "source": "the platform file name for the system loader", "rule": "always yields a path"},
         ],
         "operating_systems": {"windows": "the Windows family", "macos": "macOS (darwin)", "linux": "every other operating system"},

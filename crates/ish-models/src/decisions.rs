@@ -798,10 +798,12 @@ impl DecisionsClient {
             .map_err(|e| format!("Decisions API request failed: {e}"))?;
 
         let status = response.status();
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|e| format!("Failed to read Decisions API response bytes: {e}"))?;
+        let bytes = response.bytes().await.map_err(|e| {
+            format!(
+                "Failed to read Decisions API response bytes: {}",
+                crate::transport::transport_error_text(&e)
+            )
+        })?;
 
         if !status.is_success() {
             let error_text = String::from_utf8_lossy(&bytes);

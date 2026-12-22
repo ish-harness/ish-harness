@@ -3,6 +3,7 @@ ish.errors: @dataclass(kw_only=True) class ApprovalRequiredDetails()
 ish.errors: @dataclass(kw_only=True) class AuthRequiredDetails()
 ish.errors: @dataclass(kw_only=True) class BudgetExceededDetails()
 ish.errors: @dataclass(kw_only=True) class CheckpointDetails()
+ish.errors: @dataclass(kw_only=True) class ChunkRefusedDetails()
 ish.errors: @dataclass(kw_only=True) class CircularDelegationDetails()
 ish.errors: @dataclass(kw_only=True) class ContextKeyNotFoundDetails()
 ish.errors: @dataclass(kw_only=True) class ContextOverflowDetails()
@@ -17,6 +18,7 @@ ish.errors: @dataclass(kw_only=True) class InterruptedDetails()
 ish.errors: @dataclass(kw_only=True) class InvalidDelegationDetails()
 ish.errors: @dataclass(kw_only=True) class InvalidOptionValueDetails()
 ish.errors: @dataclass(kw_only=True) class InvalidTypeDetails()
+ish.errors: @dataclass(kw_only=True) class JobNotEndedDetails()
 ish.errors: @dataclass(kw_only=True) class JobNotFoundDetails()
 ish.errors: @dataclass(kw_only=True) class LifecycleHookFailedDetails()
 ish.errors: @dataclass(kw_only=True) class MissingHandleDetails()
@@ -39,6 +41,7 @@ ish.errors: @property def ApprovalRequiredError.details(self) -> ApprovalRequire
 ish.errors: @property def AuthRequiredError.details(self) -> AuthRequiredDetails
 ish.errors: @property def BudgetExceededError.details(self) -> BudgetExceededDetails
 ish.errors: @property def CheckpointError.details(self) -> CheckpointDetails
+ish.errors: @property def ChunkRefusedError.details(self) -> ChunkRefusedDetails
 ish.errors: @property def CircularDelegationError.details(self) -> CircularDelegationDetails
 ish.errors: @property def ContextKeyNotFoundError.details(self) -> ContextKeyNotFoundDetails
 ish.errors: @property def ContextOverflowError.details(self) -> ContextOverflowDetails
@@ -55,6 +58,7 @@ ish.errors: @property def InvalidOptionValueError.details(self) -> InvalidOption
 ish.errors: @property def InvalidTypeError.details(self) -> InvalidTypeDetails
 ish.errors: @property def IshError.details(self) -> dict[str, Any]
 ish.errors: @property def IshError.type(self) -> str
+ish.errors: @property def JobNotEndedError.details(self) -> JobNotEndedDetails
 ish.errors: @property def JobNotFoundError.details(self) -> JobNotFoundDetails
 ish.errors: @property def LifecycleHookFailedError.details(self) -> LifecycleHookFailedDetails
 ish.errors: @property def MissingHandleError.details(self) -> MissingHandleDetails
@@ -85,6 +89,8 @@ ish.errors: __all__ BudgetExceededError
 ish.errors: __all__ CancelledError
 ish.errors: __all__ CheckpointDetails
 ish.errors: __all__ CheckpointError
+ish.errors: __all__ ChunkRefusedDetails
+ish.errors: __all__ ChunkRefusedError
 ish.errors: __all__ CircularDelegationDetails
 ish.errors: __all__ CircularDelegationError
 ish.errors: __all__ CodecError
@@ -121,6 +127,8 @@ ish.errors: __all__ InvalidRequestError
 ish.errors: __all__ InvalidTypeDetails
 ish.errors: __all__ InvalidTypeError
 ish.errors: __all__ IshError
+ish.errors: __all__ JobNotEndedDetails
+ish.errors: __all__ JobNotEndedError
 ish.errors: __all__ JobNotFoundDetails
 ish.errors: __all__ JobNotFoundError
 ish.errors: __all__ LifecycleHookFailedDetails
@@ -175,6 +183,7 @@ ish.errors: class BlobNotFoundError(IshError)
 ish.errors: class BudgetExceededError(IshError)
 ish.errors: class CancelledError(IshError)
 ish.errors: class CheckpointError(IshError)
+ish.errors: class ChunkRefusedError(IshError)
 ish.errors: class CircularDelegationError(IshError)
 ish.errors: class CodecError(IshError)
 ish.errors: class ContextKeyNotFoundError(IshError)
@@ -197,6 +206,7 @@ ish.errors: class InvalidOptionValueError(IshError)
 ish.errors: class InvalidRequestError(IshError)
 ish.errors: class InvalidTypeError(IshError)
 ish.errors: class IshError(Exception)
+ish.errors: class JobNotEndedError(IshError)
 ish.errors: class JobNotFoundError(IshError)
 ish.errors: class LifecycleHookFailedError(IshError)
 ish.errors: class ManualReconciliationRequiredError(IshError)
@@ -234,6 +244,7 @@ ish.errors: def BlobNotFoundError.__init__(self, message: str) -> None
 ish.errors: def BudgetExceededError.__init__(self, message: str, details: BudgetExceededDetails) -> None
 ish.errors: def CancelledError.__init__(self, message: str) -> None
 ish.errors: def CheckpointError.__init__(self, message: str, details: CheckpointDetails) -> None
+ish.errors: def ChunkRefusedError.__init__(self, message: str, details: ChunkRefusedDetails) -> None
 ish.errors: def CircularDelegationError.__init__(self, message: str, details: CircularDelegationDetails) -> None
 ish.errors: def CodecError.__init__(self, message: str) -> None
 ish.errors: def ContextKeyNotFoundError.__init__(self, message: str, details: ContextKeyNotFoundDetails) -> None
@@ -257,6 +268,7 @@ ish.errors: def InvalidRequestError.__init__(self, message: str) -> None
 ish.errors: def InvalidTypeError.__init__(self, message: str, details: InvalidTypeDetails) -> None
 ish.errors: def IshError.__init__(self, message: str, code: str | None, details: dict[str, Any], cause: BaseException | None=None) -> None
 ish.errors: def IshError.__str__(self) -> str
+ish.errors: def JobNotEndedError.__init__(self, message: str, details: JobNotEndedDetails) -> None
 ish.errors: def JobNotFoundError.__init__(self, message: str, details: JobNotFoundDetails) -> None
 ish.errors: def LifecycleHookFailedError.__init__(self, message: str, details: LifecycleHookFailedDetails) -> None
 ish.errors: def ManualReconciliationRequiredError.__init__(self, message: str) -> None
@@ -309,6 +321,8 @@ ish.errors: field BudgetExceededDetails.total_tokens: int | None = None
 ish.errors: field CheckpointDetails.kind: str | None = None
 ish.errors: field CheckpointDetails.message: str | None = None
 ish.errors: field CheckpointDetails.reason: str | None = None
+ish.errors: field ChunkRefusedDetails.reason: str | None = None
+ish.errors: field ChunkRefusedDetails.status: int | None = None
 ish.errors: field CircularDelegationDetails.chain: list[Any] | None = None
 ish.errors: field CircularDelegationDetails.depth: int | None = None
 ish.errors: field CircularDelegationDetails.max_depth: int | None = None
@@ -348,6 +362,7 @@ ish.errors: field InvalidTypeDetails.message: str | None = None
 ish.errors: field IshError.cause: BaseException | None
 ish.errors: field IshError.code: str | None
 ish.errors: field IshError.message: str
+ish.errors: field JobNotEndedDetails.job_id: str | None = None
 ish.errors: field JobNotFoundDetails.job_id: str | None = None
 ish.errors: field LifecycleHookFailedDetails.kind: str | None = None
 ish.errors: field LifecycleHookFailedDetails.message: str | None = None
@@ -673,7 +688,7 @@ ish.facades: async def Mailbox.send_async(self, topic: str, payload: Any, /, **o
 ish.facades: async def Mailbox.stats_async(self) -> types.EventsMailboxStatsResponse
 ish.facades: async def McpClient.__aenter__(self) -> Any
 ish.facades: async def McpClient.__aexit__(self, *_exception: Any) -> None
-ish.facades: async def McpClient.call_tool_async(self, name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> str
+ish.facades: async def McpClient.call_tool_async(self, name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> types.McpTransportCallToolResponse
 ish.facades: async def McpClient.close_async(self) -> None
 ish.facades: async def McpClient.notify_async(self, method: str, /, *, cancellation: Cancellation | None=None, **options: Unpack[types._McpTransportNotifyRequestOptions]) -> None
 ish.facades: async def McpClient.prompt_async(self, name: str, /, **options: Unpack[types._McpTransportGetPromptRequestOptions]) -> Any
@@ -1073,7 +1088,7 @@ ish.facades: def Mailbox.stats(self) -> types.EventsMailboxStatsResponse
 ish.facades: def McpClient.__enter__(self) -> Any
 ish.facades: def McpClient.__exit__(self, *_exception: Any) -> None
 ish.facades: def McpClient.__init__(self, **options: Unpack[types._McpTransportStartRequestOptions]) -> None
-ish.facades: def McpClient.call_tool(self, name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> str
+ish.facades: def McpClient.call_tool(self, name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> types.McpTransportCallToolResponse
 ish.facades: def McpClient.close(self) -> None
 ish.facades: def McpClient.notify(self, method: str, /, *, cancellation: Cancellation | None=None, **options: Unpack[types._McpTransportNotifyRequestOptions]) -> None
 ish.facades: def McpClient.prompt(self, name: str, /, **options: Unpack[types._McpTransportGetPromptRequestOptions]) -> Any
@@ -1271,19 +1286,19 @@ ish.streams: async def SessionEventStream.close_async(self) -> None
 ish.streams: async def SessionEventStream.next_async(self) -> types.CoreEvent | None
 ish.streams: class AgentStream()
 ish.streams: class SessionEventStream()
-ish.streams: def AgentStream.__aiter__(self) -> AgentStream
+ish.streams: def AgentStream.__aiter__(self) -> AsyncIterator[StreamEvent]
 ish.streams: def AgentStream.__enter__(self) -> AgentStream
 ish.streams: def AgentStream.__exit__(self, *_exception: Any) -> None
-ish.streams: def AgentStream.__iter__(self) -> AgentStream
+ish.streams: def AgentStream.__iter__(self) -> Iterator[StreamEvent]
 ish.streams: def AgentStream.__next__(self) -> StreamEvent
 ish.streams: def AgentStream.close(self) -> None
 ish.streams: def AgentStream.demand(self, n: int, /) -> types.AgentStreamDemandResponse
 ish.streams: def AgentStream.next(self) -> StreamEvent | None
 ish.streams: def AgentStream.result(self) -> AgentRunResponse
-ish.streams: def SessionEventStream.__aiter__(self) -> SessionEventStream
+ish.streams: def SessionEventStream.__aiter__(self) -> AsyncIterator[types.CoreEvent]
 ish.streams: def SessionEventStream.__enter__(self) -> SessionEventStream
 ish.streams: def SessionEventStream.__exit__(self, *_exception: Any) -> None
-ish.streams: def SessionEventStream.__iter__(self) -> SessionEventStream
+ish.streams: def SessionEventStream.__iter__(self) -> Iterator[types.CoreEvent]
 ish.streams: def SessionEventStream.__next__(self) -> types.CoreEvent
 ish.streams: def SessionEventStream.close(self) -> None
 ish.streams: def SessionEventStream.next(self) -> types.CoreEvent | None
@@ -1541,6 +1556,7 @@ ish.types: @dataclass(kw_only=True) class GuardrailCheckResponse(_Open)
 ish.types: @dataclass(kw_only=True) class GuardrailCreateResponse(_Open)
 ish.types: @dataclass(kw_only=True) class GuardrailViolation(_Open)
 ish.types: @dataclass(kw_only=True) class HandleCloseResponse()
+ish.types: @dataclass(kw_only=True) class HandleReleaseResponse()
 ish.types: @dataclass(kw_only=True) class HostCallbackOpenResponse()
 ish.types: @dataclass(kw_only=True) class HostDurableStepOptions()
 ish.types: @dataclass(kw_only=True) class HostEntryPreview()
@@ -1560,6 +1576,7 @@ ish.types: @dataclass(kw_only=True) class HttpServerStartResponse()
 ish.types: @dataclass(kw_only=True) class HttpServerStopResponse()
 ish.types: @dataclass(kw_only=True) class IdGenerateResponse()
 ish.types: @dataclass(kw_only=True) class Job()
+ish.types: @dataclass(kw_only=True) class JobUsage()
 ish.types: @dataclass(kw_only=True) class JsonlCase(_Open)
 ish.types: @dataclass(kw_only=True) class LifecycleContext()
 ish.types: @dataclass(kw_only=True) class LifecycleRequest()
@@ -1854,6 +1871,7 @@ ish.types: @dataclass(kw_only=True) class TraceContextParseResponse()
 ish.types: @dataclass(kw_only=True) class TraceParent()
 ish.types: @dataclass(kw_only=True) class TraceSpans()
 ish.types: @dataclass(kw_only=True) class TraceSummary()
+ish.types: @dataclass(kw_only=True) class UsageCounts()
 ish.types: @dataclass(kw_only=True) class Warning()
 ish.types: @dataclass(kw_only=True) class WebFetchPageResponse()
 ish.types: @dataclass(kw_only=True) class WebToolsResponse()
@@ -2411,6 +2429,8 @@ ish.types: __all__ GuardrailStage
 ish.types: __all__ GuardrailViolation
 ish.types: __all__ HandleCloseRequest
 ish.types: __all__ HandleCloseResponse
+ish.types: __all__ HandleReleaseRequest
+ish.types: __all__ HandleReleaseResponse
 ish.types: __all__ HandlerOperation
 ish.types: __all__ HostCallbackOpenRequest
 ish.types: __all__ HostCallbackOpenResponse
@@ -2460,6 +2480,7 @@ ish.types: __all__ JobAction
 ish.types: __all__ JobState
 ish.types: __all__ JobStatus
 ish.types: __all__ JobTracking
+ish.types: __all__ JobUsage
 ish.types: __all__ JsonlCase
 ish.types: __all__ LifecycleContext
 ish.types: __all__ LifecycleEvent
@@ -3080,6 +3101,7 @@ ish.types: __all__ TraceSummary
 ish.types: __all__ TransactionalSideEffectRunRequest
 ish.types: __all__ UnaryOperator
 ish.types: __all__ UnfoldStrategy
+ish.types: __all__ UsageCounts
 ish.types: __all__ VerificationStatus
 ish.types: __all__ WalMode
 ish.types: __all__ WalOverflowPolicy
@@ -3390,6 +3412,7 @@ ish.types: class GuardrailCreateRequest(TypedDict, total=False)
 ish.types: class GuardrailRules(TypedDict, total=False)
 ish.types: class GuardrailSet(TypedDict, total=False)
 ish.types: class HandleCloseRequest(TypedDict, total=False)
+ish.types: class HandleReleaseRequest(TypedDict, total=False)
 ish.types: class HostCallbackOpenRequest(TypedDict, total=False)
 ish.types: class HostContextStore(TypedDict, total=False)
 ish.types: class HostDescription(TypedDict, total=False)
@@ -4328,6 +4351,7 @@ ish.types: field AsyncJob.result: str | None = None
 ish.types: field AsyncJob.started_at: float
 ish.types: field AsyncJob.status: str
 ish.types: field AsyncJob.subagent_name: str
+ish.types: field AsyncJob.usage: JobUsage | None = None
 ish.types: field AsyncJobFormatRequest.action: Required[str]
 ish.types: field AsyncJobFormatRequest.available: list[str]
 ish.types: field AsyncJobFormatRequest.extra: dict[str, Any]
@@ -4834,6 +4858,7 @@ ish.types: field DecisionQuestion.type: Required[QuestionType]
 ish.types: field DelegationState.chain: list[str]
 ish.types: field DelegationState.depth: int
 ish.types: field DelegationState.max_depth: int | None = None
+ish.types: field DelegationState.usage_scope: str | None = None
 ish.types: field DeliveryGap.first_missing_sequence: int
 ish.types: field DeliveryGap.gap_count: int
 ish.types: field DeliveryGap.last_missing_sequence: int
@@ -5240,6 +5265,7 @@ ish.types: field ExecutorSupport.agent: Required[bool]
 ish.types: field ExecutorSupport.execute: Required[bool]
 ish.types: field FileEdit.new_string: Required[str]
 ish.types: field FileEdit.old_string: Required[str]
+ish.types: field FleetSubagentRequest.delegation: DelegationState
 ish.types: field FleetSubagentRequest.job_id: str
 ish.types: field FleetSubagentRequest.prompt: str
 ish.types: field FunctionSignature.doc: str | None
@@ -5277,6 +5303,7 @@ ish.types: field GuardrailSet.tool_output: list[GuardrailRules]
 ish.types: field GuardrailViolation.message: str
 ish.types: field GuardrailViolation.type: GuardrailErrorType
 ish.types: field HandleCloseResponse.closed: bool
+ish.types: field HandleReleaseResponse.closed: bool
 ish.types: field HostCallbackOpenRequest.handler: Required[str]
 ish.types: field HostCallbackOpenRequest.owner: Required[str]
 ish.types: field HostCallbackOpenResponse.handler: str
@@ -5395,6 +5422,7 @@ ish.types: field HttpServerOptions.handler_timeout_ms: int | None
 ish.types: field HttpServerOptions.host: str | None
 ish.types: field HttpServerOptions.keepalive_seconds: float | None
 ish.types: field HttpServerOptions.max_body_bytes: int | None
+ish.types: field HttpServerOptions.max_connections: int | None
 ish.types: field HttpServerOptions.port: int | None
 ish.types: field HttpServerOptions.public_base_url: str | None
 ish.types: field HttpServerOptions.request_timeout_seconds: float | None
@@ -5427,11 +5455,13 @@ ish.types: field Job.log_path: str | None = None
 ish.types: field Job.pgid: int | None = None
 ish.types: field Job.pid: int
 ish.types: field Job.run_id: str | None = None
-ish.types: field Job.signal: int | None = None
+ish.types: field Job.signal: str | None = None
 ish.types: field Job.started_at: int
 ish.types: field Job.state: JobState
 ish.types: field Job.tracking: JobTracking
 ish.types: field Job.unattributed: bool
+ish.types: field JobUsage.in_launching_run: UsageCounts
+ish.types: field JobUsage.total: UsageCounts
 ish.types: field JsonlCase.input: str
 ish.types: field LifecycleContext.duration_ms: float | None = None
 ish.types: field LifecycleContext.ended_at_unix_ms: int | None = None
@@ -5584,6 +5614,7 @@ ish.types: field McpTransportCallRequest.action: Required[McpTransportAction]
 ish.types: field McpTransportCallRequest.params: Any
 ish.types: field McpTransportCallToolRequest.arguments: Any
 ish.types: field McpTransportCallToolRequest.name: Required[str]
+ish.types: field McpTransportCallToolResponse.parts: list[ContentPart]
 ish.types: field McpTransportCallToolResponse.text: str
 ish.types: field McpTransportGetPromptRequest.arguments: dict[str, str]
 ish.types: field McpTransportGetPromptRequest.name: Required[str]
@@ -5871,12 +5902,14 @@ ish.types: field OperationResultTool.base_payload: Any | None
 ish.types: field OperationResultTool.extra: dict[str, Any] | None
 ish.types: field OperationResultTool.name: str
 ish.types: field OperationResultTool.operation: Required[str]
+ish.types: field OperationResultTool.result_parts_field: str | None
 ish.types: field OperationResultTool.result_text_field: str | None
 ish.types: field OperationTool.arguments_field: str | None
 ish.types: field OperationTool.base_payload: Any | None
 ish.types: field OperationTool.extra: dict[str, Any] | None
 ish.types: field OperationTool.name: str
 ish.types: field OperationTool.operation: Required[str]
+ish.types: field OperationTool.result_parts_field: str | None
 ish.types: field OperationTool.result_text_field: str | None
 ish.types: field OperationToolDescriptor.arguments_field: str | None = None
 ish.types: field OperationToolDescriptor.base_payload: Any | None = None
@@ -5893,6 +5926,7 @@ ish.types: field OperationToolDescriptor.raw_handles: bool | None = None
 ish.types: field OperationToolDescriptor.read_only: bool | None = None
 ish.types: field OperationToolDescriptor.requires_approval: bool | None = None
 ish.types: field OperationToolDescriptor.requires_skill: str | None = None
+ish.types: field OperationToolDescriptor.result_parts_field: str | None = None
 ish.types: field OperationToolDescriptor.result_text_field: str | None = None
 ish.types: field OperationToolDescriptor.return_direct: bool | None = None
 ish.types: field OperationToolDescriptor.schema: Any
@@ -6650,6 +6684,7 @@ ish.types: field SessionHttpServerOptions.auth_token: str | None
 ish.types: field SessionHttpServerOptions.host: str | None
 ish.types: field SessionHttpServerOptions.keepalive_seconds: float | None
 ish.types: field SessionHttpServerOptions.max_body_bytes: int | None
+ish.types: field SessionHttpServerOptions.max_connections: int | None
 ish.types: field SessionHttpServerOptions.port: int | None
 ish.types: field SessionHttpServerOptions.request_timeout_seconds: float | None
 ish.types: field SessionJobsResponse.jobs: list[Job]
@@ -6871,6 +6906,7 @@ ish.types: field StoredSideEffectIntent.tool_name: str
 ish.types: field StoredSideEffectIntent.updated_at: float
 ish.types: field StreamDemandValidateRequest.demand: Required[int]
 ish.types: field StreamDemandValidateResponse.demand: int
+ish.types: field StreamEvent.attempt: int | None = None
 ish.types: field StreamEvent.data: Any
 ish.types: field StreamEvent.event_id: str | None = None
 ish.types: field StreamEvent.event_type: str
@@ -7040,6 +7076,12 @@ ish.types: field TransactionalSideEffectRunRequest.idempotency_key: str
 ish.types: field TransactionalSideEffectRunRequest.intent_id: Required[str]
 ish.types: field TransactionalSideEffectRunRequest.step_id: Required[str]
 ish.types: field TransactionalSideEffectRunRequest.tool_name: Required[str]
+ish.types: field UsageCounts.completion_tokens: int
+ish.types: field UsageCounts.cost_estimate_complete: bool
+ish.types: field UsageCounts.cost_usd: float
+ish.types: field UsageCounts.prompt_tokens: int
+ish.types: field UsageCounts.reasoning_tokens: int
+ish.types: field UsageCounts.total_tokens: int
 ish.types: field Warning.code: str
 ish.types: field Warning.message: str
 ish.types: field WebFetchPageRequest.allow_private_hosts: bool
@@ -7538,6 +7580,7 @@ ish.types: field _HttpServerOpenRequestOptions.handler_timeout_ms: int
 ish.types: field _HttpServerOpenRequestOptions.host: str
 ish.types: field _HttpServerOpenRequestOptions.keepalive_seconds: float
 ish.types: field _HttpServerOpenRequestOptions.max_body_bytes: int
+ish.types: field _HttpServerOpenRequestOptions.max_connections: int
 ish.types: field _HttpServerOpenRequestOptions.port: int
 ish.types: field _HttpServerOpenRequestOptions.public_base_url: str
 ish.types: field _HttpServerOpenRequestOptions.request_timeout_seconds: float
@@ -7759,6 +7802,7 @@ ish.types: field _SessionServeHttpRequestOptions.auth_token: str
 ish.types: field _SessionServeHttpRequestOptions.host: str
 ish.types: field _SessionServeHttpRequestOptions.keepalive_seconds: float
 ish.types: field _SessionServeHttpRequestOptions.max_body_bytes: int
+ish.types: field _SessionServeHttpRequestOptions.max_connections: int
 ish.types: field _SessionServeHttpRequestOptions.port: int
 ish.types: field _SessionServeHttpRequestOptions.request_timeout_seconds: float
 ish.types: field _SessionStartRequestOptions.cwd: str
@@ -7941,7 +7985,7 @@ ish.values: def Agent.start_session(self, **options: Unpack[types._SessionStartR
 ish.values: def Agent.stream(self, prompt: str, /, *, cancellation: Cancellation | None=None, **overrides: Unpack[types._AgentRunRequestOptions]) -> AgentStream
 ish.values: def Agent.validate(self) -> None
 ish.values: def Subagent.__init__(self, name: str, description: str, function: Callable, *, return_direct: bool | None=None, requires_approval: bool | None=None) -> None
-ish.values: def Tool.__init__(self, name: str, description: str, parameters: str, function: Callable, *, operation: str | None=None, schema: Any | None=None, base_payload: Any | None=None, arguments_field: str | None=None, requires_approval: bool | None=None, secret_inputs: list[str] | None=None, raw_handles: bool | None=None, exposed_to_model: bool | None=None, read_only: bool | None=None, return_direct: bool | None=None, parallel_safe: bool | None=None, mutates: bool | None=None, staged: bool | None=None, unfoldable: bool | None=None, unfold_strategy: types.UnfoldStrategy | None=None, requires_skill: str | None=None, skills: str | None=None, result_text_field: str | None=None, entity_type: str | None=None, output_schema: Any | None=None, input_schema: Any | None=None) -> None
+ish.values: def Tool.__init__(self, name: str, description: str, parameters: str, function: Callable, *, operation: str | None=None, schema: Any | None=None, base_payload: Any | None=None, arguments_field: str | None=None, requires_approval: bool | None=None, secret_inputs: list[str] | None=None, raw_handles: bool | None=None, exposed_to_model: bool | None=None, read_only: bool | None=None, return_direct: bool | None=None, parallel_safe: bool | None=None, mutates: bool | None=None, staged: bool | None=None, unfoldable: bool | None=None, unfold_strategy: types.UnfoldStrategy | None=None, requires_skill: str | None=None, skills: str | None=None, result_text_field: str | None=None, result_parts_field: str | None=None, entity_type: str | None=None, output_schema: Any | None=None, input_schema: Any | None=None) -> None
 ish.values: field Agent.artifact_barrier: bool | None = None
 ish.values: field Agent.async_model_handler: Callable | None = None
 ish.values: field Agent.blob_table: BlobTable | None = None
@@ -8056,6 +8100,7 @@ ish.values: field Tool.raw_handles: bool | None = field(default=None, kw_only=Tr
 ish.values: field Tool.read_only: bool | None = field(default=None, kw_only=True)
 ish.values: field Tool.requires_approval: bool | None = field(default=None, kw_only=True)
 ish.values: field Tool.requires_skill: str | None = field(default=None, kw_only=True)
+ish.values: field Tool.result_parts_field: str | None = field(default=None, kw_only=True)
 ish.values: field Tool.result_text_field: str | None = field(default=None, kw_only=True)
 ish.values: field Tool.return_direct: bool | None = field(default=None, kw_only=True)
 ish.values: field Tool.schema: Any | None = field(default=None, kw_only=True)

@@ -7,6 +7,7 @@ pub mod jobs;
 pub mod mcp;
 pub mod os_sandbox;
 pub mod output_cap;
+mod private;
 pub mod safe_expression;
 mod sandbox_tools;
 pub mod shell;

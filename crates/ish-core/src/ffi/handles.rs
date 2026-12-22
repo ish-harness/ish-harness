@@ -74,6 +74,8 @@ pub(crate) struct EvalRunState {
     pub terminal: bool,
     pub finalizing: bool,
     pub created_at: Instant,
+    /// The handles the run's request names (its persistence handle), open while the run is.
+    pub(crate) _pins: Pins,
 }
 
 /// A claimed approval-resume session held in Rust: the engine session plus the persistence logger it was
@@ -430,9 +432,555 @@ pub(super) fn close_registered_handle(
     Ok(closed)
 }
 
+// --- handle.close, handle.release and pins ------------------------------------------------------
+
+/// `handle.close`: close the handle now, with all its close-time work, whether or not core objects
+/// still pin it (the caller asked). A release that was waiting for its pins is then void. Whether a
+/// handle was closed.
+pub(super) fn close_handle_now(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+) -> Result<bool, String> {
+    if let Some(entry) = pin_table().lock().get_mut(handle) {
+        entry.release_pending = false;
+    }
+    close_unpinned(reg, handle)
+}
+
+fn close_unpinned(reg: &UniversalHandleRegistry, handle: &str) -> Result<bool, String> {
+    if let Some(stopped) = super::http_listener::close(handle) {
+        return Ok(stopped);
+    }
+    close_registered_handle(reg, handle)
+}
+
+/// `handle.release`: the SDK object that owned `handle` was collected (or dropped without `close()`).
+/// A handle no core object pins is closed now, with the work `handle.close` does; a pinned one is
+/// closed when its last pin drops. `closed` says whether this call closed it (or started closing it):
+/// false for an unknown or already closed id, of every kind. Its caller (a finalizer thread) does not
+/// wait for close-time work, a flush or a session's end included: see [`close_released`] (only when
+/// no thread can be started does that work run on the calling thread).
+pub(super) fn release_handle(reg: &UniversalHandleRegistry, handle: &str) -> Result<bool, String> {
+    {
+        let mut table = pin_table().lock();
+        if let Some(entry) = table.get_mut(handle) {
+            entry.release_pending = true;
+            return Ok(false);
+        }
+    }
+    close_released(reg, handle, true)
+}
+
+/// Whether the close of `handle` waits: a session ends its turn and jobs, an MCP client its
+/// transport, a control plane or HTTP server its connections. With `disk_io`, also a close that
+/// writes to disk: a persistence handle flushes, an eval run finalizes into its persistence. Closing
+/// any other kind only drops Rust objects.
+fn close_waits(handle: &str, disk_io: bool) -> bool {
+    match handle_kind(handle) {
+        Some(HandleKind::Session | HandleKind::McpClient | HandleKind::ControlPlane) => true,
+        Some(HandleKind::Persistence | HandleKind::EvalRun) => disk_io,
+        Some(_) => false,
+        None => handle.starts_with("http_server_"),
+    }
+}
+
+/// Whether `handle`, of a kind whose close can wait ([`close_waits`]), is open.
+fn waiting_kind_is_open(reg: &UniversalHandleRegistry, handle: &str) -> bool {
+    match handle_kind(handle) {
+        Some(HandleKind::Session) => super::sessions::is_open(handle),
+        Some(HandleKind::McpClient) => reg.mcp_clients.contains_key(handle),
+        Some(HandleKind::ControlPlane) => super::control_plane::is_open(handle),
+        Some(HandleKind::Persistence) => reg.persistence.contains_key(handle),
+        Some(HandleKind::EvalRun) => reg.eval_runs.contains_key(handle),
+        _ => matches!(
+            super::http_listener::dispatch(
+                "http_server.address",
+                &serde_json::json!({ "handle": handle })
+            ),
+            Some(Ok(_))
+        ),
+    }
+}
+
+/// Close a released handle. The kinds whose close waits ([`close_waits`]) close on a Rust thread of
+/// their own: the handle closes all the same, and no finalizer or destructor waits for it. With
+/// `from_finalizer` (`handle.release` itself) a close that writes to disk does too; a handle whose
+/// last pin dropped flushes on the thread that dropped it, which is never a runtime worker
+/// ([`Pins`]), so the object that held it has finished its writes when it is gone.
+fn close_released(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+    from_finalizer: bool,
+) -> Result<bool, String> {
+    if handle_kind(handle) == Some(HandleKind::AsyncFleet) {
+        // Its job threads are joined on a Rust thread of the fleet's own.
+        return Ok(super::async_fleet::release_fleet(reg, handle).is_some());
+    }
+    if close_waits(handle, from_finalizer) && std::ptr::eq(reg, global_registry()) {
+        if !waiting_kind_is_open(reg, handle) {
+            return Ok(false);
+        }
+        let owned = handle.to_string();
+        close_off_thread(move || {
+            let _ = close_unpinned(global_registry(), &owned);
+        });
+        return Ok(true);
+    }
+    close_unpinned(reg, handle)
+}
+
+/// Run `close` (close-time work that may block) on a Rust thread of its own. When no thread can be
+/// started it runs here, off the runtime worker if this is one: the handle then closes late for this
+/// caller rather than stay open for the life of the process.
+fn close_off_thread(close: impl FnOnce() + Send + 'static) {
+    let work = Arc::new(ParkingMutex::new(Some(close)));
+    let taken = work.clone();
+    let spawned = !refuse_threads_for_test()
+        && std::thread::Builder::new()
+            .name("ish-handle-release".into())
+            .spawn(move || {
+                if let Some(close) = taken.lock().take() {
+                    close();
+                }
+            })
+            .is_ok();
+    if !spawned {
+        if let Some(close) = work.lock().take() {
+            super::off_runtime_worker(close);
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Set by a test: starting a closer thread fails on this thread.
+    static REFUSE_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn refuse_threads_for_test() -> bool {
+    REFUSE_THREADS.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+fn refuse_threads_for_test() -> bool {
+    false
+}
+
+/// The pins on one handle id.
+struct PinEntry {
+    /// Live core objects that name the handle (an entry with no pins is removed).
+    count: usize,
+    /// `handle.release` arrived while pinned: the handle closes when `count` drops to zero.
+    release_pending: bool,
+}
+
+fn pin_table() -> &'static ParkingMutex<HashMap<String, PinEntry>> {
+    static PINS: OnceLock<ParkingMutex<HashMap<String, PinEntry>>> = OnceLock::new();
+    PINS.get_or_init(Default::default)
+}
+
+/// Whether `text` is a handle id a core object pins: any id of the handle registry, session, control
+/// plane or agent HTTP server families, except an agent stream (releasing a stream ends its run, so the
+/// run never holds it open).
+fn pinnable(text: &str) -> bool {
+    match handle_kind(text) {
+        Some(HandleKind::AgentStream) => false,
+        Some(_) => true,
+        None => text.starts_with("http_server_"),
+    }
+}
+
+/// Every handle id a request names: each string value anywhere in it (nested agent definitions,
+/// tool payloads, subagents) that is a handle id. One rule for every object, so a new handle field
+/// is pinned without being listed anywhere.
+fn named_handles(value: &serde_json::Value, found: &mut Vec<String>) {
+    match value {
+        serde_json::Value::String(text) => {
+            if pinnable(text) && !found.iter().any(|known| known == text) {
+                found.push(text.clone());
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                named_handles(item, found);
+            }
+        }
+        serde_json::Value::Object(members) => {
+            for member in members.values() {
+                named_handles(member, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The pins of one long-lived core object (a session host, an eval run, a fleet, an HTTP server, a
+/// run or operation in progress) on every handle its request names. Taken when the object is created
+/// and dropped with it, on every path (closed, released, failed to start), so a pin cannot leak.
+///
+/// No cycle can form: an object pins only ids that existed when its request was written, and its own
+/// id is minted after that, so every pin points from a newer object to strictly older handles. Closing
+/// a released handle when its last pin drops may drop the pins of the object it owned, which closes
+/// what that object kept open, and so on down the chain.
+#[derive(Default)]
+pub(crate) struct Pins(Vec<String>);
+
+impl Pins {
+    /// Pin every handle `request` names.
+    pub(crate) fn of(request: &serde_json::Value) -> Self {
+        let mut ids = Vec::new();
+        named_handles(request, &mut ids);
+        if !ids.is_empty() {
+            let mut table = pin_table().lock();
+            for id in &ids {
+                table
+                    .entry(id.clone())
+                    .or_insert(PinEntry {
+                        count: 0,
+                        release_pending: false,
+                    })
+                    .count += 1;
+            }
+        }
+        Pins(ids)
+    }
+
+    /// The pins of one operation while it runs: every handle its request names, except for
+    /// `handle.close` and `handle.release`, which must not see a pin of their own. The one rule every
+    /// entry point that runs an operation applies (`ish_invoke_json`, the spawned calls).
+    pub(crate) fn of_operation(operation: &str, request: &serde_json::Value) -> Self {
+        if matches!(operation, "handle.close" | "handle.release") {
+            return Self::default();
+        }
+        Self::of(request)
+    }
+
+    /// The pins of a spawned call of entry point `entry` while it runs, from its request text: a
+    /// catalog operation call (`ish_ffi_call` and `ish_ffi_call_with_completion_handlers`, whose request
+    /// is `{"operation", "payload"}`) follows [`Self::of_operation`]; any other entry point's request
+    /// pins every handle it names. Nothing when the text is not JSON.
+    pub(crate) fn of_call(entry: &str, request: &str) -> Self {
+        let Ok(request) = serde_json::from_str::<serde_json::Value>(request) else {
+            return Self::default();
+        };
+        let operation = request.get("operation").and_then(serde_json::Value::as_str);
+        match operation {
+            Some(operation)
+                if matches!(
+                    entry,
+                    "ish_ffi_call" | "ish_ffi_call_with_completion_handlers"
+                ) =>
+            {
+                Self::of_operation(
+                    operation,
+                    request.get("payload").unwrap_or(&serde_json::Value::Null),
+                )
+            }
+            _ => Self::of(&request),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ids(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl Drop for Pins {
+    fn drop(&mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        let mut released = Vec::new();
+        {
+            let mut table = pin_table().lock();
+            for id in &self.0 {
+                let last = table.get_mut(id).is_some_and(|entry| {
+                    entry.count -= 1;
+                    entry.count == 0
+                });
+                if last && table.remove(id).is_some_and(|entry| entry.release_pending) {
+                    released.push(id.clone());
+                }
+            }
+        }
+        if released.is_empty() {
+            return;
+        }
+        let close = move || {
+            for id in released {
+                let _ = close_released(global_registry(), &id, false);
+            }
+        };
+        // Close-time work may block (a persistence flush, a session close); never inside a Tokio worker.
+        if tokio::runtime::Handle::try_current().is_ok() {
+            close_off_thread(close);
+        } else {
+            close();
+        }
+    }
+}
+
+/// Whether `handle.release` arrived for `handle` while core objects pin it: it closes when the last
+/// pin drops.
+pub(crate) fn release_pending(handle: &str) -> bool {
+    pin_table()
+        .lock()
+        .get(handle)
+        .is_some_and(|entry| entry.release_pending)
+}
+
+/// The pins held on `handle`.
+pub(crate) fn pin_count(handle: &str) -> usize {
+    pin_table()
+        .lock()
+        .get(handle)
+        .map_or(0, |entry| entry.count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn invoke(op: &str, payload: serde_json::Value) -> serde_json::Value {
+        let out: serde_json::Value =
+            serde_json::from_str(&super::super::ish_invoke_json(op, &payload.to_string())).unwrap();
+        assert_eq!(out["ok"], true, "{op}: {out}");
+        out["data"].clone()
+    }
+
+    fn new_context() -> String {
+        invoke("context.create", serde_json::json!({}))["handle"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    struct NoHandlers;
+    impl super::super::host_ops::HostCall for NoHandlers {
+        fn call(&self, _: &str, _: &serde_json::Value) -> Result<serde_json::Value, String> {
+            Ok(serde_json::Value::Bool(true))
+        }
+    }
+
+    #[test]
+    fn a_released_handle_closes_once_when_its_last_pin_drops() {
+        // A fleet's close-time work (its `on_close`) is observable: it must run exactly once.
+        let closed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = closed.clone();
+        let opened = super::super::async_fleet::open_fleet(
+            global_registry(),
+            &serde_json::json!({}),
+            Arc::new(NoHandlers),
+            Box::new(move || {
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }),
+        )
+        .unwrap();
+        let fleet = opened["handle"].as_str().unwrap().to_string();
+        let first = Pins::of(&serde_json::json!({"tools": [{"base_payload": {"handle": fleet}}]}));
+        let second = Pins::of(&serde_json::json!({"handle": fleet}));
+        assert_eq!(first.ids(), std::slice::from_ref(&fleet));
+        assert_eq!(pin_count(&fleet), 2);
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": fleet}))["closed"],
+            false
+        );
+        assert!(global_registry().async_fleets.contains_key(&fleet));
+        drop(first);
+        assert!(global_registry().async_fleets.contains_key(&fleet));
+        drop(second);
+        assert!(!global_registry().async_fleets.contains_key(&fleet));
+        assert_eq!(pin_count(&fleet), 0);
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while closed.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "on_close never ran");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Released and closed: nothing runs again.
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": fleet}))["closed"],
+            false
+        );
+        assert_eq!(
+            invoke("handle.close", serde_json::json!({"handle": fleet}))["closed"],
+            false
+        );
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(closed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn an_eval_run_keeps_its_persistence_handle_after_its_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("eval.db");
+        let wal = invoke(
+            "persistence.create",
+            serde_json::json!({"path": path.to_str().unwrap()}),
+        )["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let prepared = invoke(
+            "eval.run.prepare",
+            serde_json::json!({"cases": [{"id": "a", "input": "x"}], "handle": wal, "run_id": "release-run"}),
+        );
+        let run = prepared["run_handle"].as_str().unwrap().to_string();
+        // The Persistence object is collected while the run goes on.
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": wal}))["closed"],
+            false
+        );
+        invoke(
+            "eval.run.record_case",
+            serde_json::json!({"run_handle": run, "agent_result": {"content": "x", "history": []}}),
+        );
+        let finished = invoke("eval.run.finish", serde_json::json!({"run_handle": run}));
+        assert_eq!(finished["finished"], true, "{finished}");
+        // The run ended: its pin dropped and the released handle closed.
+        assert!(!global_registry().persistence.contains_key(&wal));
+        assert_eq!(pin_count(&wal), 0);
+    }
+
+    /// `handle.release` answers `closed: false` for an id that is not open, of every kind, the ones
+    /// whose close runs on a thread of its own included.
+    #[test]
+    fn releasing_an_unknown_handle_of_any_kind_answers_not_closed() {
+        for unknown in [
+            format!("{}0000", super::super::sessions::SESSION_PREFIX),
+            format!("{}0000", super::super::sessions::EVENTS_PREFIX),
+            format!("{}0000", super::super::sessions::HTTP_PREFIX),
+            "mcp_client_0000".to_string(),
+            format!("{}0000", super::super::control_plane::HANDLE_PREFIX),
+            "http_server_0000".to_string(),
+            "wal_0000".to_string(),
+            "evalrun_0000".to_string(),
+            "context_0000".to_string(),
+        ] {
+            assert_eq!(
+                invoke("handle.release", serde_json::json!({"handle": unknown}))["closed"],
+                false,
+                "{unknown}"
+            );
+        }
+        // A persistence handle released by its finalizer still closes (on a thread of its own).
+        let dir = tempfile::tempdir().unwrap();
+        let wal = invoke(
+            "persistence.create",
+            serde_json::json!({"path": dir.path().join("released.db").to_str().unwrap()}),
+        )["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": wal}))["closed"],
+            true
+        );
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while global_registry().persistence.contains_key(&wal) {
+            assert!(
+                Instant::now() < deadline,
+                "the released handle never closed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// The last pin of a released handle dropped on a runtime worker closes it off the worker; when
+    /// no thread can be started for that, it closes all the same instead of staying open.
+    #[test]
+    fn a_released_handle_closes_when_its_last_pin_drops_on_a_worker_without_a_thread() {
+        let context = new_context();
+        let pins = Pins::of(&serde_json::json!({"context_handle": context}));
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": context}))["closed"],
+            false
+        );
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            REFUSE_THREADS.with(|refuse| refuse.set(true));
+            drop(pins);
+            REFUSE_THREADS.with(|refuse| refuse.set(false));
+        });
+        assert!(!global_registry().contexts.contains_key(&context));
+        assert_eq!(pin_count(&context), 0);
+    }
+
+    #[test]
+    fn an_explicit_close_of_a_pinned_handle_closes_at_once() {
+        let context = new_context();
+        let pins = Pins::of(&serde_json::json!({"context_handle": context}));
+        assert_eq!(
+            invoke("handle.close", serde_json::json!({"handle": context}))["closed"],
+            true
+        );
+        assert!(!global_registry().contexts.contains_key(&context));
+        // A release that was pending is void after the close; the pin drops without closing again.
+        let context = new_context();
+        let pinned = Pins::of(&serde_json::json!({"context_handle": context}));
+        invoke("handle.release", serde_json::json!({"handle": context}));
+        invoke("handle.close", serde_json::json!({"handle": context}));
+        drop(pinned);
+        drop(pins);
+        assert_eq!(pin_count(&context), 0);
+        assert!(!global_registry().contexts.contains_key(&context));
+    }
+
+    #[test]
+    fn an_unpinned_release_closes_at_once_and_streams_are_never_pinned() {
+        let context = new_context();
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": context}))["closed"],
+            true
+        );
+        assert!(!global_registry().contexts.contains_key(&context));
+        let stream = invoke("agent.stream.open", serde_json::json!({}))["stream"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(Pins::of(&serde_json::json!({"stream_handle": stream}))
+            .ids()
+            .is_empty());
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": stream}))["closed"],
+            true
+        );
+    }
+
+    #[test]
+    fn concurrent_pins_and_releases_leave_nothing_behind() {
+        let contexts: Vec<String> = (0..32).map(|_| new_context()).collect();
+        let threads: Vec<_> = (0..8)
+            .map(|worker| {
+                let contexts = contexts.clone();
+                std::thread::spawn(move || {
+                    for round in 0..200 {
+                        let id = &contexts[(worker * 7 + round) % contexts.len()];
+                        let pins =
+                            Pins::of(&serde_json::json!({"a": id, "b": [id], "c": {"d": id}}));
+                        if round % 5 == worker % 5 {
+                            invoke("handle.release", serde_json::json!({"handle": id}));
+                        }
+                        std::thread::yield_now();
+                        drop(pins);
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        for id in &contexts {
+            assert_eq!(pin_count(id), 0, "{id}");
+            invoke("handle.release", serde_json::json!({"handle": id}));
+            assert!(!global_registry().contexts.contains_key(id), "{id}");
+            assert!(!pin_table().lock().contains_key(id), "{id}");
+        }
+    }
 
     #[test]
     fn handle_prefixes_are_recognized_without_changing_semantics() {

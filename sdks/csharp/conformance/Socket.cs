@@ -160,7 +160,46 @@ internal static partial class Runner
         return Encoding.UTF8.GetString(output.ToArray());
     }
 
+    /// <summary>`held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then closed; 200 ms
+    /// after they open, so the server has accepted them.</summary>
+    public static List<TcpClient> HeldConnections(ulong port, JsonNode? count)
+    {
+        var held = new List<TcpClient>();
+        var wanted = count is JsonValue value && value.TryGetValue<long>(out var n) ? n : 0;
+        for (long i = 0; i < wanted; i++)
+        {
+            var connection = new TcpClient();
+            connection.Connect("127.0.0.1", (ushort)port);
+            held.Add(connection);
+        }
+        if (held.Count > 0) Thread.Sleep(TimeSpan.FromMilliseconds(200));
+        return held;
+    }
+
+    /// <summary>`refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message.</summary>
+    private static JsonNode? RefusedServer(JsonNode? spec)
+    {
+        var options = Js.At(spec, "refused_options");
+        if (options is null) return null;
+        try
+        {
+            using var server = OpenSocketServer(Js.At(spec, "handlers") is JsonArray given ? given.Select(Js.Str).Select(name => name ?? "").ToArray() : new[] { "run", "stream", "stream_next", "stream_close" }, Js.Clone(options));
+        }
+        catch (InvokeError error)
+        {
+            return Js.Obj(("code", error.Code), ("error", error.Message));
+        }
+        return Js.Obj(("code", null), ("error", null));
+    }
+
     public static JsonNode? HttpServerSocketResults(JsonNode? @case)
+    {
+        var results = HttpServerSocketCore(@case);
+        if (RefusedServer(Js.At(@case, "socket")) is { } refused) results["refused"] = refused;
+        return results;
+    }
+
+    private static JsonObject HttpServerSocketCore(JsonNode? @case)
     {
         var spec = Js.At(@case, "socket");
         var defaults = Host.Invoke("server.validate_bind", Js.Obj());
@@ -169,6 +208,7 @@ internal static partial class Runner
         var before = Host.Invoke("http_server.address", Js.Obj(("handle", handle)));
         var started = Host.Invoke("http_server.start", Js.Obj(("handle", handle)));
         var port = Js.U64(Js.At(started, "port")) ?? 0UL;
+        var held = HeldConnections(port, Js.At(spec, "held_connections"));
         var exchanges = new JsonObject();
         // serde_json's Map iterates its keys in order (BTreeMap).
         foreach (var (name, rawText) in (Js.AsObject(Js.At(spec, "requests"))?.ToList() ?? new())
@@ -177,6 +217,7 @@ internal static partial class Runner
             var raw = Latin1(Js.Str(rawText) ?? "");
             exchanges[name] = JsonValue.Create(SocketExchange(port, raw));
         }
+        foreach (var connection in held) connection.Dispose();
         // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
         int beforeCancel;
         lock (SocketHost().Gate) beforeCancel = SocketHost().Cancelled.Count;

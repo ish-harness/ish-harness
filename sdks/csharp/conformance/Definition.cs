@@ -134,9 +134,10 @@ internal static class Definition
     public static JsonNode? BaseRun(JsonNode? testCase, JsonNode? modelConfig)
     {
         WriteSkills(testCase);
+        var held = new List<Context>();
         try
         {
-            var agent = AgentOf(testCase, Js.Clone(modelConfig), new Counter(), []);
+            var agent = AgentOf(testCase, Js.Clone(modelConfig), new Counter(), held);
             var response = agent.Run(PromptOf(testCase));
             BaseResponse = response;
             return Host.ToJson(response);
@@ -144,6 +145,13 @@ internal static class Definition
         catch (IshException error)
         {
             throw InvokeError.From(error);
+        }
+        finally
+        {
+            foreach (var context in held)
+            {
+                context.Close();
+            }
         }
     }
 
@@ -176,6 +184,11 @@ internal static class Definition
                 "agent_run_host_overrides" => Coverage020.AgentRunHostOverrides(testCase),
                 "fleet_registered_order" => Coverage020.FleetRegisteredOrder(testCase),
                 "fleet_drains_to_completed" => Coverage020.FleetDrain(testCase),
+                "host_subagent_usage" => UsageProbes.HostSubagentUsage(testCase),
+                "fleet_job_usage" => UsageProbes.FleetJobUsage(testCase),
+                "stream_attempts" => UsageProbes.StreamAttempts(testCase),
+                "chunk_refused" => UsageProbes.ChunkRefused(testCase),
+                "pinned_close" => UsageProbes.PinnedClose(testCase),
                 "wasi_module_bytes" => Coverage020.Wasi(testCase),
                 "agent_stream_definition" => StreamDefinition(testCase),
                 "async_tool_blocking_run" => AsyncToolBlockingRun(testCase),
@@ -309,6 +322,7 @@ internal static class Definition
         {
             usable = false;
         }
+        context.Close();
         return Js.Obj(
             ("host_value_visible_to_run", systemText.Contains("plan", StringComparison.Ordinal)),
             ("context_tool_names_offered", offered.Count > 0), ("context_usable_after_run", usable),
@@ -334,6 +348,7 @@ internal static class Definition
         {
             released = true;
         }
+        skills.Close();
         var offered = new[] { "activate_skill", "read_skill", "search_skills" };
         return Js.Obj(
             ("second_run_builds_fresh_catalog", second.Tools.Count > 0 && offered.All(name => second.Tools[0].Contains(name))),

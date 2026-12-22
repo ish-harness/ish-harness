@@ -881,6 +881,7 @@ async fn close_ends_jobs_then_closes_the_log() {
             state: "running".into(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     // the listener records the start
@@ -914,6 +915,68 @@ async fn close_ends_jobs_then_closes_the_log() {
     session.close().await;
 }
 
+/// Ending jobs on close waits for processes (a job that ignores SIGTERM takes the whole grace period);
+/// the runtime's only thread must stay free for other tasks meanwhile.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn close_does_not_block_the_runtime_while_jobs_end() {
+    use std::os::unix::process::CommandExt;
+    let (host, jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ready = dir.path().join("trapped");
+    let mut command = std::process::Command::new("sh");
+    command.args([
+        "-c",
+        "trap '' TERM; : > \"$1\"; while :; do sleep 1; done",
+        "sh",
+        ready.to_str().unwrap(),
+    ]);
+    command.process_group(0);
+    let mut child = command.spawn().unwrap();
+    // The shell has installed its trap before the first SIGTERM.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !ready.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the shell never installed its trap"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    jobs.started(
+        session.id(),
+        JobInfo {
+            job_id: "j1".into(),
+            pid: child.id() as i64,
+            command: "trap".into(),
+            started_at: 1,
+            state: "running".into(),
+            exit_code: None,
+            tracking: None,
+            log_path: None,
+        },
+    );
+    let reaper = std::thread::spawn(move || child.wait());
+    let ticks = Arc::new(AtomicU64::new(0));
+    let ticker = {
+        let ticks = ticks.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                ticks.fetch_add(1, Ordering::SeqCst);
+            }
+        })
+    };
+    session.close().await;
+    ticker.abort();
+    reaper.join().unwrap().unwrap();
+    // The SIGTERM grace alone lasts 2 s: a blocked runtime would have counted next to nothing.
+    assert!(
+        ticks.load(Ordering::SeqCst) >= 20,
+        "the runtime was blocked while the jobs ended"
+    );
+}
+
 #[tokio::test]
 async fn end_job_unknown_is_job_not_found_and_known_emits_the_event() {
     let (host, jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
@@ -936,6 +999,7 @@ async fn end_job_unknown_is_job_not_found_and_known_emits_the_event() {
             state: "running".into(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     for _ in 0..50 {
@@ -1129,6 +1193,7 @@ async fn process_death_leaves_the_turn_the_call_and_the_job_interrupted_or_orpha
                 state: "running".into(),
                 exit_code: None,
                 tracking: Some("process_group".into()),
+                log_path: None,
             },
         );
         for _ in 0..50 {
@@ -1479,6 +1544,92 @@ async fn concurrent_load_session_after_restart_is_serialized() {
     );
 }
 
+/// A host over an in-memory store with no live session, for tests of the load lock itself.
+fn lock_test_host() -> SessionHost {
+    SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open_in_memory().unwrap()),
+        factory: Arc::new(TestFactory {
+            model: ScriptModel::new(vec![]),
+            tools: vec![],
+            max_turns: 1,
+        }),
+        jobs: Arc::new(NoJobs),
+    })
+}
+
+/// A load that stops waiting after the holder has handed it the lock (a client gone mid-load) leaves
+/// no lock entry behind, and the next load of that id still gets the lock.
+#[tokio::test]
+async fn a_load_cancelled_while_waiting_leaves_no_lock_entry() {
+    let host = lock_test_host();
+    let holder = host.inner.lock_session("s").await;
+    let mut waiter = Box::pin(host.inner.lock_session("s"));
+    assert!(
+        futures::poll!(waiter.as_mut()).is_pending(),
+        "the waiter queues behind the holder"
+    );
+    // The holder releases first, so the lock passes to the waiter, which is then dropped unpolled.
+    drop(holder);
+    drop(waiter);
+    assert!(
+        host.inner.load_locks.lock().is_empty(),
+        "no lock entry outlives its loads"
+    );
+    let again = tokio::time::timeout(Duration::from_secs(5), host.inner.lock_session("s"))
+        .await
+        .expect("the lock is free again");
+    drop(again);
+    assert!(host.inner.load_locks.lock().is_empty());
+}
+
+/// Holders of the load lock of one id never overlap, however callers arrive, leave or are
+/// cancelled while waiting; other ids are not held up; no entry is left at the end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_load_lock_of_one_id_is_never_held_twice() {
+    const IDS: usize = 4;
+    const CALLERS: usize = 16;
+    const ROUNDS: usize = 200;
+    let host = lock_test_host();
+    let holding: Arc<Vec<AtomicU64>> = Arc::new((0..IDS).map(|_| AtomicU64::new(0)).collect());
+    let overlaps = Arc::new(AtomicU64::new(0));
+    let tasks: Vec<_> = (0..CALLERS)
+        .map(|caller| {
+            let host = host.clone();
+            let holding = holding.clone();
+            let overlaps = overlaps.clone();
+            tokio::spawn(async move {
+                for round in 0..ROUNDS {
+                    let index = (caller + round) % IDS;
+                    let id = format!("s{index}");
+                    if (caller + round) % 3 == 0 {
+                        // Give up after one poll: a waiter cancelled while queued (or a holder that
+                        // got the lock at once and drops it).
+                        let mut waiter = Box::pin(host.inner.lock_session(&id));
+                        let _ = futures::poll!(waiter.as_mut());
+                        tokio::task::yield_now().await;
+                        drop(waiter);
+                        continue;
+                    }
+                    let _guard = host.inner.lock_session(&id).await;
+                    if holding[index].fetch_add(1, Ordering::SeqCst) != 0 {
+                        overlaps.fetch_add(1, Ordering::SeqCst);
+                    }
+                    tokio::task::yield_now().await;
+                    holding[index].fetch_sub(1, Ordering::SeqCst);
+                }
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.await.unwrap();
+    }
+    assert_eq!(overlaps.load(Ordering::SeqCst), 0, "two holders of one id");
+    assert!(
+        host.inner.load_locks.lock().is_empty(),
+        "no lock entry outlives its loads"
+    );
+}
+
 #[tokio::test]
 async fn deleting_a_stored_session_that_is_not_live_does_not_deadlock() {
     let dir = tempfile::tempdir().unwrap();
@@ -1577,4 +1728,86 @@ async fn a_slow_mcp_start_of_one_session_does_not_delay_loading_another() {
         .expect("deleting B waited for A's MCP server")
         .unwrap();
     loading_a.abort();
+}
+
+/// Two saves of different states: the one taken last is what the store keeps, even when the earlier one is
+/// slower to write.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_store_keeps_the_state_saved_last_when_an_earlier_save_is_slower() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let job = |state: &str| JobRecord {
+        job_id: "j1".into(),
+        pid: 1,
+        command: "sleep 60".into(),
+        started_at: 1,
+        start_token: None,
+        state: state.into(),
+        exit_code: None,
+        tracking: None,
+        control: None,
+        procs: Vec::new(),
+    };
+    let _gate = save_gate::hold_next_save(session.id());
+    // The earlier save: the job still runs; its write is held.
+    let earlier = {
+        let session = session.clone();
+        let job = job("orphaned");
+        std::thread::spawn(move || {
+            session.state.lock().jobs = vec![job];
+            session.save_state();
+        })
+    };
+    while !save_gate::holding(session.id()) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // The later save: the job has ended.
+    let later = {
+        let session = session.clone();
+        let job = job("exited");
+        std::thread::spawn(move || {
+            session.state.lock().jobs = vec![job];
+            session.save_state();
+        })
+    };
+    earlier.join().unwrap();
+    later.join().unwrap();
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    assert_eq!(stored.jobs[0].state, "exited");
+    assert_eq!(session.state.lock().jobs[0].state, "exited");
+}
+
+/// A job end recorded twice (the job listener's and `end_job`'s): whichever returns, the end is already in the
+/// store, even while the other's write is still under way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.state.lock().jobs = vec![JobRecord {
+        job_id: "j1".into(),
+        pid: 1,
+        command: "sleep 60".into(),
+        started_at: 1,
+        start_token: None,
+        state: "orphaned".into(),
+        exit_code: None,
+        tracking: None,
+        control: None,
+        procs: Vec::new(),
+    }];
+    session.save_state();
+    let _gate = save_gate::hold_next_save(session.id());
+    // The first record of the end: its write is held.
+    let first = {
+        let session = session.clone();
+        std::thread::spawn(move || session.record_job_end("j1", None, Some("SIGKILL".into())))
+    };
+    while !save_gate::holding(session.id()) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // The second finds the end recorded.
+    session.record_job_end("j1", None, Some("SIGKILL".into()));
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    first.join().unwrap();
+    assert_eq!(stored.jobs[0].state, "exited");
 }

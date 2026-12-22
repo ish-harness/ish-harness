@@ -145,6 +145,9 @@ pub struct SummaryReply {
     pub text: Result<String, SummaryFailure>,
     /// Usage of the call (with its own cache-read and cache-write tokens).
     pub usage: Option<ModelUsage>,
+    /// Attempts of the call that failed and were billed (retries, broken streams), also when the
+    /// call itself failed in the end.
+    pub failed_attempts: Vec<crate::models::AttemptUsage>,
 }
 
 #[async_trait]
@@ -360,9 +363,12 @@ pub async fn compact(
     let layout = input.layout;
     let system: Vec<ChatMessage> = history[..layout.system_len].to_vec();
     let task = history[layout.task_index].clone();
+    // P counts the tool schemas too (the request carries them); a ledger without a count
+    // yet (the first request failed) adds their bytes to the system prompt and the task.
     let p = ledger.mandatory().unwrap_or_else(|| {
         crate::counting::messages_upper_bound(&system, &framing)
             + message_upper_bound(&task, &framing)
+            + input.tools_bytes.max(0)
     });
     let mut warnings = Vec::new();
 
@@ -438,7 +444,6 @@ pub async fn compact(
             kind = CompactionKind::Chunked;
             let cap = capacity.unwrap_or(i64::MAX / 4);
             let base = p.saturating_sub(message_upper_bound(&task, &framing))
-                + input.tools_bytes
                 + instruction_tokens
                 + framing.per_message * 2;
             let pieces: Vec<String> = history[layout.system_len..]
@@ -638,6 +643,7 @@ mod tests {
             Self::with(vec![SummaryReply {
                 text: Ok(text.into()),
                 usage: None,
+                failed_attempts: Vec::new(),
             }])
         }
         fn with(replies: Vec<SummaryReply>) -> Self {
@@ -797,6 +803,7 @@ mod tests {
             let fake = Fake::with(vec![SummaryReply {
                 text: Err(failure.clone()),
                 usage: None,
+                failed_attempts: Vec::new(),
             }]);
             let out = compact(input(&h, lay, window, l.current(&h).tokens), &l, &fake)
                 .await
@@ -815,6 +822,7 @@ mod tests {
         let fake = Fake::with(vec![SummaryReply {
             text: Err(SummaryFailure::Error("boom".into())),
             usage: None,
+            failed_attempts: Vec::new(),
         }]);
         let window = WindowParams::new(Some(32_768), Some(1_024), None);
         let err = compact(input(&h, lay, window, 1), &l, &fake)
@@ -880,6 +888,34 @@ mod tests {
         inp.deterministic_only = true;
         let err = compact(inp, &l, &Fake::ok("x")).await.unwrap_err();
         assert!(matches!(err, CompactionError::ContextOverflow(_)));
+    }
+
+    #[tokio::test]
+    async fn p_counts_the_tools_when_the_ledger_has_no_count_yet() {
+        // The first request failed: the ledger saw no reply, so P is the bytes of the system
+        // prompt, the tools and the task, and the first request after the compaction starts
+        // from that.
+        let (h, _, lay) = conversation(6, 400);
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        let fresh = || TokenLedger::new(Framing::verified(4, 1_600));
+        let run = |tools_bytes: i64| {
+            let h = &h;
+            let ledger = fresh();
+            async move {
+                let mut inp = input(h, lay, window, 20_000);
+                inp.tools_bytes = tools_bytes;
+                inp.failed_count = Some(20_000);
+                inp.deterministic_only = true;
+                compact(inp, &ledger, &Fake::ok("x")).await.unwrap()
+            }
+        };
+        let without = run(0).await;
+        let with = run(6_000).await;
+        assert_eq!(
+            with.first_request_count - without.first_request_count,
+            6_000,
+            "the request carries the tool schemas"
+        );
     }
 
     #[tokio::test]

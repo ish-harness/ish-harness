@@ -54,10 +54,12 @@ final class Ish {
       Optional.ofNullable(error).ifPresentOrElse(this::completeExceptionally, () -> complete(value));
     }
 
+    /** Cancels the call only when this cancels the future: a future that already completed leaves its (possibly shared) Cancellation alone. */
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
-      cancellation.cancel();
-      return super.cancel(mayInterruptIfRunning);
+      boolean cancelled = super.cancel(mayInterruptIfRunning);
+      Optional.of(cancelled).filter(first -> first).ifPresent(first -> cancellation.cancel());
+      return cancelled;
     }
   }
 
@@ -81,6 +83,13 @@ final class Ish {
     ObjectNode payload = Wire.object();
     payload.put("handle", id);
     Wire.readEnvelope(library().call("handle.close", Wire.text(payload)));
+  }
+
+  /** Tells Rust the SDK no longer refers to a handle (the finalizer's `%%HANDLE_RELEASE_OPERATION%%`): Rust closes it unless the core still uses it. */
+  static void releaseHandle(String id) {
+    ObjectNode payload = Wire.object();
+    payload.put("handle", id);
+    Wire.readEnvelope(library().call("%%HANDLE_RELEASE_OPERATION%%", Wire.text(payload)));
   }
 
   /** One operation: the request as JSON in, the data of Rust's answer out. */

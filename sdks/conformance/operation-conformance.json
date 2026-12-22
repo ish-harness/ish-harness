@@ -1755,6 +1755,14 @@
       "rust",
       "typescript"
     ],
+    "handle.release": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "host.handlers.add": [
       "csharp",
       "go",

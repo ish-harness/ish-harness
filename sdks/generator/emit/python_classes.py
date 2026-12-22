@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import pprint
+from pathlib import Path
 
 from python_util import BANNER, docstring, ident
 
@@ -106,7 +107,7 @@ class ClassesMixin:
         response = f"types.{m['response']}" if m.get("response") else "Any"
         return f'{fn}({"None" if static else "self"}, {json.dumps(call["op"])}, {params}, {options}, {host}, {response}{self.shape(c, m, static)})'
 
-    def result_expr(self, c: dict, m: dict, call: str, awaited: bool) -> list[str]:
+    def result_expr(self, c: dict, m: dict, call: str, awaited: bool, static: bool) -> list[str]:
         """The body lines that turn the call's decoded answer into the method's result (rule 5: one member is returned bare)."""
         r, resp = m["result"], m.get("response")
         expr = f"({call})" if awaited and r["kind"] in ("bare", "object") else call
@@ -116,8 +117,10 @@ class ClassesMixin:
             return [f"return {expr}.{ident(self.member(resp, r['field'])['name'])}"]
         if r["kind"] == "object":
             if self.d["classes"][r["class"]]["kind"] == "stream":  # a pull stream over the handle id Rust answered (the pull side only)
-                return [f"return {r['class']}._start({self.handle_of(resp, r['handle_field'], expr)})"]
-            return [f"answer = {expr}", f"return adopt_object({r['class']}, {self.handle_of(resp, r['handle_field'], 'answer')}, answer)"]
+                lines = [f"return {r['class']}._start({self.handle_of(resp, r['handle_field'], expr)})"]
+            else:
+                lines = [f"answer = {expr}", f"return adopt_object({r['class']}, {self.handle_of(resp, r['handle_field'], 'answer')}, answer)"]
+            return lines
         return [f"return {call}"]
 
     def handle_of(self, resp: str, key: str, expr: str) -> str:
@@ -173,9 +176,9 @@ class ClassesMixin:
         for awaited in (False, True):
             fname = name + "_async" if awaited else name
             if kind in ("operation", "self_request") and not self.is_host_operation(m):
-                lines = self.result_expr(c, m, self.operation_call(c, m, static, awaited), awaited)
+                lines = self.result_expr(c, m, self.operation_call(c, m, static, awaited), awaited, static)
             else:
-                lines = self.result_expr(c, m, self.host_call(c, m, awaited), awaited)
+                lines = self.result_expr(c, m, self.host_call(c, m, awaited), awaited, static)
             body = "".join(f"        {line}\n" for line in lines)
             text = "async " if awaited else ""
             out.append(("    @staticmethod\n" if static else "") + f"    {text}{self.signature(m, fname, awaited, static)}:\n"

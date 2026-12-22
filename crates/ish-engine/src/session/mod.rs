@@ -9,11 +9,17 @@ mod delegate;
 pub mod gate;
 pub mod jobs;
 pub mod mcp;
+#[cfg(test)]
+pub(crate) mod process_jobs;
 pub mod store;
+pub mod supervised_jobs;
 mod turn;
 
-pub use jobs::{JobEnd, JobHost, JobNotice, NoJobs, ProcessJobs};
+pub use jobs::{JobEnd, JobHost, JobNotice, NoJobs};
+#[cfg(test)]
+pub(crate) use process_jobs::ProcessJobs;
 pub use store::{default_store_path, JobRecord, SessionState, SessionStore, SessionSummary};
+pub use supervised_jobs::SupervisedJobs;
 pub use turn::{current_scope, forward_child_event, SessionScope};
 
 use crate::models::ModelBackend;
@@ -84,6 +90,15 @@ pub trait SessionFactory: Send + Sync {
     fn end_jobs_on_close(&self) -> bool {
         true
     }
+    /// Called once session `id` was deleted (closed, its log and state being removed): the place
+    /// to remove what the factory kept for it, such as its stored tool-output folder.
+    fn session_deleted(&self, _id: &str) {}
+    /// A server's policy on what a client may ask for, checked on the parsed options before a
+    /// session is created or loaded (whatever route or spelling reached it): its `agent` options
+    /// and the MCP servers it will start. Default: everything is accepted.
+    fn admit(&self, _agent: Option<&Value>, _mcp_servers: &[McpServerSpec]) -> Result<(), UiError> {
+        Ok(())
+    }
 }
 
 /// The ACP client's file and terminal capabilities, used when it advertised them in `initialize`.
@@ -125,8 +140,14 @@ pub(crate) struct HostInner {
     factory: Arc<dyn SessionFactory>,
     jobs: Arc<dyn JobHost>,
     live: Mutex<HashMap<String, Arc<Session>>>,
-    /// One async lock per session id being loaded or deleted; entries are dropped when unused.
-    load_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// One async lock per session id being loaded or deleted, with the number of callers that hold
+    /// or wait for it; an entry exists exactly while that number is above zero.
+    load_locks: Mutex<HashMap<String, LoadLock>>,
+}
+
+struct LoadLock {
+    mutex: Arc<tokio::sync::Mutex<()>>,
+    users: usize,
 }
 
 /// Many sessions, one store.
@@ -135,40 +156,64 @@ pub struct SessionHost {
     inner: Arc<HostInner>,
 }
 
-/// Holds the load lock of one session id; the map entry goes away when no one else wants it.
-struct LoadGuard {
+/// One caller's claim on the load lock of a session id, taken before it waits for the lock and
+/// given back after it has released it (or stopped waiting). The map entry goes with the last claim,
+/// so everyone who uses the lock of an id at the same time uses the same mutex.
+struct LoadClaim {
     host: Arc<HostInner>,
     id: String,
-    lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Drop for LoadClaim {
+    fn drop(&mut self) {
+        let mut locks = self.host.load_locks.lock();
+        let Some(entry) = locks.get_mut(&self.id) else {
+            debug_assert!(false, "a load lock entry outlives its claims");
+            return;
+        };
+        entry.users -= 1;
+        if entry.users == 0 {
+            locks.remove(&self.id);
+        }
+    }
+}
+
+/// Holds the load lock of one session id.
+struct LoadGuard {
     guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+    _claim: LoadClaim,
 }
 
 impl Drop for LoadGuard {
     fn drop(&mut self) {
+        // The lock is released before the claim is given back (the claim is dropped after this
+        // body): the entry can only go once no one holds its mutex.
         self.guard.take();
-        let mut locks = self.host.load_locks.lock();
-        // the map's copy and ours: nobody is waiting on it
-        if Arc::strong_count(&self.lock) == 2 {
-            locks.remove(&self.id);
-        }
     }
 }
 
 impl HostInner {
     /// Serialize loads and deletes of one session id; other ids are not held up.
     async fn lock_session(self: &Arc<Self>, id: &str) -> LoadGuard {
-        let lock = self
-            .load_locks
-            .lock()
-            .entry(id.to_string())
-            .or_default()
-            .clone();
-        let guard = lock.clone().lock_owned().await;
+        // The claim is made with the count, before any await: a caller cancelled while waiting
+        // gives it back too.
+        let (mutex, claim) = {
+            let mut locks = self.load_locks.lock();
+            let entry = locks.entry(id.to_string()).or_insert_with(|| LoadLock {
+                mutex: Arc::new(tokio::sync::Mutex::new(())),
+                users: 0,
+            });
+            entry.users += 1;
+            let claim = LoadClaim {
+                host: self.clone(),
+                id: id.to_string(),
+            };
+            (entry.mutex.clone(), claim)
+        };
+        let guard = mutex.lock_owned().await;
         LoadGuard {
-            host: self.clone(),
-            id: id.to_string(),
-            lock,
             guard: Some(guard),
+            _claim: claim,
         }
     }
 }
@@ -225,6 +270,9 @@ impl SessionHost {
         for server in &options.mcp_servers {
             server.validate()?;
         }
+        self.inner
+            .factory
+            .admit(options.agent.as_ref(), &options.mcp_servers)?;
         let mut state = SessionState {
             mode: mode.as_str().into(),
             cwd: options.cwd.clone(),
@@ -272,6 +320,7 @@ impl SessionHost {
             for server in servers {
                 server.validate()?;
             }
+            self.inner.factory.admit(None, servers)?;
         }
         let _load_guard = self.inner.lock_session(id).await;
         self.load_session_locked(id, mcp_servers).await
@@ -302,6 +351,12 @@ impl SessionHost {
             .load_state(id)
             .map_err(ui_store_error)?
             .ok_or_else(|| UiError::session_not_found(id))?;
+        // a stored session is checked again: its saved servers and agent options may predate the
+        // server's current policy
+        self.inner.factory.admit(
+            state.agent.as_ref(),
+            mcp_servers.as_deref().unwrap_or(&state.mcp_servers),
+        )?;
         let last = self.inner.store.last_sequence(id).map_err(ui_store_error)?;
         let mut state = state;
         state.closed_reason = None;
@@ -385,6 +440,7 @@ impl SessionHost {
             }
         };
         session.close_with("deleted").await;
+        self.inner.factory.session_deleted(id);
         let store = self.inner.store.clone();
         let id = id.to_string();
         let tail = session.clone();
@@ -439,6 +495,8 @@ pub struct Session {
     pub(crate) host: Arc<HostInner>,
     id: String,
     pub(crate) state: Mutex<SessionState>,
+    /// Held by one save at a time, from taking the state to writing it: saves land in the order they took it.
+    save: Mutex<()>,
     log: Mutex<u64>,
     seq_tx: watch::Sender<u64>,
     active: Mutex<Option<ActiveTurn>>,
@@ -461,6 +519,7 @@ impl Session {
             host,
             id,
             state: Mutex::new(state),
+            save: Mutex::new(()),
             log: Mutex::new(last_sequence),
             seq_tx,
             active: Mutex::new(None),
@@ -525,13 +584,25 @@ impl Session {
     }
 
     pub(crate) fn save_state(&self) {
+        let save = self.save.lock();
+        self.write_state(&save);
+    }
+
+    /// Writes the state, inside the save lock `_save`. One save at a time, from taking the state to writing it:
+    /// of two saves (a job notice's and a job end's) the one that took the newer state writes last, so the store
+    /// never ends with the older one. The state itself is not held during the write.
+    fn write_state(&self, _save: &parking_lot::MutexGuard<'_, ()>) {
         let state = self.state.lock().clone();
+        #[cfg(test)]
+        let held = save_gate::before_write(&self.id);
         if let Err(error) = self.host.store.save_state(&self.id, &state) {
             eprintln!(
                 "ish session store: cannot save state of {}: {error}",
                 self.id
             );
         }
+        #[cfg(test)]
+        save_gate::after_write(&self.id, held);
     }
 
     /// Record one event: next sequence, stored, then announced to readers.
@@ -757,6 +828,9 @@ impl Session {
     }
 
     fn record_job_end(&self, job_id: &str, exit_code: Option<i64>, signal: Option<String>) {
+        // The end is recorded and written inside the save lock: an end already recorded (by the job listener
+        // and by `end_job` alike) is in the store, not only in memory, before either returns.
+        let save = self.save.lock();
         {
             let mut state = self.state.lock();
             match state.jobs.iter_mut().find(|j| j.job_id == job_id) {
@@ -768,7 +842,8 @@ impl Session {
                 None => {}
             }
         }
-        self.save_state();
+        self.write_state(&save);
+        drop(save);
         self.emit(
             kind::BACKGROUND_JOB_ENDED,
             json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
@@ -797,7 +872,14 @@ impl Session {
         }
         self.cancel_pending_permissions();
         if self.host.factory.end_jobs_on_close() {
-            for end in self.host.jobs.end_all(&self.id) {
+            // Ending a job waits for its processes (seconds), so it runs on the blocking pool.
+            let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
+            let ended = match tokio::task::spawn_blocking(move || jobs.end_all(&id)).await {
+                Ok(ended) => ended,
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(_) => Vec::new(),
+            };
+            for end in ended {
                 self.record_job_end(&end.job_id, end.exit_code, end.signal);
             }
         }
@@ -955,6 +1037,8 @@ impl Session {
                         session_id,
                         job,
                         start_token,
+                        control,
+                        procs,
                     }) if session_id == session.id => {
                         {
                             let mut state = session.state.lock();
@@ -968,6 +1052,8 @@ impl Session {
                                 state: "running".into(),
                                 exit_code: None,
                                 tracking: job.tracking.clone(),
+                                control,
+                                procs,
                             });
                         }
                         session.save_state();
@@ -984,6 +1070,34 @@ impl Session {
                         signal,
                     }) if session_id == session.id => {
                         session.record_job_end(&job_id, exit_code, signal);
+                    }
+                    Ok(JobNotice::Updated {
+                        session_id,
+                        job,
+                        control,
+                        procs,
+                    }) if session_id == session.id => {
+                        // Kept current so a later process finds every process of the job, not only the
+                        // ones it had when it started.
+                        let changed = {
+                            let mut state = session.state.lock();
+                            match state
+                                .jobs
+                                .iter_mut()
+                                .find(|j| j.job_id == job.job_id && j.state != "exited")
+                            {
+                                Some(record) => {
+                                    record.command = job.command.clone();
+                                    record.control = control;
+                                    record.procs = procs;
+                                    true
+                                }
+                                None => false,
+                            }
+                        };
+                        if changed {
+                            session.save_state();
+                        }
                     }
                     Ok(_) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -1129,6 +1243,8 @@ impl EventCursor {
 
     /// The next event, waiting for one; `None` once the session closed and was drained, or (for a
     /// turn cursor) after the turn's `turn_end`.
+    /// A failure to read the session's stored events is one last `error` event (code and message
+    /// as the store errors of the session API), after which the cursor ends.
     pub async fn next(&mut self) -> Option<CoreEvent> {
         loop {
             if let Some(event) = self.buffer.pop_front() {
@@ -1146,12 +1262,19 @@ impl EventCursor {
             }
             // mark the announcement seen before reading, so an append after the read wakes us
             self.rx.borrow_and_update();
-            let rows = self
+            let rows = match self
                 .session
                 .host
                 .store
                 .events_after(&self.session.id, self.after, 512)
-                .unwrap_or_default();
+            {
+                Ok(rows) => rows,
+                // the reader sees the failure and its cursor ends; it is not a stored event
+                Err(error) => {
+                    self.finished = true;
+                    return Some(self.read_failure(error));
+                }
+            };
             if !rows.is_empty() {
                 self.buffer.extend(rows);
                 continue;
@@ -1163,6 +1286,22 @@ impl EventCursor {
             if self.rx.changed().await.is_err() {
                 return None;
             }
+        }
+    }
+
+    /// The `error` event a reader gets when the store cannot be read: not stored, with an empty
+    /// `event_id` and the sequence of the last event delivered (a resume starts after it).
+    fn read_failure(&self, error: store::StoreError) -> CoreEvent {
+        let error = ui_store_error(error);
+        CoreEvent {
+            event_id: String::new(),
+            session_id: self.session.id.clone(),
+            sequence: self.after,
+            kind: kind::ERROR.to_string(),
+            payload: json!({"code": error.code.as_str(), "message": error.message}),
+            time_ms: SessionStore::now_ms(),
+            parent_tool_call_id: None,
+            child_sequence: None,
         }
     }
 
@@ -1265,3 +1404,67 @@ impl SessionFactory for FnSessionFactory {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// Tests only: holds a session's first save between taking its state and writing it, until another save of that
+/// session has been written (or a second has passed), so a test can tell which of two saves lands last.
+#[cfg(test)]
+pub(crate) mod save_gate {
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Gate {
+        session: Option<String>,
+        holding: bool,
+        later_written: bool,
+    }
+
+    static GATE: Mutex<Gate> = Mutex::new(Gate {
+        session: None,
+        holding: false,
+        later_written: false,
+    });
+    static WAKE: Condvar = Condvar::new();
+
+    /// One test at a time uses the gate: the returned guard is held until the test ends.
+    static USER: Mutex<()> = Mutex::new(());
+
+    /// Holds the next save of `session`, for as long as the returned guard lives (other tests wait for it).
+    pub(crate) fn hold_next_save(session: &str) -> std::sync::MutexGuard<'static, ()> {
+        let user = USER.lock().unwrap_or_else(|e| e.into_inner());
+        *GATE.lock().unwrap() = Gate {
+            session: Some(session.to_string()),
+            ..Gate::default()
+        };
+        user
+    }
+
+    /// Whether the held save is waiting now.
+    pub(crate) fn holding(session: &str) -> bool {
+        let gate = GATE.lock().unwrap();
+        gate.holding && gate.session.as_deref() == Some(session)
+    }
+
+    /// Returns whether this save is the held one (after holding it).
+    pub(super) fn before_write(session: &str) -> bool {
+        let mut gate = GATE.lock().unwrap();
+        if gate.session.as_deref() != Some(session) || gate.holding || gate.later_written {
+            return false;
+        }
+        gate.holding = true;
+        let (mut gate, _) = WAKE
+            .wait_timeout_while(gate, Duration::from_secs(1), |g| !g.later_written)
+            .unwrap();
+        gate.session = None;
+        gate.holding = false;
+        true
+    }
+
+    pub(super) fn after_write(session: &str, held: bool) {
+        let mut gate = GATE.lock().unwrap();
+        if !held && gate.holding && gate.session.as_deref() == Some(session) {
+            gate.later_written = true;
+            WAKE.notify_all();
+        }
+    }
+}

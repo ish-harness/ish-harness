@@ -201,7 +201,7 @@ pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + 
     # ---- files ----
     def ops_rs(self) -> str:
         """The operation names the runtime asks Rust for, spelled outside the runtime (the runtime itself is operation-agnostic)."""
-        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "AGENT_REQUEST_LAYER": "agent.request.layer"}
+        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "HANDLE_RELEASE": self.d["runtime"]["finalizers"]["operation"], "AGENT_REQUEST_LAYER": "agent.request.layer"}
         missing = [v for v in used.values() if v not in self.ops]
         if missing:
             raise SystemExit(f"rust emitter: the runtime uses operations the ABI does not have: {missing}")

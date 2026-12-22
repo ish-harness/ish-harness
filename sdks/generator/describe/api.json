@@ -6,7 +6,7 @@
   "minor": 0,
   "encoded": 327680
  },
- "operation_count": 498,
+ "operation_count": 499,
  "types": {
   "A2aClearRequest": {
    "kind": "struct",
@@ -4618,7 +4618,7 @@
       "kind": "function",
       "signature": "model",
       "handler_kind": "model",
-      "mask": 4,
+      "mask": 64,
       "callback": "__ish_model",
       "async_pair": "model_handler",
       "async_function": true
@@ -6294,7 +6294,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field.",
+     "doc": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field.",
      "plain": false,
      "render": "optional"
     },
@@ -6537,6 +6537,18 @@
      "required": false,
      "nullable": true,
      "doc": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.",
+     "plain": true,
+     "render": "plain"
+    },
+    {
+     "key": "result_parts_field",
+     "name": "result_parts_field",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`.",
      "plain": true,
      "render": "plain"
     },
@@ -7894,6 +7906,18 @@
      "doc": "",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "usage_scope",
+     "name": "usage_scope",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's totals.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,
@@ -8671,11 +8695,11 @@
      "key": "signal",
      "name": "signal",
      "type": {
-      "k": "integer"
+      "k": "string"
      },
      "required": false,
      "nullable": true,
-     "doc": "The signal ish sent, if any.",
+     "doc": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess).",
      "plain": false,
      "render": "optional"
     },
@@ -8947,6 +8971,18 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "attempt",
+     "name": "attempt",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "For `token` and `reasoning` events: the attempt of the model call this chunk belongs to, from 1; a `stream_retry` event with `data.attempt = n` comes before the first chunk of attempt n. Absent for other events.",
      "plain": false,
      "render": "optional"
     }
@@ -13363,6 +13399,19 @@
      "doc": "",
      "plain": false,
      "render": "optional"
+    },
+    {
+     "key": "usage",
+     "name": "usage",
+     "type": {
+      "k": "type",
+      "name": "JobUsage"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": true,
@@ -13378,6 +13427,144 @@
    "direction": "response",
    "all_optional": false,
    "extra": "keep",
+   "public": true
+  },
+  "JobUsage": {
+   "kind": "struct",
+   "name": "JobUsage",
+   "doc": "What the job has used so far (all of it once it has ended). `total` is everything the job used; `in_launching_run` is the part used before the run that launched the job returned, which is in that run's totals too. Only from the fleet that launched the job (async_fleet.get, list, launch and tool_action); absent from the async_jobs store operations and after a restart.",
+   "fields": [
+    {
+     "key": "total",
+     "name": "total",
+     "type": {
+      "k": "type",
+      "name": "UsageCounts"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Token and cost totals of a job's runs.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "in_launching_run",
+     "name": "in_launching_run",
+     "type": {
+      "k": "type",
+      "name": "UsageCounts"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Token and cost totals of a job's runs.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "total",
+    "in_launching_run"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
+  "UsageCounts": {
+   "kind": "struct",
+   "name": "UsageCounts",
+   "doc": "Token and cost totals of a job's runs.",
+   "fields": [
+    {
+     "key": "prompt_tokens",
+     "name": "prompt_tokens",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "completion_tokens",
+     "name": "completion_tokens",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "reasoning_tokens",
+     "name": "reasoning_tokens",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "total_tokens",
+     "name": "total_tokens",
+     "type": {
+      "k": "integer"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "cost_usd",
+     "name": "cost_usd",
+     "type": {
+      "k": "number"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "cost_estimate_complete",
+     "name": "cost_estimate_complete",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "False when some call had no known price, so `cost_usd` leaves it out.",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": null,
+   "string_shorthand": null,
+   "required_order": [
+    "prompt_tokens",
+    "completion_tokens",
+    "reasoning_tokens",
+    "total_tokens",
+    "cost_usd",
+    "cost_estimate_complete"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
    "public": true
   },
   "AsyncFleetLaunchRequest": {
@@ -13849,7 +14036,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field.",
+     "doc": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field.",
      "plain": false,
      "render": "optional"
     },
@@ -14075,6 +14262,18 @@
      "required": false,
      "nullable": true,
      "doc": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "result_parts_field",
+     "name": "result_parts_field",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`.",
      "plain": false,
      "render": "optional"
     },
@@ -33983,6 +34182,67 @@
    "extra": null,
    "public": true
   },
+  "HandleReleaseRequest": {
+   "kind": "struct",
+   "name": "HandleReleaseRequest",
+   "doc": "The SDK object that owned the handle was collected (or dropped without close()): its finalizer, Cleaner or destructor releases the handle. A handle no live core object names is closed at once, exactly as handle.close closes it. A handle that a live core object names (a session of an agent definition that names it, a run or stream in progress, an eval run, a fleet, an HTTP server) stays open until the last such object ends, and is closed then, with its close-time work run once. An explicit handle.close still closes at once. Idempotent: an unknown or already closed handle is closed false.",
+   "fields": [
+    {
+     "key": "handle",
+     "name": "handle",
+     "type": {
+      "k": "string"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "Any registry handle.",
+     "plain": true,
+     "render": "filled",
+     "filled": true,
+     "shown": false,
+     "filled_by": "the class that holds the handle"
+    }
+   ],
+   "open": false,
+   "root": "request",
+   "string_shorthand": null,
+   "required_order": [
+    "handle"
+   ],
+   "direction": "request",
+   "all_optional": true,
+   "extra": null,
+   "public": true
+  },
+  "HandleReleaseResponse": {
+   "kind": "struct",
+   "name": "HandleReleaseResponse",
+   "doc": "",
+   "fields": [
+    {
+     "key": "closed",
+     "name": "closed",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "True when this call closed the handle; false when the handle was unknown, already closed, or is still named by a live core object (it closes when the last one ends).",
+     "plain": false,
+     "render": "required"
+    }
+   ],
+   "open": false,
+   "root": "response",
+   "string_shorthand": null,
+   "required_order": [
+    "closed"
+   ],
+   "direction": "response",
+   "all_optional": false,
+   "extra": null,
+   "public": true
+  },
   "HostHandlersAddRequest": {
    "kind": "struct",
    "name": "HostHandlersAddRequest",
@@ -37012,7 +37272,7 @@
   "McpTransportCallToolRequest": {
    "kind": "struct",
    "name": "McpTransportCallToolRequest",
-   "doc": "Call one tool (tools/call); returns its text result (an error result's text included).",
+   "doc": "Call one tool (tools/call); returns its text and its content as parts, images kept. A result the server flags `isError` fails the call with the tool's text.",
    "fields": [
     {
      "key": "handle",
@@ -37079,7 +37339,23 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "",
+     "doc": "The tool's text: its text content joined by newlines, with a short note for each image and for any content that is neither text nor an image.",
+     "plain": false,
+     "render": "required"
+    },
+    {
+     "key": "parts",
+     "name": "parts",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "type",
+       "name": "ContentPart"
+      }
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The tool's content in order: text, images (png, jpeg, gif, webp) and a text note for any other content.",
      "plain": false,
      "render": "required"
     }
@@ -37088,7 +37364,8 @@
    "root": "response",
    "string_shorthand": null,
    "required_order": [
-    "text"
+    "text",
+    "parts"
    ],
    "direction": "response",
    "all_optional": false,
@@ -57195,7 +57472,7 @@
      },
      "required": false,
      "nullable": true,
-     "doc": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.",
+     "doc": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?, attempt?}). For NDJSON, error adds the canonical event field.",
      "plain": false,
      "render": "optional"
     },
@@ -57228,7 +57505,7 @@
   "StreamEventSource": {
    "kind": "enum",
    "name": "StreamEventSource",
-   "doc": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.",
+   "doc": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?, attempt?}). For NDJSON, error adds the canonical event field.",
    "values": [
     {
      "name": "agent",
@@ -58116,7 +58393,7 @@
      },
      "required": false,
      "nullable": true,
-     "doc": "The signal ish sent, if any.",
+     "doc": "The name of the signal ish sent to end the job, if any: `SIGTERM` or `SIGKILL` (`SIG<n>` for another number); `TERMINATE` on Windows, which has no signals (the process was ended with TerminateProcess).",
      "plain": false,
      "render": "optional"
     }
@@ -58712,7 +58989,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "stdio starts `command`; http and sse connect to `url`.",
+     "doc": "stdio starts `command`; http connects to `url` (Streamable HTTP). sse, the legacy HTTP+SSE transport, is refused with invalid_request.",
      "plain": false,
      "render": "required"
     },
@@ -58767,7 +59044,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "The server's URL (http and sse).",
+     "doc": "The server's URL (http).",
      "plain": true,
      "render": "plain"
     },
@@ -58783,7 +59060,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "HTTP headers sent to the server (http and sse).",
+     "doc": "HTTP headers sent to the server (http).",
      "plain": true,
      "render": "plain"
     }
@@ -58803,7 +59080,7 @@
   "McpTransport": {
    "kind": "enum",
    "name": "McpTransport",
-   "doc": "stdio starts `command`; http and sse connect to `url`.",
+   "doc": "stdio starts `command`; http connects to `url` (Streamable HTTP). sse, the legacy HTTP+SSE transport, is refused with invalid_request.",
    "values": [
     {
      "name": "stdio",
@@ -59228,6 +59505,18 @@
      "required": false,
      "nullable": true,
      "doc": "Request body limit in bytes; default 8388608. 0 is literal and refuses every non-empty body.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "max_connections",
+     "name": "max_connections",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Connections served at once; default 256, at least 2. One more is answered 503 Service Unavailable; event streams may hold all but an eighth of them, so short requests always have room.",
      "plain": false,
      "render": "optional"
     },
@@ -63954,6 +64243,18 @@
      "doc": "",
      "plain": true,
      "render": "plain"
+    },
+    {
+     "key": "result_parts_field",
+     "name": "result_parts_field",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`.",
+     "plain": true,
+     "render": "plain"
     }
    ],
    "open": true,
@@ -64101,6 +64402,18 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "plain": true,
+     "render": "plain"
+    },
+    {
+     "key": "result_parts_field",
+     "name": "result_parts_field",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`.",
      "plain": true,
      "render": "plain"
     }
@@ -68833,6 +69146,18 @@
      "render": "optional"
     },
     {
+     "key": "max_connections",
+     "name": "max_connections",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Connections served at once; default 256, at least 2. One more is answered 503 Service Unavailable; event streams may hold all but an eighth of them, so short requests always have room.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
      "key": "request_timeout_seconds",
      "name": "request_timeout_seconds",
      "type": {
@@ -70547,6 +70872,19 @@
      "doc": "The job's prompt as launched.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "delegation",
+     "name": "delegation",
+     "type": {
+      "k": "type",
+      "name": "DelegationState"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The job's usage scope. Pass it unchanged as `delegation` on the handler's nested agent run: that run's usage is then the job's (`AsyncJob.usage`) and, while the launching run lasts, in that run's totals and budgets. A job's nested run starts its own delegation chain.",
+     "plain": false,
+     "render": "required"
     }
    ],
    "open": false,
@@ -70554,7 +70892,8 @@
    "string_shorthand": null,
    "required_order": [
     "job_id",
-    "prompt"
+    "prompt",
+    "delegation"
    ],
    "direction": "response",
    "all_optional": false,
@@ -75844,6 +76183,19 @@
    "entry_only": false,
    "cancellable": false
   },
+  "handle.release": {
+   "request": "HandleReleaseRequest",
+   "response": "HandleReleaseResponse",
+   "doc": "The SDK object that owned the handle was collected (or dropped without close()): its finalizer, Cleaner or destructor releases the handle. A handle no live core object names is closed at once, exactly as handle.close closes it. A handle that a live core object names (a session of an agent definition that names it, a run or stream in progress, an eval run, a fleet, an HTTP server) stays open until the last such object ends, and is closed then, with its close-time work run once. An explicit handle.close still closes at once. Idempotent: an unknown or already closed handle is closed false.",
+   "required_order": [],
+   "any_of": [],
+   "catalog_internal": true,
+   "public": false,
+   "home": null,
+   "internal": false,
+   "entry_only": false,
+   "cancellable": false
+  },
   "host.handlers.add": {
    "request": "HostHandlersAddRequest",
    "response": "HostHandlersAddResponse",
@@ -76296,7 +76648,7 @@
   "mcp.transport.call_tool": {
    "request": "McpTransportCallToolRequest",
    "response": "McpTransportCallToolResponse",
-   "doc": "Call one tool (tools/call); returns its text result (an error result's text included).",
+   "doc": "Call one tool (tools/call); returns its text and its content as parts, images kept. A result the server flags `isError` fails the call with the tool's text.",
    "required_order": [
     "name"
    ],
@@ -83527,6 +83879,17 @@
    "cancellable": false
   },
   {
+   "name": "handle_release",
+   "op": "handle.release",
+   "request": "HandleReleaseRequest",
+   "response": "HandleReleaseResponse",
+   "doc": "The SDK object that owned the handle was collected (or dropped without close()): its finalizer, Cleaner or destructor releases the handle. A handle no live core object names is closed at once, exactly as handle.close closes it. A handle that a live core object names (a session of an agent definition that names it, a run or stream in progress, an eval run, a fleet, an HTTP server) stays open until the last such object ends, and is closed then, with its close-time work run once. An explicit handle.close still closes at once. Idempotent: an unknown or already closed handle is closed false.",
+   "required_order": [],
+   "any_of": [],
+   "internal": true,
+   "cancellable": false
+  },
+  {
    "name": "host_handlers_add",
    "op": "host.handlers.add",
    "request": "HostHandlersAddRequest",
@@ -83860,7 +84223,7 @@
    "op": "mcp.transport.call_tool",
    "request": "McpTransportCallToolRequest",
    "response": "McpTransportCallToolResponse",
-   "doc": "Call one tool (tools/call); returns its text result (an error result's text included).",
+   "doc": "Call one tool (tools/call); returns its text and its content as parts, images kept. A result the server flags `isError` fails the call with the tool's text.",
    "required_order": [
     "name"
    ],
@@ -89194,7 +89557,7 @@
       "kind": "function",
       "signature": "model",
       "handler_kind": "model",
-      "mask": 4,
+      "mask": 64,
       "callback": "__ish_model",
       "async_pair": "model_handler",
       "async_function": true
@@ -90606,7 +90969,7 @@
          "kind": "function",
          "signature": "model",
          "handler_kind": "model",
-         "mask": 4,
+         "mask": 64,
          "callback": "__ish_model",
          "async_pair": "model_handler",
          "async_function": true
@@ -92216,7 +92579,7 @@
          "kind": "function",
          "signature": "model",
          "handler_kind": "model",
-         "mask": 4,
+         "mask": 64,
          "callback": "__ish_model",
          "async_pair": "model_handler",
          "async_function": true
@@ -92782,6 +93145,20 @@
         "render": "optional"
        },
        {
+        "key": "max_connections",
+        "name": "max_connections",
+        "type": {
+         "k": "integer"
+        },
+        "required": false,
+        "nullable": true,
+        "doc": "Connections served at once; default 256, at least 2. One more is answered 503 Service Unavailable; event streams may hold all but an eighth of them, so short requests always have room.",
+        "plain": false,
+        "positional": false,
+        "wire_parent": "options",
+        "render": "optional"
+       },
+       {
         "key": "request_timeout_seconds",
         "name": "request_timeout_seconds",
         "type": {
@@ -92815,6 +93192,7 @@
        "port",
        "auth_token",
        "max_body_bytes",
+       "max_connections",
        "request_timeout_seconds",
        "keepalive_seconds"
       ]
@@ -103981,6 +104359,20 @@
      "render": "optional"
     },
     {
+     "key": "max_connections",
+     "name": "max_connections",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Connections served at once; default 256, at least 2. One more is answered 503 Service Unavailable; event streams may hold all but an eighth of them, so short requests always have room.",
+     "plain": false,
+     "positional": false,
+     "wire_parent": "options",
+     "render": "optional"
+    },
+    {
      "key": "request_timeout_seconds",
      "name": "request_timeout_seconds",
      "type": {
@@ -104970,17 +105362,15 @@
       ]
      },
      "result": {
-      "kind": "bare",
-      "field": "text",
-      "name": "text",
+      "kind": "whole",
       "type": {
-       "k": "string"
-      },
-      "nullable": false
+       "k": "type",
+       "name": "McpTransportCallToolResponse"
+      }
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Call one tool (tools/call); returns its text result (an error result's text included).",
+     "doc": "Call one tool (tools/call); returns its text and its content as parts, images kept. A result the server flags `isError` fails the call with the tool's text.",
      "carried": []
     },
     {
@@ -116351,7 +116741,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field.",
+     "doc": "Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload, result_text_field and result_parts_field.",
      "plain": false,
      "positional": false,
      "render": "optional"
@@ -116583,6 +116973,19 @@
      "required": false,
      "nullable": true,
      "doc": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.",
+     "plain": true,
+     "positional": false,
+     "render": "plain"
+    },
+    {
+     "key": "result_parts_field",
+     "name": "result_parts_field",
+     "type": {
+      "k": "string"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "For an `operation` tool: the field of the operation result that holds the result as content parts (text and images), handed to the model as they are; the text field is used when it is absent or empty. The descriptors of mcp.transport.agent_tools set it to `parts`.",
      "plain": true,
      "positional": false,
      "render": "plain"
@@ -120661,7 +121064,7 @@
         },
         "required": false,
         "nullable": true,
-        "doc": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.",
+        "doc": "Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?, attempt?}). For NDJSON, error adds the canonical event field.",
         "plain": false,
         "render": "optional"
        },
@@ -126287,6 +126690,8 @@
    "GuardrailViolation",
    "HandleCloseRequest",
    "HandleCloseResponse",
+   "HandleReleaseRequest",
+   "HandleReleaseResponse",
    "HandlerOperation",
    "HostCallbackOpenRequest",
    "HostCallbackOpenResponse",
@@ -126336,6 +126741,7 @@
    "JobState",
    "JobStatus",
    "JobTracking",
+   "JobUsage",
    "JsonlCase",
    "LifecycleContext",
    "LifecycleEvent",
@@ -126953,6 +127359,7 @@
    "TransactionalSideEffectRunRequest",
    "UnaryOperator",
    "UnfoldStrategy",
+   "UsageCounts",
    "VerificationStatus",
    "WalMode",
    "WalOverflowPolicy",
@@ -127023,6 +127430,7 @@
    "BudgetExceeded",
    "Cancelled",
    "Checkpoint",
+   "ChunkRefused",
    "CircularDelegation",
    "Codec",
    "ContextKeyNotFound",
@@ -127044,6 +127452,7 @@
    "InvalidOptionValue",
    "InvalidRequest",
    "InvalidType",
+   "JobNotEnded",
    "JobNotFound",
    "LifecycleHookFailed",
    "ManualReconciliationRequired",
@@ -128096,6 +128505,21 @@
     },
     "required": []
    },
+   "JobNotEnded": {
+    "name": "JobNotEnded",
+    "codes": [
+     "job_not_ended"
+    ],
+    "doc": "end_job named a background job the session knows but could not end (ending its processes was not permitted, or they were still running after the last signal). The job stays listed.",
+    "details": {
+     "job_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "job_id"
+    ]
+   },
    "SessionNotFound": {
     "name": "SessionNotFound",
     "codes": [
@@ -128257,6 +128681,27 @@
     "doc": "A request, response or handler result could not be written as JSON. The encoder's own text is the error's cause, never its message or details. Raised by an SDK.",
     "details": {},
     "required": []
+   },
+   "ChunkRefused": {
+    "name": "ChunkRefused",
+    "codes": [
+     "chunk_refused"
+    ],
+    "doc": "ish_ffi_callback_chunk refused a chunk a host model handler streamed, so the chunk was discarded. Raised by an SDK from its chunk-send path with ish_ffi_host_error(\"chunk_refused\", {\"status\": <the non-zero status>}); Rust adds `reason` from the status: 1 unknown_request (the request id was never issued), 2 request_finished (the request already completed, failed, was cancelled, timed out or was abandoned), 3 invalid_text (the chunk was NULL or not UTF-8), any other status unknown_status.",
+    "details": {
+     "status": {
+      "type": "integer",
+      "description": "The non-zero status ish_ffi_callback_chunk returned"
+     },
+     "reason": {
+      "type": "string",
+      "description": "unknown_request, request_finished, invalid_text or unknown_status, named by Rust from the status"
+     }
+    },
+    "required": [
+     "status",
+     "reason"
+    ]
    }
   },
   "codes": {
@@ -128313,6 +128758,7 @@
    "unclassified_error": "Unclassified",
    "context_overflow": "ContextOverflow",
    "job_not_found": "JobNotFound",
+   "job_not_ended": "JobNotEnded",
    "session_not_found": "SessionNotFound",
    "unknown_option": "UnknownOption",
    "invalid_option_value": "InvalidOptionValue",
@@ -128331,7 +128777,8 @@
    "no_handle": "NativeCall",
    "state_unexpected": "NativeCall",
    "encode_failed": "Codec",
-   "decode_failed": "Codec"
+   "decode_failed": "Codec",
+   "chunk_refused": "ChunkRefused"
   },
   "host": {
    "library_not_found": {
@@ -128408,6 +128855,14 @@
     "type": "Codec",
     "message": "a JSON value does not have the expected type",
     "required": []
+   },
+   "chunk_refused": {
+    "type": "ChunkRefused",
+    "message": "the model stream chunk was refused: {reason} (ish_ffi_callback_chunk status {status})",
+    "required": [
+     "status",
+     "reason"
+    ]
    }
   },
   "callback_details": {
@@ -128666,7 +129121,8 @@
    ]
   },
   "finalizers": {
-   "description": "Every class that owns a handle (facade, stream, fleet, server) releases it when it is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.close once and never raises. close() is idempotent and detaches the finalizer. A class that borrows a handle never closes it."
+   "operation": "handle.release",
+   "description": "Every class that owns a handle (facade, stream, fleet, server) tells Rust the SDK no longer refers to it when the object is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.release once and never raises. Rust decides what that means (it closes a handle nothing in the core uses, and keeps one a session, stream, eval run, server, fleet or run in progress still uses until the last of them ends). An explicit close() is handle.close, at once; it is idempotent and detaches the finalizer. A class that borrows a handle never closes or releases it."
   },
   "adapters": {
    "stdio": "serve_stdio-style loops are Rust's (mcp.server.serve_stdio): the SDK passes the host's stdin and stdout as byte streams and max_line_bytes unchanged and flushes stdout after every message Rust writes.",
@@ -128919,7 +129375,7 @@
      "kind": "function",
      "signature": "model",
      "handler_kind": "model",
-     "mask": 4,
+     "mask": 64,
      "callback": "__ish_model",
      "async_pair": "model_handler",
      "async_function": true,
@@ -129063,7 +129519,7 @@
     {
      "step": "bundled",
      "source": "the copy bundled with the package at native/<os>-<arch>/<file> under the package root",
-     "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed temporary file"
+     "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed file in a per-user, owner-only folder (the user's cache folder, else `<temporary directory>/ish-<uid>`) and its sha256 checked"
     },
     {
      "step": "system",
@@ -129131,8 +129587,8 @@
     "python": "the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel)",
     "typescript": "the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package)",
     "csharp": "the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there)",
-    "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted to a content-addressed temporary file before loading)",
-    "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted to a content-addressed temporary file before loading)"
+    "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading to `ish/native/<abi>-<sha256>/<file>` in a per-user, owner-only folder: the user's cache folder (the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`), else `<temporary directory>/ish-<uid>`; the file's sha256 is checked before it is loaded; a cache folder that cannot be used falls back to the temporary one)",
+    "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading to `ish/native/<abi>-<sha256>/<file>` in a per-user, owner-only folder: the user's cache folder (the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`), else `<temporary directory>/ish-<uid>`; the file's sha256 is checked before it is loaded)"
    },
    "loader_file": {
     "python": "sdks/python/src/ish/_loader.py",

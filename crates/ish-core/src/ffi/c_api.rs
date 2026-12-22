@@ -1755,6 +1755,7 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
     model_callbacks: Option<(IshModelCallCallback, IshModelResultFreeCallback)>,
     extras: super::HostRunExtras,
 ) -> *mut c_char {
+    let streams = named_streams(payload_ptr);
     let response = agent_run_response(
         payload_ptr,
         on_event,
@@ -1767,20 +1768,22 @@ unsafe fn ffi_agent_run_with_lifecycle_callbacks(
         model_callbacks,
         extras,
     );
-    record_stream_outcome(payload_ptr, &response);
+    super::stream::record_outcome_on(&streams, &response);
     response_envelope(response)
 }
 
-/// The agent stream a run request names (`stream_handle`) records the run's outcome
-/// (`agent.stream.result`).
+/// The agent streams a run request names (`stream_handle`), taken when the run starts: they record
+/// the run's outcome (`agent.stream.result`) even when their handle is released while the run goes.
 ///
 /// # Safety
 /// `payload_ptr` must be null or a valid NUL-terminated string.
-unsafe fn record_stream_outcome(payload_ptr: *const c_char, response: &Result<Value, String>) {
-    if !payload_ptr.is_null() {
-        if let Ok(payload) = CStr::from_ptr(payload_ptr).to_str() {
-            super::stream::record_outcome_in(payload, response);
-        }
+unsafe fn named_streams(payload_ptr: *const c_char) -> Vec<Arc<super::stream::AgentStream>> {
+    if payload_ptr.is_null() {
+        return Vec::new();
+    }
+    match CStr::from_ptr(payload_ptr).to_str() {
+        Ok(payload) => super::stream::streams_in(payload),
+        Err(_) => Vec::new(),
     }
 }
 
@@ -1825,6 +1828,8 @@ unsafe fn agent_run_response(
             super::extra_members::parse_entry_request("agent.run", payload).inspect_err(|_| {
                 super::stream::abandon_unattached_in(payload);
             })?;
+        // The handles the run names stay open until it returns (see `handles::Pins`).
+        let _pins = super::handles::Pins::of(&args);
         let context = user_data as usize;
         // `stream_handle`: the run streams into a Rust pull stream (see `stream`), under a token
         // that closing the stream cancels.
@@ -3762,6 +3767,21 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_completion(
     )
 }
 
+/// A run refused before it started: a stream it names is done at once, with the refusal as its
+/// outcome, so its consumer does not wait for a run that never comes.
+///
+/// # Safety
+/// `payload_ptr` must be null or a valid NUL-terminated string.
+unsafe fn refused_run(payload_ptr: *const c_char, error: String) -> *mut c_char {
+    if !payload_ptr.is_null() {
+        if let Ok(payload) = CStr::from_ptr(payload_ptr).to_str() {
+            super::stream::abandon_unattached_in(payload);
+            super::stream::record_outcome_in(payload, &Err(error.clone()));
+        }
+    }
+    ffi_error(error)
+}
+
 #[allow(clippy::too_many_arguments)] // Mirrors the C entry point it backs.
 unsafe fn ffi_agent_completion_v2(
     payload_ptr: *const c_char,
@@ -3774,7 +3794,7 @@ unsafe fn ffi_agent_completion_v2(
 ) -> *mut c_char {
     use super::completion as completion_mode;
     let Some(notify) = notify else {
-        return ffi_error("completion callback is required".into());
+        return refused_run(payload_ptr, "completion callback is required".into());
     };
     let known = completion_mode::HANDLER_POLICY_DECISION
         | completion_mode::HANDLER_LIFECYCLE
@@ -3784,14 +3804,20 @@ unsafe fn ffi_agent_completion_v2(
         | completion_mode::HANDLER_EVENT
         | completion_mode::HANDLER_ASYNC_MODEL;
     if handlers & !known != 0 {
-        return ffi_error(format!("unknown completion handler bits in {handlers:#x}"));
+        return refused_run(
+            payload_ptr,
+            format!("unknown completion handler bits in {handlers:#x}"),
+        );
     }
     if handlers & completion_mode::HANDLER_MODEL != 0
         && handlers & completion_mode::HANDLER_ASYNC_MODEL != 0
     {
-        return ffi_error(super::invalid_argument(
-            "model_handler and async_model_handler were both given: an agent takes one model handler",
-        ));
+        return refused_run(
+            payload_ptr,
+            super::invalid_argument(
+                "model_handler and async_model_handler were both given: an agent takes one model handler",
+            ),
+        );
     }
     let handlers = if handlers & completion_mode::HANDLER_ASYNC_MODEL != 0 {
         handlers & !completion_mode::HANDLER_ASYNC_MODEL | completion_mode::HANDLER_MODEL
@@ -3802,13 +3828,15 @@ unsafe fn ffi_agent_completion_v2(
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
         super::trace_abi_operation("agent.run", &CStr::from_ptr(payload_ptr).to_string_lossy());
         if super::abi_fault_injected("agent.run") {
-            return ffi_error(
+            return refused_run(
+                payload_ptr,
                 "fault injected into operation 'agent.run' by ISH_ABI_FAULT_INJECT".into(),
             );
         }
     }
     let token = token_arg(token);
     let token = token.as_deref();
+    let streams = named_streams(payload_ptr);
     let host_events = handlers & completion_mode::HANDLER_EVENT != 0;
     // Host-served events report a failing handler on the run's token (a fresh one without `token`).
     let cancellation = token
@@ -3819,8 +3847,21 @@ unsafe fn ffi_agent_completion_v2(
                 failure: Arc::new(parking_lot::Mutex::new(None)),
             })
         });
+    let mut host = completion_host(notify, user_data, token, u64::from(callback_timeout_ms));
+    if !streams.is_empty() {
+        // Closing the run's stream cancels the run: the host's requests follow it as they follow the
+        // call's token (abandoned, or told with `__ish_cancel` when Rust awaits them).
+        let followed = host.token.as_ref().map_or_else(
+            tokio_util::sync::CancellationToken::new,
+            tokio_util::sync::CancellationToken::child_token,
+        );
+        for stream in &streams {
+            stream.link_cancellation(followed.clone());
+        }
+        host.token = Some(followed);
+    }
     let run = Box::new(completion_mode::CompletionRun {
-        host: completion_host(notify, user_data, token, u64::from(callback_timeout_ms)),
+        host,
         on_event,
         event_user_data: user_data as usize,
         events: cancellation.clone().filter(|_| host_events),
@@ -3867,7 +3908,7 @@ unsafe fn ffi_agent_completion_v2(
     // outcome: a consumer that waits for `agent.stream.result` sees those notices first.
     run.host.close();
     completion_mode::retire(run);
-    record_stream_outcome(payload_ptr, &response);
+    super::stream::record_outcome_on(&streams, &response);
     // The test hook poisons the answer the host receives, as the dispatcher does for every other operation.
     response_envelope(response.map(|mut data| {
         super::mutate_abi_value("agent.run", &mut data);
@@ -4265,6 +4306,9 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             },
         };
         let payload = CStr::from_ptr(payload_json).to_owned();
+        // Pinned before this call returns, so the handles stay open for the whole spawned call even when
+        // the SDK objects that own them are collected while it runs (see `handles::Pins`).
+        let pins = super::handles::Pins::of_call(entry, &payload.to_string_lossy());
         // A blocking call (the caller waits on its own thread) has Rust serve its handlers one at a time.
         let blocking = handlers & super::completion::SPAWN_BLOCKING_CALL != 0;
         let call = SpawnedCall {
@@ -4280,6 +4324,7 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             .stack_size(8 << 20)
             .spawn(move || {
                 let call = call;
+                let _pins = pins;
                 let bound = blocking.then(|| {
                     super::completion::bound_handlers(
                         call.notify,
@@ -4388,7 +4433,11 @@ pub extern "C" fn ish_ffi_callback_failure_id() -> u64 {
 /// of times before ish_ffi_callback_complete; the completion's response is the
 /// final value, and its content is emitted as one chunk if none was streamed.
 /// The run emits each chunk as a token event; for other requests the chunk is ignored.
-/// Same return codes as `ish_ffi_callback_complete`.
+/// Returns 0 when the chunk was taken (or ignored, for a request that is not a stream) and a
+/// refusal otherwise: 1 if `id` was never issued, 2 if the request already finished (completed,
+/// failed, cancelled, timed out or abandoned), 3 for a null or non-UTF-8 `text`. A host that gets a
+/// non-zero status raises `ish_ffi_host_error("chunk_refused", {"status": <status>})`: Rust adds
+/// `details.reason` and the message.
 ///
 /// # Safety
 /// `text` must be null or a valid NUL-terminated string.
@@ -7274,6 +7323,10 @@ mod c_fleet_and_server_tests {
                         json!(format!("v-{name}"))
                     },
                 );
+            }
+            if code == "chunk_refused" {
+                // Rust names the reason from the status (chunk_refused_tests covers every status).
+                details.insert("reason".into(), json!("unknown_status"));
             }
             let out = host_error(code, Some(&Value::Object(details.clone()).to_string()));
             assert_eq!(out["ok"], false, "{code}: {out}");

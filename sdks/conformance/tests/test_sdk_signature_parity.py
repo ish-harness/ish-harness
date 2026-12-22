@@ -529,7 +529,7 @@ class HostFormTests(unittest.TestCase):
     def test_a_go_range_iterator_is_the_iteration_protocol(self):
         locks = {sdk: [] for sdk in LOCKS}
         stream = {"python": ["ish.streams: class ThingStream()", "ish.streams: def ThingStream.__iter__(self) -> ThingStream"],
-                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq[string]"]}
+                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq2[string, error]"]}
         self.assertEqual(locks, {sdk: [] for sdk in LOCKS})
         rows = findings_with(stream, "ThingStream")
         self.assertFalse(any("extra members" in r["detail"] and r["sdks"] == ["go"] for r in rows), rows)  # `Events` is `iter`, not an extra member

@@ -199,8 +199,14 @@ impl GeminiStream {
         }
         if let Some(call) = part.get("functionCall") {
             let index = self.calls.len();
+            // Gemini may send no id: one is generated when the reply is complete
+            // (`assign_call_ids`).
             self.calls.push(ToolCall {
-                id: format!("call_{index}"),
+                id: call
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
                 name: call
                     .get("name")
                     .and_then(Value::as_str)
@@ -250,15 +256,10 @@ impl StreamParser for GeminiStream {
             return Ok(());
         }
         if let Some(error) = data.get("error").filter(|error| !error.is_null()) {
-            let status = error.get("status").and_then(Value::as_str).unwrap_or("");
-            let text = format!("Provider stream error: {error}");
-            return Err(
-                if matches!(status, "UNAVAILABLE" | "RESOURCE_EXHAUSTED" | "INTERNAL") {
-                    StreamFailure::Retryable(text)
-                } else {
-                    StreamFailure::Fatal(text)
-                },
-            );
+            return Err(crate::proto::stream_error(
+                format!("Provider stream error: {error}"),
+                &[error.get("status"), error.get("code"), error.get("type")],
+            ));
         }
         if let Some(reason) = data
             .pointer("/promptFeedback/blockReason")
@@ -321,6 +322,12 @@ impl StreamParser for GeminiStream {
 
     fn terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// Gemini sends no end marker: the chunk with the finish reason carries the usage, and
+    /// nothing follows it.
+    fn ended(&self) -> bool {
+        self.terminal && self.usage.reported
     }
 
     fn usage(&self) -> Usage {

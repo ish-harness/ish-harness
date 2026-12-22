@@ -263,7 +263,16 @@ final class SimpleApi {
    * a host model function (the mock answers a streamed request with other content). */
   static JsonNode baseRun(JsonNode testCase, JsonNode modelConfig) {
     writeSkills(testCase);
-    AgentRunResponse response = agentOf(testCase, modelConfig, new AtomicInteger(), new ArrayList<>(), null).run(promptOf(testCase));
+    List<Context> held = new ArrayList<>();
+    AgentRunResponse response;
+    try {
+      response = agentOf(testCase, modelConfig, new AtomicInteger(), held, null).run(promptOf(testCase));
+    } finally {
+      // The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+      for (Context context : held) {
+        context.close();
+      }
+    }
     STREAMED.put("base_response", response);
     return Host.toJson(response);
   }
@@ -895,6 +904,11 @@ final class SimpleApi {
       Map.entry("agent_run_host_overrides", Coverage020::agentRunHostOverrides),
       Map.entry("fleet_registered_order", Coverage020::fleetRegisteredOrder),
       Map.entry("fleet_drains_to_completed", Coverage020::fleetDrain),
+      Map.entry("host_subagent_usage", Coverage021::hostSubagentUsage),
+      Map.entry("fleet_job_usage", Coverage021::fleetJobUsage),
+      Map.entry("stream_attempts", Coverage021::streamAttempts),
+      Map.entry("chunk_refused", Coverage021::chunkRefused),
+      Map.entry("pinned_close", Coverage021::pinnedClose),
       Map.entry("wasi_module_bytes", Coverage020::wasi),
       Map.entry("agent_stream_definition", SimpleApi::agentStreamDefinition),
       Map.entry("async_tool_blocking_run", SimpleApi::asyncToolBlockingRun),

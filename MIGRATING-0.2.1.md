@@ -3,7 +3,11 @@
 0.2.1 builds every handle a caller constructs directly when it is constructed, changes the construction call of Go, Rust and Java, makes
 `storage_directory()` a method in Python and TypeScript, replaces seven request options by `compaction` and `compaction_ceiling`, types the
 usage, message, warning and stop-reason fields of a run, returns a result (not an error) for a cancelled agent run, and replaces `AcpServer`
-by `Agent.serve_acp()`, `Agent.serve_http()` and `AgentSession`. There is no compatibility layer: every old name below is gone.
+by `Agent.serve_acp()`, `Agent.serve_http()` and `AgentSession`. It also makes `McpClient.call_tool` return a record (`text`, `parts`)
+instead of a string, counts compaction, failed attempts, subagents and background jobs in a run's usage and budgets (`AsyncJob.usage`,
+`DelegationState.usage_scope`), adds `StreamEvent.attempt` and the `stream_retry` event (attempts counted from 1), adds the error codes
+`job_not_ended` and `chunk_refused`, refuses HTTP requests from browser pages of other sites and the legacy MCP `sse` transport, and moves
+the bundled Linux libraries from OpenSSL to rustls. There is no compatibility layer: every old name below is gone.
 
 This guide maps the 0.2.0 Python API to the 0.2.1 surface. Python is shown; the other five SDKs
 (TypeScript, Go, C#, Java and the Rust crate) change identically, spelled per the
@@ -37,6 +41,48 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **`AcpServer` is removed**; `Agent.serve_acp()` runs the ACP server on stdin/stdout, `Agent.serve_http(options)` serves the session API over HTTP, and `Agent.start_session` / `Agent.load_session` return
   an `AgentSession` (prompt, cancel, permissions, modes, config, jobs, `events()` returning a `SessionEventStream`). The top-level public names go from 54 to 56 (`AgentSession`, `AgentHttpServer` and
   `SessionEventStream` added, `AcpServer` removed).
+- **`McpClient.call_tool` returns a record**, `types.McpTransportCallToolResponse` (`text`, the text it returned before; `parts`, the tool's content
+  in order, images as image parts), instead of a string. A result the server marks `isError` fails the call. MCP `http` is Streamable HTTP
+  (revision 2025-11-25); an MCP server spec with transport `sse` is refused with `invalid_request`.
+- **Usage and budgets cover the whole run:** compaction summaries, failed attempts, subagents, host subagents and `Fleet` jobs that pass their
+  `delegation` on (jobs until the launching run returns) count toward the run's totals and its `max_total_tokens` / `max_cost_usd`. New members
+  `DelegationState.usage_scope`, `FleetSubagentRequest.delegation` (required), `AsyncJob.usage` (`JobUsage`: `total`, `in_launching_run`, each a
+  `UsageCounts`). Under `max_cost_usd` a call without a price fails with `model_usage_error`.
+- **Streams:** `StreamEvent.attempt` on token and reasoning chunks (1 for the first attempt); the new `stream_retry` event (a model reply asked again) carries the new
+  attempt's number, counted from 1, so the first retry is 2. Closing or dropping an `AgentStream` cancels its run, and `result()` on a closed stream raises
+  `stream_closed`. An error from a pull closes the stream in every SDK. In Go, `AgentStream.Events()` and `SessionEventStream.Events()` are
+  `iter.Seq2[event, error]` (`for event, err := range stream.Events()`): a pull error comes once, with the zero event, and ends the loop.
+  Generated tool-call ids are `call_` and 24 hex digits, unique in the run.
+- **Handle lifetime:** a handle that is not closed is released when its SDK object is garbage-collected (dropped in Rust), and kept while a
+  session, stream, eval run, fleet, server or call uses it (the internal operation `handle.release`). `close()` is unchanged.
+- **New error codes:** `job_not_ended` (HTTP 409, JSON-RPC -32603; the session error table has eleven codes) and `chunk_refused` (a host model
+  function's stream chunk was refused: `reason` `unknown_request`, `request_finished` or `invalid_text`).
+- **HTTP servers refuse browser requests:** `Agent.serve_http` and `HttpServer` refuse a non-loopback `Host` on a loopback bind, a foreign `Origin`,
+  `Sec-Fetch-Site` `cross-site` / `same-site` (403), and a body that is not `application/json` (415). `serve_http` serves at most 256 connections.
+- **Redirects are not followed** by model providers or MCP servers over HTTP. A request that sends a credential would carry it to wherever the
+  redirect points, so a provider `base_url` or an MCP server `url` that answers with a redirect (for example `http://` to `https://`, another host
+  name, or `/mcp` to `/mcp/`) now fails with an error that names the status and says where the redirect goes ("the same URL with a trailing `/`",
+  "the same URL over https", "another path on the same host", or the other host's `scheme://host:port`). Configure the URL it redirects to.
+  An MCP server URL is sent exactly as given: a trailing `/` is no longer removed.
+- **Gemini's API key is sent in the `x-goog-api-key` header** instead of the `?key=` query parameter. A proxy in front of Gemini must pass that header on.
+- **MCP server headers the transport sets itself are refused.** A server spec whose `headers` include `Accept`, `Content-Type`, `Content-Length`,
+  `Transfer-Encoding`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Mcp-Method` or `Mcp-Name` (in any case) fails to start with an error naming the
+  header; remove it from the spec. 0.2.0 sent no `Accept` header, so a spec written for a server that requires one carried
+  `Accept: application/json, text/event-stream` itself: that spec now fails to start, and the header can simply be removed, since the client
+  sends it. A header name or value that is not valid HTTP, or a server `url` that is empty, not a URL, or not `http`/`https`, also fails at start.
+- **An MCP server that ends its session** (HTTP 404 for its `Mcp-Session-Id`) gets a new session: the client sends `initialize` again and repeats
+  the request on the new session (a paged listing starts again from its first page). A tool call the server received and answered with that 404
+  is not sent again, since whatever the server kept for the old session is gone: it fails with an error saying that the call did not run and may
+  be called again, and the next call uses the new session. A tool call that was held back, unsent, while the new session was opened is sent on it.
+- **MCP tools on an agent never replace or hide another tool.** An MCP tool whose name is taken (by an application tool, a sandbox, memory or web
+  tool, the `task` tool of subagents, or another MCP server's tool) is offered under a derived name, `<name>_<16 hex digits>`, as in a session.
+  Before, an application tool of the same name hid the MCP tool and an MCP tool replaced a sandbox tool of the same name.
+- **Stdio MCP servers get the environment of a non-isolated shell:** the allowlisted variables (`PATH`, `HOME`, locale, toolchain variables and,
+  on Windows, the profile and system folders and `PATHEXT`) without ish's provider credentials, plus the spec's own `env`, which wins. Anything else a
+  server needs, such as a proxy or a CA bundle, goes in the spec's `env`. On Windows a command such as `npx` or `uvx` is found through `PATH` and
+  `PATHEXT`, so `.cmd` and `.bat` launchers start.
+- **Packages:** the bundled Linux libraries use rustls with the system's root certificates and need glibc 2.28: OpenSSL configuration and FIPS
+  mode no longer apply and TLS 1.0/1.1 are not supported. Java and Go extract the library to a per-user cache folder.
 
 | Area | 0.2.0 | 0.2.1 |
 |---|---|---|
@@ -46,6 +92,16 @@ The summary lists every change. Section 2 shows the construction call of each la
 | Context management options | Seven separate options | `compaction`, `compaction_ceiling` |
 | Cancelled agent run | Raises `stream_cancelled` | Returns a result with `stop_reason` `cancelled` |
 | ACP | `AcpServer` | `Agent.serve_acp()`, `AgentSession` |
+| `McpClient.call_tool` | Returns `str` | Returns `McpTransportCallToolResponse` (`text`, `parts`) |
+| `stream_retry` event | — | `attempt` counted from 1: the first retry is 2 |
+| Go stream loop | `for event := range stream.Events()` (`iter.Seq`); a pull error ended the loop silently | `for event, err := range stream.Events()` (`iter.Seq2[event, error]`); a pull error is yielded once and closes the stream |
+| HTTP request from a browser page of another site | Served | Refused (403); a body that is not JSON is 415 |
+| TLS of the bundled Linux libraries | OpenSSL | rustls, system root certificates; TLS 1.2+ |
+| Provider or MCP endpoint that redirects | Followed | Fails; configure the URL it redirects to |
+| Trailing `/` of an MCP server URL | Removed | Kept |
+| Gemini API key | `?key=` query parameter | `x-goog-api-key` header |
+| MCP server spec header the transport sets (`Accept`, `Mcp-Session-Id`, ...) | Sent | Refused at start |
+| MCP tool named like another tool of an agent | Hidden or replacing | Offered as `<name>_<16 hex digits>` |
 
 ## 1. Agent
 
@@ -65,6 +121,8 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `types.AgentRunResponse.warnings: list[str]` | `types.AgentRunResponse.warnings: list[Warning]` |
 | `types.ModelUsage` (2 typed fields) | `types.ModelUsage` (11 typed fields: `prompt_tokens`, `cached_prompt_tokens`, `cache_write_tokens`, `completion_tokens`, `reasoning_tokens`, `total_tokens`, `latency_ms`, `provider`, `model`, `estimated_cost_usd`, `cost_rate_provenance`) |
 | `errors.ApprovalRequiredDetails.history: list[Any]` | `errors.ApprovalRequiredDetails.history: list[ChatMessage]` |
+| `StreamEvent` | `StreamEvent.attempt: int \| None` (token and reasoning chunks) |
+| — | `stream_retry` event `{attempt, reason, status, delay_ms}`, `attempt` counted from 1 (the first retry is 2) |
 
 ## 2. Handle construction (all six SDKs)
 
@@ -88,6 +146,12 @@ The summary lists every change. Section 2 shows the construction call of each la
 | — | `types.AgentSessionOptions`, `types.McpServerSpec`, `types.ConfigOption`, `types.JobInfo`, `types.JobEnd`, `types.CoreEvent` |
 | `errors.AcpServer...` (ACP operations) | removed with `AcpServer` |
 | — | `errors.ContextOverflowError` (`context_overflow`), `errors.JobNotFoundError` (`job_not_found`) |
+| — | `errors.JobNotEndedError` (`job_not_ended`, details `job_id`), `errors.ChunkRefusedError` (`chunk_refused`, details `status`, `reason`) |
+| `types.McpTransportCallToolResponse` (`text`) | `types.McpTransportCallToolResponse` (`text`, `parts: list[ContentPart]`), returned by `McpClient.call_tool` |
+| — | `types.JobUsage` (`total`, `in_launching_run`), `types.UsageCounts` (`prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `total_tokens`, `cost_usd`, `cost_estimate_complete`), `types.AsyncJob.usage` |
+| `types.DelegationState` (`depth`, `max_depth`, `chain`) | adds `usage_scope` |
+| `types.FleetSubagentRequest` (`job_id`, `prompt`) | adds `delegation: DelegationState` (required) |
+| `Tool(...)` | adds `result_parts_field` (the operation-result member holding content parts for the model) |
 
 ## 4. Removed
 
@@ -172,7 +236,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | Before (0.2.0) | After (0.2.1) | Change |
 |---|---|---|
 | `McpClient(**options: Unpack[types._McpTransportStartRequestOptions])` | `McpClient(**options: Unpack[types._McpTransportStartRequestOptions])` | unchanged signature; the constructor runs the creator and raises at construction |
-| `McpClient.call_tool(name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> str` | `McpClient.call_tool(name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> str` | unchanged |
+| `McpClient.call_tool(name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> str` | `McpClient.call_tool(name: str, /, **options: Unpack[types._McpTransportCallToolRequestOptions]) -> types.McpTransportCallToolResponse` | returns a record (`text`, the tool's text as before; `parts`, its content in order, images included) instead of a string, in every SDK |
 | `McpClient.close() -> None` | `McpClient.close() -> None` | unchanged |
 | `McpClient.notify(method: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._McpTransportNotifyRequestOptions]) -> None` | `McpClient.notify(method: str, /, *, cancellation: Cancellation \| None=None, **options: Unpack[types._McpTransportNotifyRequestOptions]) -> None` | unchanged |
 | `McpClient.prompt(name: str, /, **options: Unpack[types._McpTransportGetPromptRequestOptions]) -> Any` | `McpClient.prompt(name: str, /, **options: Unpack[types._McpTransportGetPromptRequestOptions]) -> Any` | unchanged |

@@ -7,6 +7,8 @@
 use base64::Engine as _;
 use serde_json::{json, Map, Value};
 
+mod http;
+mod process;
 pub mod transports;
 
 pub const MCP_MODERN_VERSION: &str = "2026-07-28";
@@ -439,21 +441,110 @@ pub fn client_catalog_continue_bounded(
     Ok(true)
 }
 
-/// Convert a tools/call result to the text convenience form used by ish.
-pub fn client_tool_text(result: &Value) -> String {
-    let texts: Vec<&str> = result
+/// A tools/call result as ish tool output.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientToolOutput {
+    /// The server flagged the result as a tool error (`isError`); the model should see it as a
+    /// failed tool call.
+    pub is_error: bool,
+    /// The content in order: text, images the models accept, and a short note for every other
+    /// kind of content, so nothing is dropped without a trace.
+    pub parts: Vec<ish_data_plane::types::MessagePart>,
+}
+
+impl ClientToolOutput {
+    /// The text form: see [`tool_parts_text`].
+    pub fn text(&self) -> String {
+        tool_parts_text(&self.parts)
+    }
+}
+
+/// The text form of MCP tool output parts: text parts joined by newlines, a note for each image.
+pub fn tool_parts_text(parts: &[ish_data_plane::types::MessagePart]) -> String {
+    use ish_data_plane::types::MessagePart;
+    parts
+        .iter()
+        .filter_map(|part| match part {
+            MessagePart::Text { text } => Some(text.clone()),
+            MessagePart::Image { media_type, .. } => Some(format!("[image: {media_type}]")),
+            MessagePart::Reasoning { .. } => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Image types a model accepts as an image part, as the `read` tool returns them.
+const TOOL_IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+fn tool_content_part(content: &Value) -> ish_data_plane::types::MessagePart {
+    use ish_data_plane::types::MessagePart;
+    let field = |name: &str| content.get(name).and_then(Value::as_str);
+    let kind = field("type").unwrap_or("");
+    match kind {
+        "text" => MessagePart::text(field("text").unwrap_or("")),
+        "image" => {
+            let media_type = field("mimeType").unwrap_or("");
+            match field("data") {
+                Some(data) if TOOL_IMAGE_TYPES.contains(&media_type) && !data.is_empty() => {
+                    MessagePart::image(media_type, data)
+                }
+                _ => MessagePart::text(format!(
+                    "[the MCP tool returned an image ({media_type}) that cannot be shown]"
+                )),
+            }
+        }
+        "resource" => {
+            let resource = content.get("resource").cloned().unwrap_or(Value::Null);
+            let uri = resource.get("uri").and_then(Value::as_str).unwrap_or("");
+            match resource.get("text").and_then(Value::as_str) {
+                Some(text) => MessagePart::text(format!("[resource {uri}]\n{text}")),
+                None => {
+                    let media_type = resource
+                        .get("mimeType")
+                        .and_then(Value::as_str)
+                        .unwrap_or("binary");
+                    MessagePart::text(format!(
+                        "[the MCP tool returned a {media_type} resource {uri} that cannot be shown]"
+                    ))
+                }
+            }
+        }
+        "resource_link" => MessagePart::text(format!(
+            "[resource link: {} {}]",
+            field("name").unwrap_or(""),
+            field("uri").unwrap_or("")
+        )),
+        "audio" => MessagePart::text(format!(
+            "[the MCP tool returned audio ({}) that cannot be shown]",
+            field("mimeType").unwrap_or("unknown type")
+        )),
+        other => MessagePart::text(format!(
+            "[the MCP tool returned content of type '{other}' that cannot be shown]"
+        )),
+    }
+}
+
+/// Convert a tools/call result to ish tool output. A result without content is shown as its
+/// JSON (for example a structured result only).
+pub fn client_tool_output(result: &Value) -> ClientToolOutput {
+    let is_error = result.get("isError").and_then(Value::as_bool) == Some(true);
+    let mut parts: Vec<_> = result
         .get("content")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|content| content.get("type").and_then(Value::as_str) == Some("text"))
-        .filter_map(|content| content.get("text").and_then(Value::as_str))
+        .map(tool_content_part)
         .collect();
-    if texts.is_empty() {
-        result.to_string()
-    } else {
-        texts.join("\n")
+    if parts.is_empty() {
+        parts.push(ish_data_plane::types::MessagePart::text(result.to_string()));
     }
+    ClientToolOutput { is_error, parts }
+}
+
+/// Convert a tools/call result to the text convenience form used by ish: the text of
+/// [`client_tool_output`].
+pub fn client_tool_text(result: &Value) -> String {
+    client_tool_output(result).text()
 }
 
 /// Route an MCP request. Host bindings execute the selected callable, then

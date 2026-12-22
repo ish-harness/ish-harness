@@ -198,7 +198,10 @@ func TestAgentStreamIteratesEventsAndReturnsTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := 0
-	for range stream.Events() {
+	for _, err := range stream.Events() {
+		if err != nil {
+			t.Fatal(err)
+		}
 		events++
 	}
 	if events == 0 {

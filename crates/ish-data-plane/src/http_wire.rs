@@ -37,10 +37,158 @@ pub fn format_json_response_body(data: &Value) -> Result<String, String> {
         .map_err(|error| format!("Could not serialize HTTP response: {error}"))
 }
 
+/// A URL with the parts that can hold a secret removed: userinfo, query and fragment. Host,
+/// port and path stay, since they help debugging. Text that is not a URL is cut at `?`/`#`.
+/// The one implementation for every HTTP client of the workspace (model providers, MCP).
+pub fn redact_url(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(mut parsed) => {
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            parsed.to_string()
+        }
+        Err(_) => url.split(['?', '#']).next().unwrap_or("").to_string(),
+    }
+}
+
+/// A URL reduced to its origin, for errors a model sees: scheme, host and port, with any path,
+/// query or fragment replaced by `/…` (a hosted MCP URL often carries a secret in its path).
+/// Text that is not a URL with a host becomes `…`.
+pub fn redact_url_to_origin(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(parsed) if parsed.host_str().is_some() => {
+            let origin = parsed.origin().ascii_serialization();
+            let bare =
+                parsed.path() == "/" && parsed.query().is_none() && parsed.fragment().is_none();
+            if bare {
+                format!("{origin}/")
+            } else {
+                format!("{origin}/…")
+            }
+        }
+        _ => "…".to_string(),
+    }
+}
+
+/// The error for an endpoint that answered a request with a redirect (HTTP 3xx). No HTTP client
+/// of the workspace that sends a credential (model providers, MCP servers) follows a redirect:
+/// the credential headers would go along to wherever it points. A model or MCP endpoint that
+/// redirects is misconfigured, so the error names the status and says where the redirect goes,
+/// without a URL's userinfo, path, query or fragment (the request URL appears as its
+/// [`redact_url_to_origin`] form): "the same URL with a trailing `/`", "the same URL over
+/// https" (or http), "another path on the same host", or else the target's origin
+/// (`scheme://host:port`). `location` is the response's `Location` header, resolved against
+/// `request_url`.
+pub fn redirect_refused(status: u16, request_url: &str, location: Option<&str>) -> String {
+    let base = url::Url::parse(request_url).ok();
+    let target = location.and_then(|location| {
+        base.as_ref()
+            .and_then(|base| base.join(location).ok())
+            .or_else(|| url::Url::parse(location).ok())
+    });
+    let to = match (&base, &target) {
+        (_, None) => "a location that is not a usable URL".to_string(),
+        (Some(base), Some(target)) => redirect_target(base, target),
+        (None, Some(target)) => target_origin(target),
+    };
+    format!(
+        "{} answered HTTP {status}, a redirect to {to}; redirects are not followed, so that \
+         credentials are never sent to another location: configure the URL it redirects to",
+        redact_url_to_origin(request_url)
+    )
+}
+
+/// Where a redirect from `base` to `target` goes, in words that reveal no path or query.
+fn redirect_target(base: &url::Url, target: &url::Url) -> String {
+    let same_host = base.host_str() == target.host_str();
+    let same_origin = same_host
+        && base.scheme() == target.scheme()
+        && base.port_or_known_default() == target.port_or_known_default();
+    let same_rest = base.path() == target.path() && base.query() == target.query();
+    if same_origin && base.query() == target.query() && target.path() == format!("{}/", base.path())
+    {
+        "the same URL with a trailing `/`".to_string()
+    } else if same_host
+        && base.scheme() != target.scheme()
+        && same_rest
+        && base.port() == target.port()
+    {
+        format!("the same URL over {}", target.scheme())
+    } else if same_origin {
+        "another path on the same host".to_string()
+    } else {
+        target_origin(target)
+    }
+}
+
+/// `scheme://host[:port]` of a redirect target on another host (or port).
+fn target_origin(target: &url::Url) -> String {
+    match (target.host_str(), target.port()) {
+        (Some(host), Some(port)) => format!("{}://{host}:{port}", target.scheme()),
+        (Some(host), None) => format!("{}://{host}", target.scheme()),
+        (None, _) => "a location that is not a usable URL".to_string(),
+    }
+}
+
+/// An HTTP client error's text with the URL it names (an HTTP library prints the full URL)
+/// replaced by its [`redact_url_to_origin`] form, for an error a model sees.
+pub fn redact_error_text_to_origin(text: &str, url: Option<&str>) -> String {
+    match url {
+        Some(url) if !url.is_empty() => text.replace(url, &redact_url_to_origin(url)),
+        _ => text.to_string(),
+    }
+}
+
+/// An HTTP client error's text with the URL it names (an HTTP library prints the full URL)
+/// replaced by its [`redact_url`] form.
+pub fn redact_error_text(text: &str, url: Option<&str>) -> String {
+    match url {
+        Some(url) if !url.is_empty() => text.replace(url, &redact_url(url)),
+        _ => text.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_refused_redirect_says_where_it_goes_but_no_secret() {
+        let text = redirect_refused(
+            307,
+            "http://user:pw-secret@127.0.0.1:1/v1?key=q-secret",
+            Some("http://other.example:8443/steal?key=l-secret"),
+        );
+        assert!(text.contains("HTTP 307"), "{text}");
+        assert!(
+            text.contains("a redirect to http://other.example:8443;"),
+            "{text}"
+        );
+        assert!(text.contains("http://127.0.0.1:1/… answered"), "{text}");
+        assert!(!text.contains("/v1"), "{text}");
+        assert!(!text.contains("secret"), "{text}");
+        let to = |from: &str, location: &str| {
+            let text = redirect_refused(302, from, Some(location));
+            assert!(!text.contains("s3cret"), "{text}");
+            text
+        };
+        assert!(to("http://h:8000/s3cret/mcp", "/s3cret/mcp/")
+            .contains("a redirect to the same URL with a trailing `/`;"));
+        assert!(to("http://h/s3cret/mcp", "https://h/s3cret/mcp")
+            .contains("a redirect to the same URL over https;"));
+        assert!(to("https://h/s3cret/mcp", "http://h/s3cret/mcp")
+            .contains("a redirect to the same URL over http;"));
+        assert!(to("https://api.example/v1/x", "/v2/s3cret")
+            .contains("a redirect to another path on the same host;"));
+        assert!(to("http://h/x", "https://h:8443/x").contains("a redirect to https://h:8443;"));
+        assert!(to("http://h/x", "//elsewhere.example/s3cret")
+            .contains("a redirect to http://elsewhere.example;"));
+        assert!(redirect_refused(301, "https://a.example/", None)
+            .contains("a redirect to a location that is not a usable URL"));
+    }
 
     #[test]
     fn sse_frame_has_event_and_data_lines() {
@@ -61,6 +209,38 @@ mod tests {
         assert_eq!(
             format_json_response_body(&json!({"ok": true})).unwrap(),
             "{\"ok\":true}"
+        );
+    }
+
+    #[test]
+    fn origin_form_hides_path_query_and_userinfo() {
+        assert_eq!(
+            redact_url_to_origin("https://user:pw@mcp.example:8443/s3cr3t-path/mcp?token=s#f"),
+            "https://mcp.example:8443/…"
+        );
+        assert_eq!(
+            redact_url_to_origin("https://mcp.example/"),
+            "https://mcp.example/"
+        );
+        assert_eq!(redact_url_to_origin("not a url /secret"), "…");
+        let text = redact_error_text_to_origin(
+            "error sending request for url (http://127.0.0.1:9/key-abc/mcp)",
+            Some("http://127.0.0.1:9/key-abc/mcp"),
+        );
+        assert_eq!(text, "error sending request for url (http://127.0.0.1:9/…)");
+    }
+
+    #[test]
+    fn urls_and_error_texts_lose_their_secrets() {
+        assert_eq!(
+            super::redact_url("https://user:pw@example.com:8443/mcp?token=s#frag"),
+            "https://example.com:8443/mcp"
+        );
+        assert_eq!(super::redact_url("not a url?token=s"), "not a url");
+        let url = "http://u:p@h/x?k=v";
+        assert_eq!(
+            super::redact_error_text(&format!("error sending request for url ({url})"), Some(url)),
+            "error sending request for url (http://h/x)"
         );
     }
 }

@@ -6,14 +6,20 @@
 //! status of [`UiErrorCode::http_status`]; a failure after the stream opened (a model failure, a
 //! context overflow, an interrupted turn) is already an `error` core event followed by `turn_end`
 //! inside the stream, never an HTTP status.
+//!
+//! [`guard_request`] is the browser guard a listener runs on each request head before reading the
+//! body (Host on a loopback bind, Origin, and a JSON `Content-Type` on a body).
 
 use crate::session::SessionHost;
 use crate::sse::SseStream;
 use ish_data_plane::events::{history_view, ContentPart, McpServerSpec, SessionOptions, UiError};
 use serde_json::{json, Map, Value};
 
+mod guard;
 #[cfg(test)]
 mod tests;
+
+pub use guard::{guard_request, GuardRefusal};
 
 /// A parsed HTTP request.
 #[derive(Debug, Clone, Default)]
@@ -190,6 +196,23 @@ fn mcp_servers_member(map: &Map<String, Value>) -> Result<Option<Vec<McpServerSp
     }
 }
 
+/// The percent-decoded segments after `/api/sessions`; `None` for an empty segment (no route).
+fn route_segments(rest: &str) -> Result<Option<Vec<String>>, UiError> {
+    let mut segments = Vec::new();
+    if !rest.is_empty() {
+        if !rest.starts_with('/') {
+            return Ok(None);
+        }
+        for raw in rest[1..].split('/') {
+            if raw.is_empty() {
+                return Ok(None);
+            }
+            segments.push(percent_decode(raw, false)?);
+        }
+    }
+    Ok(Some(segments))
+}
+
 impl SessionApi {
     pub fn new(host: SessionHost, policy: ApiPolicy) -> Self {
         Self { host, policy }
@@ -217,16 +240,27 @@ impl SessionApi {
         }
     }
 
+    /// Whether `request` would open an event stream (`GET …/events`, `POST …/prompt`): decided
+    /// with the same path decoding as routing, so a listener can reserve a stream slot before the
+    /// request runs, whatever spelling of the path reached it.
+    pub fn opens_stream(&self, request: &ApiRequest) -> bool {
+        let Some(rest) = request.path.strip_prefix("/api/sessions") else {
+            return false;
+        };
+        let Ok(Some(segments)) = route_segments(rest) else {
+            return false;
+        };
+        let parts: Vec<&str> = segments.iter().map(String::as_str).collect();
+        matches!(
+            (parts.as_slice(), request.method.as_str()),
+            ([_, "events"], "GET") | ([_, "prompt"], "POST")
+        )
+    }
+
     async fn route(&self, request: &ApiRequest, rest: &str) -> Result<ApiReply, UiError> {
-        let mut segments = Vec::new();
-        if !rest.is_empty() {
-            for raw in rest[1..].split('/') {
-                if raw.is_empty() {
-                    return Ok(not_found_route(format!("no route {}", request.path)));
-                }
-                segments.push(percent_decode(raw, false)?);
-            }
-        }
+        let Some(segments) = route_segments(rest)? else {
+            return Ok(not_found_route(format!("no route {}", request.path)));
+        };
         let method = request.method.as_str();
         let legacy = self.policy.legacy_session_routes;
         let parts: Vec<&str> = segments.iter().map(String::as_str).collect();

@@ -550,30 +550,24 @@ fn approval_required_has_the_rust_text_and_full_details() {
 }
 
 /// `mcp.transport.agent_tools` descriptors run inside `agent.run` through `mcp.transport.call`
-/// (the conformance MCP stdio fixture; skipped where no `python3` is on PATH).
+/// (the conformance MCP stdio fixture; without Python 3 skipped locally and failed in CI).
 #[test]
 fn mcp_agent_tools_run_through_the_transport() {
-    let python_available = std::process::Command::new("python3")
-        .arg("-c")
-        .arg("pass")
-        .status()
-        .is_ok_and(|status| status.success());
-    if !python_available {
+    let Some(python) =
+        crate::ffi::test_python::python_for("mcp_agent_tools_run_through_the_transport")
+    else {
         return;
-    }
+    };
     let invoke = |op: &str, payload: Value| -> Value {
         let out: Value =
             serde_json::from_str(&crate::ffi::ish_invoke_json(op, &payload.to_string())).unwrap();
         assert_eq!(out["ok"], true, "{op}: {out}");
         out["data"].clone()
     };
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../sdks/conformance/fixtures/mcp_stdio_server.py"
-    );
+    let command = crate::ffi::test_python::mcp_fixture_command(&python);
     let handle = invoke(
         "mcp.transport.start_stdio",
-        json!({"command": ["python3", fixture], "timeout": 10}),
+        json!({"command": command, "timeout": 10}),
     )["handle"]
         .as_str()
         .unwrap()

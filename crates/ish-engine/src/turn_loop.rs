@@ -15,6 +15,56 @@ use crate::types::{StopReason, Warning};
 use crate::window::ReplyLimitDecision;
 use crate::window_runtime::WindowRuntime;
 
+/// The tool call ids of a history: its assistant messages' calls and its tool results.
+fn call_ids_in(history: &[ChatMessage]) -> std::collections::HashSet<String> {
+    let mut ids = std::collections::HashSet::new();
+    for message in history {
+        ids.extend(
+            message
+                .tool_calls
+                .iter()
+                .flatten()
+                .map(|call| call.id.clone()),
+        );
+        ids.extend(message.tool_call_id.clone());
+    }
+    ids
+}
+
+/// Give each call of one reply an id that is not empty, not in `used` and not shared with another
+/// call of the reply: a new `call_` id (as the model layer makes them) where it is.
+fn unique_call_ids<'a>(
+    calls: impl Iterator<Item = &'a mut ToolCall>,
+    used: &std::collections::HashSet<String>,
+) {
+    let mut seen = std::collections::HashSet::new();
+    for call in calls {
+        if call.id.is_empty() || used.contains(&call.id) || !seen.insert(call.id.clone()) {
+            loop {
+                let random = uuid::Uuid::new_v4().simple().to_string();
+                let id = format!("call_{}", &random[..24]);
+                if !used.contains(&id) && seen.insert(id.clone()) {
+                    call.id = id;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn emit_usage(
+    on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    data: serde_json::Value,
+) {
+    if let Some(callback) = on_event.as_deref_mut() {
+        callback(crate::types::StreamEvent {
+            event_type: "usage".to_string(),
+            data,
+            ..Default::default()
+        });
+    }
+}
+
 fn emit_warning(
     on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     warnings: &mut Vec<Warning>,
@@ -51,6 +101,414 @@ pub(crate) fn emit_tool_warnings(
     }
 }
 
+/// What a run has used so far: its own model calls, its compaction summary calls and
+/// every nested run it started, at any depth.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct UsageTotals {
+    pub(crate) prompt_tokens: u64,
+    pub(crate) completion_tokens: u64,
+    pub(crate) reasoning_tokens: u64,
+    pub(crate) cost_usd: f64,
+    /// False when some call had no known price, so `cost_usd` leaves it out.
+    pub(crate) cost_estimate_complete: bool,
+}
+
+impl Default for UsageTotals {
+    fn default() -> Self {
+        Self {
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            reasoning_tokens: 0,
+            cost_usd: 0.0,
+            cost_estimate_complete: true,
+        }
+    }
+}
+
+impl UsageTotals {
+    pub(crate) fn total_tokens(&self) -> u64 {
+        self.prompt_tokens.saturating_add(self.completion_tokens)
+    }
+}
+
+tokio::task_local! {
+    /// The totals of the run being executed, so a run it starts (a subagent) adds its usage to
+    /// them as it is incurred.
+    static RUN_USAGE: Arc<RunUsage>;
+}
+
+impl UsageTotals {
+    fn add(&mut self, delta: &UsageTotals) {
+        self.prompt_tokens = self.prompt_tokens.saturating_add(delta.prompt_tokens);
+        self.completion_tokens = self
+            .completion_tokens
+            .saturating_add(delta.completion_tokens);
+        self.reasoning_tokens = self.reasoning_tokens.saturating_add(delta.reasoning_tokens);
+        self.cost_usd += delta.cost_usd;
+        self.cost_estimate_complete &= delta.cost_estimate_complete;
+    }
+}
+
+/// The run's spending guardrails (`max_total_tokens`, `max_cost_usd` and what happens when one is
+/// exceeded). They bound everything the run spends: its own calls, its compactions' summary calls
+/// and every run it starts, which is checked against them as well as against its own.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BudgetLimits {
+    pub(crate) max_total_tokens: Option<usize>,
+    pub(crate) max_cost_usd: Option<f64>,
+    pub(crate) on_exceeded: String,
+}
+
+impl BudgetLimits {
+    fn of(config: &RunnerConfig) -> Self {
+        Self {
+            max_total_tokens: config.max_total_tokens,
+            max_cost_usd: config.max_cost_usd,
+            on_exceeded: config.on_budget_exceeded.clone(),
+        }
+    }
+}
+
+/// A guardrail of this run or of a run that encloses it that the spending so far exceeds.
+#[derive(Clone, Debug)]
+pub(crate) struct BudgetTrip {
+    pub(crate) reason: String,
+    /// The totals of the run whose guardrail it is.
+    pub(crate) total_tokens: u64,
+    pub(crate) total_cost_usd: f64,
+    /// That run's `on_budget_exceeded`: the nested run stops the way that run would.
+    pub(crate) on_exceeded: String,
+}
+
+struct UsageState {
+    totals: UsageTotals,
+    /// Set when the run has taken its final totals: what a run it started (a background job
+    /// that outlives it) spends afterwards is no longer added here or above.
+    closed: bool,
+    /// The part of `totals` the enclosing run accepted.
+    forwarded: UsageTotals,
+    /// A nested run made a call that could not be priced while this run's cost guardrail was in
+    /// force: this run fails with the same error at its next check.
+    pricing_error: Option<ModelUsageError>,
+}
+
+/// The totals of one run, shared with the runs it starts. Every addition goes to this run and
+/// then to the run that started it, so a nested run's usage reaches each enclosing run exactly
+/// once, also when the nested run fails or is cancelled before it returns a result. Additions
+/// stop at the first enclosing run that has already ended.
+pub(crate) struct RunUsage {
+    state: parking_lot::Mutex<UsageState>,
+    parent: Option<Arc<RunUsage>>,
+    limits: BudgetLimits,
+}
+
+impl RunUsage {
+    fn new(parent: Option<Arc<RunUsage>>, limits: BudgetLimits) -> Arc<Self> {
+        Arc::new(Self {
+            state: parking_lot::Mutex::new(UsageState {
+                totals: UsageTotals::default(),
+                closed: false,
+                forwarded: UsageTotals::default(),
+                pricing_error: None,
+            }),
+            parent,
+            limits,
+        })
+    }
+
+    /// The totals of a run that starts now: a child of the run being executed on this task, if
+    /// there is one, else of the open run `usage_scope` names (a run delegated from another task
+    /// or entry point: a host subagent, a fleet job, a session turn).
+    pub(crate) fn begin(limits: BudgetLimits, usage_scope: Option<&str>) -> Arc<Self> {
+        let parent =
+            current_run_usage().or_else(|| usage_scope.and_then(crate::usage_scopes::usage_scope));
+        Self::new(parent, limits)
+    }
+
+    /// A scope with no guardrail of its own between a run started off the task (a background
+    /// job) and `parent`, the run that launched it: it collects everything the job spends.
+    pub(crate) fn detached_scope(parent: Option<Arc<RunUsage>>) -> Arc<Self> {
+        Self::new(parent, BudgetLimits::default())
+    }
+
+    /// Everything added here, and the part of it that reached the enclosing run.
+    pub(crate) fn totals_and_forwarded(&self) -> (UsageTotals, UsageTotals) {
+        let state = self.state.lock();
+        (state.totals, state.forwarded)
+    }
+
+    fn add(&self, delta: &UsageTotals) -> Result<(), ModelUsageError> {
+        {
+            let mut state = self.state.lock();
+            if !(state.totals.cost_usd + delta.cost_usd).is_finite() {
+                return Err(ModelUsageError::NonFiniteAggregateCost);
+            }
+            state.totals.add(delta);
+        }
+        self.forward(delta);
+        Ok(())
+    }
+
+    /// An addition from a nested run; false when this run has ended and no longer takes it.
+    fn add_nested(&self, delta: &UsageTotals) -> bool {
+        {
+            let mut state = self.state.lock();
+            if state.closed {
+                return false;
+            }
+            // The sum can only overflow after the nested run's own check passed; the error
+            // belongs to this run's next own addition.
+            state.totals.add(delta);
+        }
+        self.forward(delta);
+        true
+    }
+
+    fn forward(&self, delta: &UsageTotals) {
+        if let Some(parent) = &self.parent {
+            if parent.add_nested(delta) {
+                self.state.lock().forwarded.add(delta);
+            }
+        }
+    }
+
+    fn snapshot(&self) -> UsageTotals {
+        self.state.lock().totals
+    }
+
+    /// Whether the run has taken its final totals.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.state.lock().closed
+    }
+
+    /// The run's final totals. From here on nothing a nested run spends is added to them.
+    pub(crate) fn close(&self) -> UsageTotals {
+        let mut state = self.state.lock();
+        state.closed = true;
+        state.totals
+    }
+
+    /// Resume: the totals the checkpoint saved (nested runs included).
+    fn restore(&self, totals: UsageTotals) {
+        self.state.lock().totals = totals;
+    }
+
+    /// This run and the enclosing runs its additions still reach, innermost first.
+    fn open_chain(&self) -> Vec<&RunUsage> {
+        let mut chain = vec![self];
+        let mut next = self.parent.as_deref();
+        while let Some(run) = next {
+            if run.state.lock().closed {
+                break;
+            }
+            chain.push(run);
+            next = run.parent.as_deref();
+        }
+        chain
+    }
+
+    /// Whether a cost guardrail is in force for this run: its own, or one of a run that
+    /// encloses it. A call that cannot be priced is then an error, as it is in that run.
+    fn cost_guardrail_in_force(&self) -> bool {
+        self.open_chain()
+            .iter()
+            .any(|run| run.limits.max_cost_usd.is_some())
+    }
+
+    /// A call of this run failed `error` under a cost guardrail: each enclosing run whose
+    /// guardrail it is fails with the same error at its next check.
+    fn report_pricing_error(&self, error: &ModelUsageError) {
+        for run in self.open_chain().into_iter().skip(1) {
+            if run.limits.max_cost_usd.is_some() {
+                run.state
+                    .lock()
+                    .pricing_error
+                    .get_or_insert_with(|| error.clone());
+            }
+        }
+    }
+
+    /// The first guardrail exceeded: this run's own, then each enclosing run's, against that
+    /// run's totals (which include this run's spending), so a nested run gets what is left of
+    /// every budget above it.
+    fn exceeded(&self) -> Option<BudgetTrip> {
+        self.open_chain().into_iter().find_map(|run| {
+            let totals = run.snapshot();
+            let tokens = totals.total_tokens();
+            run.limits
+                .max_total_tokens
+                .filter(|limit| tokens > *limit as u64)
+                .map(|limit| format!("Token budget of {limit} exceeded"))
+                .or_else(|| {
+                    run.limits
+                        .max_cost_usd
+                        .filter(|limit| totals.cost_usd > *limit)
+                        .map(|limit| format!("Cost budget of ${limit:.4} exceeded"))
+                })
+                .map(|reason| BudgetTrip {
+                    reason,
+                    total_tokens: tokens,
+                    total_cost_usd: totals.cost_usd,
+                    on_exceeded: run.limits.on_exceeded.clone(),
+                })
+        })
+    }
+}
+
+/// Numbers the text and reasoning chunks of one run's event stream with the attempt of the model
+/// call they belong to (from 1). The run's events carry a chunk as its bare text; the events come
+/// in order, so the number follows from them: a call starts at attempt 1, `stream_retry
+/// {attempt}` starts attempt `attempt` of the same call, and a call ends with its `usage` event
+/// (a failed call that is compacted and asked again ends with the `compaction` event).
+#[derive(Debug)]
+pub(crate) struct ChunkAttempts {
+    current: u64,
+}
+
+impl Default for ChunkAttempts {
+    fn default() -> Self {
+        Self { current: 1 }
+    }
+}
+
+impl ChunkAttempts {
+    /// `event` with a chunk's data as `{"text", "attempt"}`; any other event unchanged.
+    pub(crate) fn number(
+        &mut self,
+        mut event: crate::types::StreamEvent,
+    ) -> crate::types::StreamEvent {
+        match event.event_type.as_str() {
+            "token" | "reasoning" | "thought" | "thinking" => {
+                // A chunk the loop numbered itself keeps its number.
+                if let Some(attempt) = event.attempt {
+                    self.current = u64::from(attempt).max(1);
+                }
+                if let serde_json::Value::String(text) = &event.data {
+                    event.data = serde_json::json!({"text": text, "attempt": self.current});
+                }
+            }
+            "stream_retry" => {
+                if let Some(attempt) = event
+                    .data
+                    .get("attempt")
+                    .and_then(serde_json::Value::as_u64)
+                {
+                    self.current = attempt.max(1);
+                }
+            }
+            "usage" | "compaction" => self.current = 1,
+            _ => {}
+        }
+        event
+    }
+}
+
+/// The totals of the run being executed on this task, if any.
+pub(crate) fn current_run_usage() -> Option<Arc<RunUsage>> {
+    RUN_USAGE.try_with(Arc::clone).ok()
+}
+
+/// Run `future` as part of the run whose totals are `usage`: a run it starts adds to them.
+pub(crate) async fn within_run_usage<F: Future>(usage: Arc<RunUsage>, future: F) -> F::Output {
+    RUN_USAGE.scope(usage, future).await
+}
+
+/// The one place a run's usage is recorded. A model call of the run (the answer to a request or
+/// a summary call of a compaction) goes in through [`UsageLedger::record`], which adds it to the
+/// totals and to `model_usages` together; the totals also take what the run's nested runs used
+/// ([`RunUsage`]) and a billed attempt that failed ([`UsageLedger::add_unlisted`]), which have
+/// no entry of their own in `model_usages`.
+pub(crate) struct UsageLedger {
+    run: Arc<RunUsage>,
+    model_usages: Vec<ModelUsage>,
+}
+
+impl UsageLedger {
+    pub(crate) fn new(run: Arc<RunUsage>) -> Self {
+        Self {
+            run,
+            model_usages: Vec::new(),
+        }
+    }
+
+    pub(crate) fn totals(&self) -> UsageTotals {
+        self.run.snapshot()
+    }
+
+    /// The totals of the run's result: from here on what a nested run still spends (a
+    /// background job that outlives the run) is in that job's own usage only.
+    pub(crate) fn final_totals(&self) -> UsageTotals {
+        self.run.close()
+    }
+
+    /// The first spending guardrail exceeded, this run's or an enclosing run's.
+    pub(crate) fn exceeded(&self) -> Option<BudgetTrip> {
+        self.run.exceeded()
+    }
+
+    /// The pricing error a nested run's call left for this run's cost guardrail, once.
+    pub(crate) fn take_pricing_error(&self) -> Option<ModelUsageError> {
+        self.run.state.lock().pricing_error.take()
+    }
+
+    pub(crate) fn model_usages(&self) -> &[ModelUsage] {
+        &self.model_usages
+    }
+
+    /// A priced model call of this run: its tokens and cost go to the totals and the call to
+    /// `model_usages`, in one step. A call without a price (`estimated_cost_usd` is `None`)
+    /// marks the cost incomplete.
+    pub(crate) fn record(&mut self, usage: ModelUsage) -> Result<(), ModelUsageError> {
+        self.run.add(&UsageTotals {
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            reasoning_tokens: usage.reasoning_tokens,
+            cost_usd: usage.estimated_cost_usd.unwrap_or(0.0),
+            cost_estimate_complete: usage.estimated_cost_usd.is_some(),
+        })?;
+        self.model_usages.push(usage);
+        Ok(())
+    }
+
+    /// A billed attempt that failed: in the totals, not a call of `model_usages`.
+    pub(crate) fn add_unlisted(
+        &self,
+        prompt_tokens: u64,
+        completion_tokens: u64,
+        reasoning_tokens: u64,
+        cost: Option<f64>,
+    ) {
+        let _ = self.run.add(&UsageTotals {
+            prompt_tokens,
+            completion_tokens,
+            reasoning_tokens,
+            cost_usd: cost.unwrap_or(0.0),
+            cost_estimate_complete: cost.is_some(),
+        });
+    }
+
+    pub(crate) fn restore(&mut self, state: &crate::config::RunnerCheckpointStateV1) {
+        self.run.restore(UsageTotals {
+            prompt_tokens: state.prompt_tokens,
+            completion_tokens: state.completion_tokens,
+            reasoning_tokens: state.reasoning_tokens,
+            cost_usd: state.total_cost_usd,
+            cost_estimate_complete: state.cost_estimate_complete,
+        });
+        self.model_usages = state.model_usages.clone();
+    }
+
+    pub(crate) fn save_to(&self, state: &mut crate::config::RunnerCheckpointStateV1) {
+        let totals = self.totals();
+        state.prompt_tokens = totals.prompt_tokens;
+        state.completion_tokens = totals.completion_tokens;
+        state.reasoning_tokens = totals.reasoning_tokens;
+        state.total_cost_usd = totals.cost_usd;
+        state.cost_estimate_complete = totals.cost_estimate_complete;
+        state.model_usages = self.model_usages.clone();
+    }
+}
+
 pub(crate) struct TurnLoopRunArgs<'a> {
     pub trace_id: String,
     pub system_prompt: Option<String>,
@@ -73,6 +531,7 @@ struct TurnLoopInnerArgs<'a> {
     pub cancellation: Option<CancellationToken>,
     pub checkpoint: Option<RunnerCheckpointRequest>,
     pub run_span_id: String,
+    pub run_usage: Arc<RunUsage>,
 }
 
 #[inline]
@@ -246,18 +705,30 @@ impl CoreRunner {
         } else {
             None
         };
-        let result = self
-            .run_with_history_events_inner(TurnLoopInnerArgs {
-                trace_id: trace_id.clone(),
-                system_prompt,
-                user_prompt,
-                existing_history,
-                on_event: event_callback,
-                cancellation,
-                checkpoint: checkpoint_request,
-                run_span_id: run_span_id.clone(),
-            })
+        // A run started by a tool of this one (a subagent) finds these totals and adds to them.
+        let run_usage = RunUsage::begin(
+            BudgetLimits::of(&self.config),
+            self.config.usage_scope.as_deref(),
+        );
+        let result = RUN_USAGE
+            .scope(
+                run_usage.clone(),
+                self.run_with_history_events_inner(TurnLoopInnerArgs {
+                    trace_id: trace_id.clone(),
+                    system_prompt,
+                    user_prompt,
+                    existing_history,
+                    on_event: event_callback,
+                    cancellation,
+                    checkpoint: checkpoint_request,
+                    run_span_id: run_span_id.clone(),
+                    run_usage: run_usage.clone(),
+                }),
+            )
             .await;
+        // The run has ended, also when it failed: a background job it launched now adds to its
+        // own usage only.
+        run_usage.close();
 
         let finished_at = if logger.is_some() {
             SystemTime::now()
@@ -435,6 +906,7 @@ impl CoreRunner {
             cancellation,
             checkpoint,
             run_span_id,
+            run_usage,
         } = args;
         let start = Instant::now();
         self.validate_run_configuration()?;
@@ -460,12 +932,7 @@ impl CoreRunner {
         }
 
         let mut total_tool_calls = 0;
-        let mut prompt_tokens = 0_u64;
-        let mut completion_tokens = 0_u64;
-        let mut reasoning_tokens = 0_u64;
-        let mut model_usages = Vec::new();
-        let mut total_cost_usd = 0.0_f64;
-        let mut cost_estimate_complete = true;
+        let mut ledger = UsageLedger::new(run_usage);
         let mut final_content = String::new();
         let mut call_sig_history: Vec<(String, String)> = Vec::new();
         let mut barrier_retries = 0;
@@ -573,12 +1040,7 @@ impl CoreRunner {
                 source_data = state.source_data.clone();
                 next_turn = state.next_turn;
                 total_tool_calls = state.total_tool_calls;
-                prompt_tokens = state.prompt_tokens;
-                completion_tokens = state.completion_tokens;
-                reasoning_tokens = state.reasoning_tokens;
-                model_usages = state.model_usages.clone();
-                total_cost_usd = state.total_cost_usd;
-                cost_estimate_complete = state.cost_estimate_complete;
+                ledger.restore(&state);
                 final_content = state.final_content.clone();
                 call_sig_history = state.call_sig_history.clone();
                 barrier_retries = state.barrier_retries;
@@ -615,6 +1077,8 @@ impl CoreRunner {
             None
         };
 
+        // Every tool call id the run's history holds: a reply's call reusing one gets a new id.
+        let mut used_call_ids = call_ids_in(&history);
         let mut context_has_keys = source_data.keys().any(|key| !is_context_archive_key(key))
             || history.iter().any(|msg| {
                 msg.name.as_deref().is_some_and(|n| {
@@ -648,28 +1112,48 @@ impl CoreRunner {
             .rposition(|m| m.role == "user")
             .map(|i| history[i].text())
             .unwrap_or_default();
+        // A run that stops before its last turn (a cancel, a reply over the length limit) ends
+        // like any other: its result is the checkpoint's completed result, so a resume returns
+        // it and runs nothing again.
         macro_rules! stop_result {
             ($reason:expr) => {{
                 let duration_ms = accumulated_duration_ms + start.elapsed().as_secs_f64() * 1000.0;
+                let usage = ledger.final_totals();
                 let result = AgentResult {
                     trace_id: trace_id.clone(),
                     content: final_content.clone(),
                     history: history.clone(),
                     tool_calls_count: total_tool_calls,
                     duration_ms,
-                    total_tokens: prompt_tokens.saturating_add(completion_tokens),
-                    prompt_tokens,
-                    completion_tokens,
-                    reasoning_tokens,
-                    total_cost_usd,
+                    total_tokens: usage.total_tokens(),
+                    prompt_tokens: usage.prompt_tokens,
+                    completion_tokens: usage.completion_tokens,
+                    reasoning_tokens: usage.reasoning_tokens,
+                    total_cost_usd: usage.cost_usd,
                     cost_is_estimate: true,
-                    cost_estimate_complete,
+                    cost_estimate_complete: usage.cost_estimate_complete,
                     data: None,
-                    model_usages: model_usages.clone(),
+                    model_usages: ledger.model_usages().to_vec(),
                     verification: verification_report(&self.config, &final_content, budget_exit),
                     stop_reason: $reason,
                     warnings: warnings.clone(),
                 };
+                if let Some(runtime) = checkpoint_runtime.as_mut() {
+                    runtime.state.history = result.history.clone();
+                    runtime.state.source_data = source_data.clone();
+                    runtime.state.total_tool_calls = total_tool_calls;
+                    ledger.save_to(&mut runtime.state);
+                    runtime.state.final_content = result.content.clone();
+                    runtime.state.call_sig_history = call_sig_history.clone();
+                    runtime.state.barrier_retries = barrier_retries;
+                    runtime.state.budget_exit = budget_exit;
+                    runtime.state.structured_output_retries = structured_output_retries;
+                    runtime.state.accumulated_duration_ms = duration_ms;
+                    runtime.state.completed_result = Some(result.clone());
+                    runtime
+                        .save(crate::persistence::RunnerCheckpointStatus::Ready)
+                        .await?;
+                }
                 if let Some(callback) = on_event.as_deref_mut() {
                     callback(crate::types::StreamEvent {
                         event_type: "done".to_string(),
@@ -697,13 +1181,44 @@ impl CoreRunner {
                 }
             };
         }
-        for turn in next_turn..self.config.max_turns {
+        // The spending guardrails and a pricing error a nested run left, checked after every step
+        // that records usage outside a reply of the loop (a compaction's summary calls, the
+        // tools of a turn: subagents and background jobs): `raise` ends the run with the error,
+        // `summarize_and_exit` ends it with the budget message and no further model call. A
+        // reply's own usage is checked where the reply is handled.
+        macro_rules! budget_check {
+            ($turns:lifetime) => {
+                if let Some(error) = ledger.take_pricing_error() {
+                    return Err(CoreRunnerError::ModelUsage(error));
+                }
+                if let Some(trip) = ledger.exceeded() {
+                    if trip.on_exceeded == "raise" {
+                        return Err(CoreRunnerError::BudgetExceeded(BudgetExceededDetails {
+                            reason: trip.reason,
+                            total_tokens: trip.total_tokens,
+                            total_cost_usd: trip.total_cost_usd,
+                        }));
+                    }
+                    if trip.on_exceeded == "summarize_and_exit" && !budget_exit {
+                        budget_exit = true;
+                        final_content = format!("Budget limit reached. {}.", trip.reason);
+                        history.push(ChatMessage::assistant(final_content.clone()));
+                        stop_reason = StopReason::EndTurn;
+                        break $turns;
+                    }
+                }
+            };
+        }
+        'turns: for turn in next_turn..self.config.max_turns {
             if cancellation
                 .as_ref()
                 .is_some_and(CancellationToken::is_cancelled)
             {
                 cancelled_result!();
             }
+            // What the last turn's tools spent (a subagent, a background job) counts against the
+            // guardrails before the next request: the run stops as it would after its own reply.
+            budget_check!('turns);
             if !started_window {
                 started_window = true;
                 window.set_tools_bytes(tools_bytes);
@@ -721,7 +1236,7 @@ impl CoreRunner {
                         &summarizer,
                         None,
                         false,
-                        &mut model_usages,
+                        &mut ledger,
                         &mut on_event,
                         &mut warnings,
                         cancellation.as_ref(),
@@ -734,18 +1249,15 @@ impl CoreRunner {
                 if let Some((key, serialized)) = archive {
                     source_data.insert(key, serialized);
                 }
+                // The summary calls count before the next request.
+                budget_check!('turns);
             }
             if let Some(runtime) = checkpoint_runtime.as_mut() {
                 runtime.state.history = history.clone();
                 runtime.state.source_data = source_data.clone();
                 runtime.state.next_turn = turn;
                 runtime.state.total_tool_calls = total_tool_calls;
-                runtime.state.prompt_tokens = prompt_tokens;
-                runtime.state.completion_tokens = completion_tokens;
-                runtime.state.reasoning_tokens = reasoning_tokens;
-                runtime.state.model_usages = model_usages.clone();
-                runtime.state.total_cost_usd = total_cost_usd;
-                runtime.state.cost_estimate_complete = cost_estimate_complete;
+                ledger.save_to(&mut runtime.state);
                 runtime.state.call_sig_history = call_sig_history.clone();
                 runtime.state.barrier_retries = barrier_retries;
                 runtime.state.budget_exit = budget_exit;
@@ -813,7 +1325,7 @@ impl CoreRunner {
                 }
             }
             let buffer_guarded_tokens = !self.config.guardrails.output.is_empty();
-            let mut guarded_tokens: Vec<String> = Vec::new();
+            let mut guarded_tokens: Vec<(u32, String)> = Vec::new();
             // The last allowed turn tells the model to stop using tools and
             // summarise its work (A.11); no tool is run from its reply.
             let final_turn = self.config.max_turns != usize::MAX
@@ -833,6 +1345,12 @@ impl CoreRunner {
                 if self.config.compaction {
                     match window.reply_limit(&history) {
                         ReplyLimitDecision::CompactFirst => {
+                            if !window.has_compactable(&history) {
+                                return Err(CoreRunnerError::ContextOverflow(
+                                    "the system prompt, tools and task leave no room for a reply and there is nothing to compact"
+                                        .into(),
+                                ));
+                            }
                             let Some((new_history, archive)) = self
                                 .compact_history(
                                     &mut window,
@@ -840,7 +1358,7 @@ impl CoreRunner {
                                     &summarizer,
                                     None,
                                     false,
-                                    &mut model_usages,
+                                    &mut ledger,
                                     &mut on_event,
                                     &mut warnings,
                                     cancellation.as_ref(),
@@ -853,6 +1371,8 @@ impl CoreRunner {
                             if let Some((key, serialized)) = archive {
                                 source_data.insert(key, serialized);
                             }
+                            // The summary calls count before the next request.
+                            budget_check!('turns);
                             continue;
                         }
                         ReplyLimitDecision::DropRecentTurns => {
@@ -889,7 +1409,7 @@ impl CoreRunner {
                     let lifecycle_context = model_lifecycle.clone();
                     let mut callback = on_event.as_deref_mut();
                     let mut handle = |event: crate::models::ModelEvent| match event {
-                        crate::models::ModelEvent::Text { text, .. } => {
+                        crate::models::ModelEvent::Text { attempt, text } => {
                             if let (true, Some(observer), Some(context)) = (
                                 callback.is_some(),
                                 lifecycle_observer.as_ref(),
@@ -899,21 +1419,25 @@ impl CoreRunner {
                                 // must not be able to suppress model output or fail a run.
                                 let _ = observer.dispatch_chunk(context, &text);
                             }
+                            // Chunks carry the attempt of their model call, from 1.
+                            let attempt = attempt.saturating_add(1);
                             if buffer_guarded_tokens {
-                                guarded_tokens.push(text);
+                                guarded_tokens.push((attempt, text));
                             } else if let Some(callback) = callback.as_deref_mut() {
                                 callback(crate::types::StreamEvent {
                                     event_type: "token".to_string(),
                                     data: serde_json::json!(text),
+                                    attempt: Some(attempt),
                                     ..Default::default()
                                 });
                             }
                         }
-                        crate::models::ModelEvent::Reasoning { text, .. } => {
+                        crate::models::ModelEvent::Reasoning { attempt, text } => {
                             if let Some(callback) = callback.as_deref_mut() {
                                 callback(crate::types::StreamEvent {
                                     event_type: "reasoning".to_string(),
                                     data: serde_json::json!(text),
+                                    attempt: Some(attempt.saturating_add(1)),
                                     ..Default::default()
                                 });
                             }
@@ -929,8 +1453,9 @@ impl CoreRunner {
                             if let Some(callback) = callback.as_deref_mut() {
                                 callback(crate::types::StreamEvent {
                                     event_type: "stream_retry".to_string(),
+                                    // Attempts are numbered from 1 in events, as chunks are.
                                     data: serde_json::json!({
-                                        "attempt": attempt,
+                                        "attempt": attempt.saturating_add(1),
                                         "reason": reason,
                                         "status": status,
                                         "delay_ms": delay_ms,
@@ -964,6 +1489,16 @@ impl CoreRunner {
                 let Some(result) = result else {
                     cancelled_result!();
                 };
+                // A call that failed after billed attempts (retries, broken streams) was billed
+                // for them: they count, whatever happens next (a compaction and a new request,
+                // a stop, an error).
+                if let Err(error) = &result {
+                    for attempt in error.failed_attempts() {
+                        self.record_failed_attempt(&ledger, attempt, false, None)?;
+                    }
+                    // They count before the request is sent again.
+                    budget_check!('turns);
+                }
                 // Recovery (A.4, A.8). A context overflow: compact and retry once;
                 // if the request still overflows, a deterministic compaction and one
                 // more retry; a further overflow ends the run. A room too small for a
@@ -982,6 +1517,11 @@ impl CoreRunner {
                                 ));
                             }
                         } else {
+                            if !window.has_compactable(&history) {
+                                return Err(CoreRunnerError::ContextOverflow(format!(
+                                    "the system prompt, tools and task leave no room for a reply and there is nothing to compact: {error}"
+                                )));
+                            }
                             let Some((new_history, archive)) = self
                                 .compact_history(
                                     &mut window,
@@ -989,7 +1529,7 @@ impl CoreRunner {
                                     &summarizer,
                                     None,
                                     false,
-                                    &mut model_usages,
+                                    &mut ledger,
                                     &mut on_event,
                                     &mut warnings,
                                     cancellation.as_ref(),
@@ -1002,6 +1542,8 @@ impl CoreRunner {
                             if let Some((key, serialized)) = archive {
                                 source_data.insert(key, serialized);
                             }
+                            // The summary calls count before the next request.
+                            budget_check!('turns);
                         }
                         continue;
                     }
@@ -1014,6 +1556,13 @@ impl CoreRunner {
                                 "the request does not fit the context window after compaction: {error}"
                             )));
                         }
+                        // The first request holds only the mandatory part: a summary of it
+                        // would remove nothing, so the run ends here, with no summary call.
+                        if !window.has_compactable(&history) {
+                            return Err(CoreRunnerError::ContextOverflow(format!(
+                                "the system prompt, tools and task do not fit the context window and there is nothing to compact: {error}"
+                            )));
+                        }
                         let failed_count = window.count(&history).tokens;
                         let Some((new_history, archive)) = self
                             .compact_history(
@@ -1022,7 +1571,7 @@ impl CoreRunner {
                                 &summarizer,
                                 Some(failed_count),
                                 overflow_recoveries == 1,
-                                &mut model_usages,
+                                &mut ledger,
                                 &mut on_event,
                                 &mut warnings,
                                 cancellation.as_ref(),
@@ -1035,6 +1584,8 @@ impl CoreRunner {
                         if let Some((key, serialized)) = archive {
                             source_data.insert(key, serialized);
                         }
+                        // The summary calls count before the next request.
+                        budget_check!('turns);
                         overflow_recoveries += 1;
                         continue;
                     }
@@ -1069,7 +1620,7 @@ impl CoreRunner {
             let reasoning_parts = crate::model_adapter::reasoning_parts(&reply);
             let reply_meta = reply_meta(&reply);
             let text_call_error = reply.text_call_error.clone();
-            let malformed_calls: Vec<ToolCall> = reply
+            let mut malformed_calls: Vec<ToolCall> = reply
                 .malformed_tool_calls
                 .iter()
                 .map(crate::model_adapter::malformed_as_call)
@@ -1077,31 +1628,12 @@ impl CoreRunner {
             // Failed attempts of the call were billed too: their tokens are
             // part of the run's totals.
             for attempt in &reply.failed_attempts {
-                prompt_tokens = prompt_tokens.saturating_add(attempt.prompt_tokens);
-                completion_tokens = completion_tokens.saturating_add(attempt.completion_tokens);
-                reasoning_tokens = reasoning_tokens.saturating_add(attempt.reasoning_tokens);
-                // A billed retry is billed: priced with the run's rates. When
-                // only the provider layer knows the rates, the cost of the
-                // attempt is unknown and the total is marked incomplete.
-                let rates_set = self.config.prompt_cost_per_million_tokens != 0.0
-                    || self.config.completion_cost_per_million_tokens != 0.0;
-                // The provider-side price of the attempt comes first.
-                let priced = if attempt.estimated_cost_usd.is_some() {
-                    attempt.estimated_cost_usd
-                } else if reply.response.estimated_cost_usd.is_some() && !rates_set {
-                    None
-                } else {
-                    self.config_cost(
-                        attempt.prompt_tokens,
-                        attempt.cached_prompt_tokens,
-                        attempt.cache_write_tokens,
-                        attempt.completion_tokens,
-                    )
-                };
-                match priced {
-                    Some(cost) if cost.is_finite() && cost >= 0.0 => total_cost_usd += cost,
-                    _ => cost_estimate_complete = false,
-                }
+                self.record_failed_attempt(
+                    &ledger,
+                    attempt,
+                    reply.response.estimated_cost_usd.is_some(),
+                    reply.response.model.as_deref(),
+                )?;
             }
             for warning in &reply.warnings {
                 emit_warning(
@@ -1111,6 +1643,14 @@ impl CoreRunner {
                 );
             }
             let mut resp = reply.response;
+            // A call id is unique within the run before anything sees the reply: some servers
+            // send the same id on every turn ("call_0"), and the loop, the approval pause and the
+            // session key calls on it. The new id is used for the call and its result alike, so
+            // the provider gets a matching pair back.
+            unique_call_ids(
+                resp.tool_calls.iter_mut().chain(malformed_calls.iter_mut()),
+                &used_call_ids,
+            );
             if let (Some(observer), Some(context)) = (
                 self.config.lifecycle_observer.as_ref(),
                 model_lifecycle.as_mut(),
@@ -1136,165 +1676,74 @@ impl CoreRunner {
                     // remain measurements from the actual model response.
                     resp.content = replacement.content;
                     resp.tool_calls = replacement.tool_calls;
+                    unique_call_ids(
+                        resp.tool_calls.iter_mut().chain(malformed_calls.iter_mut()),
+                        &used_call_ids,
+                    );
                 }
             }
+            used_call_ids.extend(
+                resp.tool_calls
+                    .iter()
+                    .chain(malformed_calls.iter())
+                    .map(|call| call.id.clone()),
+            );
             // Token counters come from remote provider responses. Saturate on
             // malformed/extreme values so accounting cannot panic in debug
             // builds or wrap and bypass configured budgets in release builds.
-            prompt_tokens = prompt_tokens.saturating_add(resp.prompt_tokens);
+            let priced_usage =
+                self.record_call(&mut ledger, crate::model_adapter::usage_of(&resp))?;
             if let Some(warning) = window.observe(&history, resp.prompt_tokens) {
                 emit_warning(&mut on_event, &mut warnings, warning);
             }
-            completion_tokens = completion_tokens.saturating_add(resp.completion_tokens);
-            reasoning_tokens = reasoning_tokens.saturating_add(resp.reasoning_tokens);
-            let turn_cost_usd = resp.estimated_cost_usd.or_else(|| {
-                let cached_prompt_cost = if resp.cached_prompt_tokens == 0 {
-                    Some(0.0)
-                } else {
-                    self.config
-                        .cached_prompt_cost_per_million_tokens
-                        .map(|rate| resp.cached_prompt_tokens as f64 * rate)
-                }?;
-                let cache_write_cost = if resp.cache_write_tokens == 0 {
-                    Some(0.0)
-                } else {
-                    self.config
-                        .cache_write_cost_per_million_tokens
-                        .map(|rate| resp.cache_write_tokens as f64 * rate)
-                }?;
-                let base_prompt_tokens = resp.prompt_tokens.saturating_sub(
-                    resp.cached_prompt_tokens
-                        .saturating_add(resp.cache_write_tokens),
-                );
-                Some(
-                    (base_prompt_tokens as f64 * self.config.prompt_cost_per_million_tokens
-                        + cached_prompt_cost
-                        + cache_write_cost
-                        + resp.completion_tokens as f64
-                            * self.config.completion_cost_per_million_tokens)
-                        / 1_000_000.0,
-                )
+            // The call's `usage` event comes after all of its chunks (buffered ones included): it
+            // ends the call in the event stream (see `ChunkAttempts`).
+            let usage_data = serde_json::json!({
+                "prompt_tokens": resp.prompt_tokens,
+                "completion_tokens": resp.completion_tokens,
+                "cached_tokens": resp.cached_prompt_tokens,
+                "cost_usd": priced_usage.estimated_cost_usd,
             });
-            if turn_cost_usd.is_none() {
-                cost_estimate_complete = false;
-                if self.config.max_cost_usd.is_some() {
-                    return Err(CoreRunnerError::ModelUsage(
-                        ModelUsageError::UnpricedCachedTokens,
-                    ));
-                }
+            // The guardrails bound what the run spends in total (its subagents and summary calls
+            // included), and an enclosing run's guardrails bound it too.
+            if let Some(error) = ledger.take_pricing_error() {
+                return Err(CoreRunnerError::ModelUsage(error));
             }
-            // Provider adapters and custom Model implementations may supply
-            // their own estimate. Reject malformed values before they enter
-            // aggregate accounting: NaN makes every budget comparison false,
-            // while negative values can incorrectly offset prior usage.
-            if turn_cost_usd.is_some_and(|cost| !cost.is_finite() || cost < 0.0) {
-                return Err(CoreRunnerError::ModelUsage(
-                    ModelUsageError::InvalidEstimatedCost,
-                ));
-            }
-            let cost_rate_provenance = if resp.estimated_cost_usd.is_some() {
-                resp.cost_rate_provenance.clone()
-            } else if turn_cost_usd.is_some() {
-                self.config.cost_rate_provenance.clone()
-            } else {
-                None
-            };
-            if self.config.max_cost_usd.is_some() {
-                let Some(provenance) = cost_rate_provenance.as_ref() else {
-                    return Err(CoreRunnerError::ModelUsage(
-                        ModelUsageError::MissingCostProvenance,
-                    ));
-                };
-                let now_unix = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|duration| duration.as_secs_f64())
-                    .unwrap_or(f64::INFINITY);
-                if let Err(error) = provenance.validate(now_unix) {
-                    return Err(CoreRunnerError::ModelUsage(
-                        ModelUsageError::InvalidCostProvenance(error),
-                    ));
-                }
-            }
-            if let Some(turn_cost_usd) = turn_cost_usd {
-                let next_total_cost_usd = total_cost_usd + turn_cost_usd;
-                if !next_total_cost_usd.is_finite() {
-                    return Err(CoreRunnerError::ModelUsage(
-                        ModelUsageError::NonFiniteAggregateCost,
-                    ));
-                }
-                total_cost_usd = next_total_cost_usd;
-            }
-            model_usages.push(ModelUsage {
-                prompt_tokens: resp.prompt_tokens,
-                cached_prompt_tokens: resp.cached_prompt_tokens,
-                cache_write_tokens: resp.cache_write_tokens,
-                completion_tokens: resp.completion_tokens,
-                reasoning_tokens: resp.reasoning_tokens,
-                total_tokens: resp.prompt_tokens.saturating_add(resp.completion_tokens),
-                latency_ms: resp.latency_ms,
-                provider: resp.provider.clone(),
-                model: resp.model.clone(),
-                estimated_cost_usd: turn_cost_usd,
-                cost_rate_provenance,
-            });
-            if let Some(callback) = on_event.as_deref_mut() {
-                let last = model_usages.last();
-                callback(crate::types::StreamEvent {
-                    event_type: "usage".to_string(),
-                    data: serde_json::json!({
-                        "prompt_tokens": resp.prompt_tokens,
-                        "completion_tokens": resp.completion_tokens,
-                        "cached_tokens": resp.cached_prompt_tokens,
-                        "cost_usd": last.and_then(|usage| usage.estimated_cost_usd),
-                    }),
-                    ..Default::default()
-                });
-            }
-            let current_tokens = prompt_tokens.saturating_add(completion_tokens);
-            let current_cost = total_cost_usd;
-            let budget_reason = self
-                .config
-                .max_total_tokens
-                .filter(|limit| current_tokens > *limit as u64)
-                .map(|limit| format!("Token budget of {limit} exceeded"))
-                .or_else(|| {
-                    self.config
-                        .max_cost_usd
-                        .filter(|limit| current_cost > *limit)
-                        .map(|limit| format!("Cost budget of ${limit:.4} exceeded"))
-                });
-            if let Some(reason) = budget_reason {
-                if self.config.on_budget_exceeded == "raise" {
+            if let Some(trip) = ledger.exceeded() {
+                if trip.on_exceeded == "raise" {
+                    emit_usage(&mut on_event, usage_data);
                     return Err(CoreRunnerError::BudgetExceeded(BudgetExceededDetails {
-                        reason,
-                        total_tokens: current_tokens,
-                        total_cost_usd: current_cost,
+                        reason: trip.reason,
+                        total_tokens: trip.total_tokens,
+                        total_cost_usd: trip.total_cost_usd,
                     }));
                 }
-                if self.config.on_budget_exceeded == "summarize_and_exit" {
-                    resp.content = Some(format!("Budget limit reached. {reason}."));
+                if trip.on_exceeded == "summarize_and_exit" {
+                    resp.content = Some(format!("Budget limit reached. {}.", trip.reason));
                     resp.tool_calls.clear();
                     budget_exit = true;
                 }
             }
 
             if let Some(content) = resp.content.as_deref() {
-                self.config
-                    .guardrails
-                    .check_typed("output", content)
-                    .map_err(CoreRunnerError::GuardrailViolation)?;
+                if let Err(violation) = self.config.guardrails.check_typed("output", content) {
+                    emit_usage(&mut on_event, usage_data);
+                    return Err(CoreRunnerError::GuardrailViolation(violation));
+                }
             }
             if buffer_guarded_tokens {
                 if let Some(callback) = on_event.as_deref_mut() {
-                    for chunk in guarded_tokens {
+                    for (attempt, chunk) in guarded_tokens {
                         callback(crate::types::StreamEvent {
                             event_type: "token".to_string(),
                             data: serde_json::json!(chunk),
+                            attempt: Some(attempt),
                             ..Default::default()
                         });
                     }
                 }
             }
+            emit_usage(&mut on_event, usage_data);
 
             if final_turn {
                 // The last allowed turn: the reply is the answer (unless the provider refused).
@@ -1420,11 +1869,8 @@ impl CoreRunner {
                     runtime.state.source_data = source_data.clone();
                     runtime.state.next_turn = turn + 1;
                     runtime.state.total_tool_calls = total_tool_calls;
-                    runtime.state.prompt_tokens = prompt_tokens;
-                    runtime.state.completion_tokens = completion_tokens;
-                    runtime.state.model_usages = model_usages.clone();
-                    runtime.state.total_cost_usd = total_cost_usd;
-                    runtime.state.cost_estimate_complete = cost_estimate_complete;
+                    let usage = ledger.final_totals();
+                    ledger.save_to(&mut runtime.state);
                     runtime.state.final_content = final_content.clone();
                     runtime.state.call_sig_history = call_sig_history.clone();
                     runtime.state.barrier_retries = barrier_retries;
@@ -1438,15 +1884,15 @@ impl CoreRunner {
                         history: history.clone(),
                         tool_calls_count: total_tool_calls,
                         duration_ms: runtime.state.accumulated_duration_ms,
-                        total_tokens: prompt_tokens.saturating_add(completion_tokens),
-                        prompt_tokens,
-                        completion_tokens,
-                        reasoning_tokens,
-                        total_cost_usd,
+                        total_tokens: usage.total_tokens(),
+                        prompt_tokens: usage.prompt_tokens,
+                        completion_tokens: usage.completion_tokens,
+                        reasoning_tokens: usage.reasoning_tokens,
+                        total_cost_usd: usage.cost_usd,
                         cost_is_estimate: true,
-                        cost_estimate_complete,
+                        cost_estimate_complete: usage.cost_estimate_complete,
                         data: None,
-                        model_usages: model_usages.clone(),
+                        model_usages: ledger.model_usages().to_vec(),
                         verification: verification_report(
                             &self.config,
                             &final_content,
@@ -1502,12 +1948,7 @@ impl CoreRunner {
                 runtime.state.source_data = source_data.clone();
                 runtime.state.next_turn = turn;
                 runtime.state.total_tool_calls = total_tool_calls + resp.tool_calls.len();
-                runtime.state.prompt_tokens = prompt_tokens;
-                runtime.state.completion_tokens = completion_tokens;
-                runtime.state.reasoning_tokens = reasoning_tokens;
-                runtime.state.model_usages = model_usages.clone();
-                runtime.state.total_cost_usd = total_cost_usd;
-                runtime.state.cost_estimate_complete = cost_estimate_complete;
+                ledger.save_to(&mut runtime.state);
                 runtime.state.call_sig_history = call_sig_history.clone();
                 runtime.state.barrier_retries = barrier_retries;
                 runtime.state.budget_exit = budget_exit;
@@ -2518,6 +2959,10 @@ impl CoreRunner {
                         direct_raw_result.or_else(|| history.last().map(|message| message.text()));
                 }
             }
+            if direct_result.is_some() {
+                // The turn's tools spent (a subagent) before the run ends on their answer.
+                budget_check!('turns);
+            }
             if let Some(content) = direct_result {
                 stop_reason = StopReason::EndTurn;
                 final_content = content;
@@ -2527,11 +2972,8 @@ impl CoreRunner {
                     runtime.state.source_data = source_data.clone();
                     runtime.state.next_turn = turn + 1;
                     runtime.state.total_tool_calls = total_tool_calls;
-                    runtime.state.prompt_tokens = prompt_tokens;
-                    runtime.state.completion_tokens = completion_tokens;
-                    runtime.state.model_usages = model_usages.clone();
-                    runtime.state.total_cost_usd = total_cost_usd;
-                    runtime.state.cost_estimate_complete = cost_estimate_complete;
+                    let usage = ledger.final_totals();
+                    ledger.save_to(&mut runtime.state);
                     runtime.state.final_content = final_content.clone();
                     runtime.state.completed_result = Some(AgentResult {
                         trace_id: trace_id.clone(),
@@ -2540,15 +2982,15 @@ impl CoreRunner {
                         tool_calls_count: total_tool_calls,
                         duration_ms: accumulated_duration_ms
                             + start.elapsed().as_secs_f64() * 1000.0,
-                        total_tokens: prompt_tokens.saturating_add(completion_tokens),
-                        prompt_tokens,
-                        completion_tokens,
-                        reasoning_tokens,
-                        total_cost_usd,
+                        total_tokens: usage.total_tokens(),
+                        prompt_tokens: usage.prompt_tokens,
+                        completion_tokens: usage.completion_tokens,
+                        reasoning_tokens: usage.reasoning_tokens,
+                        total_cost_usd: usage.cost_usd,
                         cost_is_estimate: true,
-                        cost_estimate_complete,
+                        cost_estimate_complete: usage.cost_estimate_complete,
                         data: None,
-                        model_usages: model_usages.clone(),
+                        model_usages: ledger.model_usages().to_vec(),
                         verification: verification_report(
                             &self.config,
                             &final_content,
@@ -2571,12 +3013,7 @@ impl CoreRunner {
                 runtime.state.source_data = source_data.clone();
                 runtime.state.next_turn = turn + 1;
                 runtime.state.total_tool_calls = total_tool_calls;
-                runtime.state.prompt_tokens = prompt_tokens;
-                runtime.state.completion_tokens = completion_tokens;
-                runtime.state.reasoning_tokens = reasoning_tokens;
-                runtime.state.model_usages = model_usages.clone();
-                runtime.state.total_cost_usd = total_cost_usd;
-                runtime.state.cost_estimate_complete = cost_estimate_complete;
+                ledger.save_to(&mut runtime.state);
                 runtime.state.call_sig_history = call_sig_history.clone();
                 runtime.state.barrier_retries = barrier_retries;
                 runtime.state.budget_exit = budget_exit;
@@ -2589,23 +3026,63 @@ impl CoreRunner {
             }
         }
 
+        // Every normal end (an answer, `empty_final`, a refusal, `max_turns`, `return_direct`)
+        // comes here: what the last turn's tools or a background job spent since the last check
+        // counts before the result is built, so no result is returned with a pending pricing
+        // error or over a budget.
+        let pending = ledger
+            .take_pricing_error()
+            .map(CoreRunnerError::ModelUsage)
+            .or_else(|| {
+                ledger
+                    .exceeded()
+                    .and_then(|trip| match trip.on_exceeded.as_str() {
+                        "raise" => Some(CoreRunnerError::BudgetExceeded(BudgetExceededDetails {
+                            reason: trip.reason,
+                            total_tokens: trip.total_tokens,
+                            total_cost_usd: trip.total_cost_usd,
+                        })),
+                        "summarize_and_exit" if !budget_exit => {
+                            budget_exit = true;
+                            final_content = format!("Budget limit reached. {}.", trip.reason);
+                            history.push(ChatMessage::assistant(final_content.clone()));
+                            stop_reason = StopReason::EndTurn;
+                            None
+                        }
+                        _ => None,
+                    })
+            });
+        if let Some(error) = pending {
+            ledger.final_totals();
+            if let Some(runtime) = checkpoint_runtime.as_mut() {
+                // A result saved at the end of the last turn no longer stands: a resume reaches
+                // this check again and fails the same way.
+                if runtime.state.completed_result.take().is_some() {
+                    runtime
+                        .save(crate::persistence::RunnerCheckpointStatus::Ready)
+                        .await?;
+                }
+            }
+            return Err(error);
+        }
         let duration_ms = accumulated_duration_ms + start.elapsed().as_secs_f64() * 1000.0;
         let verification = verification_report(&self.config, &final_content, budget_exit);
+        let usage = ledger.final_totals();
         let result = AgentResult {
             trace_id,
             content: final_content,
             history,
             tool_calls_count: total_tool_calls,
             duration_ms,
-            total_tokens: prompt_tokens.saturating_add(completion_tokens),
-            prompt_tokens,
-            completion_tokens,
-            reasoning_tokens,
-            total_cost_usd,
+            total_tokens: usage.total_tokens(),
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            reasoning_tokens: usage.reasoning_tokens,
+            total_cost_usd: usage.cost_usd,
             cost_is_estimate: true,
-            cost_estimate_complete,
+            cost_estimate_complete: usage.cost_estimate_complete,
             data: None,
-            model_usages,
+            model_usages: ledger.model_usages().to_vec(),
             verification,
             stop_reason,
             warnings: warnings.clone(),
@@ -2615,10 +3092,7 @@ impl CoreRunner {
             runtime.state.source_data = source_data;
             runtime.state.next_turn = self.config.max_turns;
             runtime.state.total_tool_calls = result.tool_calls_count;
-            runtime.state.prompt_tokens = result.prompt_tokens;
-            runtime.state.completion_tokens = result.completion_tokens;
-            runtime.state.model_usages = result.model_usages.clone();
-            runtime.state.total_cost_usd = result.total_cost_usd;
+            ledger.save_to(&mut runtime.state);
             runtime.state.final_content = result.content.clone();
             runtime.state.accumulated_duration_ms = result.duration_ms;
             runtime.state.completed_result = Some(result.clone());
@@ -2641,10 +3115,19 @@ impl CoreRunner {
     }
 }
 
-/// A summarizer that remembers the usage of every call that finished.
+/// What the summary calls that finished were billed for: each call's usage, and the attempts
+/// that failed on the way (with whether the provider priced that call's reply).
+#[derive(Default)]
+struct SummaryBilling {
+    usages: Vec<crate::types::ModelUsage>,
+    failed_attempts: Vec<(crate::models::AttemptUsage, bool, Option<String>)>,
+}
+
+/// A summarizer that remembers the usage of every call that finished, also of a failed call's
+/// billed attempts.
 struct UsageRecorder<'a> {
     inner: &'a dyn crate::compaction::Summarizer,
-    usages: std::sync::Mutex<Vec<crate::types::ModelUsage>>,
+    billing: std::sync::Mutex<SummaryBilling>,
 }
 
 #[async_trait::async_trait]
@@ -2654,12 +3137,25 @@ impl crate::compaction::Summarizer for UsageRecorder<'_> {
         call: crate::compaction::SummaryCall,
     ) -> crate::compaction::SummaryReply {
         let reply = self.inner.summarize(call).await;
+        let mut billing = self
+            .billing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let provider_priced = reply
+            .usage
+            .as_ref()
+            .is_some_and(|usage| usage.estimated_cost_usd.is_some());
+        let model = reply.usage.as_ref().and_then(|usage| usage.model.clone());
+        billing.failed_attempts.extend(
+            reply
+                .failed_attempts
+                .iter()
+                .map(|attempt| (attempt.clone(), provider_priced, model.clone())),
+        );
         if let Some(usage) = &reply.usage {
-            self.usages
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push(usage.clone());
+            billing.usages.push(usage.clone());
         }
+        drop(billing);
         reply
     }
 }
@@ -2682,10 +3178,10 @@ async fn compact_until_cancelled(
     failed_count: Option<i64>,
     deterministic_only: bool,
     cancellation: Option<&CancellationToken>,
-) -> (Option<CompactionResult>, Vec<crate::types::ModelUsage>) {
+) -> (Option<CompactionResult>, SummaryBilling) {
     let recorder = UsageRecorder {
         inner: summarizer,
-        usages: std::sync::Mutex::new(Vec::new()),
+        billing: std::sync::Mutex::new(SummaryBilling::default()),
     };
     let outcome = {
         let compact_fut = window.compact(history, &recorder, failed_count, deterministic_only);
@@ -2700,7 +3196,7 @@ async fn compact_until_cancelled(
         }
     };
     let finished = recorder
-        .usages
+        .billing
         .into_inner()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     (outcome, finished)
@@ -2718,7 +3214,7 @@ impl CoreRunner {
         summarizer: &ModelSummarizer,
         failed_count: Option<i64>,
         deterministic_only: bool,
-        model_usages: &mut Vec<ModelUsage>,
+        ledger: &mut UsageLedger,
         on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
         warnings: &mut Vec<Warning>,
         cancellation: Option<&CancellationToken>,
@@ -2733,18 +3229,21 @@ impl CoreRunner {
             cancellation,
         )
         .await;
+        // Every summary call that finished was billed, whether the compaction ends, fails or is
+        // cancelled: it is recorded like a call of the loop, with the same price and checks.
+        for (attempt, provider_priced, model) in &finished.failed_attempts {
+            self.record_failed_attempt(ledger, attempt, *provider_priced, model.as_deref())?;
+        }
+        for usage in finished.usages {
+            self.record_call(ledger, usage)?;
+        }
         let Some(outcome) = outcome else {
-            // a cancelled run keeps the usage of the summary calls that finished, and its history
-            model_usages.extend(finished);
             return Ok(None);
         };
         let (new_history, outcome, new_warnings) = outcome.map_err(|error| match error {
             CompactionError::ContextOverflow(message) => CoreRunnerError::ContextOverflow(message),
             CompactionError::Model(message) => CoreRunnerError::Other(message),
         })?;
-        for usage in outcome.usages.iter().cloned() {
-            model_usages.push(usage);
-        }
         for warning in new_warnings {
             emit_warning(on_event, warnings, warning);
         }
@@ -2776,6 +3275,149 @@ impl CoreRunner {
 }
 
 impl CoreRunner {
+    /// Records one model call of this run, a reply of the loop or a summary call of a
+    /// compaction, the same way: its price (the provider's, else the run's configured rates),
+    /// the cost guardrails' checks on that price, and then the totals and `model_usages` together
+    /// ([`UsageLedger::record`]). Returns the call as recorded.
+    fn record_call(
+        &self,
+        ledger: &mut UsageLedger,
+        mut usage: ModelUsage,
+    ) -> Result<ModelUsage, CoreRunnerError> {
+        match self.price_call(ledger, &usage) {
+            Ok((cost, provenance)) => {
+                usage.total_tokens = usage.prompt_tokens.saturating_add(usage.completion_tokens);
+                usage.estimated_cost_usd = cost;
+                usage.cost_rate_provenance = provenance;
+                ledger
+                    .record(usage.clone())
+                    .map_err(CoreRunnerError::ModelUsage)?;
+                Ok(usage)
+            }
+            Err(error) => {
+                // The call was made and billed: its tokens are in the totals (and those of every
+                // enclosing run) with its cost unknown, so a failed run's totals stay truthful.
+                ledger.add_unlisted(
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    usage.reasoning_tokens,
+                    None,
+                );
+                if !matches!(error, ModelUsageError::InvalidEstimatedCost) {
+                    // A cost guardrail could not be enforced: each enclosing run whose guardrail
+                    // it is fails with the same error.
+                    ledger.run.report_pricing_error(&error);
+                }
+                Err(CoreRunnerError::ModelUsage(error))
+            }
+        }
+    }
+
+    /// The price of a call and its provenance, with the cost guardrails' checks.
+    fn price_call(
+        &self,
+        ledger: &UsageLedger,
+        usage: &ModelUsage,
+    ) -> Result<(Option<f64>, Option<crate::types::CostRateProvenance>), ModelUsageError> {
+        let cost = usage.estimated_cost_usd.or_else(|| {
+            self.config_cost(
+                usage.prompt_tokens,
+                usage.cached_prompt_tokens,
+                usage.cache_write_tokens,
+                usage.completion_tokens,
+            )
+        });
+        // A cost guardrail of this run or of a run that encloses it (a subagent spends from its
+        // parent's budget) needs every call priced, with a valid provenance.
+        let cost_guardrail = ledger.run.cost_guardrail_in_force();
+        if cost.is_none() && cost_guardrail {
+            // `config_cost` has no price only for cache tokens without a cache rate.
+            return Err(ModelUsageError::UnpricedCachedTokens);
+        }
+        // Provider adapters and custom Model implementations may supply
+        // their own estimate. Reject malformed values before they enter
+        // aggregate accounting: NaN makes every budget comparison false,
+        // while negative values can incorrectly offset prior usage.
+        if cost.is_some_and(|cost| !cost.is_finite() || cost < 0.0) {
+            return Err(ModelUsageError::InvalidEstimatedCost);
+        }
+        let provenance = if usage.estimated_cost_usd.is_some() {
+            usage.cost_rate_provenance.clone()
+        } else if cost.is_some() {
+            self.config.cost_rate_provenance.clone()
+        } else {
+            None
+        };
+        if cost_guardrail {
+            let Some(provenance) = provenance.as_ref() else {
+                return Err(ModelUsageError::MissingCostProvenance);
+            };
+            let now_unix = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|duration| duration.as_secs_f64())
+                .unwrap_or(f64::INFINITY);
+            provenance
+                .validate(now_unix)
+                .map_err(ModelUsageError::InvalidCostProvenance)?;
+        }
+        Ok((cost, provenance))
+    }
+
+    /// A billed attempt of a call that failed (a retry, a broken stream): its tokens go to the
+    /// totals, priced like a call of the run (the provider's price of the attempt, else the run's
+    /// rates). `provider_priced` says the provider priced the call's reply: then, with no rates of
+    /// the run's own, the attempt's price is unknown. Under a cost guardrail (the run's or an
+    /// enclosing run's) an attempt without a price is the same error as a reply without one:
+    /// the cap could otherwise be passed unseen. Its tokens are in the totals either way.
+    fn record_failed_attempt(
+        &self,
+        ledger: &UsageLedger,
+        attempt: &crate::models::AttemptUsage,
+        provider_priced: bool,
+        model: Option<&str>,
+    ) -> Result<(), CoreRunnerError> {
+        let rates_set = self.config.prompt_cost_per_million_tokens != 0.0
+            || self.config.completion_cost_per_million_tokens != 0.0;
+        // Why an attempt has no usable price, when it has none.
+        let (priced, unpriced) = if let Some(cost) = attempt.estimated_cost_usd {
+            if cost.is_finite() && cost >= 0.0 {
+                (Some(cost), None)
+            } else {
+                (None, Some(ModelUsageError::InvalidEstimatedCost))
+            }
+        } else if provider_priced && !rates_set {
+            // Only the provider prices this model's calls, and it did not price this attempt.
+            (
+                None,
+                Some(ModelUsageError::UnpricedCall {
+                    model: model.map(str::to_string),
+                }),
+            )
+        } else {
+            match self.config_cost(
+                attempt.prompt_tokens,
+                attempt.cached_prompt_tokens,
+                attempt.cache_write_tokens,
+                attempt.completion_tokens,
+            ) {
+                Some(cost) => (Some(cost), None),
+                // `config_cost` has no price only for cache tokens without a cache rate.
+                None => (None, Some(ModelUsageError::UnpricedCachedTokens)),
+            }
+        };
+        ledger.add_unlisted(
+            attempt.prompt_tokens,
+            attempt.completion_tokens,
+            attempt.reasoning_tokens,
+            priced,
+        );
+        if let Some(error) = unpriced.filter(|_| ledger.run.cost_guardrail_in_force()) {
+            ledger.run.report_pricing_error(&error);
+            return Err(CoreRunnerError::ModelUsage(error));
+        }
+        Ok(())
+    }
+
     /// Cost of a request at the run's configured per-million-token rates;
     /// `None` when a cache rate is missing for cache tokens that were billed.
     fn config_cost(
@@ -2983,6 +3625,7 @@ mod compaction_cancellation_tests {
                     total_tokens: 110,
                     ..ModelUsage::default()
                 }),
+                failed_attempts: Vec::new(),
             }
         }
     }
@@ -3018,7 +3661,989 @@ mod compaction_cancellation_tests {
         .await;
         assert!(outcome.is_none(), "the run was cancelled");
         assert_eq!(summarizer.calls.load(Ordering::SeqCst), 3);
-        assert_eq!(finished.len(), 2, "two chunks finished before the cancel");
-        assert!(finished.iter().all(|usage| usage.total_tokens == 110));
+        assert_eq!(
+            finished.usages.len(),
+            2,
+            "two chunks finished before the cancel"
+        );
+        assert!(finished
+            .usages
+            .iter()
+            .all(|usage| usage.total_tokens == 110));
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod usage_test_support {
+    use crate::models::{
+        CallKind, ModelBackend, ModelCallOptions, ModelError, ModelEvent, ModelReply,
+    };
+    use crate::types::{ChatMessage, ModelResponse, ToolCall};
+    use crate::ToolBackend;
+    use async_trait::async_trait;
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    use tokio_util::sync::CancellationToken;
+
+    pub(crate) fn response(
+        content: Option<&str>,
+        tool_calls: Vec<ToolCall>,
+        prompt: u64,
+        completion: u64,
+        reasoning: u64,
+    ) -> ModelResponse {
+        ModelResponse {
+            content: content.map(str::to_owned),
+            tool_calls,
+            prompt_tokens: prompt,
+            cached_prompt_tokens: 0,
+            cache_write_tokens: 0,
+            completion_tokens: completion,
+            reasoning_tokens: reasoning,
+            total_tokens: prompt + completion,
+            latency_ms: 0.0,
+            provider: None,
+            model: None,
+            estimated_cost_usd: None,
+            cost_rate_provenance: None,
+        }
+    }
+
+    pub(crate) fn call(id: &str, name: &str, arguments: serde_json::Value) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments,
+        }
+    }
+
+    /// A model that answers the loop's turns from a script, in the order they are asked (a
+    /// subagent's turns come from the same script), and every summary call with one fixed usage.
+    pub(crate) struct Script {
+        pub(crate) turns: Mutex<VecDeque<Result<ModelResponse, ModelError>>>,
+        pub(crate) summary: (u64, u64, u64),
+        /// Summary calls after this many never end; the token is cancelled at that call.
+        pub(crate) cancel_summaries_after: Option<(usize, CancellationToken)>,
+        pub(crate) summary_calls: AtomicUsize,
+        /// The first summary call fails with this error, when set.
+        pub(crate) fail_first_summary: Mutex<Option<ModelError>>,
+        /// Every request: its kind and its message count.
+        pub(crate) requests: Mutex<Vec<(CallKind, usize)>>,
+    }
+
+    impl Script {
+        pub(crate) fn new(turns: Vec<Result<ModelResponse, ModelError>>) -> Self {
+            Self {
+                turns: Mutex::new(turns.into()),
+                summary: (1_000, 100, 7),
+                cancel_summaries_after: None,
+                summary_calls: AtomicUsize::new(0),
+                fail_first_summary: Mutex::new(None),
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+
+        pub(crate) fn summary_calls(&self) -> usize {
+            self.summary_calls.load(Ordering::SeqCst)
+        }
+
+        pub(crate) fn request_count(&self) -> usize {
+            self.requests.lock().unwrap().len()
+        }
+    }
+
+    #[async_trait]
+    impl ModelBackend for Script {
+        async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
+            Err("the script answers through `call`".into())
+        }
+
+        async fn call(
+            &self,
+            history: &[ChatMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            options: &ModelCallOptions,
+            _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        ) -> Result<ModelReply, ModelError> {
+            self.requests
+                .lock()
+                .unwrap()
+                .push((options.kind, history.len()));
+            if options.kind == CallKind::Summary {
+                let seen = self.summary_calls.fetch_add(1, Ordering::SeqCst);
+                if let Some(error) = self.fail_first_summary.lock().unwrap().take() {
+                    return Err(error);
+                }
+                if let Some((after, token)) = &self.cancel_summaries_after {
+                    if seen >= *after {
+                        token.cancel();
+                        std::future::pending::<()>().await;
+                    }
+                }
+                let (prompt, completion, reasoning) = self.summary;
+                return Ok(ModelReply::from_response(response(
+                    Some("part of the summary"),
+                    Vec::new(),
+                    prompt,
+                    completion,
+                    reasoning,
+                )));
+            }
+            let next = self
+                .turns
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or_else(|| Err(ModelError::Other("the script is exhausted".into())));
+            next.map(ModelReply::from_response)
+        }
+    }
+
+    /// A tool that answers with `size` bytes.
+    pub(crate) struct Bulk {
+        pub(crate) name: &'static str,
+        pub(crate) size: usize,
+    }
+
+    #[async_trait]
+    impl ToolBackend for Bulk {
+        fn name(&self) -> &str {
+            self.name
+        }
+        fn description(&self) -> &str {
+            "a tool with a large result"
+        }
+        fn schema_json(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+            Ok("x".repeat(self.size))
+        }
+    }
+
+    /// $1 per prompt token and $2 per completion token: sums of costs are exact in `f64`.
+    pub(crate) fn dollar_rates() -> crate::RunnerConfig {
+        crate::RunnerConfig {
+            prompt_cost_per_million_tokens: 1_000_000.0,
+            completion_cost_per_million_tokens: 2_000_000.0,
+            ..crate::RunnerConfig::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod stopped_run_checkpoint_tests {
+    use super::usage_test_support::*;
+    use super::*;
+    use std::sync::Arc;
+
+    /// A tool that cancels the run it is called from.
+    struct StopTool(CancellationToken);
+
+    #[async_trait::async_trait]
+    impl crate::ToolBackend for StopTool {
+        fn name(&self) -> &str {
+            "stop"
+        }
+        fn description(&self) -> &str {
+            "cancels the run"
+        }
+        fn schema_json(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+            self.0.cancel();
+            Ok("stopped".into())
+        }
+    }
+
+    async fn checkpointed(
+        core: &CoreRunner,
+        cancel: CancellationToken,
+        resume: bool,
+    ) -> Result<AgentResult, String> {
+        let mut on_event = |_event: crate::types::StreamEvent| {};
+        core.run_with_checkpoint_streaming(
+            "trace".into(),
+            None,
+            "go".into(),
+            None,
+            &mut on_event,
+            cancel,
+            Some(RunnerCheckpointOptions {
+                run_id: "cancelled-run".into(),
+                resume,
+                execution_fingerprint: "fixture".into(),
+            }),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_run_finalizes_its_checkpoint_and_a_resume_returns_its_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger =
+            crate::persistence::SqliteWalLogger::new(dir.path().join("runner.sqlite")).unwrap();
+        let cancel = CancellationToken::new();
+        let script = Arc::new(Script::new(vec![
+            Ok(response(
+                None,
+                vec![call("c1", "stop", serde_json::json!({}))],
+                100,
+                10,
+                3,
+            )),
+            Ok(response(Some("never asked"), Vec::new(), 200, 20, 5)),
+        ]));
+        let mut core = CoreRunner::with_config(
+            script.clone(),
+            vec![Arc::new(StopTool(cancel.clone()))],
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            dollar_rates(),
+        );
+        core.config.wal_logger = Some(logger.clone());
+
+        let first = checkpointed(&core, cancel, false)
+            .await
+            .expect("a cancel ends the run with a result");
+        assert_eq!(first.stop_reason, StopReason::Cancelled);
+        assert_eq!(first.prompt_tokens, 100);
+        let record = logger
+            .get_runner_checkpoint("cancelled-run")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            record.status,
+            crate::persistence::RunnerCheckpointStatus::Completed
+        );
+        let state: crate::config::RunnerCheckpointStateV1 =
+            serde_json::from_str(&record.state_json).unwrap();
+        let saved = state.completed_result.expect("the result is saved");
+        assert_eq!(saved.stop_reason, StopReason::Cancelled);
+        assert_eq!(saved.prompt_tokens, 100);
+
+        // A resume returns the cancelled result: nothing is run again.
+        let resumed = checkpointed(&core, CancellationToken::new(), true)
+            .await
+            .unwrap();
+        assert_eq!(resumed.stop_reason, StopReason::Cancelled);
+        assert_eq!(resumed.content, first.content);
+        assert_eq!(resumed.prompt_tokens, 100);
+        assert_eq!(script.request_count(), 1, "no model call after the cancel");
+    }
+
+    #[tokio::test]
+    async fn a_run_cancelled_between_turns_finalizes_its_checkpoint_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger =
+            crate::persistence::SqliteWalLogger::new(dir.path().join("runner.sqlite")).unwrap();
+        let cancel = CancellationToken::new();
+        let script = Arc::new(Script::new(vec![Ok(response(
+            Some("never asked"),
+            Vec::new(),
+            200,
+            20,
+            5,
+        ))]));
+        let mut core = CoreRunner::with_config(
+            script.clone(),
+            Vec::new(),
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            dollar_rates(),
+        );
+        core.config.wal_logger = Some(logger.clone());
+        cancel.cancel();
+        let first = checkpointed(&core, cancel, false).await.unwrap();
+        assert_eq!(first.stop_reason, StopReason::Cancelled);
+        let resumed = checkpointed(&core, CancellationToken::new(), true)
+            .await
+            .unwrap();
+        assert_eq!(resumed.stop_reason, StopReason::Cancelled);
+        assert_eq!(script.request_count(), 0, "the resume ran nothing");
+    }
+}
+
+#[cfg(test)]
+mod call_id_tests {
+    use super::usage_test_support::*;
+    use super::*;
+    use std::sync::Arc;
+
+    /// A tool that needs the user's approval before it runs.
+    struct Delete;
+
+    #[async_trait::async_trait]
+    impl crate::ToolBackend for Delete {
+        fn name(&self) -> &str {
+            "delete"
+        }
+        fn description(&self) -> &str {
+            "deletes"
+        }
+        fn schema_json(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+            Ok("deleted".into())
+        }
+        fn requires_approval(&self) -> Result<bool, String> {
+            Ok(true)
+        }
+    }
+
+    fn core(script: &Arc<Script>) -> CoreRunner {
+        CoreRunner::with_config(
+            script.clone(),
+            vec![
+                Arc::new(Bulk {
+                    name: "read",
+                    size: 4,
+                }),
+                Arc::new(Delete),
+            ],
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            RunnerConfig::default(),
+        )
+    }
+
+    fn read_call() -> ToolCall {
+        call("call_0", "read", serde_json::json!({}))
+    }
+
+    /// Every call id of `history` is used once, and each tool result answers the call before it.
+    fn assert_unique_and_paired(history: &[ChatMessage]) -> Vec<String> {
+        let mut ids = Vec::new();
+        let mut open: Vec<String> = Vec::new();
+        for message in history {
+            if let Some(calls) = &message.tool_calls {
+                assert!(open.is_empty(), "unanswered calls {open:?}");
+                for call in calls {
+                    assert!(!ids.contains(&call.id), "id {} used twice", call.id);
+                    ids.push(call.id.clone());
+                    open.push(call.id.clone());
+                }
+            }
+            if message.role == "tool" {
+                let id = message.tool_call_id.clone().unwrap();
+                let at = open.iter().position(|open| *open == id);
+                assert!(at.is_some(), "result {id} answers no open call");
+                open.remove(at.unwrap());
+            }
+        }
+        ids
+    }
+
+    #[tokio::test]
+    async fn a_call_id_repeated_on_the_next_turn_gets_a_new_id() {
+        let script = Arc::new(Script::new(vec![
+            Ok(response(None, vec![read_call()], 10, 1, 0)),
+            Ok(response(None, vec![read_call()], 10, 1, 0)),
+            Ok(response(Some("done"), Vec::new(), 10, 1, 0)),
+        ]));
+        let result = core(&script)
+            .run("ids".into(), None, "go".into())
+            .await
+            .unwrap();
+        assert_eq!(result.content, "done");
+        let ids = assert_unique_and_paired(&result.history);
+        assert_eq!(ids.len(), 2);
+        assert_eq!(ids[0], "call_0", "a first use keeps the provider's id");
+        assert!(
+            ids[1].starts_with("call_") && ids[1].len() == 29,
+            "{}",
+            ids[1]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_repeated_call_id_gets_a_new_id_across_an_approval_pause_and_resume() {
+        let script = Arc::new(Script::new(vec![
+            Ok(response(None, vec![read_call()], 10, 1, 0)),
+            Ok(response(
+                None,
+                vec![call("call_0", "delete", serde_json::json!({}))],
+                10,
+                1,
+                0,
+            )),
+            Ok(response(None, vec![read_call()], 10, 1, 0)),
+            Ok(response(Some("done"), Vec::new(), 10, 1, 0)),
+        ]));
+        let core = core(&script);
+        let error = core
+            .run_with_history_events_typed(
+                "approval".into(),
+                None,
+                "go".into(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .expect_err("the delete waits for approval");
+        let CoreRunnerError::ApprovalRequired(details) = &error else {
+            panic!("expected an approval pause, got {error:?}");
+        };
+        let paused_id = details.action["id"].as_str().unwrap().to_string();
+        assert_ne!(paused_id, "call_0", "the paused call has its own id");
+        // The host approves: the paused history plus the approved call's result.
+        let mut history: Vec<ChatMessage> =
+            serde_json::from_value(details.paused_state["history"].clone()).unwrap();
+        history.push(ChatMessage::tool(
+            "deleted".to_string(),
+            paused_id.clone(),
+            Some("delete".to_string()),
+        ));
+        let resumed = core
+            .run_with_history("approval".into(), None, String::new(), Some(history))
+            .await
+            .unwrap();
+        assert_eq!(resumed.content, "done");
+        let ids = assert_unique_and_paired(&resumed.history);
+        assert_eq!(ids.len(), 3);
+        assert_eq!(ids[0], "call_0");
+        assert_eq!(ids[1], paused_id);
+        assert!(ids[2] != "call_0" && ids[2] != paused_id);
+    }
+}
+
+#[cfg(test)]
+mod failed_attempt_pricing_tests {
+    use super::usage_test_support::*;
+    use super::*;
+    use crate::models::{AttemptUsage, ModelCallOptions, ModelError, ModelEvent, ModelReply};
+    use crate::types::ModelResponse;
+    use std::sync::Arc;
+
+    fn provenance() -> crate::types::CostRateProvenance {
+        crate::types::CostRateProvenance {
+            source: "provider".into(),
+            revision: "v1".into(),
+            expires_at_unix: 4_000_000_000.0,
+        }
+    }
+
+    /// The run has no rates of its own: only the provider prices calls.
+    fn no_rates() -> RunnerConfig {
+        RunnerConfig {
+            prompt_cost_per_million_tokens: 0.0,
+            completion_cost_per_million_tokens: 0.0,
+            ..RunnerConfig::default()
+        }
+    }
+
+    /// The provider prices the reply of model `priced-model`; the attempt before it broke has no
+    /// price of its own. With `cached`, the attempt read cache tokens.
+    struct RetriedWithoutAttemptPrice {
+        cached: u64,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::ModelBackend for RetriedWithoutAttemptPrice {
+        async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
+            Err("unused".into())
+        }
+
+        async fn call(
+            &self,
+            _history: &[ChatMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            _options: &ModelCallOptions,
+            _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        ) -> Result<ModelReply, ModelError> {
+            let mut reply_response = response(Some("done"), Vec::new(), 10, 2, 0);
+            reply_response.estimated_cost_usd = Some(0.5);
+            reply_response.cost_rate_provenance = Some(provenance());
+            reply_response.model = Some("priced-model".into());
+            let mut reply = ModelReply::from_response(reply_response);
+            reply.failed_attempts.push(AttemptUsage {
+                attempt: 0,
+                prompt_tokens: 7,
+                cached_prompt_tokens: self.cached,
+                cache_write_tokens: 0,
+                completion_tokens: 1,
+                reasoning_tokens: 0,
+                estimated_cost_usd: None,
+                reason: "stream broke".into(),
+            });
+            Ok(reply)
+        }
+    }
+
+    async fn capped_error(cached: u64, config: RunnerConfig) -> CoreRunnerError {
+        let core = CoreRunner::with_config(
+            Arc::new(RetriedWithoutAttemptPrice { cached }),
+            Vec::new(),
+            5,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            RunnerConfig {
+                max_cost_usd: Some(100.0),
+                cost_rate_provenance: Some(provenance()),
+                ..config
+            },
+        );
+        core.run_with_history_events_typed(
+            "retried".into(),
+            None,
+            "go".into(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .expect_err("a cost cap needs every billed attempt priced")
+    }
+
+    #[tokio::test]
+    async fn an_unpriced_failed_attempt_under_a_cost_cap_is_the_unpriced_call_error() {
+        let error = capped_error(0, no_rates()).await;
+        let (code, details) = error.abi_error_details();
+        assert_eq!(code, Some("model_usage_error"));
+        assert_eq!(details["reason"], "unpriced_call");
+        let message = error.to_string();
+        assert!(
+            message.contains("a call to model 'priced-model' has no price")
+                && message
+                    .contains("max_cost_usd can be enforced only when every billed call is priced"),
+            "{message}"
+        );
+        assert!(!message.contains("cached"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn an_attempt_with_cache_tokens_and_no_cache_rate_keeps_the_cached_tokens_reason() {
+        // The run has per-token rates but none for cache reads.
+        let error = capped_error(5, RunnerConfig::default()).await;
+        let (code, details) = error.abi_error_details();
+        assert_eq!(code, Some("model_usage_error"));
+        assert_eq!(details["reason"], "unpriced_cached_tokens");
+        assert!(error.to_string().contains("cached prompt usage"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn without_a_cost_cap_an_unpriced_failed_attempt_only_marks_the_cost_incomplete() {
+        let core = CoreRunner::with_config(
+            Arc::new(RetriedWithoutAttemptPrice { cached: 0 }),
+            Vec::new(),
+            5,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            no_rates(),
+        );
+        let result = core.run("retried".into(), None, "go".into()).await.unwrap();
+        assert_eq!(result.prompt_tokens, 17);
+        assert!(!result.cost_estimate_complete);
+    }
+}
+
+#[cfg(test)]
+mod billed_failure_tests {
+    use super::usage_test_support::*;
+    use super::*;
+    use crate::models::{AttemptUsage, ModelError};
+    use std::sync::Arc;
+
+    /// An attempt the provider billed before the call failed: 40 prompt and 4 completion tokens.
+    pub(super) fn billed(error: ModelError) -> ModelError {
+        error.after_billed_attempts(vec![AttemptUsage {
+            attempt: 0,
+            prompt_tokens: 40,
+            cached_prompt_tokens: 0,
+            cache_write_tokens: 0,
+            completion_tokens: 4,
+            reasoning_tokens: 1,
+            estimated_cost_usd: None,
+            reason: "overloaded".into(),
+        }])
+    }
+
+    fn window_config() -> RunnerConfig {
+        RunnerConfig {
+            context_window_tokens: Some(32_768),
+            context_max_output_tokens: Some(1_024),
+            ..dollar_rates()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_calls_billed_attempts_count_when_the_run_goes_on() {
+        // The first request overflows after a billed attempt; the run compacts and asks again.
+        let script = Arc::new(Script::new(vec![
+            Err(billed(ModelError::ContextOverflow(
+                "maximum context length is 32768 tokens".into(),
+            ))),
+            Ok(response(Some("answered"), Vec::new(), 300, 20, 0)),
+        ]));
+        let history = vec![
+            ChatMessage::user("an earlier question"),
+            ChatMessage::assistant("an earlier answer"),
+        ];
+        let result = CoreRunner::with_config(
+            script.clone(),
+            Vec::new(),
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            window_config(),
+        )
+        .run_with_history(
+            "billed".into(),
+            Some("sys".into()),
+            "the task".into(),
+            Some(history),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.content, "answered");
+        // the billed attempt, the summary call and the answer
+        assert_eq!(result.prompt_tokens, 40 + 1_000 + 300);
+        assert_eq!(result.completion_tokens, 4 + 100 + 20);
+        assert_eq!(result.reasoning_tokens, 1 + 7);
+        assert_eq!(
+            result.total_cost_usd,
+            (40 + 1_000 + 300 + 2 * (4 + 100 + 20)) as f64
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_summary_calls_billed_attempts_count() {
+        let script = Script::new(vec![
+            Err(ModelError::ContextOverflow(
+                "maximum context length is 32768 tokens".into(),
+            )),
+            Ok(response(Some("answered"), Vec::new(), 300, 20, 0)),
+        ]);
+        *script.fail_first_summary.lock().unwrap() = Some(billed(ModelError::ContextOverflow(
+            "the summary request is too long".into(),
+        )));
+        let script = Arc::new(script);
+        let history = vec![
+            ChatMessage::user("an earlier question"),
+            ChatMessage::assistant("an earlier answer"),
+        ];
+        let result = CoreRunner::with_config(
+            script.clone(),
+            Vec::new(),
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            window_config(),
+        )
+        .run_with_history(
+            "billed".into(),
+            Some("sys".into()),
+            "the task".into(),
+            Some(history),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.content, "answered");
+        // the failed summary call's billed attempt, any later summary call and the answer
+        let later = script.summary_calls() as u64 - 1;
+        assert_eq!(result.prompt_tokens, 40 + 1_000 * later + 300);
+        assert_eq!(result.completion_tokens, 4 + 100 * later + 20);
+    }
+}
+
+#[cfg(test)]
+mod usage_accounting_tests {
+    use super::usage_test_support::*;
+    use super::*;
+    use crate::models::{CallKind, ModelError};
+    use std::sync::Arc;
+
+    fn window_config() -> RunnerConfig {
+        RunnerConfig {
+            context_window_tokens: Some(32_768),
+            context_max_output_tokens: Some(1_024),
+            ..dollar_rates()
+        }
+    }
+
+    fn runner(script: &Arc<Script>, size: usize, config: RunnerConfig) -> CoreRunner {
+        CoreRunner::with_config(
+            script.clone(),
+            vec![Arc::new(Bulk { name: "read", size })],
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            config,
+        )
+    }
+
+    fn five_reads() -> Vec<ToolCall> {
+        (0..5)
+            .map(|i| call(&format!("c{i}"), "read", serde_json::json!({})))
+            .collect()
+    }
+
+    /// Turn 1 asks for results big enough that the next request is over the trigger and the
+    /// history is too large for one summary request, so the compaction is chunked.
+    fn chunked_script() -> Arc<Script> {
+        Arc::new(Script::new(vec![
+            Ok(response(None, five_reads(), 100, 10, 3)),
+            Ok(response(Some("all done"), Vec::new(), 5_000, 50, 2)),
+        ]))
+    }
+
+    fn sum_of(usages: &[ModelUsage]) -> (u64, u64, u64, f64) {
+        usages.iter().fold((0, 0, 0, 0.0), |sum, u| {
+            (
+                sum.0 + u.prompt_tokens,
+                sum.1 + u.completion_tokens,
+                sum.2 + u.reasoning_tokens,
+                sum.3 + u.estimated_cost_usd.unwrap_or(0.0),
+            )
+        })
+    }
+
+    #[tokio::test]
+    async fn a_chunked_compaction_is_in_the_totals_with_its_cost() {
+        let script = chunked_script();
+        let mut kinds = Vec::new();
+        let result = {
+            let mut on_event = |event: crate::types::StreamEvent| {
+                if event.event_type == "compaction" {
+                    kinds.push(event.data["kind"].as_str().unwrap_or_default().to_string());
+                }
+            };
+            runner(&script, 12_000, window_config())
+                .run_with_history_streaming(
+                    "chunked".into(),
+                    Some("sys".into()),
+                    "the task".into(),
+                    None,
+                    &mut on_event,
+                )
+                .await
+                .unwrap()
+        };
+        assert_eq!(kinds, vec!["chunked"]);
+        let k = script.summary_calls() as u64;
+        assert!(k >= 2, "a chunked compaction makes several summary calls");
+        assert_eq!(result.content, "all done");
+        // the two turns of the loop plus the k summary calls, at $1 and $2 per token
+        assert_eq!(result.prompt_tokens, 100 + 5_000 + k * 1_000);
+        assert_eq!(result.completion_tokens, 10 + 50 + k * 100);
+        assert_eq!(result.reasoning_tokens, 3 + 2 + k * 7);
+        assert_eq!(
+            result.total_tokens,
+            result.prompt_tokens + result.completion_tokens
+        );
+        let expected_cost = (result.prompt_tokens + 2 * result.completion_tokens) as f64;
+        assert_eq!(result.total_cost_usd, expected_cost);
+        assert!(result.cost_estimate_complete);
+        // the totals are the sum of the calls listed
+        assert_eq!(result.model_usages.len() as u64, 2 + k);
+        let (prompt, completion, reasoning, cost) = sum_of(&result.model_usages);
+        assert_eq!(
+            (prompt, completion, reasoning, cost),
+            (
+                result.prompt_tokens,
+                result.completion_tokens,
+                result.reasoning_tokens,
+                result.total_cost_usd
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_compaction_keeps_its_finished_calls_in_the_totals() {
+        let cancel = CancellationToken::new();
+        let mut script = Script::new(vec![Ok(response(None, five_reads(), 100, 10, 3))]);
+        script.cancel_summaries_after = Some((2, cancel.clone()));
+        let script = Arc::new(script);
+        let result = runner(&script, 12_000, window_config())
+            .run_with_source_data_cancellable(
+                "cancelled".into(),
+                Some("sys".into()),
+                "the task".into(),
+                Default::default(),
+                Some(cancel),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.stop_reason, StopReason::Cancelled);
+        assert_eq!(script.summary_calls(), 3, "the third call never ended");
+        // turn 1 and the two summary calls that finished
+        assert_eq!(result.prompt_tokens, 100 + 2 * 1_000);
+        assert_eq!(result.completion_tokens, 10 + 2 * 100);
+        assert_eq!(result.reasoning_tokens, 3 + 2 * 7);
+        assert_eq!(result.total_cost_usd, (2_100 + 2 * 210) as f64);
+        assert_eq!(result.model_usages.len(), 3);
+        let (prompt, completion, reasoning, cost) = sum_of(&result.model_usages);
+        assert_eq!(
+            (prompt, completion, reasoning, cost),
+            (
+                result.prompt_tokens,
+                result.completion_tokens,
+                result.reasoning_tokens,
+                result.total_cost_usd
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn summary_calls_count_against_the_token_budget() {
+        // Turn 1 and the final reply alone are 100 + 10 + 5,000 + 50 = 5,160 tokens; the budget
+        // is exceeded only when the summary calls' tokens are counted too.
+        let script = chunked_script();
+        let config = RunnerConfig {
+            max_total_tokens: Some(6_000),
+            on_budget_exceeded: "raise".into(),
+            ..window_config()
+        };
+        let error = runner(&script, 12_000, config)
+            .run("budget".into(), Some("sys".into()), "the task".into())
+            .await
+            .unwrap_err();
+        assert!(error.contains("Token budget of 6000 exceeded"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_compaction_that_crosses_the_token_budget_stops_the_run_before_the_next_request() {
+        // Turn 1 is 110 tokens; the first summary call alone (1,100) crosses the budget.
+        for on_exceeded in ["raise", "summarize_and_exit"] {
+            let script = chunked_script();
+            let config = RunnerConfig {
+                max_total_tokens: Some(1_000),
+                on_budget_exceeded: on_exceeded.into(),
+                ..window_config()
+            };
+            let outcome = runner(&script, 12_000, config)
+                .run("budget".into(), Some("sys".into()), "the task".into())
+                .await;
+            let turns = script
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(kind, _)| *kind == CallKind::Turn)
+                .count();
+            assert_eq!(turns, 1, "{on_exceeded}: no request after the compaction");
+            assert!(script.summary_calls() >= 1, "{on_exceeded}");
+            match on_exceeded {
+                "raise" => {
+                    let error = outcome.unwrap_err();
+                    assert!(error.contains("Token budget of 1000 exceeded"), "{error}");
+                }
+                _ => {
+                    let result = outcome.unwrap();
+                    assert_eq!(
+                        result.content,
+                        "Budget limit reached. Token budget of 1000 exceeded."
+                    );
+                    assert_eq!(result.stop_reason, StopReason::EndTurn);
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn every_checkpoint_saves_every_total() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger =
+            crate::persistence::SqliteWalLogger::new(dir.path().join("runner.sqlite")).unwrap();
+        let script = Arc::new(Script::new(vec![
+            Ok(response(
+                None,
+                vec![call("c1", "read", serde_json::json!({}))],
+                100,
+                10,
+                3,
+            )),
+            Ok(response(Some("done"), Vec::new(), 200, 20, 5)),
+        ]));
+        let mut core = runner(&script, 10, dollar_rates());
+        core.config.wal_logger = Some(logger.clone());
+        let result = core
+            .run_with_checkpoint(
+                "trace".into(),
+                None,
+                "go".into(),
+                None,
+                Some(RunnerCheckpointOptions {
+                    run_id: "totals".into(),
+                    resume: false,
+                    execution_fingerprint: "fixture".into(),
+                }),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.reasoning_tokens, 8);
+        let record = logger.get_runner_checkpoint("totals").unwrap().unwrap();
+        let state: crate::config::RunnerCheckpointStateV1 =
+            serde_json::from_str(&record.state_json).unwrap();
+        assert_eq!(state.prompt_tokens, result.prompt_tokens);
+        assert_eq!(state.completion_tokens, result.completion_tokens);
+        assert_eq!(state.reasoning_tokens, result.reasoning_tokens);
+        assert_eq!(state.total_cost_usd, result.total_cost_usd);
+        assert_eq!(state.model_usages.len(), result.model_usages.len());
+    }
+
+    #[tokio::test]
+    async fn a_first_request_of_only_the_mandatory_part_that_overflows_ends_without_a_summary() {
+        let script = Arc::new(Script::new(vec![Err(ModelError::ContextOverflow(
+            "maximum context length is 32768 tokens".into(),
+        ))]));
+        let error = runner(&script, 10, window_config())
+            .run("first".into(), Some("sys".into()), "the task".into())
+            .await
+            .unwrap_err();
+        assert!(error.contains("context_overflow"), "{error}");
+        assert_eq!(script.summary_calls(), 0, "no summary call");
+        assert_eq!(script.request_count(), 1, "no second request");
+    }
+
+    #[tokio::test]
+    async fn a_first_request_with_caller_history_that_overflows_is_still_compacted() {
+        let script = Arc::new(Script::new(vec![
+            Err(ModelError::ContextOverflow(
+                "maximum context length is 32768 tokens".into(),
+            )),
+            Ok(response(Some("answered"), Vec::new(), 300, 20, 0)),
+        ]));
+        let history = vec![
+            ChatMessage::user("an earlier question"),
+            ChatMessage::assistant("an earlier answer"),
+        ];
+        let mut on_event = |_event: crate::types::StreamEvent| {};
+        let result = runner(&script, 10, window_config())
+            .run_with_history_streaming(
+                "caller-history".into(),
+                Some("sys".into()),
+                "the task".into(),
+                Some(history),
+                &mut on_event,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.content, "answered");
+        assert_eq!(
+            script.summary_calls(),
+            1,
+            "the caller's history was summarized"
+        );
+        let kinds: Vec<CallKind> = script
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(kind, _)| *kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![CallKind::Turn, CallKind::Summary, CallKind::Turn]
+        );
+        // one retried turn, one summary: both are in the totals
+        assert_eq!(result.prompt_tokens, 1_000 + 300);
     }
 }

@@ -767,10 +767,13 @@ pub(super) fn dispatch(
                             .get("arguments")
                             .cloned()
                             .unwrap_or_else(|| json!({}));
-                        client
-                            .call_tool(name, &arguments)
-                            .await
-                            .map(|text| json!({"text":text}))
+                        // A result the server flagged `isError` fails the call with its text, so
+                        // an agent sees a failed tool call; images are kept as parts.
+                        let output = client.call_tool_output(name, &arguments).await?;
+                        if output.is_error {
+                            return Err(output.text());
+                        }
+                        Ok(json!({"text": output.text(), "parts": output.parts}))
                     }
                     "list_resources" => client
                         .list_resources()
@@ -948,11 +951,18 @@ pub(super) fn dispatch(
 /// one operation-backed descriptor per tool, which `agent.run` executes in Rust through
 /// `mcp.transport.call` (`call_tool`) on the transport `handle`. The model's arguments become the
 /// call's `params.arguments` (`arguments_field`), so no tool argument can shadow the fixed fields;
-/// the tool's text result (`client_tool_text`, an error result included) is what the model sees.
+/// the tool's text result is what the model sees, and a result the server flagged `isError` fails
+/// the call, so the model sees a failed tool call.
+///
+/// The descriptor's `name` is the one a model sees, from the rule every MCP tool follows
+/// ([`ish_engine::session::mcp::offered_tool_name`]): the server's own name when it is a valid,
+/// unique tool name of at most 64 characters, otherwise a shortened or sanitized one with a hash.
+/// The call always sends the server's own name.
 pub(crate) fn mcp_agent_tool_descriptors(
     handle: &str,
     listed: &[Value],
 ) -> Result<Vec<Value>, String> {
+    let mut used = std::collections::HashSet::new();
     listed
         .iter()
         .map(|item| {
@@ -961,6 +971,8 @@ pub(crate) fn mcp_agent_tool_descriptors(
                 .and_then(Value::as_str)
                 .filter(|name| !name.is_empty())
                 .ok_or("MCP tools/list returned a tool without a name")?;
+            let offered = ish_engine::session::mcp::offered_tool_name(name, name, &used);
+            used.insert(offered.clone());
             let description = item
                 .get("description")
                 .and_then(Value::as_str)
@@ -973,13 +985,14 @@ pub(crate) fn mcp_agent_tool_descriptors(
                 .cloned()
                 .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
             let mut descriptor = json!({
-                "name": name,
+                "name": offered,
                 "description": description,
                 "parameters": parameters,
                 "operation": "mcp.transport.call",
                 "base_payload": {"handle": handle, "action": "call_tool", "params": {"name": name}},
                 "arguments_field": "params.arguments",
                 "result_text_field": "text",
+                "result_parts_field": "parts",
             });
             if let Some(schema) = item.get("outputSchema").filter(|schema| schema.is_object()) {
                 descriptor["output_schema"] = schema.clone();
@@ -993,6 +1006,29 @@ pub(crate) fn mcp_agent_tool_descriptors(
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn agent_tool_names_follow_the_one_mcp_naming_rule() {
+        let long = "t".repeat(70);
+        let listed: Vec<Value> = ["echo", "a.b", "a_b", long.as_str()]
+            .iter()
+            .map(|name| json!({"name": name}))
+            .collect();
+        let tools = super::mcp_agent_tool_descriptors("h", &listed).unwrap();
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let shortened = format!("{}_1c0c4ef9b876b235", "t".repeat(47));
+        assert_eq!(
+            names,
+            ["echo", "a_b", "a_b_e6c4a31904f4ad51", shortened.as_str()]
+        );
+        assert!(names.iter().all(|name| name.len() <= 64));
+        // each call still names the server's own tool
+        let own: Vec<&str> = tools
+            .iter()
+            .map(|t| t["base_payload"]["params"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(own, ["echo", "a.b", "a_b", long.as_str()]);
+    }
 
     #[test]
     fn agent_tool_descriptors_dispatch_through_the_transport_call() {
@@ -1456,6 +1492,275 @@ mod tests {
         let closed = invoke("handle.close", json!({"handle":handle}));
         assert_eq!(closed["data"]["closed"], true);
         server.join().unwrap();
+    }
+
+    /// An MCP tool's `isError` result fails `call_tool` (so an agent sees a failed tool call) and
+    /// image content comes back as image parts, through both the typed operation and the
+    /// `mcp.transport.call` action the agent-tool descriptors use.
+    #[test]
+    fn a_tool_error_fails_the_call_and_images_come_back_as_parts() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..5 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut bytes = Vec::new();
+                let mut chunk = [0_u8; 4096];
+                let body = loop {
+                    let count = stream.read(&mut chunk).unwrap();
+                    assert!(count > 0, "client closed before the request arrived");
+                    bytes.extend_from_slice(&chunk[..count]);
+                    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let headers = String::from_utf8_lossy(&bytes[..end]).to_string();
+                    let length: usize = headers
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse().unwrap())
+                        })
+                        .unwrap();
+                    if bytes.len() >= end + 4 + length {
+                        break bytes[end + 4..end + 4 + length].to_vec();
+                    }
+                };
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                let result = match request["method"].as_str().unwrap() {
+                    "server/discover" => {
+                        json!({"supportedVersions":[crate::mcp::MCP_MODERN_VERSION]})
+                    }
+                    "tools/call" if request["params"]["name"] == "broken" => json!({
+                        "content": [{"type": "text", "text": "the probe broke"}],
+                        "isError": true,
+                    }),
+                    "tools/call" => json!({"content": [
+                        {"type": "text", "text": "a picture"},
+                        {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
+                    ]}),
+                    method => panic!("unexpected test MCP method {method}"),
+                };
+                let response =
+                    json!({"jsonrpc":"2.0","id":request["id"],"result":result}).to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+                .unwrap();
+            }
+        });
+        let invoke = |operation: &str, payload: Value| {
+            let raw = crate::ffi::ish_invoke_json(operation, &payload.to_string());
+            serde_json::from_str::<Value>(&raw).unwrap()
+        };
+        let started = invoke(
+            "mcp.transport.start_http",
+            json!({"url":format!("http://{address}/mcp"),"timeout":5}),
+        );
+        assert_eq!(started["ok"], true, "{started}");
+        let handle = started["data"]["handle"].as_str().unwrap();
+
+        let failed = invoke(
+            "mcp.transport.call_tool",
+            json!({"handle":handle,"name":"broken","arguments":{}}),
+        );
+        assert_eq!(failed["ok"], false, "{failed}");
+        assert_eq!(failed["error"], "the probe broke", "{failed}");
+        let failed = invoke(
+            "mcp.transport.call",
+            json!({"handle":handle,"action":"call_tool","params":{"name":"broken"}}),
+        );
+        assert_eq!(failed["ok"], false, "{failed}");
+
+        let expected_parts = json!([
+            {"type": "text", "text": "a picture"},
+            {"type": "image", "media_type": "image/png", "data": "iVBORw0KGgo="},
+        ]);
+        for (operation, payload) in [
+            (
+                "mcp.transport.call_tool",
+                json!({"handle":handle,"name":"picture","arguments":{}}),
+            ),
+            (
+                "mcp.transport.call",
+                json!({"handle":handle,"action":"call_tool","params":{"name":"picture"}}),
+            ),
+        ] {
+            let pictured = invoke(operation, payload);
+            assert_eq!(pictured["ok"], true, "{pictured}");
+            assert_eq!(pictured["data"]["parts"], expected_parts, "{pictured}");
+            assert_eq!(
+                pictured["data"]["text"], "a picture\n[image: image/png]",
+                "{pictured}"
+            );
+        }
+        let closed = invoke("handle.close", json!({"handle":handle}));
+        assert_eq!(closed["data"]["closed"], true);
+        server.join().unwrap();
+    }
+
+    /// One JSON-RPC request read from an HTTP connection (headers, then `Content-Length` bytes).
+    fn read_json_request(stream: &mut std::net::TcpStream) -> Value {
+        let mut bytes = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        loop {
+            let count = stream.read(&mut chunk).unwrap();
+            assert!(count > 0, "client closed before the request arrived");
+            bytes.extend_from_slice(&chunk[..count]);
+            let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+                continue;
+            };
+            let headers = String::from_utf8_lossy(&bytes[..end]).to_string();
+            let length: usize = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            if bytes.len() >= end + 4 + length {
+                return serde_json::from_slice(&bytes[end + 4..end + 4 + length]).unwrap();
+            }
+        }
+    }
+
+    fn write_json_reply(stream: &mut std::net::TcpStream, request: &Value, result: Value) {
+        let response = json!({"jsonrpc":"2.0","id":request["id"],"result":result}).to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+            response.len(),
+            response
+        )
+        .unwrap();
+    }
+
+    mod agent_run {
+        //! An agent run through the core's run path, with a scripted model, that gets an MCP
+        //! server from the agent definition's `mcp_servers` (as every SDK passes it).
+        use super::super::super::{global_registry, run_agent, HostRunExtras};
+        use super::{read_json_request, write_json_reply};
+        use parking_lot::Mutex;
+        use serde_json::{json, Value};
+        use std::collections::VecDeque;
+        use std::ffi::{c_char, c_void, CStr, CString};
+        use std::net::TcpListener;
+        use std::thread;
+
+        /// A 1x1 PNG, base64: the run decodes images before it hands them to the model.
+        const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+
+        struct Model {
+            script: Mutex<VecDeque<Value>>,
+            requests: Mutex<Vec<Value>>,
+        }
+
+        unsafe extern "C" fn model_callback(
+            request: *const c_char,
+            result: *mut *const c_char,
+            user_data: *mut c_void,
+        ) -> i32 {
+            let model = &*(user_data as *const Model);
+            let request: Value =
+                serde_json::from_str(&CStr::from_ptr(request).to_string_lossy()).unwrap();
+            model.requests.lock().push(request);
+            let response = model
+                .script
+                .lock()
+                .pop_front()
+                .unwrap_or_else(|| json!({"content": "script exhausted"}));
+            *result = CString::new(response.to_string()).unwrap().into_raw();
+            0
+        }
+
+        unsafe extern "C" fn release_text(result: *const c_char, _user_data: *mut c_void) {
+            drop(CString::from_raw(result as *mut c_char));
+        }
+
+        #[test]
+        fn an_mcp_image_reaches_the_model_as_an_image_part() {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let mut stream = stream.unwrap();
+                    let request = read_json_request(&mut stream);
+                    let method = request["method"].as_str().unwrap().to_owned();
+                    let result = match method.as_str() {
+                        "server/discover" => {
+                            json!({"supportedVersions":[crate::mcp::MCP_MODERN_VERSION]})
+                        }
+                        "tools/list" => json!({"tools":[{
+                            "name": "snap",
+                            "description": "Take a picture",
+                            "inputSchema": {"type": "object"},
+                        }]}),
+                        "tools/call" => json!({"content": [
+                            {"type": "text", "text": "a picture"},
+                            {"type": "image", "mimeType": "image/png", "data": PNG},
+                        ]}),
+                        other => panic!("unexpected test MCP method {other}"),
+                    };
+                    write_json_reply(&mut stream, &request, result);
+                    if method == "tools/call" {
+                        break;
+                    }
+                }
+            });
+            let model = Model {
+                script: Mutex::new(VecDeque::from([
+                    json!({"tool_calls": [{"id": "call_1", "name": "snap", "arguments": {}}]}),
+                    json!({"content": "done"}),
+                ])),
+                requests: Mutex::new(Vec::new()),
+            };
+            let user_data = &model as *const Model as usize;
+            let result = run_agent(
+                &json!({
+                    "user_prompt": "take a picture",
+                    "mcp_servers": [format!("http://{address}/mcp")],
+                }),
+                global_registry(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some((model_callback, release_text, user_data)),
+                HostRunExtras::default(),
+            )
+            .unwrap();
+            assert_eq!(result["content"], "done", "{result}");
+            server.join().unwrap();
+            let requests = model.requests.lock();
+            let tool_message = requests
+                .last()
+                .and_then(|request| request["messages"].as_array().cloned())
+                .unwrap_or_default()
+                .into_iter()
+                .find(|message| message["role"] == "tool")
+                .expect("the model saw the tool result");
+            let parts = tool_message["content"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            assert!(
+                parts.iter().any(|part| part["type"] == "image"
+                    && part["media_type"] == "image/png"
+                    && part["data"] == PNG),
+                "{tool_message}"
+            );
+            assert!(
+                parts
+                    .iter()
+                    .all(|part| part["text"] != "a picture\n[image: image/png]"),
+                "{tool_message}"
+            );
+        }
     }
 
     fn server_op(reg: &UniversalHandleRegistry, op: &str, args: Value) -> Result<Value, String> {

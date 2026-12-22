@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -26,13 +25,13 @@ NATIVE = SOURCES / "ish" / "native"
 
 
 def bundled_path() -> Path:
-    """Where the package's lookup finds the bundled copy on this machine: the generated kernel's own platform table."""
+    """Where the package's lookup finds the bundled copy on this machine: the generated loader's own platform table."""
     sys.path.insert(0, str(SOURCES))
-    from ish import _kernel
+    from ish import _loader
 
-    relative = _kernel.bundled_relative(_kernel._system(), platform.machine())
+    relative = _loader.bundled_relative(_loader._system(), _loader._machine())
     if relative is None:
-        raise SystemExit(f"the SDK bundles no library for {sys.platform} {platform.machine()}")
+        raise SystemExit(f"the SDK bundles no library for {sys.platform} {_loader._machine()}")
     return SOURCES / "ish" / relative
 
 

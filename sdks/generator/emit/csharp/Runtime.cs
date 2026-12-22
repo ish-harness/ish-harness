@@ -515,8 +515,12 @@ public sealed class ModelChunks
 
     internal ModelChunks(ulong id) => _id = id;
 
-    /// <summary>Sends one partial text of the answer; the handler's result is the final value.</summary>
-    public void Send(string text) => Library.CallbackChunk(_id, text);
+    /// <summary>Sends one partial text of the answer; the handler's result is the final value. A chunk Rust refuses raises its `chunk_refused` error (Rust names the reason from the status).</summary>
+    public void Send(string text)
+    {
+        var status = Library.CallbackChunk(_id, text);
+        if (status != 0) HostErrors.Fail("chunk_refused", null, ("status", status));
+    }
 }
 
 /// <summary>The work one request asks of a handler: whether the handler was registered as asynchronous (known before it is invoked) and the start
@@ -528,6 +532,9 @@ internal delegate Pending Route(string name, JsonElement arguments, Cancellation
 
 internal static class Runtime
 {
+    /// <summary>Disposes a stream an async loop stopped reading before its end (left early, or an error from a pull); a loop that reached the end leaves it as it is.</summary>
+    internal static ValueTask DisposeLeft(bool open, Func<ValueTask> dispose) => open ? dispose() : ValueTask.CompletedTask;
+
     /// <summary>The answer of a native call: Rust normalises the raw answer (a failure has a code and details, anything malformed is its
     /// envelope_malformed); {"ok": true, "data"} is the data, anything else the typed error of its code.</summary>
     internal static JsonElement OpenEnvelope(string? text, Session? session = null)
@@ -793,16 +800,11 @@ internal sealed unsafe class Session
         Release();
     }
 
+    /// <summary>The session ends here, on Rust's thread; the close function (the user's) runs on a worker, so the notice returns at once.</summary>
     private void Closed(string? arguments)
     {
         var action = Interlocked.Exchange(ref _onClosed, null);
-        try
-        {
-            action?.Invoke();
-        }
-        catch
-        {
-        }
+        if (action is not null) Task.Run(action);
         Release();
     }
 
@@ -850,7 +852,7 @@ internal sealed unsafe class Session
     private bool Refuses(bool pending) => pending && !_allowAsync;
 }
 
-/// <summary>The handle of a class: released by Close (when owned) or, as the finalizer, when the class is garbage collected.</summary>
+/// <summary>The handle of a class: closed by Close (when owned) or, as the finalizer, told to Rust as no longer referred to when the class is garbage collected.</summary>
 internal sealed class HandleCell
 {
     private readonly string _id;
@@ -880,12 +882,13 @@ internal sealed class HandleCell
         Runtime.NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(_id)}}}");
     }
 
+    /// <summary>The finalizer: tells Rust the SDK no longer refers to the handle (`%%handle_release%%`), best effort, never raising.</summary>
     ~HandleCell()
     {
         if (!_owned || Volatile.Read(ref _closed) != 0) return;
         try
         {
-            Runtime.NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(_id)}}}");
+            Runtime.NativeCall("%%handle_release%%", $"{{\"handle\":{Codec.Encode(_id)}}}");
         }
         catch
         {

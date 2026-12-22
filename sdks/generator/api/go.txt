@@ -435,6 +435,9 @@ field errors.CheckpointDetails.Kind *string `json:"kind,omitzero"`
 field errors.CheckpointDetails.Message string `json:"message"`
 field errors.CheckpointDetails.Reason string `json:"reason"`
 field errors.CheckpointError.Details *CheckpointDetails
+field errors.ChunkRefusedDetails.Reason string `json:"reason"`
+field errors.ChunkRefusedDetails.Status int64 `json:"status"`
+field errors.ChunkRefusedError.Details *ChunkRefusedDetails
 field errors.CircularDelegationDetails.Chain []any `json:"chain"`
 field errors.CircularDelegationDetails.Depth int64 `json:"depth"`
 field errors.CircularDelegationDetails.MaxDepth int64 `json:"max_depth"`
@@ -493,6 +496,8 @@ field errors.InvalidOptionValueError.Details *InvalidOptionValueDetails
 field errors.InvalidRequestError.Details map[string]any
 field errors.InvalidTypeDetails.Message *string `json:"message,omitzero"`
 field errors.InvalidTypeError.Details *InvalidTypeDetails
+field errors.JobNotEndedDetails.JobID string `json:"job_id"`
+field errors.JobNotEndedError.Details *JobNotEndedDetails
 field errors.JobNotFoundDetails.JobID *string `json:"job_id,omitzero"`
 field errors.JobNotFoundError.Details *JobNotFoundDetails
 field errors.LifecycleHookFailedDetails.Kind *string `json:"kind,omitzero"`
@@ -773,6 +778,7 @@ field ish.HttpServer.HandlerTimeoutMs *int `json:"handler_timeout_ms,omitzero"`
 field ish.HttpServer.Host string `json:"host,omitzero"`
 field ish.HttpServer.KeepaliveSeconds *float64 `json:"keepalive_seconds,omitzero"`
 field ish.HttpServer.MaxBodyBytes *int `json:"max_body_bytes,omitzero"`
+field ish.HttpServer.MaxConnections *int `json:"max_connections,omitzero"`
 field ish.HttpServer.Port *int `json:"port,omitzero"`
 field ish.HttpServer.PublicBaseURL string `json:"public_base_url,omitzero"`
 field ish.HttpServer.RequestTimeoutSeconds *float64 `json:"request_timeout_seconds,omitzero"`
@@ -787,6 +793,7 @@ field ish.HttpServerOptionsInit.HandlerTimeoutMs *int `json:"handler_timeout_ms,
 field ish.HttpServerOptionsInit.Host string `json:"host,omitzero"`
 field ish.HttpServerOptionsInit.KeepaliveSeconds *float64 `json:"keepalive_seconds,omitzero"`
 field ish.HttpServerOptionsInit.MaxBodyBytes *int `json:"max_body_bytes,omitzero"`
+field ish.HttpServerOptionsInit.MaxConnections *int `json:"max_connections,omitzero"`
 field ish.HttpServerOptionsInit.Port *int `json:"port,omitzero"`
 field ish.HttpServerOptionsInit.PublicBaseURL string `json:"public_base_url,omitzero"`
 field ish.HttpServerOptionsInit.RequestTimeoutSeconds *float64 `json:"request_timeout_seconds,omitzero"`
@@ -1405,6 +1412,7 @@ field types.AsyncJob.Result *string `json:"result,omitzero"`
 field types.AsyncJob.StartedAt float64 `json:"started_at"`
 field types.AsyncJob.Status string `json:"status"`
 field types.AsyncJob.SubagentName string `json:"subagent_name"`
+field types.AsyncJob.Usage *JobUsage `json:"usage,omitzero"`
 field types.AsyncJobFormatRequest.Action string `json:"action"`
 field types.AsyncJobFormatRequest.Available []string `json:"available,omitzero"`
 field types.AsyncJobFormatRequest.Extra map[string]any `json:"-"`
@@ -1917,6 +1925,7 @@ field types.DecisionQuestion.Type QuestionType `json:"type"`
 field types.DelegationState.Chain []string `json:"chain"`
 field types.DelegationState.Depth int `json:"depth"`
 field types.DelegationState.MaxDepth *int `json:"max_depth,omitzero"`
+field types.DelegationState.UsageScope *string `json:"usage_scope,omitzero"`
 field types.DeliveryGap.FirstMissingSequence int `json:"first_missing_sequence"`
 field types.DeliveryGap.GapCount int `json:"gap_count"`
 field types.DeliveryGap.LastMissingSequence int `json:"last_missing_sequence"`
@@ -2324,6 +2333,7 @@ field types.ExecutorSupport.Agent bool `json:"agent"`
 field types.ExecutorSupport.Execute bool `json:"execute"`
 field types.FileEdit.NewString string `json:"new_string"`
 field types.FileEdit.OldString string `json:"old_string"`
+field types.FleetSubagentRequest.Delegation DelegationState `json:"delegation"`
 field types.FleetSubagentRequest.JobID string `json:"job_id"`
 field types.FleetSubagentRequest.Prompt string `json:"prompt"`
 field types.FunctionSignature.Doc string `json:"doc,omitzero"`
@@ -2361,6 +2371,7 @@ field types.GuardrailSet.ToolOutput []GuardrailRules `json:"tool_output,omitzero
 field types.GuardrailViolation.Message string `json:"message"`
 field types.GuardrailViolation.Type GuardrailErrorType `json:"type"`
 field types.HandleCloseResponse.Closed bool `json:"closed"`
+field types.HandleReleaseResponse.Closed bool `json:"closed"`
 field types.HostCallbackOpenRequest.Handler string `json:"handler"`
 field types.HostCallbackOpenRequest.Owner string `json:"owner"`
 field types.HostCallbackOpenResponse.Handler string `json:"handler"`
@@ -2479,6 +2490,7 @@ field types.HttpServerOptions.HandlerTimeoutMs *int `json:"handler_timeout_ms,om
 field types.HttpServerOptions.Host string `json:"host,omitzero"`
 field types.HttpServerOptions.KeepaliveSeconds *float64 `json:"keepalive_seconds,omitzero"`
 field types.HttpServerOptions.MaxBodyBytes *int `json:"max_body_bytes,omitzero"`
+field types.HttpServerOptions.MaxConnections *int `json:"max_connections,omitzero"`
 field types.HttpServerOptions.Port *int `json:"port,omitzero"`
 field types.HttpServerOptions.PublicBaseURL string `json:"public_base_url,omitzero"`
 field types.HttpServerOptions.RequestTimeoutSeconds *float64 `json:"request_timeout_seconds,omitzero"`
@@ -2511,11 +2523,13 @@ field types.Job.LogPath *string `json:"log_path,omitzero"`
 field types.Job.Pgid *int `json:"pgid,omitzero"`
 field types.Job.Pid int `json:"pid"`
 field types.Job.RunID *string `json:"run_id,omitzero"`
-field types.Job.Signal *int `json:"signal,omitzero"`
+field types.Job.Signal *string `json:"signal,omitzero"`
 field types.Job.StartedAt int `json:"started_at"`
 field types.Job.State JobState `json:"state"`
 field types.Job.Tracking JobTracking `json:"tracking"`
 field types.Job.Unattributed bool `json:"unattributed"`
+field types.JobUsage.InLaunchingRun UsageCounts `json:"in_launching_run"`
+field types.JobUsage.Total UsageCounts `json:"total"`
 field types.JsonlCase.Input string `json:"input"`
 field types.LifecycleContext.DurationMs *float64 `json:"duration_ms,omitzero"`
 field types.LifecycleContext.EndedAtUnixMs *int `json:"ended_at_unix_ms,omitzero"`
@@ -2672,6 +2686,7 @@ field types.McpTransportCallRequest.Cancellation *core.Cancellation `json:"-"`
 field types.McpTransportCallRequest.Params any `json:"params,omitzero"`
 field types.McpTransportCallToolRequest.Arguments any `json:"arguments,omitzero"`
 field types.McpTransportCallToolRequest.Name string `json:"name"`
+field types.McpTransportCallToolResponse.Parts []ContentPart `json:"parts"`
 field types.McpTransportCallToolResponse.Text string `json:"text"`
 field types.McpTransportGetPromptRequest.Arguments map[string]string `json:"arguments,omitzero"`
 field types.McpTransportGetPromptRequest.Name string `json:"name"`
@@ -2961,12 +2976,14 @@ field types.OperationResultTool.BasePayload any `json:"base_payload,omitzero"`
 field types.OperationResultTool.Extra map[string]any `json:"-"`
 field types.OperationResultTool.Name string `json:"name,omitzero"`
 field types.OperationResultTool.Operation string `json:"operation"`
+field types.OperationResultTool.ResultPartsField string `json:"result_parts_field,omitzero"`
 field types.OperationResultTool.ResultTextField string `json:"result_text_field,omitzero"`
 field types.OperationTool.ArgumentsField string `json:"arguments_field,omitzero"`
 field types.OperationTool.BasePayload any `json:"base_payload,omitzero"`
 field types.OperationTool.Extra map[string]any `json:"-"`
 field types.OperationTool.Name string `json:"name,omitzero"`
 field types.OperationTool.Operation string `json:"operation"`
+field types.OperationTool.ResultPartsField string `json:"result_parts_field,omitzero"`
 field types.OperationTool.ResultTextField string `json:"result_text_field,omitzero"`
 field types.OperationToolDescriptor.ArgumentsField *string `json:"arguments_field,omitzero"`
 field types.OperationToolDescriptor.BasePayload *any `json:"base_payload,omitzero"`
@@ -2983,6 +3000,7 @@ field types.OperationToolDescriptor.RawHandles *bool `json:"raw_handles,omitzero
 field types.OperationToolDescriptor.ReadOnly *bool `json:"read_only,omitzero"`
 field types.OperationToolDescriptor.RequiresApproval *bool `json:"requires_approval,omitzero"`
 field types.OperationToolDescriptor.RequiresSkill *string `json:"requires_skill,omitzero"`
+field types.OperationToolDescriptor.ResultPartsField *string `json:"result_parts_field,omitzero"`
 field types.OperationToolDescriptor.ResultTextField *string `json:"result_text_field,omitzero"`
 field types.OperationToolDescriptor.ReturnDirect *bool `json:"return_direct,omitzero"`
 field types.OperationToolDescriptor.Schema any `json:"schema"`
@@ -3738,6 +3756,7 @@ field types.SessionHttpServerOptions.AuthToken string `json:"auth_token,omitzero
 field types.SessionHttpServerOptions.Host string `json:"host,omitzero"`
 field types.SessionHttpServerOptions.KeepaliveSeconds *float64 `json:"keepalive_seconds,omitzero"`
 field types.SessionHttpServerOptions.MaxBodyBytes *int `json:"max_body_bytes,omitzero"`
+field types.SessionHttpServerOptions.MaxConnections *int `json:"max_connections,omitzero"`
 field types.SessionHttpServerOptions.Port *int `json:"port,omitzero"`
 field types.SessionHttpServerOptions.RequestTimeoutSeconds *float64 `json:"request_timeout_seconds,omitzero"`
 field types.SessionJobsResponse.Jobs []Job `json:"jobs"`
@@ -3959,6 +3978,7 @@ field types.StoredSideEffectIntent.ToolName string `json:"tool_name"`
 field types.StoredSideEffectIntent.UpdatedAt float64 `json:"updated_at"`
 field types.StreamDemandValidateRequest.Demand int `json:"demand"`
 field types.StreamDemandValidateResponse.Demand int `json:"demand"`
+field types.StreamEvent.Attempt *int `json:"attempt,omitzero"`
 field types.StreamEvent.Data any `json:"data"`
 field types.StreamEvent.EventID *string `json:"event_id,omitzero"`
 field types.StreamEvent.EventType string `json:"event_type"`
@@ -4064,6 +4084,7 @@ field types.Tool.RawHandles bool `json:"raw_handles,omitzero"`
 field types.Tool.ReadOnly *bool `json:"read_only,omitzero"`
 field types.Tool.RequiresApproval bool `json:"requires_approval,omitzero"`
 field types.Tool.RequiresSkill string `json:"requires_skill,omitzero"`
+field types.Tool.ResultPartsField string `json:"result_parts_field,omitzero"`
 field types.Tool.ResultTextField string `json:"result_text_field,omitzero"`
 field types.Tool.ReturnDirect bool `json:"return_direct,omitzero"`
 field types.Tool.Schema any `json:"schema,omitzero"`
@@ -4162,6 +4183,12 @@ field types.TransactionalSideEffectRunRequest.IntentID string `json:"intent_id"`
 field types.TransactionalSideEffectRunRequest.StatusLookup func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.TransactionalSideEffectRunRequest.StepID string `json:"step_id"`
 field types.TransactionalSideEffectRunRequest.ToolName string `json:"tool_name"`
+field types.UsageCounts.CompletionTokens int `json:"completion_tokens"`
+field types.UsageCounts.CostEstimateComplete bool `json:"cost_estimate_complete"`
+field types.UsageCounts.CostUsd float64 `json:"cost_usd"`
+field types.UsageCounts.PromptTokens int `json:"prompt_tokens"`
+field types.UsageCounts.ReasoningTokens int `json:"reasoning_tokens"`
+field types.UsageCounts.TotalTokens int `json:"total_tokens"`
 field types.Warning.Code string `json:"code"`
 field types.Warning.Message string `json:"message"`
 field types.WebFetchPageRequest.AllowPrivateHosts bool `json:"allow_private_hosts,omitzero"`
@@ -4395,6 +4422,14 @@ func errors.(*CheckpointError) MarshalJSON() ([]byte, error)
 func errors.(*CheckpointError) Message() string
 func errors.(*CheckpointError) Type() string
 func errors.(*CheckpointError) Unwrap() error
+func errors.(*ChunkRefusedError) As(target any) bool
+func errors.(*ChunkRefusedError) Cause() error
+func errors.(*ChunkRefusedError) Code() *string
+func errors.(*ChunkRefusedError) Error() string
+func errors.(*ChunkRefusedError) MarshalJSON() ([]byte, error)
+func errors.(*ChunkRefusedError) Message() string
+func errors.(*ChunkRefusedError) Type() string
+func errors.(*ChunkRefusedError) Unwrap() error
 func errors.(*CircularDelegationError) As(target any) bool
 func errors.(*CircularDelegationError) Cause() error
 func errors.(*CircularDelegationError) Code() *string
@@ -4570,6 +4605,14 @@ func errors.(*InvalidTypeError) MarshalJSON() ([]byte, error)
 func errors.(*InvalidTypeError) Message() string
 func errors.(*InvalidTypeError) Type() string
 func errors.(*InvalidTypeError) Unwrap() error
+func errors.(*JobNotEndedError) As(target any) bool
+func errors.(*JobNotEndedError) Cause() error
+func errors.(*JobNotEndedError) Code() *string
+func errors.(*JobNotEndedError) Error() string
+func errors.(*JobNotEndedError) MarshalJSON() ([]byte, error)
+func errors.(*JobNotEndedError) Message() string
+func errors.(*JobNotEndedError) Type() string
+func errors.(*JobNotEndedError) Unwrap() error
 func errors.(*JobNotFoundError) As(target any) bool
 func errors.(*JobNotFoundError) Cause() error
 func errors.(*JobNotFoundError) Code() *string
@@ -4810,6 +4853,7 @@ func errors.NewBlobNotFoundError(message string) *BlobNotFoundError
 func errors.NewBudgetExceededError(message string, details BudgetExceededDetails) *BudgetExceededError
 func errors.NewCancelledError(message string) *CancelledError
 func errors.NewCheckpointError(message string, details CheckpointDetails) *CheckpointError
+func errors.NewChunkRefusedError(message string, details ChunkRefusedDetails) *ChunkRefusedError
 func errors.NewCircularDelegationError(message string, details CircularDelegationDetails) *CircularDelegationError
 func errors.NewCodecError(message string) *CodecError
 func errors.NewContextKeyNotFoundError(message string, details ContextKeyNotFoundDetails) *ContextKeyNotFoundError
@@ -4832,6 +4876,7 @@ func errors.NewInvalidDelegationError(message string, details InvalidDelegationD
 func errors.NewInvalidOptionValueError(message string, details InvalidOptionValueDetails) *InvalidOptionValueError
 func errors.NewInvalidRequestError(message string) *InvalidRequestError
 func errors.NewInvalidTypeError(message string, details InvalidTypeDetails) *InvalidTypeError
+func errors.NewJobNotEndedError(message string, details JobNotEndedDetails) *JobNotEndedError
 func errors.NewJobNotFoundError(message string, details JobNotFoundDetails) *JobNotFoundError
 func errors.NewLifecycleHookFailedError(message string, details LifecycleHookFailedDetails) *LifecycleHookFailedError
 func errors.NewManualReconciliationRequiredError(message string) *ManualReconciliationRequiredError
@@ -5280,10 +5325,10 @@ func ish.(*Mailbox) SendWith(topic string, payload any, options types.EventsMail
 func ish.(*Mailbox) SendWithAsync(topic string, payload any, options types.EventsMailboxSendRequest) *Future[int]
 func ish.(*Mailbox) Stats() (result types.EventsMailboxStatsResponse, err error)
 func ish.(*Mailbox) StatsAsync() *Future[types.EventsMailboxStatsResponse]
-func ish.(*McpClient) CallTool(name string) (result string, err error)
-func ish.(*McpClient) CallToolAsync(name string) *Future[string]
-func ish.(*McpClient) CallToolWith(name string, options types.McpTransportCallToolRequest) (result string, err error)
-func ish.(*McpClient) CallToolWithAsync(name string, options types.McpTransportCallToolRequest) *Future[string]
+func ish.(*McpClient) CallTool(name string) (result types.McpTransportCallToolResponse, err error)
+func ish.(*McpClient) CallToolAsync(name string) *Future[types.McpTransportCallToolResponse]
+func ish.(*McpClient) CallToolWith(name string, options types.McpTransportCallToolRequest) (result types.McpTransportCallToolResponse, err error)
+func ish.(*McpClient) CallToolWithAsync(name string, options types.McpTransportCallToolRequest) *Future[types.McpTransportCallToolResponse]
 func ish.(*McpClient) Close() error
 func ish.(*McpClient) CloseAsync() *Future[struct{}]
 func ish.(*McpClient) McpClientHandle() (string, error)
@@ -6058,6 +6103,7 @@ func ops.GuardrailCheck(request any) (types.GuardrailCheckResponse, error)
 func ops.GuardrailCheckAll(request any) (types.GuardrailCheckAllResponse, error)
 func ops.GuardrailCreate(request any) (types.GuardrailCreateResponse, error)
 func ops.HandleClose(request any) (types.HandleCloseResponse, error)
+func ops.HandleRelease(request any) (types.HandleReleaseResponse, error)
 func ops.HostHandlersAdd(request any) (types.HostHandlersAddResponse, error)
 func ops.HostOptionsValidate(request any) (types.HostOptionsValidateResponse, error)
 func ops.HostStateRequire(request any) (types.HostStateRequireResponse, error)
@@ -6654,6 +6700,7 @@ func types.(*McpServerSpec) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportCallRequest) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportCallResponse) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportCallToolRequest) UnmarshalJSON(raw []byte) error
+func types.(*McpTransportCallToolResponse) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportGetPromptRequest) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportNotifyRequest) UnmarshalJSON(raw []byte) error
 func types.(*McpTransportRequestRequest) UnmarshalJSON(raw []byte) error
@@ -7158,6 +7205,8 @@ type errors.BudgetExceededError struct
 type errors.CancelledError struct
 type errors.CheckpointDetails struct
 type errors.CheckpointError struct
+type errors.ChunkRefusedDetails struct
+type errors.ChunkRefusedError struct
 type errors.CircularDelegationDetails struct
 type errors.CircularDelegationError struct
 type errors.CodecError struct
@@ -7194,6 +7243,8 @@ type errors.InvalidOptionValueError struct
 type errors.InvalidRequestError struct
 type errors.InvalidTypeDetails struct
 type errors.InvalidTypeError struct
+type errors.JobNotEndedDetails struct
+type errors.JobNotEndedError struct
 type errors.JobNotFoundDetails struct
 type errors.JobNotFoundError struct
 type errors.LifecycleHookFailedDetails struct
@@ -7842,6 +7893,8 @@ type types.GuardrailStage string
 type types.GuardrailViolation struct
 type types.HandleCloseRequest struct
 type types.HandleCloseResponse struct
+type types.HandleReleaseRequest struct
+type types.HandleReleaseResponse struct
 type types.HandlerOperation string
 type types.HostCallbackOpenRequest struct
 type types.HostCallbackOpenResponse struct
@@ -7891,6 +7944,7 @@ type types.JobAction string
 type types.JobState string
 type types.JobStatus string
 type types.JobTracking string
+type types.JobUsage struct
 type types.JsonlCase struct
 type types.LifecycleContext struct
 type types.LifecycleEvent string
@@ -8514,6 +8568,7 @@ type types.TraceSummary struct
 type types.TransactionalSideEffectRunRequest struct
 type types.UnaryOperator string
 type types.UnfoldStrategy string
+type types.UsageCounts struct
 type types.VerificationStatus string
 type types.WalMode string
 type types.WalOverflowPolicy string

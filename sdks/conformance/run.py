@@ -21,6 +21,7 @@ from pathlib import Path
 
 import operation_exercise
 import rust_api_links
+import rust_test_platforms
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -180,6 +181,11 @@ class MockState:
         self.otel_requests = []
         self.otel_event = threading.Event()
         self.lock = threading.Lock()
+        self.signals = {}
+
+    def signal(self, name):
+        with self.lock:
+            return self.signals.setdefault(name, threading.Event())
 
 
 class MockHandler(BaseHTTPRequestHandler):
@@ -261,7 +267,21 @@ class MockHandler(BaseHTTPRequestHandler):
             else:
                 step = script[min(call, len(script)) - 1]
         if step is not None:
+            # `wait_for_signal`: the answer waits (30 s at most) until the runner has sent GET <mock>/__signal/<name>, so a
+            # case can hold a model answer until something else has happened.
+            if step.get("wait_for_signal") and not self.state.signal(step["wait_for_signal"]).wait(timeout=30):
+                self.send_error(504, f"signal {step['wait_for_signal']} never came")
+                return
             status = step.get("status", 200)
+            if "sse" in step:
+                # `sse`: these Server-Sent Events, as they are ([event name or null, data]), for a stream that breaks off.
+                response = "".join(sse_frame(name, data) for name, data in step["sse"]).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+                return
             streamed = stream_frames(case.get("provider", "openai_chat"), step["body"]) if wants_stream(case.get("provider", "openai_chat"), self.path, body) and status == 200 else None
             response = streamed if streamed is not None else json.dumps(step["body"]).encode()
             self.send_response(status)
@@ -801,6 +821,15 @@ class MockHandler(BaseHTTPRequestHandler):
         self.wfile.write(response)
 
     def do_GET(self):
+        if self.path.startswith("/v1/__signal/"):
+            # A runner tells the mock that something happened; a scripted answer with `wait_for_signal` waits for it.
+            self.state.signal(self.path[len("/v1/__signal/"):]).set()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         if self.path != "/v1/__wait_for_otel":
             self.send_error(404)
             return
@@ -1023,6 +1052,37 @@ def normalize_for_cross_sdk_comparison(value):
     return value
 
 
+GENERATED_ID = re.compile(r"\b(?:(call)_[0-9a-f]{24}|(job)_[0-9a-f]{8})\b")
+
+
+def number_generated_call_ids(value):
+    """Replaces each id Rust generated at random (a tool-call id: `call_` and 24 hex digits, given to a call whose provider
+    sent no id or a repeated one; a fleet job id: `job_` and 8 hex digits) by `<prefix>_<n>`, n counting the distinct ids of
+    that prefix in a fixed walk (object members in key order), so SDKs compare equal when they used the same generated id in
+    the same places: an assistant tool call and its tool result still match."""
+    numbers: dict[str, str] = {}
+    counts: dict[str, int] = {}
+
+    def number(match):
+        found = match.group(0)
+        if found not in numbers:
+            prefix = match.group(1) or match.group(2)
+            counts[prefix] = counts.get(prefix, 0) + 1
+            numbers[found] = f"{prefix}_<{counts[prefix]}>"
+        return numbers[found]
+
+    def walk(item):
+        if isinstance(item, str):
+            return GENERATED_ID.sub(number, item)
+        if isinstance(item, list):
+            return [walk(entry) for entry in item]
+        if isinstance(item, dict):
+            return {key: walk(item[key]) for key in sorted(item)}
+        return item
+
+    return walk(value)
+
+
 WALL_CLOCK_MEMBERS = ("latency_ms",)
 
 
@@ -1097,35 +1157,57 @@ def check_result(expected, output, key):
             raise AssertionError(f"{key} differed: {output.get(key)!r}; expected {wanted!r}")
 
 
-def run_rust_tests(sdk, case):
+def rust_suite_command(suite, *test_args):
+    """`cargo test` of one suite: the integration-test target it names, else the package's own tests; `test_args` follow the `--`."""
+    command = ["cargo", "test", "-p", suite["package"]]
+    command += ["--test", suite["target"]] if suite.get("target") else ["--lib"]
+    if suite.get("features"):
+        command += ["--features", ",".join(suite["features"])]
+    return command + ["--", *test_args]
+
+
+def run_rust_tests(sdk, case, platform=None):
     """A `rust_tests` case (level `rust`): the Rust acceptance tests that prove a release item, each run by its exact name.
 
-    A suite is `{package, target, tests, features}`: `target` is an integration-test file of the package (absent: the package's unit
-    tests, named by their module path); `features` are cargo features of the package. The case passes when every named test ran and
-    passed, and it lists them as `expected.passed` (`package/target::name`, `target` is `lib` for unit tests), so a test that was
-    renamed, filtered out or never matched fails here instead of passing by absence. Each test drives the stub model server of the
+    A suite is `{package, target, tests, features, platforms}`: `target` is an integration-test file of the package (absent: the package's
+    unit tests, named by their module path); `features` are cargo features of the package; `platforms` lists the systems (`linux`, `macos`,
+    `windows`) the tests are compiled for (absent: all). The case passes when every named test ran and passed on a system that lists it,
+    and it lists them as `expected.passed` (`package/target::name`, `target` is `lib` for unit tests), so a test that was renamed,
+    filtered out or never matched fails here instead of passing by absence. On a system a suite does not list, its tests are not
+    applicable, and that is proved, not assumed: the test binary's `--list` must not contain them, so a test that exists there but is
+    left out of `platforms` fails the case. The tests that were not applicable are printed. Each test drives the stub model server of the
     Rust test kit (or a loopback server of its own), which records the request bytes the assertions read."""
     if sdk != "rust":
         raise AssertionError(f"{case['id']} is a rust-level case and runs in the Rust runner alone, not in {sdk}")
+    platform = platform or rust_test_platforms.current_platform()
     passed = []
-    not_here = []
+    not_applicable = []
     for suite in case["suites"]:
-        if suite.get("os") and not sys.platform.startswith(suite["os"].replace("macos", "darwin")):
-            # A test the source itself compiles for one operating system only (#[cfg(target_os = ...)]): on another it does not exist.
-            not_here += [f"{suite['package']}/{suite.get('target') or 'lib'}::{name}" for name in suite["tests"]]
+        label = suite.get("target") or "lib"
+        listed_for, problems = rust_test_platforms.suite_platforms(suite)
+        if problems:
+            raise AssertionError(f"{case['id']}: suite {suite['package']}/{label}: {'; '.join(problems)}")
+        timeout = suite.get("timeout_seconds", 1800)
+        if platform not in listed_for:
+            # The source compiles these tests for other systems only: they must not exist in this system's test binary.
+            listing = _tool_run(rust_suite_command(suite, "--list"), cwd=ROOT, text=True, capture_output=True, timeout=timeout)
+            if listing.returncode != 0:
+                raise AssertionError(f"{case['id']}: cargo test --list of {suite['package']}/{label} exited {listing.returncode}\n{listing.stderr[-2000:]}")
+            present = rust_test_platforms.listed_tests(listing.stdout)
+            for name in suite["tests"]:
+                if name in present:
+                    raise AssertionError(f"{case['id']}: {suite['package']}/{label}::{name} is in the test binary on {platform}, but its suite lists "
+                                         f"platforms {sorted(listed_for)}: list {platform} or remove the test from this system")
+                not_applicable.append(f"{suite['package']}/{label}::{name}")
+                print(f"NOT APPLICABLE on {platform}: {suite['package']}/{label}::{name} (compiled for {', '.join(sorted(listed_for))} only; absent from --list)", flush=True)
             continue
-        command = ["cargo", "test", "-p", suite["package"]]
-        command += ["--test", suite["target"]] if suite.get("target") else ["--lib"]
-        if suite.get("features"):
-            command += ["--features", ",".join(suite["features"])]
-        command += ["--", "--exact", "--test-threads", str(suite.get("threads", 4)), *suite["tests"]]
-        completed = _tool_run(command, cwd=ROOT, text=True, capture_output=True, timeout=suite.get("timeout_seconds", 1800))
+        completed = _tool_run(rust_suite_command(suite, "--exact", "--test-threads", str(suite.get("threads", 4)), *suite["tests"]),
+                              cwd=ROOT, text=True, capture_output=True, timeout=timeout)
         results = {}
         for line in completed.stdout.splitlines():
             found = re.match(r"^test (\S+) \.\.\. (ok|FAILED|ignored)", line)
             if found:
                 results[found.group(1)] = found.group(2)
-        label = suite.get("target") or "lib"
         for name in suite["tests"]:
             outcome = results.get(name)
             if outcome != "ok":
@@ -1135,9 +1217,40 @@ def run_rust_tests(sdk, case):
         if completed.returncode != 0:
             raise AssertionError(f"{case['id']}: cargo test of {suite['package']}/{label} exited {completed.returncode}\n{completed.stderr[-2000:]}")
     expected = case["expected"]
-    if passed != [name for name in expected["passed"] if name not in not_here]:
+    if passed != [name for name in expected["passed"] if name not in not_applicable]:
         raise AssertionError(f"{case['id']}: the tests that passed differ from expected.passed: {passed!r}")
-    return {"passed": passed}
+    return {"passed": passed, "not_applicable": not_applicable}
+
+
+def this_system():
+    """`linux`, `macos` or `windows`: the system the suite runs on."""
+    return "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
+
+
+def expected_on_this_system(case):
+    """The case's `expected` with `expected_on.<system>` applied: each entry is a path of member names separated by `/`
+    (a value that differs by system by design, such as the name of the signal that ended a job) and its value here."""
+    expected = case["expected"]
+    overrides = (case.get("expected_on") or {}).get(this_system())
+    if not overrides:
+        return expected
+    expected = json.loads(json.dumps(expected))
+    for path, value in overrides.items():
+        *parents, last = path.split("/")
+        node = expected
+        for name in parents:
+            node = node[name]
+        node[last] = value
+    return expected
+
+
+def platform_independent(observation, case):
+    """The observation of a `rust_tests` case as compared across systems: which tests ran differs by system by design, what is accounted
+    for (passed here, or proved absent here) does not."""
+    if "not_applicable" not in observation:
+        return observation
+    accounted = set(observation["passed"]) | set(observation["not_applicable"])
+    return {"passed": [name for name in case["expected"]["passed"] if name in accounted]}
 
 
 def run_one(sdk, case):
@@ -1360,7 +1473,7 @@ def run_one(sdk, case):
         }
         if case["kind"] == "otel_exporter_telemetry":
             actual["workflow_results"] = otel_telemetry_view(actual["workflow_results"])
-        expected = CheckedExpectations(case["expected"])
+        expected = CheckedExpectations(expected_on_this_system(case))
         if actual["error"] != expected.get("error", False):
             raise AssertionError(
                 f"error expected {expected.get('error', False)}, got {actual['error']}: "
@@ -1470,7 +1583,10 @@ def run_one(sdk, case):
                     if field in actual and field in expected and actual[field] != expected[field]:
                         raise AssertionError(f"stream terminal {field} differs: {actual[field]!r}")
         if actual["model_calls"] != expected["model_calls"]:
-            raise AssertionError(f"model_calls expected {expected['model_calls']}, got {actual['model_calls']}")
+            # Each request's last message (role and its first 80 characters), so a changed call count shows which calls changed.
+            last = [(messages[-1].get("role"), str(messages[-1].get("content"))[:80]) if messages else None
+                    for messages in actual.get("request_messages") or []]
+            raise AssertionError(f"model_calls expected {expected['model_calls']}, got {actual['model_calls']}; last message of each request: {last}")
         expected_temperatures = expected["request_temperatures"] if "request_temperatures" in expected else [expected["request_temperature"]] * expected["model_calls"]
         if actual["request_temperatures"] != expected_temperatures:
             raise AssertionError(f"temperature request mismatch: expected {expected_temperatures}, got {actual['request_temperatures']}")
@@ -1478,6 +1594,11 @@ def run_one(sdk, case):
             raise AssertionError(f"provider paths expected {expected['request_paths']!r}, got {actual['request_paths']!r}")
         if "request_models" in expected and actual["request_models"] != expected["request_models"]:
             raise AssertionError(f"model request sequence expected {expected['request_models']!r}, got {actual['request_models']!r}")
+        # `request_fields`: per top-level request member, its value in each provider request, in order (absent is null).
+        for field, values in (expected.get("request_fields") or {}).items():
+            observed = [request.get(field) for request in actual["requests"]]
+            if observed != values:
+                raise AssertionError(f"request member {field} expected {values!r}, got {observed!r}")
         if case["kind"] == "speculative_prefetch":
             draft_tools = actual["request_tools"][0]
             draft_names = [item.get("function", {}).get("name") for item in draft_tools]
@@ -1641,6 +1762,7 @@ def run_one(sdk, case):
                 raise AssertionError("\n".join(f"{sdk}: {failure}" for failure in filled["failures"]))
         # These public-surface probes must match their complete expected result.
         for key in ("agent_run_options_results", "agent_run_host_overrides_results", "fleet_registered_order_results", "fleet_drains_to_completed_results", "wasi_module_bytes_results",
+                    "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results",
                     "durable_state_results", "storage_connector_results"):
             check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
@@ -2330,10 +2452,10 @@ def main():
                 print(f"FAIL {case['id']} {sdk}: {error}", file=sys.stderr, flush=True)
             else:
                 # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
-                comparable = normalize_for_cross_sdk_comparison(
+                comparable = number_generated_call_ids(normalize_for_cross_sdk_comparison(
                     # trace_id is a fresh random id per run; its format is checked per case.
-                    {key: value for key, value in results[sdk].items() if key != "trace_id"}
-                )
+                    {key: value for key, value in platform_independent(results[sdk], case).items() if key != "trace_id"}
+                ))
                 if "canonical" not in report:
                     report["canonical"] = {}
                 canonical = report["canonical"].setdefault(case["id"], comparable)

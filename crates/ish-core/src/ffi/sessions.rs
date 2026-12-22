@@ -11,8 +11,8 @@
 use super::handles::UniversalHandleRegistry;
 use super::{agent_definition, coded_error, coded_error_with_details, invalid_argument, stream};
 use crate::engine::session::{
-    EventCursor, FnSessionFactory, NoJobs, ProcessJobs, Session, SessionHost, SessionHostConfig,
-    SessionStore, TurnAgent, TurnBuild,
+    EventCursor, FnSessionFactory, NoJobs, Session, SessionHost, SessionHostConfig, SessionStore,
+    SupervisedJobs, TurnAgent, TurnBuild,
 };
 use crate::runner::ToolBackend;
 use dashmap::DashMap;
@@ -43,6 +43,9 @@ const EFFORTS: [&str; 9] = [
 struct HostEntry {
     host: SessionHost,
     _resources: agent_definition::RunResources,
+    /// Every handle the definition names stays open while a session or server of it lives, even when
+    /// the SDK objects that own them are collected (`handle.release`): each turn resolves them again.
+    _pins: super::handles::Pins,
 }
 
 struct SessionEntry {
@@ -53,6 +56,38 @@ struct SessionEntry {
 struct EventsEntry {
     cursor: tokio::sync::Mutex<EventCursor>,
     closed: CancellationToken,
+    /// The session handle whose log this stream reads, and the session.
+    session_handle: String,
+    session: Arc<Session>,
+    /// The session stays open while its log is read, even when its SDK object was collected
+    /// (`handle.release`): it closes when this stream is closed or released. The stream itself ends
+    /// once such a session can produce no more events ([`orphaned`]), so neither keeps the other.
+    _pins: super::handles::Pins,
+}
+
+/// How often a waiting event stream checks whether its session was orphaned.
+const ORPHAN_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Resolves once the session `entry` reads can produce no more events: its handle was released (the
+/// SDK object is gone, so no one can prompt it), nothing but event streams of its own keeps it open
+/// (no HTTP server serving it, no operation running on it) and no turn is in progress. The stream
+/// then ends after the events already logged, its consumer's loop ends, and closing or releasing
+/// the stream closes the session.
+async fn orphaned(entry: &EventsEntry) {
+    loop {
+        if !entry.session.turn_running() && super::handles::release_pending(&entry.session_handle) {
+            let streams = event_streams()
+                .iter()
+                .filter(|stream| stream.session_handle == entry.session_handle)
+                .count();
+            if super::handles::pin_count(&entry.session_handle) <= streams
+                && !entry.session.turn_running()
+            {
+                return;
+            }
+        }
+        tokio::time::sleep(ORPHAN_POLL).await;
+    }
 }
 
 struct HttpEntry {
@@ -189,6 +224,8 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
             "agent must be an object (the agent definition)",
         ));
     }
+    // Taken first, so a host that fails to start drops them on its way out.
+    let pins = super::handles::Pins::of(agent);
     let mut prepared = agent_definition::prepare_agent_request(agent)?;
     refuse_host_members(&prepared)?;
     let path = store_path_of(&prepared);
@@ -215,6 +252,7 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
         .map(|name| name.to_string())
         .collect();
     let registry: &'static UniversalHandleRegistry = super::global_registry();
+    let job_controllers = sandbox_job_controllers(&prepared, registry);
     let mut factory =
         FnSessionFactory::new(move |build: &TurnBuild<'_>| build_turn(&prepared, registry, build));
     factory.options = vec![
@@ -236,8 +274,14 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
         },
     ];
     factory.auth_env_names = auth_env_names;
+    // The session's background jobs are the ones its turns' `bash` calls start under the agent's sandboxes'
+    // job supervisors: listed, ended and, after a restart, taken over through them.
     let jobs: Arc<dyn crate::engine::session::JobHost> = if cfg!(any(unix, windows)) {
-        ProcessJobs::new()
+        let supervised = SupervisedJobs::new();
+        for controller in &job_controllers {
+            supervised.attach(controller);
+        }
+        supervised
     } else {
         Arc::new(NoJobs)
     };
@@ -249,11 +293,43 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
     let entry = Arc::new(HostEntry {
         host,
         _resources: resources,
+        _pins: pins,
     });
     let mut map = hosts().lock();
     map.retain(|_, host| host.strong_count() > 0);
     map.insert(key, Arc::downgrade(&entry));
     Ok(entry)
+}
+
+/// The job controllers of the sandboxes the agent's tools use (each sandbox handle named in the definition).
+fn sandbox_job_controllers(
+    prepared: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Vec<ish_caps::jobs::JobController> {
+    fn walk(value: &Value, handles: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                for (key, item) in map {
+                    if matches!(key.as_str(), "handle" | "sandbox_handle") {
+                        if let Some(handle) = item.as_str() {
+                            handles.push(handle.to_string());
+                        }
+                    }
+                    walk(item, handles);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| walk(item, handles)),
+            _ => {}
+        }
+    }
+    let mut handles = Vec::new();
+    walk(prepared, &mut handles);
+    handles.sort();
+    handles.dedup();
+    handles
+        .iter()
+        .filter_map(|handle| reg.sandboxes.get(handle).and_then(|s| s.job_controller()))
+        .collect()
 }
 
 /// The agent one turn runs: the definition with the session's model and reasoning effort.
@@ -340,6 +416,14 @@ fn build_turn_agent(
         .map(Vec::as_slice)
         .unwrap_or_default();
     super::validate_unique_tool_names(tool_list)?;
+    // The output-folder reader's name reaches the sandbox tools before they are built.
+    let named_reader = super::name_output_reader(args, reg);
+    let args = named_reader.as_ref().unwrap_or(args);
+    let tool_list = args
+        .get("tools")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     let approved: Vec<Value> = args
         .get("approved_actions")
         .and_then(Value::as_array)
@@ -384,6 +468,7 @@ fn build_turn_agent(
             tool, &approved, skill_gate,
         )?);
     }
+    super::mount_output_readers(args, reg, &mut tools);
     let agent_name = args
         .get("name")
         .and_then(Value::as_str)
@@ -391,7 +476,15 @@ fn build_turn_agent(
         .to_string();
     let mut config = crate::runner::RunnerConfig::from_json(&args.to_string());
     config.agent_name = agent_name;
-    config.data_plane_access_control = super::host_ops::kept_policy_engine(args, reg, None);
+    // Closing the session stops a pending answer of its policy engine: the engine's handler may be
+    // the one closing it, and the close then need not wait for it.
+    config.data_plane_access_control = super::host_ops::kept_policy_engine(
+        args,
+        reg,
+        closing_tokens()
+            .get(build.session_id)
+            .map(|token| token.clone()),
+    );
     super::configure_agent_handles(args, reg, &mut config)?;
     let model = crate::models::model_backend_from_config(
         &model_cfg,
@@ -451,8 +544,16 @@ fn with_session(
     action(&entry.session)
 }
 
+/// Cancelled when the session open under a handle is closed through it, by session id: the host
+/// requests of its turns stop waiting (see [`build_turn_agent`]).
+fn closing_tokens() -> &'static DashMap<String, CancellationToken> {
+    static TOKENS: OnceLock<DashMap<String, CancellationToken>> = OnceLock::new();
+    TOKENS.get_or_init(DashMap::new)
+}
+
 fn opened(host: Arc<HostEntry>, session: Arc<Session>, last_sequence: u64) -> Value {
     let id = session.id().to_string();
+    closing_tokens().entry(id.clone()).or_default();
     let handle = super::next_handle("agent_session");
     sessions().insert(
         handle.clone(),
@@ -549,19 +650,47 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
         }]
     };
     let session = entry.session.clone();
+    // The turn keeps its session open until it ends, or until its stream is closed or released: a
+    // session whose SDK object was collected (`handle.release`) while its stream is read closes then.
+    let pins = super::handles::Pins::of(&json!({ "handle": args.get("handle") }));
     let turn =
         super::run_on_shared_ffi_runtime_no_enter(async move { session.prompt(content).await })?
             .map_err(ui_error)?;
     let (handle, agent_stream) = stream::open_attached();
+    let stream_closed = CancellationToken::new();
+    agent_stream.link_cancellation(stream_closed.clone());
     let mut cursor = turn.into_cursor();
     std::thread::spawn(move || {
         let runtime = super::shared_ffi_runtime().handle().clone();
+        let mut pins = Some(pins);
         let mut outcome: Option<Result<Value, String>> = None;
-        while let Some(event) = runtime.block_on(cursor.next()) {
+        loop {
+            let next = if pins.is_some() {
+                runtime.block_on(async {
+                    tokio::select! {
+                        event = cursor.next() => Some(event),
+                        () = stream_closed.cancelled() => None,
+                    }
+                })
+            } else {
+                Some(runtime.block_on(cursor.next()))
+            };
+            let Some(next) = next else {
+                // Nobody reads the turn any more: it no longer keeps its session open.
+                pins = None;
+                continue;
+            };
+            let Some(event) = next else {
+                break;
+            };
             if event.kind == kind::TURN_END {
                 outcome = Some(turn_outcome(&event.payload));
             }
             if agent_stream.is_closed() {
+                pins = None;
+                if outcome.is_some() {
+                    break;
+                }
                 continue;
             }
             agent_stream.push(stream_event(&event));
@@ -658,7 +787,7 @@ fn turn_outcome(payload: &Value) -> Result<Value, String> {
 /// process group or log; its `id` is the `job_id` of the session's job events.
 fn job_of(info: &JobInfo) -> Value {
     let tracking = match info.tracking.as_deref() {
-        Some("process_group") => "process_group",
+        Some(known @ ("subreaper" | "session" | "job_object" | "process_group")) => known,
         _ => {
             if cfg!(target_os = "linux") {
                 "subreaper"
@@ -684,7 +813,7 @@ fn job_of(info: &JobInfo) -> Value {
         "signal": null,
         "tracking": tracking,
         "unattributed": true,
-        "log_path": null,
+        "log_path": info.log_path,
     })
 }
 
@@ -699,11 +828,15 @@ fn events(args: &Value) -> Result<Value, String> {
         };
     let cursor = entry.session.events(after);
     let handle = format!("{EVENTS_PREFIX}{}", uuid::Uuid::new_v4().simple());
+    let session_handle = string_field(args, "handle")?.to_string();
     event_streams().insert(
         handle.clone(),
         Arc::new(EventsEntry {
             cursor: tokio::sync::Mutex::new(cursor),
             closed: CancellationToken::new(),
+            _pins: super::handles::Pins::of(&json!({ "handle": session_handle })),
+            session_handle,
+            session: entry.session.clone(),
         }),
     );
     Ok(json!({"stream": handle}))
@@ -717,9 +850,12 @@ fn events_advance(args: &Value) -> Result<Value, String> {
         .ok_or_else(|| coded_error("stream_closed", "the stream is closed"))?;
     let event = super::run_on_shared_ffi_runtime_no_enter(async move {
         let mut cursor = entry.cursor.lock().await;
+        // The events already logged come first: the cursor reads them without waiting.
         tokio::select! {
+            biased;
             event = cursor.next() => event,
             () = entry.closed.cancelled() => None,
+            () = orphaned(&entry) => None,
         }
     })?;
     match event {
@@ -842,12 +978,15 @@ fn serve_http(args: &Value) -> Result<Value, String> {
                     .ok_or_else(|| invalid_argument("port must be an integer from 0 to 65535"))?
             }
             "auth_token" => {
-                server_options.auth_token = Some(
-                    value
-                        .as_str()
-                        .ok_or_else(|| invalid_argument("auth_token must be a string"))?
-                        .to_string(),
-                )
+                let token = value
+                    .as_str()
+                    .ok_or_else(|| invalid_argument("auth_token must be a string"))?;
+                if token.trim().is_empty() {
+                    return Err(invalid_argument(
+                        "auth_token must not be empty (leave it unset to serve without a token)",
+                    ));
+                }
+                server_options.auth_token = Some(token.to_string())
             }
             "max_body_bytes" => {
                 server_options.max_body_bytes = value
@@ -865,6 +1004,15 @@ fn serve_http(args: &Value) -> Result<Value, String> {
                         invalid_argument("request_timeout_seconds must be a number of at least 0.1")
                     })?;
                 server_options.head_timeout = std::time::Duration::from_secs_f64(seconds);
+            }
+            "max_connections" => {
+                server_options.max_connections = value
+                    .as_u64()
+                    .and_then(|count| usize::try_from(count).ok())
+                    .filter(|count| *count >= 2)
+                    .ok_or_else(|| {
+                        invalid_argument("max_connections must be an integer of at least 2")
+                    })?
             }
             "keepalive_seconds" => {
                 let seconds = value
@@ -954,6 +1102,13 @@ fn http_address(args: &Value) -> Result<Value, String> {
 
 // --- handle.close ------------------------------------------------------------------------------
 
+/// Whether a session, session event stream or session HTTP server handle is open.
+pub(super) fn is_open(handle: &str) -> bool {
+    sessions().contains_key(handle)
+        || event_streams().contains_key(handle)
+        || http_servers().contains_key(handle)
+}
+
 /// `handle.close` of a session, session event stream or session HTTP server handle. False when the
 /// handle is unknown or already released.
 pub(super) fn close_handle(handle: &str) -> bool {
@@ -961,6 +1116,9 @@ pub(super) fn close_handle(handle: &str) -> bool {
         let Some((_, entry)) = sessions().remove(handle) else {
             return false;
         };
+        if let Some((_, closing)) = closing_tokens().remove(entry.session.id()) {
+            closing.cancel();
+        }
         let session = entry.session.clone();
         let _ = super::run_on_shared_ffi_runtime_no_enter(async move { session.close().await });
         return true;

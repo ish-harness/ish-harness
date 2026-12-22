@@ -83,6 +83,10 @@ class ClassesMixin(AgentMixin):
         return self.host_param_ty(p)
 
     # ---- the value of a method result ----
+    def owners_of(self, method: dict, has_opts: bool) -> str:
+        """What the asynchronous form of a method keeps reachable until its call settles: the receiver, every parameter and the options."""
+        return ", ".join(([] if method.get("static") else ["this"]) + [self.ident(p["name"]) for p in method["params"] if p["kind"] == "member"] + (["options"] if has_opts else []))
+
     def result_of(self, method: dict) -> tuple[str, str, bool]:
         """(TypeScript return type, expression turning `response` into it, whether it is an acknowledgement)."""
         r = method["result"]
@@ -95,6 +99,7 @@ class ClassesMixin(AgentMixin):
         if r["kind"] == "object":
             cls = self.d["classes"][r["class"]]
             field = lit(r.get("handle_field") or "handle")
+            opts = method.get("options") or {}
             if cls["kind"] == "stream":
                 return r["class"], f"{self.stream_adopt(r['class'])}(handleOf(filled(response, {field})))", False
             kept = ", response" if cls.get("properties") else ""
@@ -170,7 +175,7 @@ class ClassesMixin(AgentMixin):
     def classes_ts(self) -> str:
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
-        head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, HandleCell, ModelChunks, Session, StreamPump, adopted, callEntry, callEntryAsync, callOp, callOpAsync,\n"
+        head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, HandleCell, ModelChunks, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
                 "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
                 "  routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
@@ -187,10 +192,18 @@ class ClassesMixin(AgentMixin):
         if kind == "static":
             return self.static_class_ts(c)
         if kind == "value":
-            return self.value_class_ts(c)
+            return self.checked_class_ts(c, self.value_class_ts(c))
         if kind == "stream":
             return self.stream_class_ts(c)
-        return self.handle_class_ts(c)
+        return self.checked_class_ts(c, self.handle_class_ts(c))
+
+    def checked_class_ts(self, c: dict, text: str) -> str:
+        """An object made over handles keeps each handle member in its own field for its whole life: the description decides it, and a class
+        whose emitted text lacks the field of a handle member fails the generation."""
+        for member in c.get("members", []):
+            if member.get("handle") and f"{prop(member['name'])}" not in text.split("constructor(", 1)[-1].split("\n  }\n", 1)[0]:
+                raise SystemExit(f"typescript emitter: {c['name']} does not hold its handle member {member['name']} in a field")
+        return text
 
     # ---- methods ----
     def normalized(self, m: dict) -> dict:
@@ -218,7 +231,10 @@ class ClassesMixin(AgentMixin):
         for is_async in (False, True):
             body = self.method_body(c, m, is_async)
             if is_async:
-                text += (f"  /** The asynchronous counterpart of `{name}`. */\n  {static}async {name}Async({plist}): Promise<{rt}> {{\n{body}  }}\n\n")
+                # call-duration glue: the receiver and the objects given stay reachable until the call settles (a handle id sent to Rust is not a reference)
+                owners = self.owners_of(m, has_opts)
+                guarded = "".join(("  " + line if line.strip() else line) for line in body.splitlines(True))
+                text += (f"  /** The asynchronous counterpart of `{name}`. */\n  {static}async {name}Async({plist}): Promise<{rt}> {{\n    try {{\n{guarded}    }} finally {{\n      keepAlive({owners});\n    }}\n  }}\n\n")
             else:
                 text += doc(m.get("doc", ""), "  ") + f"  {static}{name}({plist}): {rt} {{\n{body}  }}\n\n"
         return iface, text

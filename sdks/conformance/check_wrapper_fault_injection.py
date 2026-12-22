@@ -39,7 +39,7 @@ SURVIVORS = HERE / ("mutation_survivors.json" if MUTATE else "fault_injection_su
 HOST_SDKS = ("python", "typescript", "go", "csharp", "java")
 # Operations whose failure a wrapper may legitimately ignore or that never carry a result.
 HELPER_CASE = "portable_rust_helper_apis"
-SKIP = {"handle.close", "abi.schema", "abi.validate", "persistence.flush", "not.a.real.operation"}
+SKIP = {"handle.close", "handle.release", "abi.schema", "abi.validate", "persistence.flush", "not.a.real.operation"}
 
 
 def prepare(case: dict) -> dict:

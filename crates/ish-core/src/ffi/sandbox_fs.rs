@@ -69,8 +69,14 @@ fn optional_string_list(args: &Value, name: &str) -> Result<Vec<String>, String>
 /// ish-caps owns: the same code path as a model's call to that tool.
 fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<String, String> {
     let mut arguments = args.clone();
+    let mut sandbox = sandbox;
     if let Some(object) = arguments.as_object_mut() {
         object.remove("handle");
+        // Set by the run when its output-folder reader is not called `read`: the omission
+        // marker names it.
+        if let Some(Value::String(reader)) = object.remove("output_reader") {
+            sandbox = sandbox.with_output_reader_name(reader);
+        }
         // `sandbox.glob`'s pattern defaults to every file, as in 0.2.0.
         if tool == "glob" && object.get("pattern").is_none_or(Value::is_null) {
             object.insert("pattern".into(), json!("*"));
@@ -89,7 +95,12 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<St
         .into_iter()
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
-    super::run_on_shared_ffi_runtime_no_enter(async move { backend.call(arguments).await })?
+    // The call runs on the shared runtime: it keeps the owner (a session) of the jobs it starts.
+    let owner = crate::caps::jobs::current_job_owner();
+    super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(
+        owner,
+        async move { backend.call(arguments).await },
+    ))?
 }
 
 fn optional_nonnegative_u64(
@@ -1779,6 +1790,7 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    #[cfg(unix)] // only `secret_env_vars_stay_out_of_the_shell` calls it
     fn call_create_error(registry: &UniversalHandleRegistry, args: Value) -> String {
         dispatch("sandbox.create", &args, registry)
             .unwrap()

@@ -176,7 +176,13 @@ impl std::fmt::Display for HostHandleAccessError {
 /// Model-reported or locally-derived cost accounting could not be trusted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelUsageError {
+    /// Cache tokens were billed and the run has no cache rate to price them.
     UnpricedCachedTokens,
+    /// A billed call or attempt has no price at all (the provider priced none of it and the run
+    /// has no rates of its own) while a cost cap is in force. `model` names the model when known.
+    UnpricedCall {
+        model: Option<String>,
+    },
     InvalidEstimatedCost,
     MissingCostProvenance,
     InvalidCostProvenance(String),
@@ -214,6 +220,14 @@ impl std::fmt::Display for ModelUsageError {
         match self {
             Self::UnpricedCachedTokens => formatter.write_str(
                 "ModelUsageError: cached prompt usage was reported without cache-specific pricing; cannot enforce max_cost_usd accurately",
+            ),
+            Self::UnpricedCall { model } => write!(
+                formatter,
+                "ModelUsageError: {} has no price; max_cost_usd can be enforced only when every billed call is priced (set the run's per-token rates, or use a provider that reports the cost of every call)",
+                match model {
+                    Some(model) => format!("a call to model '{model}'"),
+                    None => "a model call".to_string(),
+                }
             ),
             Self::InvalidEstimatedCost => formatter.write_str(
                 "ModelUsageError: estimated cost must be a finite non-negative number",
@@ -386,6 +400,7 @@ impl CoreRunnerError {
             Self::ModelUsage(error) => {
                 let reason = match error {
                     ModelUsageError::UnpricedCachedTokens => "unpriced_cached_tokens",
+                    ModelUsageError::UnpricedCall { .. } => "unpriced_call",
                     ModelUsageError::InvalidEstimatedCost => "invalid_estimated_cost",
                     ModelUsageError::MissingCostProvenance => "missing_cost_provenance",
                     ModelUsageError::InvalidCostProvenance(_) => "invalid_cost_provenance",

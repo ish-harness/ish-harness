@@ -1,5 +1,6 @@
 //! Acceptance cases for the 0.2.1 tools (B.1–B.5): tool set, read-only mode, paths, shell,
-//! output cap, paged reads and edit. Unix shell cases only where they need bash.
+//! output cap, paged reads and edit. The shell cases need bash (Git for Windows' on Windows); the ones that
+//! exercise process groups or `setsid` run on Unix only, and a Windows counterpart stands beside them.
 
 use ish_caps::{coding_tool_catalog, LocalSandbox, ToolSelection};
 use ish_data_plane::tool_backend::ToolBackend;
@@ -7,13 +8,11 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-fn sandbox(dir: &tempfile::TempDir) -> LocalSandbox {
-    LocalSandbox::new(dir.path().to_str().unwrap()).with_output_dir(
-        dir.path()
-            .parent()
-            .unwrap()
-            .join(format!("ish-out-{}", uuid::Uuid::new_v4().simple())),
-    )
+#[path = "support/output_folder.rs"]
+mod output_folder;
+
+fn sandbox(dir: &tempfile::TempDir) -> output_folder::Sandbox {
+    output_folder::Sandbox::new(dir.path())
 }
 
 fn tool(tools: &[Arc<dyn ToolBackend>], name: &str) -> Arc<dyn ToolBackend> {
@@ -42,7 +41,8 @@ fn coding_preset_tool_set_and_schemas() {
         .collect();
     assert_eq!(names, ["bash", "read", "edit", "write"]);
     let dir = tempfile::tempdir().unwrap();
-    let tools = sandbox(&dir).coding_tools(&ToolSelection::default()).tools;
+    let sb = sandbox(&dir);
+    let tools = sb.coding_tools(&ToolSelection::default()).tools;
     let bash = tool(&tools, "bash").schema_json().unwrap();
     assert_eq!(bash["required"], json!(["command"]));
     assert!(bash["properties"].get("timeout").is_some());
@@ -162,9 +162,14 @@ async fn paths_follow_the_isolated_setting() {
         let write = tool(&tools, "write");
         let edit = tool(&tools, "edit");
         let grep = tool(&tools, "grep");
-        let mut attempts = vec![abs.clone(), "../target.txt".to_string()];
         #[cfg(unix)]
-        attempts.push("link/target.txt".to_string());
+        let attempts = vec![
+            abs.clone(),
+            "../target.txt".to_string(),
+            "link/target.txt".to_string(),
+        ];
+        #[cfg(not(unix))]
+        let attempts = vec![abs.clone(), "../target.txt".to_string()];
         for path in &attempts {
             let r = read.call(json!({"path": path})).await;
             // `../target.txt` only resolves to the outside file when it sits next to the workspace.
@@ -238,19 +243,75 @@ async fn argument_name_variants_work_and_errors_list_the_parameters() {
     );
 }
 
-#[cfg(unix)]
 mod shell {
     use super::*;
+    use std::path::Path;
     use std::time::{Duration, Instant};
 
+    /// The launcher variants a Unix machine runs; Windows has no process groups, only the supervisor.
+    fn launchers() -> &'static [bool] {
+        if cfg!(windows) {
+            &[true]
+        } else {
+            &[false, true]
+        }
+    }
+
+    /// A background "server": a loop appending a heartbeat line to `file`, its output redirected.
+    /// It runs while `file`'s `.alive` marker exists, a file of the test's temporary folder: when
+    /// the test ends, also by a failed assertion, the folder is removed and the loop ends too.
+    /// The paths are given to bash with forward slashes and quoted, since backslashes are escapes
+    /// to it.
+    fn heartbeat(file: &Path) -> String {
+        let alive = file.with_extension("alive");
+        std::fs::write(&alive, "").unwrap();
+        let quoted = |path: &Path| format!("'{}'", path.to_string_lossy().replace('\\', "/"));
+        let (f, a) = (quoted(file), quoted(&alive));
+        format!("(while [ -e {a} ]; do echo hb >> {f}; sleep 0.1; done) > /dev/null 2>&1 &")
+    }
+
+    fn size(p: &Path) -> u64 {
+        std::fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+    }
+
+    /// Whether the file grows within 10 s: its server is running.
+    async fn growing(p: &Path) -> bool {
+        let before = size(p);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if size(p) > before {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether the file stops growing within 10 s (its size then holds for 0.7 s, seven
+    /// heartbeats): its server was ended.
+    async fn stops_growing(p: &Path) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let (mut last, mut since) = (size(p), Instant::now());
+        while Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let now = size(p);
+            if now != last {
+                (last, since) = (now, Instant::now());
+            } else if since.elapsed() >= Duration::from_millis(700) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// The sandbox over the process-group launcher (`sup` false) or the job supervisor's.
-    fn sb(dir: &tempfile::TempDir, sup: bool) -> LocalSandbox {
+    fn sb(dir: &tempfile::TempDir, sup: bool) -> super::output_folder::Sandbox {
         let s = super::sandbox(dir);
         if sup {
             // The default: the job supervisor.
             s
         } else {
-            s.with_shell_launcher(Arc::new(ish_caps::ProcessGroupLauncher))
+            s.map(|s| s.with_shell_launcher(Arc::new(ish_caps::ProcessGroupLauncher)))
         }
     }
 
@@ -267,9 +328,10 @@ mod shell {
         std::env::set_var("ISH_TEST_COPY_OF_TWO", "tools-test-secret-two");
         std::env::set_var("ISH_TEST_PLAIN", "plain-value");
         for isolated in [false, true] {
-            let sb = sb(&dir, sup)
-                .with_isolated(isolated)
-                .with_secret_env_vars(vec!["ISH_TEST_CONFIGURED_KEY".into()]);
+            let sb = sb(&dir, sup).map(|s| {
+                s.with_isolated(isolated)
+                    .with_secret_env_vars(vec!["ISH_TEST_CONFIGURED_KEY".into()])
+            });
             let tools = coding(&sb);
             let out = bash(&tools, json!({"command": "env"})).await.unwrap();
             assert!(
@@ -354,7 +416,8 @@ mod shell {
 
     async fn timeout_stops_the_call_and_returns_its_output(sup: bool) {
         let dir = tempfile::tempdir().unwrap();
-        let tools = coding(&sb(&dir, sup));
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
         let started = Instant::now();
         let out = bash(
             &tools,
@@ -369,47 +432,41 @@ mod shell {
 
     async fn timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs(sup: bool) {
         let dir = tempfile::tempdir().unwrap();
-        let tools = coding(&sb(&dir, sup));
-        // Distinct durations per launcher: the variants run side by side.
-        let (a, b) = if sup { (1123, 1124) } else { (2123, 2124) };
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
+        // One heartbeat file per server: a file that grows is a server that runs.
+        let (earlier, same_call) = (
+            dir.path().join("hb_earlier"),
+            dir.path().join("hb_same_call"),
+        );
         // An earlier call's job survives a later call's timeout.
         let first = bash(
             &tools,
-            json!({"command": format!("(sleep {a} ; true) > /dev/null 2>&1 &\necho started")}),
+            json!({"command": format!("{}\necho started", heartbeat(&earlier))}),
         )
         .await
         .unwrap();
         assert!(first.contains("started"));
-        let pids = |needle: &str| -> usize {
-            let out = std::process::Command::new("sh")
-                .arg("-c")
-                .arg(format!("pgrep -f '^sleep {needle}$' | wc -l"))
-                .output()
-                .unwrap();
-            String::from_utf8_lossy(&out.stdout)
-                .trim()
-                .parse()
-                .unwrap_or(0)
-        };
-        assert_eq!(pids(&a.to_string()), 1);
+        assert!(growing(&earlier).await, "the earlier call's server runs");
         let _ = bash(
             &tools,
-            json!({"command": format!("sleep {b} & sleep 400"), "timeout": 1}),
+            json!({"command": format!("{} sleep 400", heartbeat(&same_call)), "timeout": 1}),
         )
         .await
         .unwrap();
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(size(&same_call) > 0, "the same-call server ran");
         assert!(
-            pids(&b.to_string()) == 0,
+            stops_growing(&same_call).await,
             "same-call background command survived the timeout"
         );
-        assert!(
-            pids(&a.to_string()) >= 1,
-            "an earlier call's job was stopped"
-        );
-        let _ = std::process::Command::new("pkill")
-            .args(["-f", &format!("^sleep {a}$")])
-            .status();
+        assert!(growing(&earlier).await, "an earlier call's job was stopped");
+        if sup {
+            sb.job_controller().unwrap().end_all().await;
+        } else {
+            let _ = std::process::Command::new("pkill")
+                .args(["-f", &earlier.to_string_lossy()])
+                .status();
+        }
     }
 
     async fn output_over_the_cap_is_trimmed_and_the_file_holds_every_byte(sup: bool) {
@@ -520,9 +577,6 @@ mod shell {
         let before = std::fs::read_to_string(&out_path).unwrap();
         assert!(before.contains("one-before") && before.contains("two-before"));
         assert!(!before.contains("one-after") && !before.contains("two-after"));
-        tokio::time::sleep(Duration::from_millis(1800)).await;
-        // Never changed after the call returned.
-        assert_eq!(std::fs::read_to_string(&out_path).unwrap(), before);
         let log = out_path.parent().unwrap().join("jobs").join(
             out_path
                 .file_name()
@@ -531,11 +585,23 @@ mod shell {
                 .unwrap()
                 .replace(".out", ".log"),
         );
-        let later = std::fs::read_to_string(&log).unwrap();
+        // The jobs' later lines go to their log once they are written.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let later = loop {
+            let later = std::fs::read_to_string(&log).unwrap_or_default();
+            if (later.contains("one-after") && later.contains("two-after"))
+                || Instant::now() > deadline
+            {
+                break later;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
         assert!(
             later.contains("one-after") && later.contains("two-after"),
             "{later}"
         );
+        // Never changed after the call returned.
+        assert_eq!(std::fs::read_to_string(&out_path).unwrap(), before);
     }
 
     async fn a_background_log_is_rotated_within_twenty_megabytes(sup: bool) {
@@ -546,7 +612,7 @@ mod shell {
         // The job prints 25 MB after the call returned, ending in a marker.
         let _ = bash(
             &tools,
-            json!({"command": "(sleep 0.5; head -c 25000000 /dev/zero | tr '\\0' 'a'; echo LAST-LINE) > /dev/stdout 2>&1 &\necho returned"}),
+            json!({"command": "(sleep 0.5; head -c 25000000 /dev/zero | tr '\\0' 'a'; echo LAST-LINE) 2>&1 &\necho returned"}),
         )
         .await
         .unwrap();
@@ -583,7 +649,8 @@ mod shell {
 
     async fn a_server_started_with_a_redirect_returns_at_once(sup: bool) {
         let dir = tempfile::tempdir().unwrap();
-        let tools = coding(&sb(&dir, sup));
+        let sb = sb(&dir, sup);
+        let tools = coding(&sb);
         let started = Instant::now();
         // Without a redirect it must not block either: the pipe is drained.
         let _ = bash(
@@ -593,8 +660,30 @@ mod shell {
         .await
         .unwrap();
         assert!(started.elapsed() < Duration::from_secs(2));
+        // The job outlives the call: wait for its last line, so it is done writing to the
+        // output folder before the test removes that folder.
+        let jobs = sb.output_folder().unwrap().join("jobs");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let finished = || {
+            std::fs::read_dir(&jobs)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|entry| {
+                    std::fs::read_to_string(entry.path()).is_ok_and(|log| log.contains("late"))
+                })
+        };
+        while !finished() {
+            assert!(
+                Instant::now() < deadline,
+                "the background job never finished"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn environment_credentials_and_defaults_process_group() {
         environment_credentials_and_defaults(false).await
@@ -605,6 +694,8 @@ mod shell {
         environment_credentials_and_defaults(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn exit_notes_cwd_and_variants_process_group() {
         exit_notes_cwd_and_variants(false).await
@@ -615,6 +706,8 @@ mod shell {
         exit_notes_cwd_and_variants(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn git_identity_fallback_is_set_only_when_none_exists_process_group() {
         git_identity_fallback_is_set_only_when_none_exists(false).await
@@ -625,6 +718,8 @@ mod shell {
         git_identity_fallback_is_set_only_when_none_exists(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn timeout_stops_the_call_and_returns_its_output_process_group() {
         timeout_stops_the_call_and_returns_its_output(false).await
@@ -635,6 +730,8 @@ mod shell {
         timeout_stops_the_call_and_returns_its_output(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs_process_group()
     {
@@ -646,6 +743,8 @@ mod shell {
         timeout_stops_background_commands_of_the_same_call_but_not_earlier_jobs(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn output_over_the_cap_is_trimmed_and_the_file_holds_every_byte_process_group() {
         output_over_the_cap_is_trimmed_and_the_file_holds_every_byte(false).await
@@ -656,6 +755,8 @@ mod shell {
         output_over_the_cap_is_trimmed_and_the_file_holds_every_byte(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read_process_group(
     ) {
@@ -668,6 +769,8 @@ mod shell {
         a_large_stored_output_is_paged_to_its_last_byte_by_the_output_folder_read(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn background_job_output_splits_at_the_return_of_the_call_process_group() {
         background_job_output_splits_at_the_return_of_the_call(false).await
@@ -678,6 +781,8 @@ mod shell {
         background_job_output_splits_at_the_return_of_the_call(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_background_log_is_rotated_within_twenty_megabytes_process_group() {
         a_background_log_is_rotated_within_twenty_megabytes(false).await
@@ -688,6 +793,8 @@ mod shell {
         a_background_log_is_rotated_within_twenty_megabytes(true).await
     }
 
+    #[cfg(unix)]
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_server_started_with_a_redirect_returns_at_once_process_group() {
         a_server_started_with_a_redirect_returns_at_once(false).await
@@ -701,18 +808,28 @@ mod shell {
     #[tokio::test]
     async fn took_note_appears_at_thirty_seconds_only() {
         let dir = tempfile::tempdir().unwrap();
-        let tools = coding(&sb(&dir, false));
+        // The note is the tool's, whatever launches the shell: process groups on Unix, the supervisor on Windows.
+        let sb = sb(&dir, cfg!(windows));
+        let tools = coding(&sb);
         let quick = bash(&tools, json!({"command": "echo q"})).await.unwrap();
         assert!(!quick.contains("[took"));
         let slow = bash(&tools, json!({"command": "sleep 31; echo s"}))
             .await
             .unwrap();
-        assert!(slow.ends_with("[took 31 s]"), "{slow}");
+        // The command sleeps 31 s; a loaded machine adds to that, so the note is checked by its
+        // form and a lower bound, not by an exact second.
+        let note = slow.rsplit('\n').next().unwrap_or_default();
+        let seconds: u64 = note
+            .strip_prefix("[took ")
+            .and_then(|rest| rest.strip_suffix(" s]"))
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no took note at the end: {slow}"));
+        assert!((31..120).contains(&seconds), "{slow}");
     }
 
     #[tokio::test]
     async fn a_25_mb_foreground_output_is_in_the_file_and_readable_to_its_end() {
-        for sup in [false, true] {
+        for &sup in launchers() {
             let dir = tempfile::tempdir().unwrap();
             let s = sb(&dir, sup);
             let tools = coding(&s);
@@ -749,6 +866,8 @@ mod shell {
         }
     }
 
+    /// Unix only: needs `setsid(2)` (through perl, since macOS has no `setsid` command) and `pgrep`.
+    #[cfg(unix)]
     #[tokio::test]
     async fn the_tool_lists_and_ends_a_setsid_job_through_the_supervisor() {
         let dir = tempfile::tempdir().unwrap();
@@ -815,7 +934,10 @@ mod shell {
                 .unwrap_or_else(|| panic!("no running job: {all:?}"))
                 .clone();
             controller.end_job(&job.id).await.unwrap();
-            tokio::time::sleep(Duration::from_millis(800)).await;
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while alive("777") && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
             assert!(!alive("777"), "end_job left the server running");
         } else {
             // macOS: a process that left the call's session is untracked (documented), so it
@@ -824,6 +946,52 @@ mod shell {
                 .args(["-f", "^sleep 777$"])
                 .status();
         }
+        controller.end_all().await;
+    }
+
+    /// The Windows counterpart: no `setsid`, so every process of a call stays in its Job Object. A server a
+    /// call started is listed from the start, a later call's timeout ends only that call's own processes, and
+    /// `end_job` ends the server.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_the_tool_lists_and_ends_a_background_job_through_the_supervisor() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = super::sandbox(&dir);
+        let controller = s.job_controller().unwrap();
+        let tools = coding(&s);
+        let hb = dir.path().join("hb");
+        let started = Instant::now();
+        // A server in its own call returns at once and is listed.
+        bash(
+            &tools,
+            json!({"command": format!("{}\necho up", heartbeat(&hb))}),
+        )
+        .await
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let jobs = controller.jobs().await;
+        assert!(
+            jobs.iter()
+                .any(|j| j.state == ish_caps::jobs::JobState::Running),
+            "{jobs:?}"
+        );
+        // A later call's timeout stops its own sleep and leaves the earlier call's server.
+        let out = bash(&tools, json!({"command": "sleep 778", "timeout": 1}))
+            .await
+            .unwrap();
+        assert!(out.contains("timed out after 1 s"), "{out}");
+        assert!(
+            growing(&hb).await,
+            "the earlier call's server must survive the timeout"
+        );
+        let all = controller.jobs().await;
+        let job = all
+            .iter()
+            .find(|j| j.state == ish_caps::jobs::JobState::Running)
+            .unwrap_or_else(|| panic!("no running job: {all:?}"))
+            .clone();
+        controller.end_job(&job.id).await.unwrap();
+        assert!(stops_growing(&hb).await, "end_job left the server running");
         controller.end_all().await;
     }
 }
@@ -855,7 +1023,8 @@ mod images {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("p.png"), png(7, 5)).unwrap();
         std::fs::write(dir.path().join("t.txt"), "plain\n").unwrap();
-        let tools = coding(&sandbox(&dir));
+        let sb = sandbox(&dir);
+        let tools = coding(&sb);
         let read = tool(&tools, "read");
         let parts = read
             .call_parts(json!({"path": "p.png"}), context())
@@ -889,7 +1058,8 @@ mod images {
         let mut bytes = png(40, 40);
         bytes.truncate(bytes.len() / 2);
         std::fs::write(dir.path().join("bad.png"), bytes).unwrap();
-        let tools = coding(&sandbox(&dir));
+        let sb = sandbox(&dir);
+        let tools = coding(&sb);
         let err = tool(&tools, "read")
             .call_parts(json!({"path": "bad.png"}), context())
             .await

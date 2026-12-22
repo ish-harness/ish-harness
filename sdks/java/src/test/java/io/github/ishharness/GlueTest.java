@@ -1,0 +1,269 @@
+package io.github.ishharness;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.errors.IshError;
+import io.github.ishharness.internal.Native;
+import io.github.ishharness.internal.Wire;
+import io.github.ishharness.types.*;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+
+/** The glue a language cannot leave to Rust: the future of an async call, the host sessions of a call, asynchronous iteration, a handler's cancellation and the release of a collected fleet. The model is a host model handler (no provider, no key). */
+class GlueTest {
+  private static Agent agentAnswering(String... chunks) {
+    return new Agent().withModelHandler((request, sink) -> {
+      for (String chunk : chunks) {
+        sink.send(chunk);
+      }
+      return new ModelResponse().withContent("done");
+    });
+  }
+
+  /** The host sessions registered with the native library (each serves one call or one retained object). */
+  static int liveSessions() throws Exception {
+    Field sessions = Native.class.getDeclaredField("sessions");
+    sessions.setAccessible(true);
+    return ((Map<?, ?>) sessions.get(Ish.library())).size();
+  }
+
+  private static void collectEverything() {
+    for (int i = 0; i < 5; i++) {
+      System.gc();
+      try {
+        Thread.sleep(40);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  @Test
+  void cancellingACompletedFutureLeavesItsSharedCancellationAlone() {
+    Cancellation shared = new Cancellation();
+    CompletableFuture<AgentRunResponse> future = agentAnswering().runAsync("x", new AgentRunRequest().withCancellation(shared));
+    assertEquals("done", future.join().getContent());
+    assertFalse(future.cancel(true), "a completed future cannot be cancelled");
+    assertFalse(shared.isCancelled(), "cancelling a completed future cancelled the Cancellation other calls share");
+  }
+
+  @Test
+  void cancellingARunningFutureCancelsItsCall() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    Cancellation shared = new Cancellation();
+    Agent waiting = new Agent().withModelHandler((request, sink) -> {
+      entered.countDown();
+      shared.wait(10.0);
+      return new ModelResponse().withContent("done");
+    });
+    CompletableFuture<AgentRunResponse> future = waiting.runAsync("x", new AgentRunRequest().withCancellation(shared));
+    assertTrue(entered.await(20, TimeUnit.SECONDS));
+    assertTrue(future.cancel(true));
+    assertTrue(shared.isCancelled());
+  }
+
+  @Test
+  void aCallRustRefusedToStartReleasesItsHostSession() throws Exception {
+    Cancellation released = new Cancellation();
+    released.tokenId();
+    released.release(); // Rust refuses a released token: the call is never started
+    int before = liveSessions();
+    IshError error = assertThrows(IshError.class, () -> agentAnswering().stream("x", new AgentRunRequest().withCancellation(released)));
+    assertEquals("spawn_failed", error.getCode());
+    assertEquals(before, liveSessions(), "the host session of a call Rust never started stayed registered");
+  }
+
+  /** A subscriber that asks for each next event from another thread, after the one before was delivered. */
+  private static final class OneAtATime implements Flow.Subscriber<StreamEvent> {
+    private final ExecutorService requests;
+    private final CountDownLatch completed = new CountDownLatch(1);
+    private final AtomicInteger seen = new AtomicInteger();
+    private Flow.Subscription subscription;
+
+    OneAtATime(ExecutorService requests) {
+      this.requests = requests;
+    }
+
+    @Override
+    public void onSubscribe(Flow.Subscription given) {
+      subscription = given;
+      given.request(1);
+    }
+
+    @Override
+    public void onNext(StreamEvent item) {
+      seen.incrementAndGet();
+      requests.execute(() -> subscription.request(1));
+    }
+
+    @Override
+    public void onError(Throwable error) {
+      completed.countDown();
+    }
+
+    @Override
+    public void onComplete() {
+      completed.countDown();
+    }
+  }
+
+  @Test
+  void aRequestThatArrivesWhileAnEventIsDeliveredIsNotLost() throws Exception {
+    ExecutorService requests = Executors.newFixedThreadPool(2);
+    try {
+      String[] chunks = new String[40];
+      java.util.Arrays.fill(chunks, "x");
+      for (int round = 0; round < 20; round++) {
+        try (AgentStream stream = agentAnswering(chunks).stream("x")) {
+          OneAtATime subscriber = new OneAtATime(requests);
+          stream.aiter().subscribe(subscriber);
+          assertTrue(subscriber.completed.await(30, TimeUnit.SECONDS), "the publisher stopped pulling after " + subscriber.seen.get() + " events with demand outstanding");
+        }
+      }
+    } finally {
+      requests.shutdownNow();
+    }
+  }
+
+  @Test
+  void aHandlerWaitingOnItsCancellationWakesWhenTheRunIsCancelledAndStillAnswers() throws Exception {
+    Cancellation call = new Cancellation();
+    CompletableFuture<Boolean> woke = new CompletableFuture<>();
+    Tool echo = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
+      call.cancel();
+      woke.complete(cancel.wait(10.0));
+      return "stopped";
+    });
+    int[] turns = {0};
+    Agent agent = new Agent().withTools(List.of(echo)).withModelHandler((request, sink) -> {
+      if (turns[0]++ == 0) {
+        ObjectNode arguments = new ObjectMapper().createObjectNode().put("text", "hi");
+        return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("1").withName("echo").withArguments(arguments)));
+      }
+      return new ModelResponse().withContent("done");
+    });
+    CompletableFuture<Void> ended = CompletableFuture.runAsync(() -> {
+      try {
+        agent.run("x", new AgentRunRequest().withCancellation(call));
+      } catch (IshError expected) {
+        // a cancelled run may fail as cancelled
+      }
+    });
+    assertTrue(woke.get(20, TimeUnit.SECONDS), "the handler's wait returned without its request being cancelled");
+    ended.get(20, TimeUnit.SECONDS);
+  }
+
+  /** Whether Rust still serves the fleet handle (asked by id). */
+  private static boolean fleetOpen(String handle) {
+    ObjectNode request = Wire.object();
+    request.put("handle", handle);
+    try {
+      Ish.call("async_fleet.list", request);
+    } catch (IshError error) {
+      return false;
+    }
+    return true;
+  }
+
+  private static String launchOnTemporaryFleet(CountDownLatch started, CountDownLatch release, List<WeakReference<Object>> watched) {
+    Subagent worker = new Subagent("worker", "Blocks until released.", (args, cancel) -> {
+      started.countDown();
+      try {
+        release.await(60, TimeUnit.SECONDS);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      return "done";
+    });
+    Fleet fleet = new Fleet(List.of(worker), new FleetOptions());
+    fleet.launch("worker", "p");
+    watched.add(new WeakReference<>(fleet));
+    return fleet.handleId();
+  }
+
+  @Test
+  void theCleanerOfACollectedFleetDoesNotWaitForItsRunningHandler() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    try {
+      List<WeakReference<Object>> watched = new ArrayList<>();
+      String handle = launchOnTemporaryFleet(started, release, watched);
+      assertTrue(started.await(20, TimeUnit.SECONDS), "the job never started");
+      HandleLifetimeTest.requireCollected(watched);
+      // Well under the 10 s a close waits for a cancelled handler (CANCELLED_CALL_GRACE): a close from the cleaner would still be waiting.
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (fleetOpen(handle)) {
+        assertTrue(System.nanoTime() < deadline, "the collected fleet stayed open while its handler ran: its cleaner waited for the handler");
+        collectEverything();
+      }
+    } finally {
+      release.countDown();
+    }
+  }
+
+  @Test
+  void aChunkSentAfterTheRunEndedIsRefused() {
+    ModelChunks[] kept = new ModelChunks[1];
+    Agent agent = new Agent().withModelHandler((request, sink) -> {
+      kept[0] = sink;
+      return new ModelResponse().withContent("done");
+    });
+    try (AgentStream stream = agent.stream("x")) {
+      for (StreamEvent event : stream) {
+        assertTrue(event != null);
+      }
+    }
+    IshError error = assertThrows(IshError.class, () -> kept[0].send("late"));
+    assertEquals("chunk_refused", error.getCode());
+  }
+
+  /** An error from a pull in the loop closes the stream at once (not at collection), so the result is stream_closed; a stream left open would answer stream_not_finished. Rust fails every pull in a child JVM (ISH_ABI_FAULT_INJECT is read once per process). */
+  @Test
+  void anErrorFromAPullInTheLoopClosesTheStream() throws Exception {
+    ProcessBuilder builder = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--enable-native-access=ALL-UNNAMED", "-cp",
+        System.getProperty("java.class.path"), GlueTest.class.getName());
+    builder.environment().put("ISH_ABI_FAULT_INJECT", "agent.stream.advance");
+    builder.redirectErrorStream(true);
+    Process process = builder.start();
+    String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+    assertEquals(0, process.waitFor(), output);
+    assertEquals("loop failed; result stream_closed", output.substring(output.lastIndexOf('\n') + 1), output);
+  }
+
+  /** The child JVM of anErrorFromAPullInTheLoopClosesTheStream: it prints whether the loop failed and the code of the result that follows. */
+  public static void main(String[] args) {
+    AgentStream stream = agentAnswering("a").stream("x");
+    String loop = "loop ended";
+    try {
+      for (StreamEvent event : stream) {
+        loop = "loop yielded " + event;
+      }
+    } catch (IshError error) {
+      loop = "loop failed";
+    }
+    String result;
+    try {
+      result = "result " + stream.result().getStopReason();
+    } catch (IshError error) {
+      result = "result " + error.getCode();
+    }
+    System.out.println(loop + "; " + result);
+  }
+}

@@ -195,15 +195,15 @@ internal static class NewKinds
     {
         var called = new List<string>();
         object Step(string name) => new { city = "Oslo", days = 3 };
-        var graph = new Graph(entry: "plan");
+        using var graph = new Graph(entry: "plan");
         graph.AddNode("plan", (args, cancel) => { lock (called) called.Add("plan"); return Step("plan"); });
         graph.AddNode("book", (args, cancel) => { lock (called) called.Add("book"); return Step("book"); });
         graph.AddEdge("plan", "book");
         graph.AddEdge("book", "END");
         var valid = Host.ToJson(graph.Validate());
-        var workflow = new Workflow("trip-1");
+        using var workflow = new Workflow("trip-1");
         var run = Host.ToJson(workflow.RunGraph(graph, new { city = "Oslo" }));
-        var bad = new Graph(entry: "plan");
+        using var bad = new Graph(entry: "plan");
         bad.AddNode("plan", (args, cancel) => new { });
         JsonNode? unknownNodeError = null;
         try
@@ -216,7 +216,8 @@ internal static class NewKinds
         }
         try
         {
-            new Workflow("trip-2").RunGraph(bad, new { city = "Oslo" });
+            using var second = new Workflow("trip-2");
+            second.RunGraph(bad, new { city = "Oslo" });
         }
         catch (IshException error)
         {

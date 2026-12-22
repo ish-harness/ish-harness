@@ -236,7 +236,8 @@
     ]
   },
   "finalizers": {
-    "description": "Every class that owns a handle (facade, stream, fleet, server) releases it when it is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.close once and never raises. close() is idempotent and detaches the finalizer. A class that borrows a handle never closes it."
+    "operation": "handle.release",
+    "description": "Every class that owns a handle (facade, stream, fleet, server) tells Rust the SDK no longer refers to it when the object is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.release once and never raises. Rust decides what that means (it closes a handle nothing in the core uses, and keeps one a session, stream, eval run, server, fleet or run in progress still uses until the last of them ends). An explicit close() is handle.close, at once; it is idempotent and detaches the finalizer. A class that borrows a handle never closes or releases it."
   },
   "adapters": {
     "stdio": "serve_stdio-style loops are Rust's (mcp.server.serve_stdio): the SDK passes the host's stdin and stdout as byte streams and max_line_bytes unchanged and flushes stdout after every message Rust writes.",
@@ -489,7 +490,7 @@
         "kind": "function",
         "signature": "model",
         "handler_kind": "model",
-        "mask": 4,
+        "mask": 64,
         "callback": "__ish_model",
         "async_pair": "model_handler",
         "async_function": true,

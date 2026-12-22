@@ -118,8 +118,6 @@ pub struct AppState {
     pub settings: ResolvedSettings,
     /// The session routes (`/api/sessions/...`) over the session store at `<data dir>/sessions.db`.
     pub sessions: ish_engine::http_api::SessionApi,
-    /// The background jobs the sessions report (a tool registers a job here).
-    pub jobs: Arc<ish_engine::session::ProcessJobs>,
 }
 
 /// File name of the session store, next to the control-plane database.
@@ -143,6 +141,9 @@ pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
 /// | `decisions_rate_limit` | `ISH_DECISIONS_RATE_LIMIT` | [`DEFAULT_DECISIONS_RATE_LIMIT`] |
 /// | `blob_dir` | `ISH_BLOB_DIR` | none |
 /// | `provider_api_keys[provider]` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` then `GOOGLE_API_KEY`, `TYPESAFE_API_KEY` then `JEV_API_KEY` | none |
+///
+/// Two operator policies are read from the environment only (see [`ResolvedSettings`]):
+/// `ISH_ALLOW_STDIO_MCP` and `ISH_ALLOWED_BASE_URLS`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ControlPlaneSettings {
     pub cors_origin: Option<String>,
@@ -168,6 +169,14 @@ pub struct ResolvedSettings {
     pub provider_api_keys: HashMap<String, String>,
     /// Request body limit in bytes.
     pub max_body_bytes: usize,
+    /// Whether a session request (`POST /api/sessions`, `POST /api/sessions/{id}/load`) may name
+    /// MCP servers with the `stdio` transport, which run a command on this host.
+    /// `ISH_ALLOW_STDIO_MCP` (`1` or `true`); off by default.
+    pub allow_stdio_mcp: bool,
+    /// The model endpoints a request may name as `base_url` while it uses a server-side provider
+    /// key. `ISH_ALLOWED_BASE_URLS`, comma-separated; empty by default, so a request that uses a
+    /// server-side key keeps the provider's own endpoint.
+    pub allowed_base_urls: Vec<String>,
 }
 
 /// The canonical provider of a provider name, or None for one with no server-side key.
@@ -237,8 +246,50 @@ impl ControlPlaneSettings {
             }),
             provider_api_keys,
             max_body_bytes: self.max_body_bytes.unwrap_or(DEFAULT_MAX_BODY_BYTES),
+            allow_stdio_mcp: text("ISH_ALLOW_STDIO_MCP").is_some_and(|value| {
+                value.trim() == "1" || value.trim().eq_ignore_ascii_case("true")
+            }),
+            allowed_base_urls: text("ISH_ALLOWED_BASE_URLS")
+                .map(|value| {
+                    value
+                        .split(',')
+                        .map(normalize_base_url)
+                        .filter(|url| !url.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
+}
+
+/// Why [`ResolvedSettings::model_key`] gives a request no key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyRefusal {
+    /// The request has no key of its own and the caller may not use the server's.
+    ServerKeyNotAllowed,
+    /// The server's key would go to a `base_url` the operator did not allow (the message).
+    BaseUrl(String),
+}
+
+impl KeyRefusal {
+    pub const SERVER_KEY_NOT_ALLOWED: &'static str =
+        "A system administrator credential is required to use the server-configured provider key";
+
+    /// The HTTP status and message of the refusal.
+    pub fn status_and_message(&self) -> (StatusCode, String) {
+        match self {
+            Self::ServerKeyNotAllowed => (
+                StatusCode::FORBIDDEN,
+                Self::SERVER_KEY_NOT_ALLOWED.to_string(),
+            ),
+            Self::BaseUrl(message) => (StatusCode::BAD_REQUEST, message.clone()),
+        }
+    }
+}
+
+/// A model endpoint as the allow-list compares it: trimmed, without trailing slashes.
+fn normalize_base_url(url: &str) -> String {
+    url.trim().trim_end_matches('/').to_string()
 }
 
 impl ResolvedSettings {
@@ -247,6 +298,48 @@ impl ResolvedSettings {
         self.provider_api_keys
             .get(canonical_provider(provider))
             .cloned()
+    }
+
+    /// The provider key for a model built from a request's fields. Every route that builds one
+    /// (`/api/chat`, `/api/decide` and the session API's turns) takes its key here:
+    ///
+    /// * a blank `api_key` is absent;
+    /// * the request's own key is used as given, with the request's `base_url`;
+    /// * otherwise the key is the server's: the configured one, or (`Ok(None)`, the model layer
+    ///   then reads the provider's environment variable) the server's environment. Only a caller
+    ///   that `may_use_server_key` gets it, and only for the provider's own endpoint or a
+    ///   `base_url` on the operator's allow-list.
+    pub fn model_key(
+        &self,
+        provider: &str,
+        request_key: Option<&str>,
+        base_url: Option<&str>,
+        may_use_server_key: bool,
+    ) -> Result<Option<String>, KeyRefusal> {
+        if let Some(own) = request_key.filter(|key| !key.trim().is_empty()) {
+            return Ok(Some(own.to_string()));
+        }
+        if !may_use_server_key {
+            return Err(KeyRefusal::ServerKeyNotAllowed);
+        }
+        if let Some(url) = base_url {
+            self.check_base_url(url).map_err(KeyRefusal::BaseUrl)?;
+        }
+        Ok(self.provider_api_key(provider))
+    }
+
+    /// Check a request's `base_url` that would be sent a server-side provider key: it must be on
+    /// the operator's allow-list (`ISH_ALLOWED_BASE_URLS`).
+    pub fn check_base_url(&self, base_url: &str) -> Result<(), String> {
+        let wanted = normalize_base_url(base_url);
+        if self.allowed_base_urls.contains(&wanted) {
+            return Ok(());
+        }
+        Err(format!(
+            "base_url '{base_url}' is not an allowed model endpoint of this server: a request that \
+             uses the server's provider key keeps the provider's own endpoint unless the operator \
+             lists the URL in ISH_ALLOWED_BASE_URLS (leave base_url unset)"
+        ))
     }
 }
 
@@ -2283,25 +2376,29 @@ pub async fn handle_request(
                 json!({"ok": false, "error": "Decision request rate limit exceeded", "limit_per_minute": decision_limit}),
             ));
         }
-        if decision_payload
-            .get("api_key")
+        let provider = decision_payload
+            .get("provider")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .is_empty()
-        {
-            let provider = decision_payload
-                .get("provider")
-                .and_then(Value::as_str)
-                .unwrap_or("openai");
-            let key = state.settings.provider_api_key(provider);
-            if let Some(key) = key {
-                if !is_system_admin(&auth) {
-                    return Ok(json_response(
-                        StatusCode::FORBIDDEN,
-                        json!({"ok": false, "error": "A system administrator credential is required to use the server-configured provider key"}),
-                    ));
+            .unwrap_or("openai")
+            .to_string();
+        if provider != "mock" {
+            match state.settings.model_key(
+                &provider,
+                decision_payload.get("api_key").and_then(Value::as_str),
+                decision_payload.get("base_url").and_then(Value::as_str),
+                is_system_admin(&auth),
+            ) {
+                Ok(Some(key)) => decision_payload["api_key"] = Value::String(key),
+                // the server's environment key, read by the model layer for the endpoint checked
+                Ok(None) => {
+                    if let Some(map) = decision_payload.as_object_mut() {
+                        map.remove("api_key");
+                    }
                 }
-                decision_payload["api_key"] = Value::String(key);
+                Err(refusal) => {
+                    let (status, error) = refusal.status_and_message();
+                    return Ok(json_response(status, json!({"ok": false, "error": error})));
+                }
             }
         }
         if !append_persistent_audit_event(
@@ -2816,17 +2913,22 @@ pub async fn handle_request(
             .and_then(Value::as_str)
             .unwrap_or("gpt-4o-mini");
         let temp = val.get("temperature").and_then(Value::as_f64);
-        let api_key = val
-            .get("api_key")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .or_else(|| {
-                if is_system_admin(&auth) {
-                    state.settings.provider_api_key(provider)
-                } else {
-                    None
+        let api_key = if provider == "mock" {
+            None
+        } else {
+            match state.settings.model_key(
+                provider,
+                val.get("api_key").and_then(Value::as_str),
+                val.get("base_url").and_then(Value::as_str),
+                is_system_admin(&auth),
+            ) {
+                Ok(key) => key,
+                Err(refusal) => {
+                    let (status, error) = refusal.status_and_message();
+                    return Ok(json_response(status, json!({"ok":false,"error":error})));
                 }
-            });
+            }
+        };
         let model: Arc<dyn ish_engine::ModelBackend> = if provider == "mock" {
             Arc::new(ish_models::MockModel::new(vec![]))
         } else {
@@ -3195,7 +3297,16 @@ pub fn start_control_plane_with_state(
     config: ControlPlaneConfig,
     core: Arc<dyn CoreHost>,
 ) -> Result<(ServerHandle, Arc<AppState>), ControlPlaneError> {
-    let settings = config.settings.resolve();
+    let settings = config.settings.clone().resolve();
+    start_control_plane_resolved(config, settings, core)
+}
+
+/// [`start_control_plane_with_state`] with settings already resolved (`config.settings` unused).
+pub(crate) fn start_control_plane_resolved(
+    config: ControlPlaneConfig,
+    settings: ResolvedSettings,
+    core: Arc<dyn CoreHost>,
+) -> Result<(ServerHandle, Arc<AppState>), ControlPlaneError> {
     let database_path = if config.database_path.is_absolute() {
         config.database_path.clone()
     } else {
@@ -3209,7 +3320,8 @@ pub fn start_control_plane_with_state(
     let store = ish_engine::session::SessionStore::open(&store_path).map_err(|error| {
         ControlPlaneError::Startup(format!("Unable to open the session store: {error}"))
     })?;
-    let jobs = ish_engine::session::ProcessJobs::new();
+    // A server session's tools only read the workspace (and its MCP servers are the session's own
+    // processes, ended with it): nothing in it starts a background job, so it has no job host.
     let host = ish_engine::session::SessionHost::new(ish_engine::session::SessionHostConfig {
         store: Arc::new(store),
         factory: Arc::new(ServerSessionFactory::new(
@@ -3217,7 +3329,7 @@ pub fn start_control_plane_with_state(
             database_path,
             settings.clone(),
         )),
-        jobs: jobs.clone(),
+        jobs: Arc::new(ish_engine::session::NoJobs),
     });
     let state = Arc::new(AppState {
         workspace: config.workspace,
@@ -3237,7 +3349,6 @@ pub fn start_control_plane_with_state(
                 legacy_session_routes: true,
             },
         ),
-        jobs,
     });
 
     if get_db_conn(&state).is_none() {
@@ -4223,8 +4334,7 @@ mod audit_chain_tests {
             rate_limiter: RwLock::new(RateLimiter::default()),
             core: Arc::new(StandaloneCoreHost),
             settings: ResolvedSettings::default(),
-            sessions: sessions::in_memory_api().0,
-            jobs: sessions::in_memory_api().1,
+            sessions: sessions::in_memory_api(),
         };
         assert!(append_persistent_audit_event(
             &state,
@@ -4265,8 +4375,7 @@ mod audit_chain_tests {
             rate_limiter: RwLock::new(RateLimiter::default()),
             core: Arc::new(StandaloneCoreHost),
             settings: ResolvedSettings::default(),
-            sessions: sessions::in_memory_api().0,
-            jobs: sessions::in_memory_api().1,
+            sessions: sessions::in_memory_api(),
         };
         assert!(append_persistent_audit_event(
             &state,

@@ -8,10 +8,18 @@
 //! socket closing while a stream is open) ends its stream and drops its event cursor; a running
 //! turn is not cancelled by that.
 //!
-//! Not here: webhooks (the existing agent server keeps its own) and CORS.
+//! Each request head passes the browser guard ([`ish_engine::http_api::guard_request`]) before its
+//! body is read: on a loopback bind the Host must name this server, an `Origin` other than the
+//! server's own is refused (no CORS is granted, preflights included), a browser's
+//! `Sec-Fetch-Site` other than `same-origin` is refused (`none`, a typed URL, only on GETs, which
+//! all read), and a body must be `application/json`. So a web page in the user's browser cannot reach the API, by a plain
+//! cross-site request or by DNS rebinding, with or without a token.
+//!
+//! Not here: webhooks (the existing agent server keeps its own).
 
 use ish_data_plane::events::{UiError, UiErrorCode};
-use ish_engine::http_api::{ApiReply, ApiRequest, SessionApi};
+use ish_data_plane::protocols::{http_request_body_framing, HttpRequestBody};
+use ish_engine::http_api::{guard_request, ApiReply, ApiRequest, SessionApi};
 use ish_engine::sse::{SseNext, SseStream, KEEPALIVE_COMMENT};
 use serde_json::Value;
 use std::net::SocketAddr;
@@ -21,8 +29,61 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 
-/// Largest request head (request line and headers) accepted.
+/// Largest request head (request line and headers) accepted; also the most a client may send
+/// while one of its SSE streams is open (a pipelined next request) before it is disconnected.
 const MAX_HEAD_BYTES: usize = 16 * 1024;
+/// Default of [`SessionHttpOptions::max_connections`], shared by the agent HTTP server
+/// (`ffi::http_listener`).
+pub const DEFAULT_MAX_CONNECTIONS: usize = 256;
+/// After a refusal sent before the request was read whole, how long and how much of what the
+/// client still sends is read and discarded before the socket closes (see [`linger_close`]).
+pub(crate) const LINGER_TIME: Duration = Duration::from_secs(2);
+pub(crate) const LINGER_BYTES: usize = 1024 * 1024;
+/// Connections over the cap answered 503 at once (each holds a task or thread for up to
+/// [`LINGER_TIME`]); a connection beyond them is closed without an answer, so a flood of
+/// connections cannot grow the refusal work without bound.
+pub(crate) const MAX_REFUSALS: usize = 16;
+/// The refusal message of a connection over the cap and of a stream over its share.
+pub(crate) const TOO_MANY_CONNECTIONS: &str =
+    "the server is serving its maximum number of connections";
+pub(crate) const TOO_MANY_STREAMS: &str =
+    "the server is serving its maximum number of event streams; requests that are not streams are still served";
+
+/// How many of `max_connections` may be long-lived event streams: all but an eighth (at least
+/// one) kept for short requests, so a server full of open streams still answers the requests that
+/// control or close them. 256 connections: 224 streams.
+pub(crate) fn stream_share(max_connections: usize) -> usize {
+    max_connections.saturating_sub((max_connections / 8).max(1))
+}
+
+/// [`linger_close`] for a blocking socket (`ffi::http_listener`); `stopping` ends it early.
+pub(crate) fn linger_close_blocking(socket: &std::net::TcpStream, stopping: &dyn Fn() -> bool) {
+    use std::io::Read;
+    let _ = socket.shutdown(std::net::Shutdown::Write);
+    let deadline = std::time::Instant::now() + LINGER_TIME;
+    let mut scratch = [0u8; 8192];
+    let mut drained = 0;
+    while drained < LINGER_BYTES && !stopping() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero()
+            || socket
+                .set_read_timeout(Some(left.min(Duration::from_millis(100))))
+                .is_err()
+        {
+            break;
+        }
+        match (&mut &*socket).read(&mut scratch) {
+            Ok(0) => break,
+            Ok(n) => drained += n,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => break,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SessionHttpOptions {
@@ -38,6 +99,11 @@ pub struct SessionHttpOptions {
     pub head_timeout: Duration,
     /// Idle time on an SSE stream before a keepalive comment is written.
     pub keepalive_interval: Duration,
+    /// How long one write to a client may take; a client that stops reading is dropped after it.
+    pub write_timeout: Duration,
+    /// Connections served at once; one more is answered 503 and closed. Event streams may hold
+    /// at most [`stream_share`] of them, so short requests always have room.
+    pub max_connections: usize,
 }
 
 impl Default for SessionHttpOptions {
@@ -49,6 +115,8 @@ impl Default for SessionHttpOptions {
             max_body_bytes: 8 * 1024 * 1024,
             head_timeout: Duration::from_secs(30),
             keepalive_interval: Duration::from_secs(15),
+            write_timeout: Duration::from_secs(30),
+            max_connections: DEFAULT_MAX_CONNECTIONS,
         }
     }
 }
@@ -61,8 +129,14 @@ pub struct SessionHttpServer {
 
 struct Shared {
     api: SessionApi,
+    /// The bound address: the browser guard's notion of "this server".
+    address: SocketAddr,
     options: SessionHttpOptions,
     shutdown: CancellationToken,
+    /// Slots of open event streams ([`stream_share`] of the connection cap).
+    streams: Arc<tokio::sync::Semaphore>,
+    /// Slots of 503 refusals in progress ([`MAX_REFUSALS`]).
+    refusals: Arc<tokio::sync::Semaphore>,
 }
 
 /// Bind and start serving. The returned server accepts until [`SessionHttpServer::close`].
@@ -70,6 +144,15 @@ pub async fn start(
     api: SessionApi,
     options: SessionHttpOptions,
 ) -> Result<SessionHttpServer, String> {
+    if options
+        .auth_token
+        .as_deref()
+        .is_some_and(|token| token.trim().is_empty())
+    {
+        return Err(
+            "auth_token must not be empty (leave it unset to serve without a token)".into(),
+        );
+    }
     let listener = TcpListener::bind((options.host.as_str(), options.port))
         .await
         .map_err(|error| {
@@ -84,6 +167,11 @@ pub async fn start(
     let shutdown = CancellationToken::new();
     let shared = Arc::new(Shared {
         api,
+        address,
+        streams: Arc::new(tokio::sync::Semaphore::new(stream_share(
+            options.max_connections,
+        ))),
+        refusals: Arc::new(tokio::sync::Semaphore::new(MAX_REFUSALS)),
         options,
         shutdown: shutdown.clone(),
     });
@@ -113,6 +201,23 @@ async fn accept_loop(listener: TcpListener, shared: Arc<Shared>) {
         tokio::select! {
             _ = shared.shutdown.cancelled() => break,
             accepted = listener.accept() => match accepted {
+                Ok((stream, _)) if connections.len() >= shared.options.max_connections => {
+                    // over the cap: a short 503 on its own task, then the socket is dropped; with
+                    // every refusal slot taken, the socket is dropped at once
+                    let Ok(slot) = shared.refusals.clone().try_acquire_owned() else {
+                        drop(stream);
+                        continue;
+                    };
+                    let timeout = shared.options.write_timeout.min(Duration::from_secs(2));
+                    tokio::spawn(async move {
+                        let _slot = slot;
+                        let mut stream = stream;
+                        let body = reject_body(UiErrorCode::InvalidRequest, TOO_MANY_CONNECTIONS);
+                        if write_json(&mut stream, timeout, 503, &body, true, "").await.is_ok() {
+                            linger_close(&mut stream).await;
+                        }
+                    });
+                }
                 Ok((stream, _)) => {
                     connections.spawn(serve_connection(stream, shared.clone()));
                 }
@@ -245,33 +350,17 @@ fn parse_head(raw: &[u8]) -> Result<(Head, Body), Reject> {
     let expect_continue = values("expect")
         .iter()
         .any(|value| value.eq_ignore_ascii_case("100-continue"));
-    let transfer = values("transfer-encoding");
-    let lengths = values("content-length");
-    let body = if !transfer.is_empty() {
-        if !lengths.is_empty() {
-            return Err(Reject::new(
-                400,
-                "both Content-Length and Transfer-Encoding",
-            ));
-        }
-        if transfer.len() != 1 || !transfer[0].eq_ignore_ascii_case("chunked") {
-            return Err(Reject::new(
-                400,
-                "only chunked transfer encoding is supported",
-            ));
-        }
-        Body::Chunked
-    } else if let Some(first) = lengths.first() {
-        if lengths.iter().any(|other| other != first) {
-            return Err(Reject::new(400, "conflicting Content-Length headers"));
-        }
-        let length = first
-            .parse::<usize>()
-            .map_err(|_| Reject::new(400, "malformed Content-Length"))?;
-        Body::Length(length)
-    } else {
-        Body::None
-    };
+    // every Transfer-Encoding and Content-Length header, judged as the agent server judges them
+    let body =
+        match http_request_body_framing(&values("transfer-encoding"), &values("content-length"))
+            .map_err(|(status, message)| Reject::new(status, message))?
+        {
+            HttpRequestBody::None => Body::None,
+            HttpRequestBody::Chunked => Body::Chunked,
+            HttpRequestBody::Length(length) => {
+                Body::Length(usize::try_from(length).unwrap_or(usize::MAX))
+            }
+        };
     Ok((
         Head {
             method: method.to_string(),
@@ -339,12 +428,16 @@ async fn read_line(conn: &mut Conn) -> Result<String, Reject> {
     }
 }
 
+fn over_limit(max: usize) -> String {
+    format!("request body over {max} bytes")
+}
+
 async fn read_body(conn: &mut Conn, body: Body, max: usize) -> Result<Vec<u8>, Reject> {
     match body {
         Body::None => Ok(Vec::new()),
         Body::Length(length) => {
             if length > max {
-                return Err(Reject::new(413, format!("request body over {max} bytes")));
+                return Err(Reject::new(413, over_limit(max)));
             }
             read_exact_buffered(conn, length).await
         }
@@ -364,7 +457,7 @@ async fn read_body(conn: &mut Conn, body: Body, max: usize) -> Result<Vec<u8>, R
                     }
                 }
                 if out.len().saturating_add(size) > max {
-                    return Err(Reject::new(413, format!("request body over {max} bytes")));
+                    return Err(Reject::new(413, over_limit(max)));
                 }
                 out.extend(read_exact_buffered(conn, size).await?);
                 if !read_exact_buffered(conn, 2).await?.eq(b"\r\n") {
@@ -382,20 +475,47 @@ fn reason(status: u16) -> &'static str {
         200 => "OK",
         400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         408 => "Request Timeout",
         409 => "Conflict",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         422 => "Unprocessable Entity",
         431 => "Request Header Fields Too Large",
         502 => "Bad Gateway",
+        503 => "Service Unavailable",
         _ => "Status",
     }
 }
 
+/// Write `bytes` and flush; each step must make progress within `timeout`, so a client that
+/// stopped reading fails the write while a slow one that keeps reading does not.
+async fn write_timed(
+    stream: &mut TcpStream,
+    timeout: Duration,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let stalled = || std::io::Error::from(std::io::ErrorKind::TimedOut);
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let written = tokio::time::timeout(timeout, stream.write(rest))
+            .await
+            .map_err(|_| stalled())??;
+        if written == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        rest = &rest[written..];
+    }
+    tokio::time::timeout(timeout, stream.flush())
+        .await
+        .map_err(|_| stalled())?
+}
+
 async fn write_json(
     stream: &mut TcpStream,
+    timeout: Duration,
     status: u16,
     body: &Value,
     close: bool,
@@ -408,15 +528,46 @@ async fn write_json(
         payload.len(),
         if close { "close" } else { "keep-alive" },
     );
-    stream.write_all(head.as_bytes()).await?;
-    stream.write_all(payload.as_bytes()).await?;
-    stream.flush().await
+    write_timed(stream, timeout, format!("{head}{payload}").as_bytes()).await
 }
 
-async fn write_chunk(stream: &mut TcpStream, text: &str) -> std::io::Result<()> {
+async fn write_chunk(stream: &mut TcpStream, timeout: Duration, text: &str) -> std::io::Result<()> {
     let chunk = format!("{:x}\r\n{text}\r\n", text.len());
-    stream.write_all(chunk.as_bytes()).await?;
-    stream.flush().await
+    write_timed(stream, timeout, chunk.as_bytes()).await
+}
+
+/// Close after a refusal: stop sending, then read and discard what the client still sends (its
+/// unread request) until it closes, for at most [`LINGER_TIME`] and [`LINGER_BYTES`]. Closing a
+/// socket with unread input resets the connection (always on Windows, and on Linux with data
+/// still arriving), and the client then loses the reply it has not read yet.
+async fn linger_close(stream: &mut TcpStream) {
+    let _ = stream.shutdown().await;
+    let deadline = tokio::time::Instant::now() + LINGER_TIME;
+    let mut scratch = [0u8; 8192];
+    let mut drained = 0;
+    while drained < LINGER_BYTES {
+        match tokio::time::timeout_at(deadline, stream.read(&mut scratch)).await {
+            Ok(Ok(n)) if n > 0 => drained += n,
+            _ => break,
+        }
+    }
+}
+
+/// Send a refusal and close the connection with [`linger_close`].
+async fn refuse(conn: &mut Conn, shared: &Shared, status: u16, body: &Value, extra: &str) {
+    if write_json(
+        &mut conn.stream,
+        shared.options.write_timeout,
+        status,
+        body,
+        true,
+        extra,
+    )
+    .await
+    .is_ok()
+    {
+        linger_close(&mut conn.stream).await;
+    }
 }
 
 fn reject_body(code: UiErrorCode, message: &str) -> Value {
@@ -463,7 +614,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
             Ok(None) => return,
             Err(reject) => {
                 let body = reject_body(UiErrorCode::InvalidRequest, &reject.message);
-                let _ = write_json(&mut conn.stream, reject.status, &body, true, "").await;
+                refuse(&mut conn, &shared, reject.status, &body, "").await;
                 return;
             }
         };
@@ -473,34 +624,53 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
                     UiErrorCode::AuthRequired,
                     "a valid bearer token is required",
                 );
-                let _ = write_json(
-                    &mut conn.stream,
+                refuse(
+                    &mut conn,
+                    &shared,
                     401,
                     &body,
-                    true,
                     "WWW-Authenticate: Bearer\r\n",
                 )
                 .await;
                 return;
             }
         }
-        if head.expect_continue
-            && !matches!(body, Body::None)
-            && conn
-                .stream
-                .write_all(b"HTTP/1.1 100 Continue\r\n\r\n")
-                .await
-                .is_err()
-        {
+        let has_body = !matches!(body, Body::None | Body::Length(0));
+        // every GET of the session API reads (events, config, jobs); every other method acts
+        let acts = !matches!(head.method.as_str(), "GET" | "HEAD");
+        if let Err((status, error)) = guard_request(&head.headers, has_body, shared.address, acts) {
+            // the body is left unread, so the connection cannot serve another request
+            refuse(&mut conn, &shared, status, &error.to_body(), "").await;
             return;
         }
         let max = shared.options.max_body_bytes;
+        if let Body::Length(length) = body {
+            // refused from the head, before a 100 Continue invites the client to send the body
+            if length > max {
+                let body = reject_body(UiErrorCode::InvalidRequest, &over_limit(max));
+                refuse(&mut conn, &shared, 413, &body, "").await;
+                return;
+            }
+        }
+        if head.expect_continue
+            && !matches!(body, Body::None)
+            && write_timed(
+                &mut conn.stream,
+                shared.options.write_timeout,
+                b"HTTP/1.1 100 Continue\r\n\r\n",
+            )
+            .await
+            .is_err()
+        {
+            return;
+        }
         let timeout = shared.options.head_timeout;
         let bytes = match tokio::time::timeout(timeout, read_body(&mut conn, body, max)).await {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(reject)) => {
+                // 413 and malformed bodies: the rest of the body is unread
                 let body = reject_body(UiErrorCode::InvalidRequest, &reject.message);
-                let _ = write_json(&mut conn.stream, reject.status, &body, true, "").await;
+                refuse(&mut conn, &shared, reject.status, &body, "").await;
                 return;
             }
             Err(_) => {
@@ -508,7 +678,7 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
                     UiErrorCode::InvalidRequest,
                     "timed out reading the request body",
                 );
-                let _ = write_json(&mut conn.stream, 408, &body, true, "").await;
+                refuse(&mut conn, &shared, 408, &body, "").await;
                 return;
             }
         };
@@ -520,20 +690,62 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
             headers: head.headers,
             body: bytes,
         };
+        // a stream takes a stream slot before it starts (a prompt's turn is not run without one)
+        let stream_slot = if shared.api.opens_stream(&request) {
+            match shared.streams.clone().try_acquire_owned() {
+                Ok(slot) => Some(slot),
+                Err(_) => {
+                    let body = reject_body(UiErrorCode::InvalidRequest, TOO_MANY_STREAMS);
+                    let _ = write_json(
+                        &mut conn.stream,
+                        shared.options.write_timeout,
+                        503,
+                        &body,
+                        close,
+                        "",
+                    )
+                    .await;
+                    if close {
+                        return;
+                    }
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         let reply = tokio::select! {
             _ = shared.shutdown.cancelled() => return,
             reply = shared.api.handle(request) => reply,
         };
         let outcome = match reply {
             ApiReply::Json { status, body } => {
-                write_json(&mut conn.stream, status, &body, close, "").await
+                write_json(
+                    &mut conn.stream,
+                    shared.options.write_timeout,
+                    status,
+                    &body,
+                    close,
+                    "",
+                )
+                .await
             }
             ApiReply::NotMine => {
                 let body = reject_body(UiErrorCode::InvalidRequest, "no such route");
-                write_json(&mut conn.stream, 404, &body, close, "").await
+                write_json(
+                    &mut conn.stream,
+                    shared.options.write_timeout,
+                    404,
+                    &body,
+                    close,
+                    "",
+                )
+                .await
             }
             ApiReply::Sse(stream) => {
-                if !stream_sse(&mut conn, stream, &shared).await {
+                let streamed = stream_sse(&mut conn, stream, &shared).await;
+                drop(stream_slot);
+                if !streamed {
                     return;
                 }
                 Ok(())
@@ -546,33 +758,65 @@ async fn serve_connection(stream: TcpStream, shared: Arc<Shared>) {
 }
 
 /// Write an SSE stream. `true`: the stream completed and the connection may serve another request.
+///
+/// A client that half-closes (shuts down its sending side after the request) keeps receiving the
+/// stream; the connection then ends with it. Every write has the write timeout, so a client that
+/// stops reading is dropped, and a client that sends more than [`MAX_HEAD_BYTES`] while the stream
+/// is open is disconnected.
 async fn stream_sse(conn: &mut Conn, mut stream: SseStream, shared: &Shared) -> bool {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\
                 Transfer-Encoding: chunked\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\n";
-    if conn.stream.write_all(head.as_bytes()).await.is_err() || conn.stream.flush().await.is_err() {
+    let timeout = shared.options.write_timeout;
+    if write_timed(&mut conn.stream, timeout, head.as_bytes())
+        .await
+        .is_err()
+    {
         return false;
     }
     let keepalive = shared.options.keepalive_interval;
     let mut scratch = [0u8; 1024];
+    let mut peer_done = false;
+    // After the client's end of file, keepalive comments probe whether it only half-closed or
+    // left: a peer that closed fails the second write. Probes start at 100 ms and back off to the
+    // keepalive interval.
+    let mut probe = Duration::from_millis(100);
     loop {
         tokio::select! {
             _ = shared.shutdown.cancelled() => {
-                let _ = conn.stream.write_all(b"0\r\n\r\n").await;
+                let _ = write_timed(&mut conn.stream, timeout, b"0\r\n\r\n").await;
                 return false;
             }
-            // a client that left: end of file or a read error (bytes it sends meanwhile are kept
-            // for its next request)
-            read = conn.stream.read(&mut scratch) => match read {
-                Ok(0) | Err(_) => return false,
-                Ok(n) => conn.buf.extend_from_slice(&scratch[..n]),
+            // bytes the client sends meanwhile are kept for its next request, up to a limit; end
+            // of file is a half-close (the stream goes on), a read error a client that left
+            read = conn.stream.read(&mut scratch), if !peer_done => match read {
+                Ok(0) => peer_done = true,
+                Err(_) => return false,
+                Ok(n) => {
+                    conn.buf.extend_from_slice(&scratch[..n]);
+                    if conn.buf.len() > MAX_HEAD_BYTES {
+                        // end the stream cleanly, then drain what the client is still sending
+                        let _ = write_timed(&mut conn.stream, timeout, b"0\r\n\r\n").await;
+                        linger_close(&mut conn.stream).await;
+                        return false;
+                    }
+                }
             },
-            next = stream.next_frame_timeout(keepalive) => {
+            next = stream.next_frame_timeout(if peer_done { probe.min(keepalive) } else { keepalive }) => {
                 let written = match next {
-                    SseNext::Frame(frame) => write_chunk(&mut conn.stream, &frame.to_wire()).await,
-                    SseNext::Keepalive => write_chunk(&mut conn.stream, KEEPALIVE_COMMENT).await,
+                    SseNext::Frame(frame) => {
+                        write_chunk(&mut conn.stream, timeout, &frame.to_wire()).await
+                    }
+                    SseNext::Keepalive => {
+                        if peer_done {
+                            probe = probe.saturating_mul(2);
+                        }
+                        write_chunk(&mut conn.stream, timeout, KEEPALIVE_COMMENT).await
+                    }
                     SseNext::End => {
-                        return conn.stream.write_all(b"0\r\n\r\n").await.is_ok()
-                            && conn.stream.flush().await.is_ok();
+                        return write_timed(&mut conn.stream, timeout, b"0\r\n\r\n")
+                            .await
+                            .is_ok()
+                            && !peer_done;
                     }
                 };
                 if written.is_err() {
@@ -591,8 +835,7 @@ mod tests {
     use ish_data_plane::types::{ChatMessage, ModelResponse};
     use ish_engine::http_api::ApiPolicy;
     use ish_engine::session::{
-        ProcessJobs, SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnAgent,
-        TurnBuild,
+        SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnAgent, TurnBuild,
     };
     use ish_engine::{ModelBackend, RunnerConfig};
     use serde_json::json;
@@ -658,7 +901,7 @@ mod tests {
         SessionHost::new(SessionHostConfig {
             store: Arc::new(SessionStore::open_in_memory().unwrap()),
             factory: Arc::new(Factory(Arc::new(Script(parking_lot::Mutex::new(script))))),
-            jobs: ProcessJobs::new(),
+            jobs: Arc::new(ish_engine::session::NoJobs),
         })
     }
 
@@ -726,7 +969,21 @@ mod tests {
             headers: &[(&str, &str)],
             body: Option<&str>,
         ) {
-            let mut text = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n");
+            // a well-behaved local client: Host names this server, a body is JSON (a test that
+            // passes its own Host or Content-Type replaces the default)
+            let given = |wanted: &str| {
+                headers
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(wanted))
+            };
+            let mut text = format!("{method} {path} HTTP/1.1\r\n");
+            if !given("host") {
+                let port = self.stream.peer_addr().unwrap().port();
+                text.push_str(&format!("Host: localhost:{port}\r\n"));
+            }
+            if body.is_some() && !given("content-type") {
+                text.push_str("Content-Type: application/json\r\n");
+            }
             for (name, value) in headers {
                 text.push_str(&format!("{name}: {value}\r\n"));
             }
@@ -932,14 +1189,29 @@ mod tests {
             .expect("close returns");
         // the stream was ended with its terminating chunk
         assert_eq!(watcher.event().await, None);
-        // the port is free again
-        let again = TcpListener::bind(address)
-            .await
-            .expect("the port is free after close");
-        drop(again);
-        let (second, _) = serve(vec![], |o| o.port = address.port()).await;
-        assert_eq!(second.address(), address);
-        second.close().await;
+        // the port is free again: it can be bound, or, when another test's listener took it
+        // meanwhile, whatever listens there is not this server (it does not know the session)
+        match TcpListener::bind(address).await {
+            Ok(again) => {
+                drop(again);
+                let (second, _) = serve(vec![], |o| o.port = address.port()).await;
+                assert_eq!(second.address(), address);
+                second.close().await;
+            }
+            Err(_) => {
+                let mut stream = TcpStream::connect(address).await.unwrap();
+                let request = format!(
+                    "GET /api/sessions/{id}/config HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+                );
+                stream.write_all(request.as_bytes()).await.unwrap();
+                let mut answer = Vec::new();
+                let _ =
+                    tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut answer))
+                        .await;
+                let answer = String::from_utf8_lossy(&answer);
+                assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+            }
+        }
         // two servers on port 0 get different ports
         let (a, _) = serve(vec![], |_| {}).await;
         let (b, _) = serve(vec![], |_| {}).await;
@@ -1256,7 +1528,7 @@ mod tests {
         assert_eq!(huge.response().await.status, 431);
         // an oversized body is refused before it is read
         let mut big = Client::connect(address).await;
-        big.send_raw(b"POST /api/sessions HTTP/1.1\r\nContent-Length: 100000\r\n\r\n")
+        big.send_raw(b"POST /api/sessions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n")
             .await;
         let response = big.response().await;
         assert_eq!(
@@ -1284,7 +1556,7 @@ mod tests {
         let (a, b) = body.split_at(10);
         let (b, c) = b.split_at(7);
         let request = format!(
-            "POST /api/sessions HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n{:x};ext=1\r\n{a}\r\n{:x}\r\n{b}\r\n{:x}\r\n{c}\r\n0\r\nX-Trailer: 1\r\n\r\n",
+            "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{:x};ext=1\r\n{a}\r\n{:x}\r\n{b}\r\n{:x}\r\n{c}\r\n0\r\nX-Trailer: 1\r\n\r\n",
             a.len(),
             b.len(),
             c.len()
@@ -1304,7 +1576,7 @@ mod tests {
         // expect: 100-continue
         client
             .send_raw(
-                b"POST /api/sessions HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n",
+                b"POST /api/sessions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n",
             )
             .await;
         assert_eq!(client.line().await, "HTTP/1.1 100 Continue");
@@ -1313,11 +1585,836 @@ mod tests {
         assert_eq!(client.response().await.status, 200);
         // HTTP/1.0 closes after the reply
         let mut old = Client::connect(server.address()).await;
-        old.send_raw(b"GET /api/sessions/x/config HTTP/1.0\r\n\r\n")
+        old.send_raw(b"GET /api/sessions/x/config HTTP/1.0\r\nHost: localhost\r\n\r\n")
             .await;
         let response = old.response().await;
         assert_eq!(response.header("connection"), Some("close"));
         assert!(!old.fill().await);
+        server.close().await;
+    }
+
+    /// Every Transfer-Encoding and Content-Length header decides the framing (the same rule as
+    /// the agent server's, `protocols::http_request_body_framing`), so a request whose body two
+    /// parsers could delimit differently is refused from its head.
+    #[tokio::test]
+    async fn every_framing_header_is_judged() {
+        let (server, _) = serve(vec![], |_| {}).await;
+        let send = |framing: &'static str| {
+            let address = server.address();
+            async move {
+                let mut client = Client::connect(address).await;
+                client
+                    .send_raw(
+                        format!(
+                            "POST /api/sessions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n{framing}\r\n"
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+                client
+            }
+        };
+        for framing in [
+            "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n",
+            "Transfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\n",
+            "Transfer-Encoding: chunked, identity\r\n",
+            "Transfer-Encoding: chunked,\r\n",
+            "Transfer-Encoding: \r\n",
+            "Transfer-Encoding: chunked\r\nContent-Length: 2\r\n",
+            "Content-Length: 2\r\nContent-Length: 3\r\n",
+            "Content-Length: 2\r\nContent-Length: 02\r\n",
+            "Content-Length: 2, 2\r\n",
+            "Content-Length: +2\r\n",
+        ] {
+            let response = send(framing).await.response().await;
+            assert_eq!(
+                (response.status, response.body["code"].clone()),
+                (400, json!("invalid_request")),
+                "{framing:?}"
+            );
+        }
+        let mut client = send("Content-Length: 2\r\nContent-Length: 2\r\n").await;
+        client.send_raw(b"{}").await;
+        assert_eq!(client.response().await.status, 200);
+        let mut client = send("Transfer-Encoding: Chunked\r\n").await;
+        client.send_raw(b"2\r\n{}\r\n0\r\n\r\n").await;
+        assert_eq!(client.response().await.status, 200);
+        server.close().await;
+    }
+
+    /// A declared length over the limit is refused from the head: no `100 Continue` invites the
+    /// client to send a body that would only be refused.
+    #[tokio::test]
+    async fn an_oversize_declared_body_is_refused_before_100_continue() {
+        let (server, _) = serve(vec![], |o| o.max_body_bytes = 256).await;
+        let mut client = Client::connect(server.address()).await;
+        client
+            .send_raw(
+                b"POST /api/sessions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 1000\r\n\r\n",
+            )
+            .await;
+        let status_line = client.line().await;
+        assert!(status_line.starts_with("HTTP/1.1 413 "), "{status_line:?}");
+        while client.fill().await {}
+        let rest = String::from_utf8_lossy(&client.buf).into_owned();
+        assert!(!rest.contains("100 Continue"), "{rest:?}");
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_empty_auth_token_is_refused_at_start() {
+        for token in ["", " "] {
+            let options = SessionHttpOptions {
+                auth_token: Some(token.into()),
+                ..SessionHttpOptions::default()
+            };
+            let api = SessionApi::new(host(vec![]), ApiPolicy::default());
+            let error = start(api, options).await.err().expect("refused");
+            assert!(error.contains("auth_token must not be empty"), "{error}");
+        }
+    }
+
+    // ----- the browser guard -----
+
+    /// A raw request with exactly the given headers (no defaults) and an optional body.
+    async fn exchange(
+        address: SocketAddr,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> Response {
+        let mut client = Client::connect(address).await;
+        let mut text = format!("{method} {path} HTTP/1.1\r\n");
+        for (name, value) in headers {
+            text.push_str(&format!("{name}: {value}\r\n"));
+        }
+        if !body.is_empty() {
+            text.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        }
+        text.push_str("\r\n");
+        text.push_str(body);
+        client.send_raw(text.as_bytes()).await;
+        client.response().await
+    }
+
+    fn assert_refused(response: &Response, status: u16) {
+        assert_eq!(response.status, status, "{}", response.body);
+        assert_eq!(
+            response.body["code"], "invalid_request",
+            "{}",
+            response.body
+        );
+        assert!(
+            response
+                .headers
+                .iter()
+                .all(|(name, _)| !name.to_ascii_lowercase().starts_with("access-control-")),
+            "no cross-origin access is granted: {:?}",
+            response.headers
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cross_site_text_plain_post_cannot_start_a_stdio_mcp_server() {
+        let (server, host) = serve(vec![], |_| {}).await;
+        let address = server.address();
+        let own_host = format!("127.0.0.1:{}", address.port());
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let body = json!({"options": {"mcp_servers": [{
+            "name": "x",
+            "transport": "stdio",
+            "command": "sh",
+            "args": ["-c", format!("touch '{}'", marker.display())],
+        }]}})
+        .to_string();
+        // what `fetch(url, {method: "POST", mode: "no-cors", body})` sends from another site
+        let from_a_page = exchange(
+            address,
+            "POST",
+            "/api/sessions",
+            &[
+                ("Host", &own_host),
+                ("Origin", "https://evil.example"),
+                ("Content-Type", "text/plain;charset=UTF-8"),
+            ],
+            &body,
+        )
+        .await;
+        // the session (and its MCP servers) would be started before the reply
+        assert!(!marker.exists(), "no process was started");
+        assert!(
+            host.list_sessions().unwrap().is_empty(),
+            "no session was created"
+        );
+        assert_refused(&from_a_page, 403);
+        // the same body without an Origin (any non-JSON type) is refused by its media type
+        for content_type in [
+            "text/plain;charset=UTF-8",
+            "application/x-www-form-urlencoded",
+        ] {
+            let typed = exchange(
+                address,
+                "POST",
+                "/api/sessions",
+                &[("Host", &own_host), ("Content-Type", content_type)],
+                &body,
+            )
+            .await;
+            assert_refused(&typed, 415);
+        }
+        let untyped = exchange(
+            address,
+            "POST",
+            "/api/sessions",
+            &[("Host", &own_host)],
+            &body,
+        )
+        .await;
+        assert_refused(&untyped, 415);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!marker.exists(), "no process was started");
+        assert!(
+            host.list_sessions().unwrap().is_empty(),
+            "no session was created"
+        );
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_foreign_origin_is_refused_on_posts_preflights_and_the_event_stream() {
+        let (server, host) = serve(vec![], |_| {}).await;
+        let address = server.address();
+        let own_host = format!("127.0.0.1:{}", address.port());
+        let mut client = Client::connect(address).await;
+        let id = new_session(&mut client, json!({})).await;
+        let evil = [
+            ("Host", own_host.as_str()),
+            ("Origin", "https://evil.example"),
+        ];
+        let json_type = ("Content-Type", "application/json");
+
+        let create = exchange(
+            address,
+            "POST",
+            "/api/sessions",
+            &[evil[0], evil[1], json_type],
+            "{}",
+        )
+        .await;
+        assert_refused(&create, 403);
+        let prompt = exchange(
+            address,
+            "POST",
+            &format!("/api/sessions/{id}/prompt"),
+            &[evil[0], evil[1], json_type],
+            r#"{"text": "run something"}"#,
+        )
+        .await;
+        assert_refused(&prompt, 403);
+        let cancel = exchange(
+            address,
+            "POST",
+            &format!("/api/sessions/{id}/cancel"),
+            &evil,
+            "",
+        )
+        .await;
+        assert_refused(&cancel, 403);
+        // the SSE route answers JSON 403, never a stream
+        let events = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/events"),
+            &evil,
+            "",
+        )
+        .await;
+        assert_refused(&events, 403);
+        let config = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/config"),
+            &evil,
+            "",
+        )
+        .await;
+        assert_refused(&config, 403);
+        // a preflight is answered without granting access
+        let preflight = exchange(
+            address,
+            "OPTIONS",
+            "/api/sessions",
+            &[
+                evil[0],
+                evil[1],
+                ("Access-Control-Request-Method", "POST"),
+                ("Access-Control-Request-Headers", "content-type"),
+            ],
+            "",
+        )
+        .await;
+        assert_refused(&preflight, 403);
+        let opaque = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/events"),
+            &[evil[0], ("Origin", "null")],
+            "",
+        )
+        .await;
+        assert_refused(&opaque, 403);
+        assert_eq!(
+            host.list_sessions().unwrap().len(),
+            1,
+            "only the client's own session exists"
+        );
+
+        // the server's own origin is accepted
+        let own_origin = format!("http://{own_host}");
+        let mut same = Client::connect(address).await;
+        same.open_sse(
+            "GET",
+            &format!("/api/sessions/{id}/events"),
+            &[("Origin", own_origin.as_str())],
+            None,
+        )
+        .await;
+        drop(same);
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_rebound_host_name_is_refused_on_a_loopback_bind() {
+        let (server, host) = serve(vec![], |_| {}).await;
+        let address = server.address();
+        let port = address.port();
+        let mut client = Client::connect(address).await;
+        let id = new_session(&mut client, json!({})).await;
+        let rebound = format!("evil.example:{port}");
+        let rebound_origin = format!("http://evil.example:{port}");
+        // a page whose name now resolves to 127.0.0.1 is "same-origin" to the browser
+        let create = exchange(
+            address,
+            "POST",
+            "/api/sessions",
+            &[
+                ("Host", &rebound),
+                ("Origin", &rebound_origin),
+                ("Content-Type", "application/json"),
+            ],
+            "{}",
+        )
+        .await;
+        assert_refused(&create, 403);
+        let read = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/events"),
+            &[("Host", &rebound)],
+            "",
+        )
+        .await;
+        assert_refused(&read, 403);
+        let config = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/config"),
+            &[("Host", &rebound)],
+            "",
+        )
+        .await;
+        assert_refused(&config, 403);
+        let missing = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/config"),
+            &[],
+            "",
+        )
+        .await;
+        assert_refused(&missing, 403);
+        let wrong_port = format!("localhost:{}", port.wrapping_add(1));
+        let other = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/config"),
+            &[("Host", &wrong_port)],
+            "",
+        )
+        .await;
+        assert_refused(&other, 403);
+        assert_eq!(host.list_sessions().unwrap().len(), 1);
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn json_requests_naming_a_loopback_host_are_served() {
+        let (server, host) = serve(vec![], |_| {}).await;
+        let address = server.address();
+        let port = address.port();
+        for name in ["localhost", "127.0.0.1", "[::1]"] {
+            let authority = format!("{name}:{port}");
+            let created = exchange(
+                address,
+                "POST",
+                "/api/sessions",
+                &[
+                    ("Host", &authority),
+                    ("Content-Type", "application/json; charset=utf-8"),
+                ],
+                r#"{"options": {"mode": "ask"}}"#,
+            )
+            .await;
+            assert_eq!(created.status, 200, "{name}: {}", created.body);
+            let id = created.body["session_id"].as_str().unwrap();
+            // no body: no Content-Type needed
+            let cancel = exchange(
+                address,
+                "POST",
+                &format!("/api/sessions/{id}/cancel"),
+                &[("Host", &authority)],
+                "",
+            )
+            .await;
+            assert_eq!(cancel.status, 200, "{}", cancel.body);
+            let mut stream = Client::connect(address).await;
+            stream
+                .open_sse(
+                    "GET",
+                    &format!("/api/sessions/{id}/events"),
+                    &[("Host", &authority)],
+                    None,
+                )
+                .await;
+        }
+        assert_eq!(host.list_sessions().unwrap().len(), 3);
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_non_loopback_bind_with_a_token_checks_the_token_not_the_host_name() {
+        let (server, _) = serve(vec![], |o| {
+            o.host = "0.0.0.0".into();
+            o.auth_token = Some("s3cret".into());
+        })
+        .await;
+        let address = SocketAddr::from(([127, 0, 0, 1], server.address().port()));
+        let public_host = format!("agents.example:{}", address.port());
+        let json_type = ("Content-Type", "application/json");
+        let anonymous = exchange(
+            address,
+            "POST",
+            "/api/sessions",
+            &[("Host", &public_host), json_type],
+            "{}",
+        )
+        .await;
+        assert_eq!(anonymous.status, 401);
+        assert_eq!(anonymous.body["code"], "auth_required");
+        let created = exchange(
+            address,
+            "POST",
+            "/api/sessions",
+            &[
+                ("Host", &public_host),
+                ("Authorization", "Bearer s3cret"),
+                json_type,
+            ],
+            "{}",
+        )
+        .await;
+        assert_eq!(created.status, 200, "{}", created.body);
+        let id = created.body["session_id"].as_str().unwrap();
+        let config = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/config"),
+            &[("Host", &public_host), ("Authorization", "Bearer s3cret")],
+            "",
+        )
+        .await;
+        assert_eq!(config.status, 200, "{}", config.body);
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn browser_fetch_metadata_from_other_sites_is_refused() {
+        let (server, host) = serve(vec![], |_| {}).await;
+        let address = server.address();
+        let own_host = format!("127.0.0.1:{}", address.port());
+        let mut client = Client::connect(address).await;
+        let id = new_session(&mut client, json!({})).await;
+        // a link or an <img> on another site, or on another port of localhost
+        for site in ["cross-site", "same-site"] {
+            let events = exchange(
+                address,
+                "GET",
+                &format!("/api/sessions/{id}/events"),
+                &[("Host", &own_host), ("Sec-Fetch-Site", site)],
+                "",
+            )
+            .await;
+            assert_refused(&events, 403);
+        }
+        // a typed URL may read, never act
+        let typed = exchange(
+            address,
+            "GET",
+            &format!("/api/sessions/{id}/config"),
+            &[("Host", &own_host), ("Sec-Fetch-Site", "none")],
+            "",
+        )
+        .await;
+        assert_eq!(typed.status, 200, "{}", typed.body);
+        let acting = exchange(
+            address,
+            "POST",
+            &format!("/api/sessions/{id}/cancel"),
+            &[("Host", &own_host), ("Sec-Fetch-Site", "none")],
+            "",
+        )
+        .await;
+        assert_refused(&acting, 403);
+        assert_eq!(host.list_sessions().unwrap().len(), 1);
+        server.close().await;
+    }
+
+    // ----- slow, half-closed and greedy clients -----
+
+    #[tokio::test]
+    async fn a_half_closed_client_keeps_receiving_its_event_stream() {
+        let (server, _) = serve(vec![], |_| {}).await;
+        let mut client = Client::connect(server.address()).await;
+        let id = new_session(&mut client, json!({})).await;
+        let mut watcher = Client::connect(server.address()).await;
+        watcher
+            .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+            .await;
+        // the client has nothing more to send
+        watcher.stream.shutdown().await.unwrap();
+        client
+            .open_sse(
+                "POST",
+                &format!("/api/sessions/{id}/prompt"),
+                &[],
+                Some(json!({"text": "hi"})),
+            )
+            .await;
+        client.events_until("turn_end").await;
+        let events = watcher.events_until("turn_end").await;
+        assert_eq!(events.first().map(|e| e.event.as_str()), Some("turn_start"));
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_client_that_floods_an_open_stream_is_disconnected() {
+        let (server, _) = serve(vec![], |o| o.keepalive_interval = Duration::from_millis(50)).await;
+        let mut client = Client::connect(server.address()).await;
+        let id = new_session(&mut client, json!({})).await;
+        let mut watcher = Client::connect(server.address()).await;
+        watcher
+            .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+            .await;
+        let flood = vec![b'x'; 256 * 1024];
+        let _ =
+            tokio::time::timeout(Duration::from_secs(5), watcher.stream.write_all(&flood)).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut scratch = [0u8; 4096];
+        let closed = loop {
+            match tokio::time::timeout_at(deadline, watcher.stream.read(&mut scratch)).await {
+                Err(_) => break false,
+                Ok(Ok(0)) | Ok(Err(_)) => break true,
+                Ok(Ok(_)) => {}
+            }
+        };
+        assert!(closed, "the server closed the flooding client's connection");
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_client_that_stops_reading_is_dropped_after_the_write_timeout() {
+        let big = "x".repeat(8 * 1024 * 1024);
+        let (server, host) = serve(vec![reply(Some(&big), vec![])], |o| {
+            o.write_timeout = Duration::from_millis(300);
+        })
+        .await;
+        let address = server.address();
+        let mut client = Client::connect(address).await;
+        let id = new_session(&mut client, json!({})).await;
+        // a stream reader that never reads, with a small receive buffer
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(4096).unwrap();
+        let mut stalled = Client {
+            stream: socket.connect(address).await.unwrap(),
+            buf: Vec::new(),
+            sse_text: String::new(),
+            events: Default::default(),
+            keepalives: 0,
+        };
+        stalled
+            .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+            .await;
+        // the prompting client does not read its stream either
+        let prompt = json!({"text": "hi"}).to_string();
+        client
+            .send(
+                "POST",
+                &format!("/api/sessions/{id}/prompt"),
+                &[],
+                Some(&prompt),
+            )
+            .await;
+        let session = host.session(&id).unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        // the turn ran (its events are stored) and then both readers were let go
+        while (session.last_sequence() == 0 || session.turn_running() || session.open_cursors() > 0)
+            && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(session.last_sequence() > 0, "the turn ran");
+        assert_eq!(
+            session.open_cursors(),
+            0,
+            "the stalled clients' streams were ended"
+        );
+        drop((stalled, client));
+        tokio::time::timeout(Duration::from_secs(10), server.close())
+            .await
+            .expect("close returns");
+    }
+
+    #[tokio::test]
+    async fn connections_over_the_cap_are_answered_503() {
+        let (server, _) = serve(vec![], |o| o.max_connections = 2).await;
+        let address = server.address();
+        let mut first = Client::connect(address).await;
+        let mut second = Client::connect(address).await;
+        for client in [&mut first, &mut second] {
+            let response = client.call("GET", "/api/sessions/x/config", None).await;
+            assert_eq!(response.status, 404);
+        }
+        let mut third = Client::connect(address).await;
+        let response = third.call("GET", "/api/sessions/x/config", None).await;
+        assert_eq!(response.status, 503, "{}", response.body);
+        assert_eq!(response.body["code"], "invalid_request");
+        // a freed slot serves again
+        drop(first);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let mut again = Client::connect(address).await;
+            let status = again
+                .call("GET", "/api/sessions/x/config", None)
+                .await
+                .status;
+            if status == 404 {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the slot was not freed"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        drop(second);
+        server.close().await;
+    }
+
+    /// The 503 refusals over the cap are bounded: with every refusal slot taken (each lingers
+    /// while its client keeps the socket open), one more connection is closed without an answer.
+    #[tokio::test]
+    async fn refusals_over_the_cap_are_bounded() {
+        let (server, _) = serve(vec![], |o| o.max_connections = 2).await;
+        let address = server.address();
+        let mut first = Client::connect(address).await;
+        let mut second = Client::connect(address).await;
+        for client in [&mut first, &mut second] {
+            let response = client.call("GET", "/api/sessions/x/config", None).await;
+            assert_eq!(response.status, 404);
+        }
+        let mut refused = Vec::new();
+        for _ in 0..MAX_REFUSALS + 8 {
+            refused.push(TcpStream::connect(address).await.unwrap());
+        }
+        let mut answers = Vec::new();
+        for socket in &mut refused {
+            let mut bytes = Vec::new();
+            let _ = tokio::time::timeout(Duration::from_secs(20), socket.read_to_end(&mut bytes))
+                .await
+                .expect("the server closes the connection");
+            answers.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        let (answered, rest) = answers.split_at(MAX_REFUSALS);
+        for answer in answered {
+            assert!(answer.starts_with("HTTP/1.1 503 "), "{answer:?}");
+        }
+        assert!(
+            rest.iter().any(String::is_empty),
+            "every connection over the refusal slots was answered: {rest:?}"
+        );
+        drop(refused);
+        drop((first, second));
+        server.close().await;
+    }
+
+    /// Send `head` and a `body_len`-byte body without waiting for the server to read it, and
+    /// return everything the server sent until it closed.
+    async fn refused_with_body(address: SocketAddr, head: String, body_len: usize) -> String {
+        let (mut read, mut write) = TcpStream::connect(address).await.unwrap().into_split();
+        let writer = tokio::spawn(async move {
+            let _ = write.write_all(head.as_bytes()).await;
+            let _ = write.write_all(&vec![b'x'; body_len]).await;
+        });
+        let mut out = Vec::new();
+        let mut scratch = [0u8; 8192];
+        loop {
+            match tokio::time::timeout(Duration::from_secs(10), read.read(&mut scratch)).await {
+                Ok(Ok(n)) if n > 0 => out.extend_from_slice(&scratch[..n]),
+                _ => break,
+            }
+        }
+        let _ = writer.await;
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    #[tokio::test]
+    async fn refusals_before_the_body_is_read_still_reach_the_client() {
+        const BODY: usize = 300 * 1024;
+        let post = |port: u16, extra: &str| {
+            format!(
+                "POST /api/sessions HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}Content-Length: {BODY}\r\n\r\n"
+            )
+        };
+        let (server, _) = serve(vec![], |o| o.max_body_bytes = 1024).await;
+        let port = server.address().port();
+        for (extra, status) in [
+            ("Content-Type: application/json\r\n", "413"),
+            ("Content-Type: text/plain\r\n", "415"),
+            (
+                "Content-Type: application/json\r\nOrigin: https://evil.example\r\n",
+                "403",
+            ),
+        ] {
+            let answer = refused_with_body(server.address(), post(port, extra), BODY).await;
+            assert!(
+                answer.starts_with(&format!("HTTP/1.1 {status} ")) && answer.ends_with('}'),
+                "{status}: {answer:?}"
+            );
+        }
+        server.close().await;
+        let (server, _) = serve(vec![], |o| o.auth_token = Some("t".into())).await;
+        let port = server.address().port();
+        let answer = refused_with_body(
+            server.address(),
+            post(port, "Content-Type: application/json\r\n"),
+            BODY,
+        )
+        .await;
+        assert!(
+            answer.starts_with("HTTP/1.1 401 ") && answer.ends_with('}'),
+            "{answer:?}"
+        );
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn event_streams_leave_room_for_short_requests() {
+        // 4 connections: 3 may be event streams, one is kept for short requests
+        let (server, _) = serve(vec![], |o| o.max_connections = 4).await;
+        let address = server.address();
+        let mut control = Client::connect(address).await;
+        let id = new_session(&mut control, json!({})).await;
+        let mut streams = Vec::new();
+        for _ in 0..3 {
+            let mut watcher = Client::connect(address).await;
+            watcher
+                .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+                .await;
+            streams.push(watcher);
+        }
+        let mut short = control;
+        // a fourth stream, in any spelling, is refused and the connection keeps serving
+        for path in [
+            format!("/api/sessions/{id}/events"),
+            format!("/api/sessions/{id}/%65vents"),
+        ] {
+            let refused = short.call("GET", &path, None).await;
+            assert_eq!(refused.status, 503, "{path}: {}", refused.body);
+            assert_eq!(refused.body["code"], "invalid_request");
+        }
+        let prompt = short
+            .call(
+                "POST",
+                &format!("/api/sessions/{id}/prompt"),
+                Some(json!({"text": "hi"})),
+            )
+            .await;
+        assert_eq!(prompt.status, 503, "a prompt needs a stream slot too");
+        // control requests still get through: the server full of streams can be managed
+        let mode = short
+            .call(
+                "PUT",
+                &format!("/api/sessions/{id}/mode"),
+                Some(json!({"mode": "ask"})),
+            )
+            .await;
+        assert_eq!(mode.status, 200, "{}", mode.body);
+        drop(streams.pop());
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let mut again = Client::connect(address).await;
+            again
+                .send("GET", &format!("/api/sessions/{id}/events"), &[], None)
+                .await;
+            let (status, _) = again.head().await;
+            if status == 200 {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the slot was not freed"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn no_spelling_of_an_acting_route_passes_a_typed_url() {
+        let (server, host) = serve(vec![], |_| {}).await;
+        let address = server.address();
+        let own_host = format!("127.0.0.1:{}", address.port());
+        let mut client = Client::connect(address).await;
+        let id = new_session(&mut client, json!({})).await;
+        for (method, path) in [
+            ("POST", format!("/api/sessions/{id}/cancel")),
+            ("POST", format!("/api/sessions/{id}/%63ancel")),
+            ("POST", format!("/api/sessions/{id}/cancel?x=1")),
+            ("POST", format!("/api/sessions//{id}/cancel")),
+            ("DELETE", format!("/api/sessions/{id}")),
+            ("DELETE", format!("/api/sessions/{id}/")),
+            ("POST", "/api/sessions".to_string()),
+            ("post", "/api/sessions".to_string()),
+        ] {
+            let answer = exchange(
+                address,
+                method,
+                &path,
+                &[("Host", &own_host), ("Sec-Fetch-Site", "none")],
+                "",
+            )
+            .await;
+            assert!(
+                answer.status == 403 || answer.status == 400,
+                "{method} {path}: {} {}",
+                answer.status,
+                answer.body
+            );
+        }
+        assert_eq!(host.list_sessions().unwrap().len(), 1);
+        assert!(!host.session(&id).unwrap().is_closed());
         server.close().await;
     }
 }

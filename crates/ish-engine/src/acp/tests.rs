@@ -282,16 +282,25 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
 
-fn stdio_stub(name: &str, prefix: &str, pid_file: &std::path::Path) -> McpServerSpec {
+fn stdio_stub(
+    python: &[String],
+    name: &str,
+    prefix: &str,
+    pid_file: &std::path::Path,
+) -> McpServerSpec {
     McpServerSpec {
         name: name.into(),
         transport: "stdio".into(),
-        command: Some("python3".into()),
-        args: vec![
-            STUB.into(),
-            prefix.into(),
-            pid_file.to_str().unwrap().into(),
-        ],
+        command: Some(python[0].clone()),
+        args: python[1..]
+            .iter()
+            .cloned()
+            .chain([
+                STUB.into(),
+                prefix.into(),
+                pid_file.to_str().unwrap().into(),
+            ])
+            .collect(),
         env: vec![],
         url: None,
         headers: vec![],
@@ -402,6 +411,11 @@ fn process_alive(pid: i32) -> bool {
 
 #[tokio::test]
 async fn mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_the_session() {
+    let Some(python) = crate::test_python::python_for(
+        "mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_the_session",
+    ) else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("stub.pid");
     let s = setup(
@@ -417,7 +431,7 @@ async fn mcp_servers_from_the_client_stdio_tools_reach_the_model_and_stop_with_t
     );
     s.client.initialize(no_caps()).await;
     let servers = mapping::mcp_servers_to_acp(&[
-        stdio_stub("stubfs", "stub", &pid_file),
+        stdio_stub(&python, "stubfs", "stub", &pid_file),
         McpServerSpec {
             name: "broken".into(),
             transport: "stdio".into(),
@@ -1021,6 +1035,7 @@ async fn events_between_turns_arrive_as_ish_session_events() {
             state: String::new(),
             exit_code: None,
             tracking: None,
+            log_path: None,
         },
     );
     s.client
@@ -1927,5 +1942,56 @@ async fn end_to_end_new_prompt_with_tool_permission_cancel_and_load() {
         .params_of("session/request_permission")
         .is_empty());
     second_client.finish().await;
+    s.client.finish().await;
+}
+
+// ----- the transport -----
+
+/// A writer whose every write fails, like stdout whose reader went away.
+struct BrokenWriter;
+
+impl tokio::io::AsyncWrite for BrokenWriter {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        _: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+    }
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn the_server_ends_when_its_output_breaks_while_its_input_stays_open() {
+    use tokio::io::AsyncWriteExt;
+    let s = setup(vec![], vec![], defaults());
+    let config = super::AcpServerConfig::new(s.host.clone());
+    let (mut client, server_input) = tokio::io::duplex(64 * 1024);
+    client
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}\n",
+        )
+        .await
+        .unwrap();
+    // `client` stays open: the input never ends
+    let served = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::serve_acp(server_input, BrokenWriter, config),
+    )
+    .await
+    .expect("serve_acp returned once its output broke");
+    assert!(served.is_err(), "the broken output is the error");
+    drop(client);
     s.client.finish().await;
 }

@@ -66,7 +66,9 @@ BANNED = {
 # loader name; no public API passes a path) is the only thing in an SDK that touches the file system, and it is generated into ONE file per SDK (native_library.LOADER_FILES).
 # FILESYSTEM names the primitives no SDK source may use; the loader file alone may use the LOADER_ALLOWED ones, for the capabilities
 # native_library.LOADER_CAPABILITIES grants that SDK ("lookup": is-regular-file, the environment variable and the package
-# root; "extract": Java and Go write the bundled copy (a jar entry, a go:embed file) to a content-addressed file because the system loader cannot open either). Every language gets the
+# root; "extract": Java and Go write the bundled copy (a jar entry, a go:embed file) to a content-addressed file because the system loader cannot open either,
+# in a folder of the user's own: created owner-only, its owner and mode (Windows: owner and access list) and the file's sha256 checked
+# before the file is loaded). Every language gets the
 # same capabilities in the same shape; a primitive outside the list, or any of them in another file, fails the gate and no glue.json entry allows it.
 FILESYSTEM = {
     "go": [r'"os"', r'\bos\.[A-Z]\w*', r'"io/fs"', r'"path/filepath"', r'"io/ioutil"', r'"embed"'],
@@ -84,11 +86,15 @@ FILESYSTEM = {
 }
 LOADER_ALLOWED = {
     "go": {"lookup": [r'"os"', r"\bos\.(Stat|Getenv)\b"],
-           "extract": [r'"path/filepath"', r"\bfilepath\.Join\b", r"\bos\.(TempDir|MkdirAll|CreateTemp|ReadFile|Rename|Remove)\b"]},
+           "extract": [r'"path/filepath"', r"\bfilepath\.(Join|IsAbs)\b", r"\bos\.(TempDir|MkdirAll|CreateTemp|ReadFile|Rename|Remove|Lstat|FileInfo)\b"]},
     "csharp": {"lookup": [r"\bnew FileInfo\(", r"\bPath\.Combine\b", r"\bAppContext\.BaseDirectory\b", r"\bEnvironment\.GetEnvironmentVariable\b"]},
     "java": {"lookup": [r"\bjava\.io\.File\b", r"\bnew File\(", r"\bSystem\.getenv\b", r"\.getCanonicalFile\(", r"\.class\.getResource(AsStream)?\("],
-             "extract": [r"\bjava\.io\.File(InputStream|OutputStream)\b", r"\bnew File(InputStream|OutputStream)\(", r"\bFile\.createTempFile\b",
-                         r"\bjava\.io\.tmpdir\b"]},
+             # the imports of the java.nio.file names the extraction uses, never the package as a whole (a fully qualified
+             # java.nio.file use in code stays a finding)
+             "extract": [r"(?<=^import )java\.nio\.file\.(FileSystems|Files|LinkOption|Path|StandardCopyOption|"
+                         r"attribute\.(AclEntry|AclEntryFlag|AclEntryPermission|AclEntryType|AclFileAttributeView|FileAttribute|"
+                         r"PosixFilePermissions?|UserPrincipal))(?=;)", r"\bFiles\.(createDirectories|isDirectory|isRegularFile|getAttribute|getPosixFilePermissions|getFileAttributeView|"
+                         r"readAllBytes|createTempFile|write|move|deleteIfExists)\b", r"\bjava\.io\.tmpdir\b"]},
     "typescript": {"lookup": [r'from "node:fs"', r"\bstatSync\b", r"\bprocess\.env\b", r"\bimport\.meta\.url\b", r"\bfileURLToPath\b",
                               r'"node:path"|"node:url"']},
     "python": {"lookup": [r"\bos\.path\.(isfile|join|dirname)\b", r"\bos\.environ\.get\b", r"\b__file__\b"]},
@@ -102,9 +108,11 @@ LOADER_CAPABILITIES = native_library.LOADER_CAPABILITIES
 LOADER_LOOKUP_FUNCTIONS = {
     "python": frozenset({"_must_be_file", "_bundled", "_same", "load_native"}),
     "typescript": frozenset({"isFile", "bundledLibrary", "sameFile", "loadNative"}),
-    "go": frozenset({"mustBeFile", "ExtractBytes", "intact", "publish", "replace", "bundled", "sameFile", "Load"}),
+    "go": frozenset({"mustBeFile", "CacheBase", "ExtractBytes", "ExtractBytesIn", "absolute", "under", "TemporaryBase", "privateFolder", "ownFolder",
+                     "verified", "contentSum", "Private", "publish", "place", "bundled", "sameFile", "Load"}),
     "csharp": frozenset({"MustBeFile", "BundledCopy", "Load"}),
-    "java": frozenset({"mustBeFile", "extract", "extractBytes", "intact", "publish", "bundled", "sameFile", "load"}),
+    "java": frozenset({"mustBeFile", "extract", "extractBytes", "extractBytesIn", "privateFolder", "uid", "owner", "probe", "ownedAndClosed",
+                       "ownedAndLocked", "verified", "publish", "replaceAfterDelete", "bundled", "sameFile", "load"}),
 }
 
 

@@ -392,7 +392,10 @@ class Emitter(ClassesMixin, AgentMixin):
 
 def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
-    runtime = tpl((HERE / "csharp" / "Runtime.cs").read_text(encoding="utf-8"), blocking_mask=str(description["runtime"]["session"]["blocking_call_mask"]))
+    runtime = tpl((HERE / "csharp" / "Runtime.cs").read_text(encoding="utf-8"), blocking_mask=str(description["runtime"]["session"]["blocking_call_mask"]),
+                  handle_release=description["runtime"]["finalizers"]["operation"])
+    classes, agent = e.classes_cs(), e.agent_cs()
+    e.check_holds([classes, agent])
     files = {
         "Ish.Harness.csproj": e.csproj(),
         "native/Native.g.cs": native_cs(description, header_text),
@@ -402,8 +405,8 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/Core.g.cs": e.core_cs(),
         "ish/Operations.g.cs": e.operations_cs(),
         "ish/Compose.g.cs": BANNER + (HERE / "csharp" / "Compose.cs").read_text(encoding="utf-8"),
-        "ish/Classes.g.cs": e.classes_cs(),
-        "ish/Agent.g.cs": e.agent_cs(),
+        "ish/Classes.g.cs": classes,
+        "ish/Agent.g.cs": agent,
         "conformance/Dispatch.g.cs": e.dispatch_cs(),
     }
     files.update(e.types_cs())

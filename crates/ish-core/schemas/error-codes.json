@@ -735,6 +735,18 @@
       },
       "required": []
     },
+    "job_not_ended": {
+      "type": "JobNotEnded",
+      "description": "end_job named a background job the session knows but could not end (ending its processes was not permitted, or they were still running after the last signal). The job stays listed.",
+      "details": {
+        "job_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id"
+      ]
+    },
     "session_not_found": {
       "type": "SessionNotFound",
       "description": "A session operation named a session id the session host does not know (never started, or deleted).",
@@ -946,6 +958,25 @@
       "description": "JSON text is not valid JSON, or a JSON value does not have the type the SDK expected (a wrong member type, a missing required member of a value Rust answered, a value that matches no variant of a union). The decoder's own text is the error's cause, never its message or details. Raised by an SDK.",
       "details": {},
       "required": []
+    },
+    "chunk_refused": {
+      "type": "ChunkRefused",
+      "message": "the model stream chunk was refused: {reason} (ish_ffi_callback_chunk status {status})",
+      "description": "ish_ffi_callback_chunk refused a chunk a host model handler streamed, so the chunk was discarded. Raised by an SDK from its chunk-send path with ish_ffi_host_error(\"chunk_refused\", {\"status\": <the non-zero status>}); Rust adds `reason` from the status: 1 unknown_request (the request id was never issued), 2 request_finished (the request already completed, failed, was cancelled, timed out or was abandoned), 3 invalid_text (the chunk was NULL or not UTF-8), any other status unknown_status.",
+      "details": {
+        "status": {
+          "type": "integer",
+          "description": "The non-zero status ish_ffi_callback_chunk returned"
+        },
+        "reason": {
+          "type": "string",
+          "description": "unknown_request, request_finished, invalid_text or unknown_status, named by Rust from the status"
+        }
+      },
+      "required": [
+        "status",
+        "reason"
+      ]
     }
   }
 }

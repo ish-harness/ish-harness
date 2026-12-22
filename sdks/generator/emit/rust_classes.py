@@ -393,8 +393,8 @@ class ClassesMixin:
             return self.resp_ty(entry.get("response"))
         return "Json"
 
-    def result_expr(self, c: dict, m: dict) -> tuple[str, str]:
-        """(Rust return type, expression turning `response` into it)."""
+    def result_expr(self, c: dict, m: dict, static: bool = True) -> tuple[str, str]:
+        """(Rust return type, expression turning `response` into it);."""
         r = m["result"]
         resp = m["response"]
         if r["kind"] == "ack":
@@ -406,10 +406,12 @@ class ClassesMixin:
             field = r.get("handle_field")
             if field and self.d["classes"][cls].get("properties"):
                 # the object's properties read the answer that made it: it keeps it
-                return cls, f"Ok({cls}::opened_with(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?, encode_value(&response)?))"
-            if field:
-                return cls, f"Ok({cls}::opened(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?))"
-            return cls, f"Ok({cls}::opened(crate::runtime::handle_in(&response)?))"
+                made = f"{cls}::opened_with(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?, encode_value(&response)?)"
+            elif field:
+                made = f"{cls}::opened(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?)"
+            else:
+                made = f"{cls}::opened(crate::runtime::handle_in(&response)?)"
+            return cls, f"Ok({made})"
         f = self.member(resp, r["field"])
         s = self.shape(self.T[resp], f)
         return s["ty"], f"Ok(response.{ident(f['name'])})"
@@ -515,7 +517,7 @@ class ClassesMixin:
         call = m["call"]
         request = m["request"]
         static = self.static_method_head(c, m)
-        rt, extract = self.result_expr(c, m)
+        rt, extract = self.result_expr(c, m, static)
         params = m["params"]
         if call["kind"] == "graph_run":
             graph = m["graph"]
@@ -627,6 +629,10 @@ class ClassesMixin:
             head = f"{doc(c['doc'])}#[derive(Debug, Clone, Copy)]\npub struct {n};\n\nimpl {n} {{\n"
             return head + self.methods_rs(c).rstrip() + "\n}\n\n"
         out = self.class_struct(c)
+        for member in c.get("members", []):
+            # an object made over handles keeps each handle member in its own field for its whole life
+            if member.get("handle") and f"pub(crate) {ident(member['name'])}:" not in out:
+                raise SystemExit(f"{n} does not hold its handle member {member['name']} in a field")
         out += self.methods_rs(c).rstrip() + "\n}\n\n"
         if c["kind"] == "handle" and c.get("handle_kind"):
             inits = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in c.get("members", [])] + ["held: Arc::new(Held::unset())"] + (["nodes: Arc::new(std::sync::Mutex::new(BTreeMap::new()))"] if self.stores_nodes(c) else [])

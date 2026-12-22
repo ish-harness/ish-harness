@@ -509,12 +509,15 @@ export class Host {
     this.waiting > 0 ? this.port.ref() : this.port.unref();
   }
 
-  /** The notifier Rust calls from its own threads: it never blocks and never throws. */
+  /**
+   * The notifier Rust calls from its own threads: it never blocks and never throws. A notice runs on a later turn of the event loop,
+   * so the user code it triggers (on-cancel callbacks, a closed hook) never holds up Rust's notifying thread.
+   */
   notify(id: Id, name: string, args: string, user: number): void {
     try {
       const session = this.sessions.get(user);
       if (session === undefined) return;
-      if (String(id) === "0") this.notice(session, name, args);
+      if (String(id) === "0") setImmediate(() => this.notice(session, name, args));
       else void serve(this, session, id, name, args);
     } catch {
       // Never unwind into native koffi trampoline
@@ -733,17 +736,19 @@ function spawnFailed(core: Core, session: Session, status: number): never {
   throw hostError("spawn_failed", { status });
 }
 
+/** Starts a call on a Rust thread: a call Rust refuses to start throws here; the promise is its response envelope. */
 export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
-  return new Promise((resolve) => {
-    core.host.sessions.set(call.session.id, call.session);
-    call.session.done = (text) => {
-      core.host.sessions.delete(call.session.id);
-      core.host.hold(-1);
-      resolve(text);
-    };
-    const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.trampoline, call.session.id, tokenId, 0, call.mask) as number;
-    status === 0 ? core.host.hold(1) : spawnFailed(core, call.session, status);
-  });
+  let answer: (text: string) => void = () => undefined;
+  const done = new Promise<string>((resolve) => (answer = resolve));
+  core.host.sessions.set(call.session.id, call.session);
+  call.session.done = (text) => {
+    core.host.sessions.delete(call.session.id);
+    core.host.hold(-1);
+    answer(text);
+  };
+  const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.trampoline, call.session.id, tokenId, 0, call.mask) as number;
+  status === 0 ? core.host.hold(1) : spawnFailed(core, call.session, status);
+  return done;
 }
 
 interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean }
@@ -783,6 +788,15 @@ function serveItem(core: Core, call: Call, item: Item): void {
   String(id) === "0" ? core.host.notice(session, item.name as string, item.args as string) : serveInline(core.host, session, id, item.name as string, item.args as string);
 }
 
+/** Releases the pump of a blocking stream that is collected without having been released. */
+const pumpFinalizer = new FinalizationRegistry<{ native: Native; id: unknown }>(({ native, id }) => {
+  try {
+    native.ish_ffi_pump_release(id);
+  } catch {
+    // a finalizer never raises
+  }
+});
+
 /**
  * The pump of one agent run consumed by blocking pulls. Node runs the host on one thread, so while a pull blocks the host
  * answers every callback of the run from this pump: the run and each `agent.stream.advance` it is pulled with run on Rust
@@ -804,6 +818,7 @@ export class StreamPump {
       native.ish_ffi_pump_release(this.id);
       throw error;
     }
+    pumpFinalizer.register(this, { native, id: this.id }, this);
   }
 
   private next(): Item {
@@ -849,6 +864,7 @@ export class StreamPump {
 
   /** Ends the pump: what it still holds for a retained session goes back to that session. */
   release(): void {
+    pumpFinalizer.unregister(this);
     this.core.native.ish_ffi_pump_release(this.id);
   }
 }
@@ -869,11 +885,16 @@ export function drain<T>(items: Generator<unknown, T>): T {
 // ---- classes' handles ------------------------------------------------------------------------------------------------
 
 interface Owned { id: string; open: boolean }
-const finalizer = new FinalizationRegistry<Owned>((owned) => closeOwned(owned));
+const finalizer = new FinalizationRegistry<Owned>((owned) => releaseOwned(owned));
+/** Where an object keeps what it borrows (the objects it was made from or was given), for as long as it lives. */
+/** Reads `owners`: an asynchronous method that ends in a `finally` block calling it keeps its receiver and arguments reachable until the call settles. */
+export function keepAlive(...owners: unknown[]): void {
+  void owners.length;
+}
 
-function closeOwned(owned: Owned): void {
+function releaseOwned(owned: Owned): void {
   try {
-    owned.open && core().call("@@CLOSE_OP@@", { handle: owned.id });
+    owned.open && core().call("@@RELEASE_OP@@", { handle: owned.id });
   } catch {
     // a finalizer never raises
   } finally {
@@ -989,9 +1010,10 @@ export function construct<T>(cls: Function, ...args: unknown[]): T {
 export class ModelChunks {
   private constructor(private readonly core: Core, private readonly id: Id) {}
 
-  /** Sends one partial text of the answer; the handler's result is the final value. */
+  /** Sends one partial text of the answer; the handler's result is the final value. A chunk Rust refuses raises `chunk_refused`. */
   send(text: string): void {
-    this.core.native.ish_ffi_callback_chunk(this.id, text);
+    const status = this.core.native.ish_ffi_callback_chunk(this.id, text) as number;
+    if (status !== 0) throw hostError("chunk_refused", { status });
   }
 }
 
@@ -1095,23 +1117,23 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
 
 /** The handle a creator answered: Rust's answer carries it; an answer without one is an error of the call. */
 /** The items of a list that may be absent: an absent list has no items (nothing is supplied in its place). */
-export function itemsOf<T>(list: Iterable<T> | undefined): T[] {
-  return list === undefined ? Array.from<T>({ length: 0 }) : Array.from(list);
+export function itemsOf<T>(list: Iterable<T> | null | undefined): T[] {
+  return list == null ? Array.from<T>({ length: 0 }) : Array.from(list);
 }
 
 /** A call's options: an option the method does not declare is refused (Rust's `state_unexpected` words it), never dropped. */
 export function rejectUnknown(options: object | undefined, allowed: readonly string[]): void {
-  if (options === undefined) return;
+  if (options == null) return;
   for (const key of Object.keys(options)) {
     if (!allowed.includes(key)) throw hostError("state_unexpected", { subject: `option ${key}`, state: "unknown" });
   }
 }
 
-/** The members of `from` that are given (not undefined), set in `request` under their wire key, inside `parent` when the row names one. */
+/** The members of `from` that are given (not undefined or null), set in `request` under their wire key, inside `parent` when the row names one. */
 export function setGiven(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, parent?: string])[]): void {
   for (const [name, key, parent] of members) {
     const value = (from as JsonObject | undefined)?.[name];
-    if (value !== undefined) holderOf(request, parent)[key] = value;
+    if (value != null) holderOf(request, parent)[key] = value;
   }
 }
 
@@ -1119,7 +1141,7 @@ export function setGiven(request: JsonObject, from: object | undefined, members:
 export function setHandles(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, list: boolean])[]): void {
   for (const [name, key, list] of members) {
     const value = (from as JsonObject | undefined)?.[name] as ({ [HANDLE](): string } | { [HANDLE](): string }[]) | undefined;
-    if (value !== undefined) request[key] = list ? (value as { [HANDLE](): string }[]).map((item) => item[HANDLE]()) : (value as { [HANDLE](): string })[HANDLE]();
+    if (value != null) request[key] = list ? (value as { [HANDLE](): string }[]).map((item) => item[HANDLE]()) : (value as { [HANDLE](): string })[HANDLE]();
   }
 }
 
@@ -1127,7 +1149,7 @@ export function setHandles(request: JsonObject, from: object | undefined, member
 export async function setHandlesAsync(request: JsonObject, from: object | undefined, members: readonly (readonly [name: string, key: string, list: boolean])[]): Promise<void> {
   for (const [name, key, list] of members) {
     const value = (from as JsonObject | undefined)?.[name] as ({ [HANDLE_ASYNC](): Promise<string> } | { [HANDLE_ASYNC](): Promise<string> }[]) | undefined;
-    if (value !== undefined) request[key] = list ? await Promise.all((value as { [HANDLE_ASYNC](): Promise<string> }[]).map((item) => item[HANDLE_ASYNC]())) : await (value as { [HANDLE_ASYNC](): Promise<string> })[HANDLE_ASYNC]();
+    if (value != null) request[key] = list ? await Promise.all((value as { [HANDLE_ASYNC](): Promise<string> }[]).map((item) => item[HANDLE_ASYNC]())) : await (value as { [HANDLE_ASYNC](): Promise<string> })[HANDLE_ASYNC]();
   }
 }
 

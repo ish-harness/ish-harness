@@ -236,7 +236,8 @@ class ClassesMixin(CallsMixin):
             cls = r["class"]
             made = f"Wire.get(data, {lit(r.get('handle_field') or 'handle')}, Wire::asString)"
             c = self.classes[cls]
-            return cls, f"{cls}.attach({made}, data)" if c.get("properties") and not c.get("constructible", True) else f"{cls}.attach({made})", cls
+            attached = f"{cls}.attach({made}, data)" if c.get("properties") and not c.get("constructible", True) else f"{cls}.attach({made})"
+            return cls, attached, cls
         raise SystemExit(f"unknown result {r}")
 
     def request_body(self, c: dict, m: dict, has_options: bool) -> list[str]:

@@ -26,6 +26,17 @@ pub(super) fn close_handle(_handle: &str) -> bool {
     false
 }
 
+/// Whether the control plane `handle` is running (not yet stopped).
+#[cfg(feature = "server")]
+pub(super) fn is_open(handle: &str) -> bool {
+    enabled::is_open(handle)
+}
+
+#[cfg(not(feature = "server"))]
+pub(super) fn is_open(_handle: &str) -> bool {
+    false
+}
+
 pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match op {
         "control_plane.start" => start(args),
@@ -278,6 +289,10 @@ mod enabled {
         })
     }
 
+    pub(super) fn is_open(handle: &str) -> bool {
+        servers().contains_key(handle)
+    }
+
     /// Stop the control plane `handle`, letting open connections finish for `timeout_ms`: whether they
     /// drained; `None` when the handle is unknown or already stopped.
     pub(super) fn stop_handle(handle: &str, timeout_ms: u64) -> Option<bool> {
@@ -312,15 +327,38 @@ mod tests {
 
     #[cfg(feature = "server")]
     fn start_in(root: &std::path::Path) -> Value {
+        start_with_key(root, "ffi-control-plane-admin-key-32-characters")
+    }
+
+    #[cfg(feature = "server")]
+    fn start_with_key(root: &std::path::Path, admin_api_key: &str) -> Value {
         call(
             "control_plane.start",
             json!({
                 "port": 0,
                 "workspace": root.to_string_lossy(),
                 "database_path": "control.sqlite3",
-                "admin_api_key": "ffi-control-plane-admin-key-32-characters",
+                "admin_api_key": admin_api_key,
             }),
         )
+    }
+
+    /// `GET path` on 127.0.0.1:`port` with the admin `key`: the raw answer, or `None` when nothing
+    /// listens there.
+    #[cfg(feature = "server")]
+    fn admin_get(port: u64, key: &str, path: &str) -> Option<String> {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port as u16)).ok()?;
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {key}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).ok()?;
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        Some(answer)
     }
 
     #[cfg(feature = "server")]
@@ -328,7 +366,9 @@ mod tests {
     fn start_status_stop_on_a_free_port() {
         use std::io::{Read, Write};
         let root = tempfile::tempdir().unwrap();
-        let started = start_in(root.path());
+        // An admin key no other test's server knows: an authorized answer can only come from this server.
+        let key = format!("ffi-control-plane-admin-{}", uuid::Uuid::new_v4().simple());
+        let started = start_with_key(root.path(), &key);
         assert_eq!(started["ok"], true, "{started}");
         let data = &started["data"];
         let handle = data["handle"].as_str().unwrap().to_string();
@@ -354,6 +394,8 @@ mod tests {
         stream.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
         assert!(reply.contains("\"status\":\"ok\""), "{reply}");
+        let authorized = admin_get(port, &key, "/api/workflows").expect("the server is listening");
+        assert!(authorized.starts_with("HTTP/1.1 200"), "{authorized}");
 
         let stopped = call(
             "control_plane.stop",
@@ -361,7 +403,11 @@ mod tests {
         );
         assert_eq!(stopped["ok"], true, "{stopped}");
         assert_eq!(stopped["data"], json!({"stopped": true, "drained": true}));
-        assert!(std::net::TcpStream::connect(("127.0.0.1", port as u16)).is_err());
+        // The server no longer listens: its address refuses the connection, or (when another test's
+        // listener took the freed port meanwhile) does not accept this server's admin key.
+        if let Some(answer) = admin_get(port, &key, "/api/workflows") {
+            assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+        }
 
         // Double stop and status after stop.
         let again = call("control_plane.stop", json!({"handle": handle}));

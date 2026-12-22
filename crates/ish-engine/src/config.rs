@@ -80,6 +80,10 @@ pub struct RunnerConfig {
     pub cost_rate_provenance: Option<CostRateProvenance>,
     pub max_total_tokens: Option<usize>,
     pub on_budget_exceeded: String,
+    /// The usage scope of the run that delegated this one (`delegation.usage_scope`, an id of
+    /// [`crate::usage_scopes`]): a run started off that run's task counts its usage there and is
+    /// bounded by its budgets. Unknown, ended or absent: the run's usage is its own.
+    pub usage_scope: Option<String>,
     pub skip_rust_deref: bool,
     /// Resolve portable `$SOURCE_DATA` references in Rust while leaving opaque
     /// host object/blob handles for the language adapter.
@@ -986,6 +990,7 @@ impl Default for RunnerConfig {
             cost_rate_provenance: None,
             max_total_tokens: None,
             on_budget_exceeded: "summarize_and_exit".to_string(),
+            usage_scope: None,
             skip_rust_deref: false,
             resolve_source_data_in_rust: false,
             blob_table: None,
@@ -1258,6 +1263,10 @@ impl RunnerConfig {
                     .and_then(|v| v.as_str())
                     .unwrap_or("summarize_and_exit")
                     .to_string(),
+                usage_scope: val
+                    .pointer("/delegation/usage_scope")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
                 skip_rust_deref: val
                     .get("skip_rust_deref")
                     .and_then(|v| v.as_bool())

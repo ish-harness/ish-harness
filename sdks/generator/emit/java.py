@@ -15,6 +15,7 @@ There is no client: the native library is loaded on first use. No line of the SD
 from __future__ import annotations
 
 import json
+import re
 
 import sys
 from pathlib import Path
@@ -27,6 +28,63 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+
+_PIN_METHOD = re.compile(r"^  (?:public |private |protected )?(?:static )?(?:final )?(?:<[^>]+> )?(?:[\w.<>\[\], ?]+ )?(?P<name>\w+)\((?P<args>.*)\)(?: throws [\w., ]+)? \{$")
+_PIN_TRIGGERS = ("Ish.call", "Calls.", "Ish.library", "Wire.handle")
+
+
+_PIN_SKIP = {"String", "int", "long", "boolean", "double", "float", "short", "byte", "char", "Integer", "Long", "Boolean", "Double", "Float"}
+
+
+def _pin_params(args: str) -> list[str]:
+    """The names of the parameters of a method that are objects (a handle object, an options value, a list of them): what the call keeps reachable besides its receiver."""
+    depth, current, parts = 0, "", []
+    for ch in args:
+        depth += ch in "<(["
+        depth -= ch in ">)]"
+        if ch == "," and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    parts.append(current)
+    names = []
+    for part in parts:
+        words = part.replace("final ", "").split()
+        if len(words) >= 2 and re.fullmatch(r"\w+", words[-1]) and words[0] not in _PIN_SKIP:
+            names.append(words[-1])
+    return names
+
+
+def pinned(text: str) -> str:
+    """Keeps the receiver and the object parameters of every method of the emitted classes that calls into Rust reachable until it returns: they are held by a local
+    and fenced in a finally block (the runtime may treat an object as dead after its last use, which would let the cleaner release a handle Rust is using).
+    That is the whole of it: an object a call returns remembers nothing, what Rust still uses after the call it keeps itself."""
+    lines = text.split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        m = _PIN_METHOD.match(line)
+        if m and m.group("name") != "handleId" and not re.search(r"\b(class|interface|record|enum|new|return|else|if|for|while|switch|try|catch)\b", line.split("(")[0]):
+            end = next((j for j in range(i + 1, len(lines)) if lines[j] == "  }"), None)
+            body = lines[i + 1:end] if end is not None else []
+            if end is not None and any(t in "\n".join(body) for t in _PIN_TRIGGERS):
+                static = re.match(r"^  (?:public |private |protected )?static ", line) is not None
+                held = ([] if static else ["this"]) + _pin_params(m.group("args"))
+                out.append(line)
+                out.append(f"    Object[] pins_ = {{{', '.join(held)}}};")
+                out.append("    try {")
+                for b in body:
+                    out.append(("  " + b) if b else b)
+                out.append("    } finally {")
+                out.append("      java.lang.ref.Reference.reachabilityFence(pins_);")
+                out.append("    }")
+                out.append("  }")
+                i = end + 1
+                continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
 # The runtime files and the package each is emitted into ("" is the root package, whose classes stay package-private).
 RUNTIME_FILES = {"Cancellation": "", "Session": "", "Calls": "", "HandleCell": "", "ModelChunks": "", "Ish": "", "Wire": "internal", "Kernel": "internal", "HandleOwner": "internal"}
 
@@ -371,6 +429,39 @@ class Emitter(ClassesMixin):
                 + "}\n")
         return files
 
+    # ---- the lifetime of the objects an operation hands to Rust ----
+    def check_holds(self, classes: dict[str, str]) -> None:
+        """Fails generation when an object an operation returns (the description's `result.kind == "object"`) or creates does not keep what it was given reachable:
+        the receiver and every object parameter of the generated method are in its `pins_` (the options value carries every handle given in the request) and fenced until the native call returned. Nothing outlives the call: what Rust still
+        uses afterwards it keeps itself (`handle.release`). A class with handle members keeps each in a field of its own."""
+        problems = []
+        for c in self.classes.values():
+            text = classes.get(f"{c['name']}.java")
+            if text is None:
+                continue
+            for m in c.get("methods", []):
+                if m.get("internal") or m["result"]["kind"] != "object":
+                    continue
+                static = bool(m["static"])
+                body = _impl_of(text, ident(m["name"]), static)
+                where = f"{c['name']}.{m['name']}"
+                pins = re.search(r"Object\[\] pins_ = \{(.*)\};", body or "")
+                if body is None or pins is None or "reachabilityFence(pins_)" not in body:
+                    problems.append(f"{where} does not pin its receiver and arguments")
+                    continue
+                held = [x.strip() for x in pins.group(1).split(",") if x.strip()]
+                has_options = bool(m["options"]["host"] or m["options"]["members"])
+                expected = ([] if static else ["this"]) + (["options"] if has_options else [])
+                expected += [ident(p["name"]) for p in m["params"] if p["kind"] == "member" and (p.get("handle") or p["type"]["k"] not in ("string", "integer", "number", "boolean"))]
+                problems += [f"{where}: {x} is not in its pins_" for x in expected if x not in held]
+            for p in c["members"]:
+                if p.get("handle") and c.get("constructible", True) and not c.get("internal"):
+                    field = ident(p["name"])
+                    if not re.search(rf"^  private (?:final )?[\w.<>\[\], ?]+ {field};", text, re.M) or f"this.{field} = " not in text:
+                        problems.append(f"{c['name']} does not keep its {p['name']} handle member in a field")
+        if problems:
+            raise SystemExit("Java: an object does not keep what it was given reachable:\n  " + "\n  ".join(problems))
+
     # ---- the files ----
     def runtime_files(self) -> dict[str, str]:
         files = {}
@@ -378,6 +469,8 @@ class Emitter(ClassesMixin):
             text = (HERE / "java" / f"{name}.java").read_text(encoding="utf-8")
             if name == "Session":
                 text = text.replace("%%BLOCKING_CALL_MASK%%", f"0x{self.d['runtime']['session']['blocking_call_mask']:X}")
+            if name == "Ish":
+                text = text.replace("%%HANDLE_RELEASE_OPERATION%%", self.d["runtime"]["finalizers"]["operation"])
             if name == "Kernel":
                 text = _library_lookup(text)
             files[(f"{pkg}/" if pkg else "") + f"{name}.java"] = BANNER + text
@@ -389,7 +482,9 @@ class Emitter(ClassesMixin):
         files.update(self.errors_files())
         files.update(self.runtime_files())
         files["internal/Native.java"] = native_java(self.d, self.header)
-        files.update(self.class_files())
+        classes = {path: pinned(text) for path, text in self.class_files().items()}
+        self.check_holds(classes)
+        files.update(classes)
         out = {f"src/main/java/{PKG.replace('.', '/')}/{k}": v for k, v in files.items()}
         # every retained-session entry point a generated file opens is bound by Native (its one table): a name that is not is a generation error
         import re as _re
@@ -399,6 +494,25 @@ class Emitter(ClassesMixin):
                 if name not in bound and path != "internal/Native.java":
                     raise SystemExit(f"{path} names {name}, which Native does not bind")
         return out
+
+
+def _body(text: str, start: int) -> str:
+    """The text of the method whose signature line starts at `start`: up to its closing brace line."""
+    end = text.index("\n  }\n", start)
+    return text[start:end]
+
+
+def _impl_of(text: str, name: str, static: bool) -> str | None:
+    """The body of the private implementation behind the public method `name` (the public forms only call it), or the public method itself when it is the implementation."""
+    m = re.search(rf"^  public {'static ' if static else ''}[\w.<>\[\], ?]+ {re.escape(name)}\(", text, re.M)
+    if not m:
+        return None
+    body = _body(text, m.start())
+    call = re.search(r"return (\w+)\(", body)
+    if "pins_" in body or not call:
+        return body
+    impl = re.search(rf"^  private (?:static )?[\w.<>\[\], ?]+ {call.group(1)}\(", text, re.M)
+    return _body(text, impl.start()) if impl else None
 
 
 def render_files(description: dict, header_text: str) -> dict[str, str]:

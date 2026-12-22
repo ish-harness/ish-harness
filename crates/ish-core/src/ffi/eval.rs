@@ -965,6 +965,7 @@ pub(super) fn dispatch(
                 terminal: false,
                 finalizing: false,
                 created_at: std::time::Instant::now(),
+                _pins: super::handles::Pins::of(args),
             };
             let mut assignments = Vec::with_capacity(concurrency.min(cases.len()));
             for _ in 0..concurrency.min(cases.len()) {

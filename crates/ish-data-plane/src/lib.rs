@@ -21,6 +21,7 @@ pub mod paths;
 pub mod permissions;
 pub mod protocols;
 pub mod schema;
+pub mod sse;
 pub mod tool_backend;
 pub mod types;
 

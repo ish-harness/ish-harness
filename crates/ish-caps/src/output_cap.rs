@@ -39,6 +39,11 @@ pub fn inline_view(raw: &[u8]) -> String {
 /// Cut `view` to the cap: at most 12,000 characters stay as they are; more become the first 4,000,
 /// the omission marker naming `full_output` and the last 8,000.
 pub fn cap_view(view: &str, full_output: &Path) -> String {
+    cap_view_with_reader(view, full_output, "read")
+}
+
+/// [`cap_view`] with the marker naming `reader`, the tool of the run that reads a stored output.
+pub fn cap_view_with_reader(view: &str, full_output: &Path, reader: &str) -> String {
     let total = view.chars().count();
     if total <= OUTPUT_INLINE_LIMIT {
         return view.to_string();
@@ -55,7 +60,7 @@ pub fn cap_view(view: &str, full_output: &Path) -> String {
         .unwrap_or(view.len());
     let omitted = total - OUTPUT_HEAD_CHARS - OUTPUT_TAIL_CHARS;
     format!(
-        "{}\n[… {omitted} characters omitted; full output: {} — use grep, sed -n or read with offset to see more]\n{}",
+        "{}\n[… {omitted} characters omitted; full output: {} — use grep, sed -n or {reader} with offset to see more]\n{}",
         &view[..head_end],
         full_output.display(),
         &view[tail_start..]

@@ -102,6 +102,87 @@ fn sqlite_path_mode(path: Option<&str>) -> WalMode {
     }
 }
 
+/// The file a SQLite path or DSN (`sqlite:` forms, a plain path, a `file:` URI) opens, as the store
+/// opens it: a plain path with a leading `~` expanded, a `file:` URI read as SQLite reads it (an
+/// empty or `localhost` authority, percent escapes decoded, the query and fragment dropped).
+/// `None` for an in-memory or temporary store (`:memory:`, `file::memory:`, `mode=memory`,
+/// `vfs=memdb`, an empty path).
+pub fn sqlite_database_file(dsn: &str) -> Result<Option<PathBuf>, String> {
+    let (_, path) = parse_sqlite_dsn(dsn)?;
+    let Some(path) = path.filter(|path| path != ":memory:") else {
+        return Ok(None);
+    };
+    match path.strip_prefix("file:") {
+        Some(uri) => sqlite_uri_file(uri),
+        None => expand_home(Path::new(&path)).map(Some),
+    }
+}
+
+/// `path` with a leading `~` replaced by the home folder.
+fn expand_home(path: &Path) -> Result<PathBuf, String> {
+    match path.strip_prefix("~") {
+        Ok(relative) => Ok(std::env::home_dir()
+            .ok_or("cannot expand '~': home directory unavailable")?
+            .join(relative)),
+        Err(_) => Ok(path.to_path_buf()),
+    }
+}
+
+/// The file the SQLite URI `file:<rest>` names (see [`sqlite_database_file`]).
+fn sqlite_uri_file(rest: &str) -> Result<Option<PathBuf>, String> {
+    let rest = rest.split('#').next().unwrap_or_default();
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let path = match path.strip_prefix("//") {
+        Some(after) => {
+            let (authority, path) = after.split_at(after.find('/').unwrap_or(after.len()));
+            if !authority.is_empty() && authority != "localhost" {
+                return Err(format!("invalid uri authority: {authority}"));
+            }
+            path
+        }
+        None => path,
+    };
+    for pair in query.split('&') {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let (key, value) = (percent_decode(key), percent_decode(value));
+        if (key == "mode" && value == "memory") || (key == "vfs" && value == "memdb") {
+            return Ok(None);
+        }
+    }
+    let path = percent_decode(path);
+    if path.is_empty() || path == ":memory:" {
+        return Ok(None);
+    }
+    // `file:///C:/x` names `C:/x` on Windows.
+    #[cfg(windows)]
+    let path = match path.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => path[1..].to_string(),
+        _ => path,
+    };
+    Ok(Some(PathBuf::from(path)))
+}
+
+/// `text` with `%XX` escapes decoded (an incomplete escape is kept as written).
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = |byte: u8| (byte as char).to_digit(16);
+        match (bytes[index], bytes.get(index + 1), bytes.get(index + 2)) {
+            (b'%', Some(&high), Some(&low)) if hex(high).is_some() && hex(low).is_some() => {
+                out.push((hex(high).unwrap() * 16 + hex(low).unwrap()) as u8);
+                index += 3;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Classify whether a SQLite path or DSN selects in-memory storage.
 ///
 /// This is shared with language bindings that need to preserve host-specific
@@ -649,18 +730,12 @@ impl SqliteWalLogger {
                 .map(|logger| (logger, Some(PathBuf::from(path))))
                 .map_err(|error| error.to_string());
         }
-        let path = Path::new(path);
-        let path = match path.strip_prefix("~") {
-            Ok(relative) => std::env::home_dir()
-                .ok_or("cannot expand '~': home directory unavailable")?
-                .join(relative),
-            Err(_) => path.to_path_buf(),
-        };
+        let path = expand_home(Path::new(path))?;
         if let Some(parent) = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         {
-            std::fs::create_dir_all(parent).map_err(|error| {
+            crate::private_fs::create_private_dir_all(parent).map_err(|error| {
                 format!(
                     "cannot create SQLite directory '{}': {error}",
                     parent.display()
@@ -703,6 +778,13 @@ impl SqliteWalLogger {
         policy: OverflowPolicy,
         settings: WalSqliteSettings,
     ) -> Result<Self, rusqlite::Error> {
+        // A warning about an existing file whose mode cannot be changed has no channel here; it is dropped.
+        crate::private_fs::prepare_private_database(path.as_ref()).map_err(|error| {
+            rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                Some(format!("cannot prepare the database file: {error}")),
+            )
+        })?;
         let mut conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", settings.synchronous())?;
@@ -2751,6 +2833,26 @@ mod runner_checkpoint_store_tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn persistence_store_is_owner_only_including_wal_and_shm() {
+        use std::os::unix::fs::PermissionsExt;
+        crate::private_fs::test_support::with_umask_022(|| {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("nested").join("traces.db");
+            let (logger, _) =
+                SqliteWalLogger::open_sqlite_path(path.to_str(), None, 16, OverflowPolicy::Reject)
+                    .unwrap();
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(&directory.path().join("nested/traces.db-wal")), 0o600);
+            assert_eq!(mode(&directory.path().join("nested/traces.db-shm")), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+            drop(logger);
+        });
+    }
+
     #[test]
     fn persistence_open_parses_dsns_and_creates_parent_directories() {
         let directory = tempfile::tempdir().unwrap();
@@ -3862,5 +3964,82 @@ mod connector_parity_tests {
             .get("side_effect_idempotency", "idem-1")
             .unwrap()
             .is_some());
+    }
+}
+
+#[cfg(test)]
+mod database_file_tests {
+    use super::*;
+
+    /// The file SQLite itself reports for the store `dsn` opens (`None`: in memory).
+    fn opened_file(dsn: &str) -> Option<PathBuf> {
+        let (_, path) = parse_sqlite_dsn(dsn).unwrap();
+        let (logger, _) =
+            SqliteWalLogger::open_sqlite_path(path.as_deref(), None, 16, OverflowPolicy::Reject)
+                .unwrap();
+        let WalBackend::Sqlite(conn) = &logger.backend else {
+            panic!("not a SQLite store: {dsn}");
+        };
+        let file = conn
+            .lock()
+            .path()
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        file
+    }
+
+    fn canonical(path: &Path) -> PathBuf {
+        path.canonicalize()
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    }
+
+    #[test]
+    fn the_database_file_is_the_file_sqlite_opens() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = |name: &str| directory.path().join(name);
+        // A URI path: forward slashes, a leading slash before a Windows drive, spaces escaped.
+        let uri_path = |path: &Path| {
+            let slashed = path
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace(' ', "%20");
+            if slashed.starts_with('/') {
+                slashed
+            } else {
+                format!("/{slashed}")
+            }
+        };
+        let plain = file("plain.db");
+        let dsns = [
+            plain.to_string_lossy().into_owned(),
+            format!(
+                "sqlite:///{}",
+                uri_path(&file("dsn.db")).trim_start_matches('/')
+            ),
+            format!("file:{}?mode=rwc", uri_path(&file("query.db"))),
+            format!("file://{}", uri_path(&file("empty authority.db"))),
+            format!(
+                "file://localhost{}?cache=shared#part",
+                uri_path(&file("host.db"))
+            ),
+        ];
+        for dsn in &dsns {
+            let expected = sqlite_database_file(dsn)
+                .unwrap()
+                .unwrap_or_else(|| panic!("no file for {dsn}"));
+            let opened = opened_file(dsn).unwrap_or_else(|| panic!("{dsn} opened in memory"));
+            assert_eq!(canonical(&expected), canonical(&opened), "{dsn}");
+        }
+        for dsn in [
+            ":memory:".to_string(),
+            "file::memory:".to_string(),
+            format!("file:{}?mode=memory", uri_path(&file("memory.db"))),
+            format!("file:{}?vfs=memdb", uri_path(&file("memdb.db"))),
+        ] {
+            assert_eq!(sqlite_database_file(&dsn).unwrap(), None, "{dsn}");
+            assert_eq!(opened_file(&dsn), None, "{dsn}");
+        }
+        assert!(!file("memory.db").exists() && !file("memdb.db").exists());
+        assert!(sqlite_database_file("file://elsewhere/x.db").is_err());
     }
 }

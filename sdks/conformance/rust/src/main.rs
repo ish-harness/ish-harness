@@ -8,6 +8,7 @@ mod host;
 mod leftovers;
 mod simple;
 mod uerrors;
+mod usage_021;
 mod wf;
 
 use crate::host::{AgentHandlers, ToolHandler};
@@ -924,6 +925,8 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
             pending("i4", "k4")?;
             let unregistered = run("i4-retry", "k4", "status_lookup", None);
             close(&store)?;
+            // The object's own close follows the handle's (the handle is already closed).
+            let _ = store_object.close();
             json!({"first": first, "replay": replay, "lookup_found": found, "lookup_missed": missed,
                 "lookup_unregistered": unregistered, "execute_inputs": executed, "lookup_inputs": looked_up})
         }
@@ -1461,6 +1464,8 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
             for handle in [&masker, &policy] {
                 invoke("handle.close", json!({"handle": handle}))?;
             }
+            // The facade object's own close follows the handle's (the handle is already closed).
+            let _ = policy_facade.close();
             let first = |probe: &EngineProbe| probe.seen.lock().first().cloned();
             let unmask_payloads = replace
                 .seen
@@ -2315,6 +2320,34 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
             results.insert(key, answer);
             continue;
         }
+        if let Some(signal) = step.get("mock_signal").filter(|signal| !signal.is_null()) {
+            // `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it).
+            let name = signal
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| signal.to_string());
+            let url = format!("{}/__signal/{name}", env_str("ISH_CONFORMANCE_MOCK_URL"));
+            http_get_body(&url).map_err(InvokeError::new)?;
+            results.insert(key, json!({}));
+            continue;
+        }
+        if let Some(spec) = step.get("socket_exchange").filter(|spec| !spec.is_null()) {
+            // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new
+            // one and the answer read until the server closes it.
+            let spec = sequence_ref(spec, &results, test_case);
+            let port = spec["port"].as_u64().unwrap_or(0);
+            let held = held_connections(port, &spec["held"]);
+            let answer = json!({"response": socket_exchange(
+                port,
+                &latin1(spec["request"].as_str().unwrap_or_default()),
+            )});
+            drop(held);
+            if step.get("record").and_then(Value::as_bool) != Some(false) {
+                recorded.insert(key.clone(), answer.clone());
+            }
+            results.insert(key, answer);
+            continue;
+        }
         if let Some(answer) = concurrency::step(step) {
             let value = answer?;
             if step.get("record").and_then(Value::as_bool) != Some(false) {
@@ -2343,11 +2376,26 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
         let expect = step
             .get("expect_error")
             .filter(|value| !value.is_null() && value.as_bool() != Some(false));
-        let called = if step.get("raw").and_then(Value::as_bool) == Some(true) {
-            // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
-            dispatch::raw(operation, &payload).map_err(InvokeError::from)
-        } else {
-            invoke(operation, payload)
+        // `poll_seconds`: an outcome that does not match the step's expectation yet (a success where an error is expected, or the
+        // other way round) is tried again every 20 ms until that many seconds have passed (work Rust finishes on a thread of its own).
+        let deadline = Instant::now()
+            + Duration::from_secs_f64(
+                step.get("poll_seconds")
+                    .and_then(Value::as_f64)
+                    .filter(|seconds| *seconds > 0.0)
+                    .unwrap_or(0.0),
+            );
+        let called = loop {
+            let attempt = if step.get("raw").and_then(Value::as_bool) == Some(true) {
+                // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
+                dispatch::raw(operation, &payload).map_err(InvokeError::from)
+            } else {
+                invoke(operation, payload.clone())
+            };
+            if attempt.is_ok() == expect.is_none() || Instant::now() >= deadline {
+                break attempt;
+            }
+            thread::sleep(Duration::from_millis(20));
         };
         let value = match (called, expect) {
             (Ok(value), None) => value,
@@ -6075,6 +6123,8 @@ fn run_case() -> Result<Value, InvokeError> {
             }
             portable_helper_results = Value::Object(evidence);
             invoke("handle.close", json!({"handle": persistence_handle}))?;
+            // The object's own close follows the handle's (the handle is already closed).
+            let _ = graph_store.close();
         }
         invoke("handle.close", json!({"handle": bm_h}))?;
         invoke("handle.close", json!({"handle": perm_h}))?;
@@ -6752,6 +6802,8 @@ fn run_case() -> Result<Value, InvokeError> {
         )?;
         let replay = invoke("workflow.callback_step.prepare", request)?;
         invoke("handle.close", json!({"handle":handle}))?;
+        // The object's own close follows the handle's (the handle is already closed).
+        let _ = adapter_store.close();
         workflow_results =
             json!({"first":finished["output"],"replay":replay["output"],"callback_count":1});
     }
@@ -7857,6 +7909,10 @@ fn run_case() -> Result<Value, InvokeError> {
     for h in owned_handles {
         let _ = invoke("handle.close", json!({"handle": h}));
     }
+    // The stores a host connector backs leave scope here (the other SDKs close them as their facade objects die).
+    for store in &connector_stores {
+        let _ = store.close();
+    }
 
     let mut output = json!({
         "content": final_content,
@@ -7949,6 +8005,11 @@ fn run_case() -> Result<Value, InvokeError> {
         "fleet_registered_order" => Some(coverage_020::fleet_registered_order(&test_case)),
         "fleet_drains_to_completed" => Some(coverage_020::fleet_drains_to_completed(&test_case)),
         "wasi_module_bytes" => Some(coverage_020::wasi_module_bytes(&test_case)),
+        "host_subagent_usage" => Some(usage_021::host_subagent_usage(&test_case)),
+        "fleet_job_usage" => Some(usage_021::fleet_job_usage(&test_case)),
+        "stream_attempts" => Some(usage_021::stream_attempts(&test_case)),
+        "chunk_refused" => Some(usage_021::chunk_refused(&test_case)),
+        "pinned_close" => Some(usage_021::pinned_close(&test_case)),
         _ => None,
     };
     if let Some(result) = coverage {
@@ -8088,6 +8149,7 @@ fn open_socket_server(
         server.webhook_max_redirects = o.webhook_max_redirects;
         server.stream_events = o.stream_events;
         server.allow_private_webhooks = o.allow_private_webhooks;
+        server.max_connections = o.max_connections;
     }
     Ok(ish_harness::HttpServer::new(tools, server)?)
 }
@@ -8108,6 +8170,18 @@ fn socket_exchange(port: u64, raw: &[u8]) -> String {
     let mut out = Vec::new();
     let _ = socket.read_to_end(&mut out);
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then closed; 200 ms
+/// after they open, so the server has accepted them.
+fn held_connections(port: u64, count: &Value) -> Vec<std::net::TcpStream> {
+    let held: Vec<std::net::TcpStream> = (0..count.as_u64().unwrap_or(0))
+        .filter_map(|_| std::net::TcpStream::connect(("127.0.0.1", port as u16)).ok())
+        .collect();
+    if !held.is_empty() {
+        thread::sleep(Duration::from_millis(200));
+    }
+    held
 }
 
 fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
@@ -8132,11 +8206,13 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;
     let port = started["port"].as_u64().unwrap_or_default();
+    let held = held_connections(port, &spec["held_connections"]);
     let mut exchanges = Map::new();
     for (name, raw) in spec["requests"].as_object().into_iter().flatten() {
         let raw = latin1(raw.as_str().unwrap_or_default());
         exchanges.insert(name.clone(), json!(socket_exchange(port, &raw)));
     }
+    drop(held);
     // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
     let before_cancel = socket_host().cancelled.lock().len();
     {
@@ -8153,7 +8229,8 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let disconnect_cancelled = socket_host().cancelled.lock().len() > before_cancel;
     let stopped = invoke("http_server.stop", json!({"handle": handle}))?;
     let stopped_again = invoke("http_server.stop", json!({"handle": handle}))?;
-    Ok(json!({
+    server.close()?;
+    let mut results = json!({
         "default_host": defaults["host"],
         "default_port": defaults["port"],
         "default_max_body_bytes": defaults["max_body_bytes"],
@@ -8164,7 +8241,18 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
         "client_disconnect_cancelled": disconnect_cancelled,
         "stopped": stopped["stopped"],
         "stopped_again": stopped_again["stopped"],
-    }))
+    });
+    // `refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message.
+    if !spec["refused_options"].is_null() {
+        results["refused"] = match open_socket_server(&names, spec["refused_options"].clone()) {
+            Err(error) => json!({"code": error.code, "error": error.message}),
+            Ok(opened) => {
+                opened.close()?;
+                json!({"code": null, "error": null})
+            }
+        };
+    }
+    Ok(results)
 }
 
 /// Each number of a tool's arguments as the kind the SDK gave the host: "integer" or "float".

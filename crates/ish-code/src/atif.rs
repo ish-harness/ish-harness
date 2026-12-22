@@ -365,7 +365,10 @@ impl TrajectoryWriter {
     }
 }
 
-/// Writes `bytes` to `path` through a temp file in the same folder and a rename.
+/// Writes `bytes` to `path` through a temp file in the same folder and a rename. The file is output
+/// the user asked for at a path they chose: it gets the process umask's default mode (0644 under umask
+/// 022), as any command-line tool's output does, so a runner reading it as another user can. Folders
+/// are created with default modes too; an existing folder is left as it is.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
@@ -374,8 +377,23 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut temp = path.as_os_str().to_owned();
     temp.push(format!(".tmp-{}", std::process::id()));
     let temp = PathBuf::from(temp);
-    std::fs::write(&temp, bytes).map_err(|e| format!("could not write {}: {e}", temp.display()))?;
+    write_new(&temp, bytes).map_err(|e| format!("could not write {}: {e}", temp.display()))?;
     std::fs::rename(&temp, path).map_err(|e| format!("could not replace {}: {e}", path.display()))
+}
+
+/// A new file with `bytes`. A file left at `path` (a temp file of an earlier run that died) is
+/// removed first: an existing file would keep its own mode and owner.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    std::io::Write::write_all(&mut file, bytes)
 }
 
 #[cfg(test)]
@@ -392,6 +410,52 @@ mod tests {
 
     fn read(path: &Path) -> Value {
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_trajectory_file_follows_the_umask_and_is_replaced_atomically() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        // the mode a new file gets under this process's umask
+        let root = std::env::temp_dir().join(format!("ish-atif-mode-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let probe = root.join("probe");
+        std::fs::write(&probe, b"").unwrap();
+        let expected = mode(&probe);
+        // a folder the user made keeps its mode
+        let shared = root.join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let path = shared.join("trajectory.json");
+        write_atomic(&path, b"{}").unwrap();
+        assert_eq!(mode(&path), expected);
+        assert_eq!(mode(&shared), 0o750);
+        // a file that was there is replaced by a new one (rename: a new inode), not rewritten
+        // in place, and with the umask's mode rather than its own
+        use std::os::unix::fs::MetadataExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let before = std::fs::metadata(&path).unwrap().ino();
+        write_atomic(&path, b"{\"a\":1}").unwrap();
+        assert_ne!(std::fs::metadata(&path).unwrap().ino(), before);
+        assert_eq!(mode(&path), expected);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
+        // a temp file left by a run that died is removed, not reused
+        let mut stale = path.as_os_str().to_owned();
+        stale.push(format!(".tmp-{}", std::process::id()));
+        std::fs::write(&stale, b"old").unwrap();
+        std::fs::set_permissions(&stale, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write_atomic(&path, b"{}").unwrap();
+        assert_eq!(mode(&path), expected);
+        assert!(!std::path::Path::new(&stale).exists());
+        // missing folders are created with default modes
+        let created = root.join("new").join("logs");
+        write_atomic(&created.join("trajectory.json"), b"{}").unwrap();
+        let probe_dir = root.join("probe_dir");
+        std::fs::create_dir(&probe_dir).unwrap();
+        assert_eq!(mode(&created), mode(&probe_dir));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -522,6 +586,64 @@ mod tests {
         assert_eq!(nested["steps"][0]["message"], "child task");
         assert_eq!(nested["steps"][1]["message"], "child result");
         assert_eq!(nested["final_metrics"]["extra"]["stop_reason"], "end_turn");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_subagents_tokens_are_in_its_own_steps_and_the_runs_final_metrics_once() {
+        // The run's totals include what its subagents used. The nested trajectory keeps the
+        // metrics of its own steps and carries no total of its own, so the tokens of the
+        // run are the parent's step metrics plus the nested steps' metrics, once.
+        let dir = std::env::temp_dir().join(format!("ish-atif-sub-usage-{}", std::process::id()));
+        let path = dir.join("trajectory.json");
+        let mut w = TrajectoryWriter::new(&path, "m", "s-usage");
+        w.begin("go").unwrap();
+        w.on_event(&event("token", json!("calling")));
+        w.on_event(&event(
+            "tool_start",
+            json!({"name": "task", "id": "c1", "arguments": {"prompt": "p"}}),
+        ));
+        w.on_event(&event(
+            "usage",
+            json!({"prompt_tokens": 100, "completion_tokens": 10}),
+        ));
+        w.on_event(&event(
+            "subagent",
+            json!({
+                "parent_call_id": "c1", "name": "worker", "content": "child result", "stop_reason": "end_turn",
+                "history": [ish_data_plane::types::ChatMessage::user("child task")],
+                "events": [
+                    {"event_type": "token", "data": "child result", "sequence": 0},
+                    {"event_type": "usage", "data": {"prompt_tokens": 200, "completion_tokens": 20}, "sequence": 1},
+                    {"event_type": "done", "data": null, "sequence": 2}
+                ],
+            }),
+        ));
+        w.on_event(&event(
+            "tool_end",
+            json!({"name": "task", "id": "c1", "result": "child result"}),
+        ));
+        w.finish(json!({"total_prompt_tokens": 300, "total_completion_tokens": 30}))
+            .unwrap();
+        let doc = read(&path);
+        let prompt_of = |steps: &Value| -> u64 {
+            steps
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|step| step["metrics"]["prompt_tokens"].as_u64())
+                .sum()
+        };
+        let nested = &doc["steps"][1]["observation"]["results"][0]["subagent_trajectory_ref"][0]
+            ["trajectory"];
+        assert_eq!(prompt_of(&doc["steps"]), 100);
+        assert_eq!(prompt_of(&nested["steps"]), 200);
+        assert!(nested["final_metrics"].get("total_prompt_tokens").is_none());
+        assert!(nested["final_metrics"].get("total_cost_usd").is_none());
+        assert_eq!(
+            doc["final_metrics"]["total_prompt_tokens"],
+            prompt_of(&doc["steps"]) + prompt_of(&nested["steps"])
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
