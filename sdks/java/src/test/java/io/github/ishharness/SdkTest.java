@@ -90,7 +90,44 @@ class SdkTest {
       throw new IllegalStateException("host model failed");
     });
     IshError error = assertThrows(IshError.class, () -> failing.run("go"));
-    assertTrue(error.getMessage().length() > 0);
+    assertEquals("host_callback_failed", error.getCode(), error.getMessage());
+    assertTrue(error.getMessage().contains("host model failed"), error.getMessage());
+  }
+
+  /** 2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer. */
+  @Test
+  void anIntegerAbove2To53RoundTripsExactly() {
+    try (Context context = new Context(new ContextOptions())) {
+      context.set("n", 9007199254740993L);
+      assertEquals("9007199254740993", String.valueOf(context.get("n").getValue()));
+    }
+  }
+
+  private static String closedContext(List<java.lang.ref.WeakReference<Object>> watched) {
+    Context first = new Context(new ContextOptions());
+    String handle = first.handleId();
+    first.close();
+    assertEquals("handle_closed", assertThrows(IshError.class, () -> first.get("k")).getCode());
+    watched.add(new java.lang.ref.WeakReference<>(first));
+    return handle;
+  }
+
+  /** A release of a closed handle (the cleaner of an object closed before) answers closed=false, every time, and touches no other handle; the closed object stays closed. */
+  @Test
+  void releasingAHandleAfterItsCloseIsHarmless() {
+    List<java.lang.ref.WeakReference<Object>> watched = new ArrayList<>();
+    String handle = closedContext(watched);
+    try (Context second = new Context(new ContextOptions())) {
+      second.set("k", 1);
+      ObjectNode request = io.github.ishharness.internal.Wire.object();
+      request.put("handle", handle);
+      for (int i = 0; i < 2; i++) {
+        assertFalse(Ish.call("handle.release", request).get("closed").asBoolean(), "a release of the closed handle answered closed");
+      }
+      HandleLifetimeTest.requireCollected(watched);
+      assertEquals("1", String.valueOf(second.get("k").getValue()));
+      assertFalse(Ish.call("handle.release", request).get("closed").asBoolean(), "a release of the closed handle answered closed");
+    }
   }
 
   @Test

@@ -2,6 +2,7 @@
 
 mod borrowed_handles;
 mod cancel_notice;
+mod handle_release;
 mod notify_returns;
 mod request_cancellation;
 mod stream_drop;

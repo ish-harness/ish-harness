@@ -300,20 +300,18 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     this.cell = cell;
   }}
 
-  private finish(envelope: string): undefined {{
+  /** The end of the stream; a failed run ends it too (`result()` reports the failure), so the run's envelope is not opened here. */
+  private finish(): undefined {{
     this.ended = true;
-    try {{
-      openEnvelope(envelope, this.call?.session);
-    }} finally {{
-      this.call?.session.forget();
-    }}
+    this.call?.session.forget();
     return undefined;
   }}
 
   private finishPumped(pumped: StreamPump): undefined {{
     this.pumped = undefined;
     try {{
-      return this.finish(pumped.finish());
+      pumped.finish();
+      return this.finish();
     }} finally {{
       pumped.release();
     }}
@@ -325,12 +323,17 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private pullPumped(): unknown {{
-    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}, "event") as {{ event?: unknown }};
+    const response = this.pumped!.take("agent.stream.advance", {{ stream: this.cell.id() }}) as {{ event?: unknown }};
     return response.event ?? this.finishPumped(this.pumped!);
   }}
 
+  /** The session of a run that is still going on the event loop (the stream was opened asynchronously): a blocking operation serves its callbacks. */
+  private routed(): Session | undefined {{
+    return this.run !== undefined ? this.call?.session : undefined;
+  }}
+
   private pullDirect(): unknown {{
-    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session) as {{ event?: unknown }};
+    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session, this.routed()) as {{ event?: unknown }};
     return response.event ?? this.finishAsync();
   }}
 
@@ -352,7 +355,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
       const done = this.run;
       this.run = undefined;
       try {{
-        openEnvelope(await done, this.call?.session);
+        await done;
       }} finally {{
         this.call?.session.forget();
       }}
@@ -415,14 +418,14 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   private takeResult(pumped: StreamPump): AgentRunResponse {{
     try {{
-      return pumped.take("agent.stream.result", {{ stream: this.cell.id() }}, "trace_id") as AgentRunResponse;
+      return pumped.take("agent.stream.result", {{ stream: this.cell.id() }}) as AgentRunResponse;
     }} catch (error) {{
       throw error;
     }}
   }}
 
   private resultDirect(): AgentRunResponse {{
-    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session) as AgentRunResponse;
+    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session, this.routed()) as AgentRunResponse;
     return response;
   }}
 
@@ -430,11 +433,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   async resultAsync(): Promise<AgentRunResponse> {{
     if (this.pumped !== undefined) return this.result();
     const response = (await callOpAsync("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session)) as AgentRunResponse;
-    if (this.run !== undefined) {{
-      const done = this.run;
-      this.run = undefined;
-      openEnvelope(await done, this.call?.session);
-    }}
+    await this.settled();
     return response;
   }}
 

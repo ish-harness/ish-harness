@@ -1,7 +1,10 @@
 package io.github.ishharness.internal;
 
 import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.core.StreamWriteConstraints;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
@@ -28,7 +31,12 @@ import java.util.stream.StreamSupport;
 
 /** The one JSON codec of the SDK: compact UTF-8 text, unset members never sent, 64-bit integers exact, non-finite floats written as the bare tokens NaN, Infinity and -Infinity and non-ASCII text (a lone surrogate included) written as \\u escapes, so that Rust refuses them. */
 public final class Wire {
-  private static final ObjectMapper MAPPER = new JsonMapper().configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true)
+  /** Jackson's default read limits (one string of 20,000,000 characters, 1,000 levels of nesting) are lifted: an answer the core sends is read whole, as every SDK reads it. */
+  private static final JsonFactory FACTORY = JsonFactory.builder()
+      .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).maxNumberLength(Integer.MAX_VALUE).maxNameLength(Integer.MAX_VALUE).maxNestingDepth(Integer.MAX_VALUE).maxDocumentLength(-1L).maxTokenCount(-1L).build())
+      .streamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(Integer.MAX_VALUE).build())
+      .build();
+  private static final ObjectMapper MAPPER = new JsonMapper(FACTORY).configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true)
       .registerModule(refusedDates());
 
   /** A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every SDK;

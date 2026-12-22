@@ -263,6 +263,8 @@ pub struct AgentStream {
     _session: Arc<Session>,
     _done: Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>,
     pending: Arc<Mutex<Option<Pending>>>,
+    /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
+    ended: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl std::fmt::Debug for AgentStream {
@@ -274,11 +276,11 @@ impl std::fmt::Debug for AgentStream {
 impl AgentStream {
     /// The stream of a session turn over a handle Rust already started: the pull side only (no run is composed or started here).
     pub(crate) fn opened(handle: String) -> AgentStream {
-        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, false, Vec::new()), _done: Arc::new(Mutex::new(None)), pending: Arc::new(Mutex::new(None)) }
+        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, false, Vec::new()), _done: Arc::new(Mutex::new(None)), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
     }
 
     pub(crate) fn start(stream: Held, session: Arc<Session>, receiver: std::sync::mpsc::Receiver<String>) -> AgentStream {
-        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pending: Arc::new(Mutex::new(None)) }
+        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
     }
 
     /// The native handle of the stream (the conformance runner closes it behind the stream's back).
@@ -351,11 +353,40 @@ impl AgentStream {
     }
 }
 
+impl AgentStream {
+    /// One step of the loop over the stream: the next event; the end, or a pull that failed (surfaced once, and the stream is
+    /// closed at once), ends the loop.
+    fn loop_next(&self) -> Option<Result<StreamEvent, Error>> {
+        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
+        let pulled = AgentStream::next(self);
+        if pulled.is_err() {
+            let _ = self.close();
+        }
+        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        pulled.transpose()
+    }
+
+    /// The asynchronous variant of `loop_next`.
+    async fn loop_next_async(self) -> Option<Result<StreamEvent, Error>> {
+        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {
+            return None;
+        }
+        let pulled = self.next_async().await;
+        if pulled.is_err() {
+            let _ = self.close_async().await;
+        }
+        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        pulled.transpose()
+    }
+}
+
 impl Iterator for AgentStream {
     type Item = Result<StreamEvent, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        AgentStream::next(self).transpose()
+        self.loop_next()
     }
 }
 
@@ -369,7 +400,7 @@ impl futures::Stream for AgentStream {
         let pull = slot.get_or_insert_with(|| {
             // The pull holds the stream's handle and call, never `pending` itself: a stream dropped while a pull is in flight is released.
             let stream = AgentStream { pending: Arc::new(Mutex::new(None)), ..this.clone() };
-            Box::pin(async move { stream.next_async().await.transpose() })
+            Box::pin(stream.loop_next_async())
         });
         let polled = pull.as_mut().poll(cx);
         if polled.is_ready() {
@@ -392,6 +423,8 @@ type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Result<
 pub struct SessionEventStream {{
     stream: Arc<Held>,
     pending: Arc<Mutex<Option<PendingEvent>>>,
+    /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
+    ended: Arc<std::sync::atomic::AtomicBool>,
 }}
 
 impl std::fmt::Debug for SessionEventStream {{
@@ -403,7 +436,7 @@ impl std::fmt::Debug for SessionEventStream {{
 impl SessionEventStream {{
     /// The stream over a handle Rust already made (the answer of `AgentSession.events`).
     pub(crate) fn opened(handle: String) -> SessionEventStream {{
-        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pending: Arc::new(Mutex::new(None)) }}
+        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }}
     }}
 
     /// The native handle of the stream.
@@ -437,11 +470,40 @@ impl SessionEventStream {{
     }}
 }}
 
+impl SessionEventStream {{
+    /// One step of the loop over the stream: the next event; the end, or a pull that failed (surfaced once, and the stream is
+    /// closed at once), ends the loop.
+    fn loop_next(&self) -> Option<Result<{item}, Error>> {{
+        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {{
+            return None;
+        }}
+        let pulled = SessionEventStream::next(self);
+        if pulled.is_err() {{
+            let _ = self.close();
+        }}
+        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        pulled.transpose()
+    }}
+
+    /// The asynchronous variant of `loop_next`.
+    async fn loop_next_async(self) -> Option<Result<{item}, Error>> {{
+        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {{
+            return None;
+        }}
+        let pulled = self.next_async().await;
+        if pulled.is_err() {{
+            let _ = self.close_async().await;
+        }}
+        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        pulled.transpose()
+    }}
+}}
+
 impl Iterator for SessionEventStream {{
     type Item = Result<{item}, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {{
-        SessionEventStream::next(self).transpose()
+        self.loop_next()
     }}
 }}
 
@@ -455,7 +517,7 @@ impl futures::Stream for SessionEventStream {{
         let pull = slot.get_or_insert_with(|| {{
             // The pull holds the stream's handle, never `pending` itself: a stream dropped while a pull is in flight is released.
             let stream = SessionEventStream {{ pending: Arc::new(Mutex::new(None)), ..this.clone() }};
-            Box::pin(async move {{ stream.next_async().await.transpose() }})
+            Box::pin(stream.loop_next_async())
         }});
         let polled = pull.as_mut().poll(cx);
         if polled.is_ready() {{

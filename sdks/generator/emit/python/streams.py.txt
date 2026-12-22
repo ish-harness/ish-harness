@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, AsyncIterator, Iterator
 
 from . import _ops, types
-from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call, open_envelope
+from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call
 from .types import AgentRunResponse, StreamEvent
 
 
@@ -15,27 +15,18 @@ class AgentStream:
     _stream: HandleCell
     _session: Session | None
     _ended: bool
-    _settled: bool
 
     @classmethod
     def _start(cls, stream: str, session: Session | None = None) -> AgentStream:
         started = cls.__new__(cls)
-        started._stream, started._session, started._ended, started._settled = HandleCell(stream, True, "", "stream"), session, False, False
+        started._stream, started._session, started._ended = HandleCell(stream, True, "", "stream"), session, False
         return started
 
     def next(self) -> StreamEvent | None:
-        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end; a run that failed raises its error there."""
+        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end (a failed run too: `result()` reports its failure)."""
         response = decode(types.AgentStreamAdvanceResponse, native_call(_ops.AGENT_STREAM_ADVANCE, encode({"stream": self._stream.id()}), self._session))
         self._ended = response.event is None
-        if self._ended:
-            self._settle()
         return response.event
-
-    def _settle(self) -> None:
-        """At the end of the stream: the run's own response envelope, opened once (its failure is raised)."""
-        if self._session is not None and not self._settled:
-            self._settled = True
-            open_envelope(self._session.done.get(), self._session)
 
     async def next_async(self) -> StreamEvent | None:
         """The async version of `next`."""

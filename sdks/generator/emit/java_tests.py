@@ -125,10 +125,10 @@ def lookup(description: dict) -> str:
     return "".join(out)
 
 
-def envelope(rows: list[tuple[str, str | None, str, str]], success_without_data: str) -> str:
+def envelope(rows: list[tuple[str, str | None, str, str]], success_without_data: str, long_string: int) -> str:
     body = "\n".join(f"      new String[] {{{json.dumps(n)}, {json.dumps(raw) if raw is not None else 'null'}, {json.dumps(c)}, {json.dumps(m)}}}," for n, raw, c, m in rows)
     return (HEAD + asserts("assertEquals", "assertThrows", "assertTrue")
-            + "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.internal.Wire;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\n\n"
+            + "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.internal.Wire;\nimport io.github.ishharness.types.*;\nimport java.util.List;\nimport org.junit.jupiter.api.Test;\n\n"
             "/** A raw native answer is raised exactly as Rust normalises it (ish_ffi_envelope_normalize), the same in every SDK. */\n"
             "class GeneratedEnvelopeTest {\n  private static final List<String[]> CASES = List.of(\n" + body.rstrip(",") + "\n  );\n\n"
             "  @Test\n  void aRawNativeAnswerIsRaisedAsRustNormalisesIt() {\n    for (String[] row : CASES) {\n"
@@ -137,7 +137,12 @@ def envelope(rows: list[tuple[str, str | None, str, str]], success_without_data:
             "  @Test\n  void aCodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope() {\n"
             "    IshError raised = assertThrows(IshError.class, () -> Wire.readEnvelope(\"{\\\"ok\\\":false,\\\"error\\\":\\\"x\\\",\\\"code\\\":\\\"not_in_the_catalogue\\\"}\"));\n"
             "    assertEquals(\"envelope_malformed\", raised.getCode());\n    assertEquals(\"the native answer is not a valid ISH envelope\", raised.getMessage());\n  }\n\n"
-            f"  @Test\n  void aSuccessWithoutDataAnswersNull() {{\n    assertTrue(Wire.readEnvelope({json.dumps(success_without_data)}).isNull());\n  }}\n}}\n")
+            f"  @Test\n  void aSuccessWithoutDataAnswersNull() {{\n    assertTrue(Wire.readEnvelope({json.dumps(success_without_data)}).isNull());\n  }}\n\n"
+            "  @Test\n  void anAnswerHoldingOneStringOfOver20MillionCharactersIsReadWhole() {\n"
+            f"    String text = \"a\".repeat({long_string});\n"
+            "    AgentRunResponse answer = new Agent().withModelHandler((request, chunks) -> new ModelResponse().withContent(text)).run(\"go\");\n"
+            f"    assertTrue(answer.getContent().length() == {long_string} && answer.getContent().equals(text), \"content of \" + answer.getContent().length() + \" characters\");\n"
+            "  }\n}\n")
 
 
 def extraction() -> str:

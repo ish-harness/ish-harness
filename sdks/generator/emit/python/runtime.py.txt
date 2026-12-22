@@ -13,7 +13,6 @@ import dataclasses
 import functools
 import inspect
 import json
-import queue
 import threading
 import types
 import typing
@@ -433,6 +432,35 @@ def failure_report(error: BaseException) -> str:
     return json.dumps(body, separators=(",", ":"), default=str)
 
 
+# How often a blocking call's wait wakes so the main thread runs its signal handlers: CPython raises Ctrl-C's KeyboardInterrupt only
+# between waits, and on Windows a lock wait does not end for it. Not a timeout: the wait goes on until the call ends.
+_SIGNAL_CHECK_SECONDS = 0.05
+
+
+class Envelope:
+    """The response envelope of a session's spawned call (a session spawns one), kept once it arrives, as a completed future keeps its value."""
+
+    def __init__(self) -> None:
+        self._arrived = threading.Event()
+        self._text = ""
+
+    def put(self, text: str) -> None:
+        self._text = text
+        self._arrived.set()
+
+    def get(self) -> str:
+        """Waits for the envelope."""
+        self._arrived.wait()
+        return self._text
+
+    def wait(self) -> str:
+        """Waits for the envelope in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits. An interrupt that
+        ends the wait loses nothing: the envelope stays here for the next wait."""
+        while not self._arrived.wait(_SIGNAL_CHECK_SECONDS):
+            continue
+        return self._text
+
+
 class Session:
     """The handlers of one call (or of a retained session) by callback name, and what ends it."""
 
@@ -443,7 +471,7 @@ class Session:
         self.cancelled_ids: set[int] = set()
         self.lock = threading.Lock()
         self.failures: dict[int, BaseException] = {}
-        self.done: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self.done = Envelope()
         self.on_closed: Callable[[], None] | None = None
 
     def pointer(self) -> ctypes.c_void_p:
@@ -592,15 +620,21 @@ def linked(cancellation: Cancellation | None) -> tuple[Cancellation, Callable[[]
 
 def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation | None, timeout_ms: int = 0, mask: int = 0) -> Any:
     """Runs a completion entry point to its end under a token of its own; its data or its typed error. An interrupt of the wait (Ctrl-C)
-    cancels the call, waits for its end and is raised again."""
+    cancels the call, waits for its end (a further interrupt does not stop that wait, so the call is never left running) and is raised
+    again."""
     stop, unlink = linked(cancel)
     try:
         session.spawn(entry, payload, stop, timeout_ms, mask)
         try:
-            envelope = session.done.get()
+            envelope = session.done.wait()
         except BaseException:
             stop.cancel()
-            session.done.get()
+            while True:
+                try:
+                    session.done.wait()
+                    break
+                except BaseException:
+                    continue
             raise
     finally:
         unlink()

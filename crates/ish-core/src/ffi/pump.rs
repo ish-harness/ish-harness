@@ -42,6 +42,8 @@ struct Pump {
     /// Signalled when an item is queued, taken or acknowledged, and on release.
     ready: Condvar,
     released: AtomicBool,
+    /// The calls spawned on the pump so far: each call's notifications carry its number (`"call"`), 1 for the first.
+    spawned: AtomicU64,
 }
 
 impl Pump {
@@ -109,6 +111,9 @@ struct Registry {
     pumps: Mutex<HashMap<u64, Arc<Pump>>>,
     /// Sessions routed to a pump, by (notify function, user data).
     routes: Mutex<HashMap<(usize, usize), u64>>,
+    /// The spawned calls whose completion has not ended yet: the user data of each call's notifications
+    /// (unique per spawn) -> (its pump, its number on that pump).
+    calls: Mutex<HashMap<u64, (u64, u64)>>,
 }
 
 fn registry() -> &'static Registry {
@@ -172,9 +177,24 @@ unsafe extern "C" fn pump_notify(
     args: *const c_char,
     user: *mut c_void,
 ) {
-    if let Some(pump) = pump(user as usize as u64) {
+    let key = user as usize as u64;
+    let name = text(name);
+    // The call's final notice ends it: its entry goes with it.
+    let ended = id == 0 && name == "__ish_done";
+    let found = {
+        let mut calls = registry().calls.lock();
+        if ended {
+            calls.remove(&key)
+        } else {
+            calls.get(&key).copied()
+        }
+    };
+    let Some((pump_id, call)) = found else {
+        return;
+    };
+    if let Some(pump) = pump(pump_id) {
         pump.push((
-            json!({"id": id, "name": text(name), "args": text(args)}),
+            json!({"id": id, "name": name, "args": text(args), "call": call}),
             None,
         ));
     }
@@ -194,6 +214,9 @@ pub extern "C" fn ish_ffi_pump_create() -> u64 {
 /// `agent.stream.open`): Rust pulls it for the host and queues each event as `{"event"}`, one at a
 /// time. Statuses as `ish_ffi_spawn_completion`; 3 when `events` is set without a stream handle; 5
 /// for an unknown pump.
+///
+/// Each call spawned on a pump has a number, 1 for the first, counted on that pump: its notifications
+/// carry it as `"call"`, so the host matches the `__ish_done` of the call it waits for by number.
 ///
 /// # Safety
 /// `entry` and `payload_json` must be valid NUL-terminated strings.
@@ -219,16 +242,27 @@ pub unsafe extern "C" fn ish_ffi_pump_spawn(
             None => return 3,
         }
     };
+    // Each spawn's notifications are told apart by the call's number on the pump: the host matches the final
+    // `__ish_done` of the call it waits for by that number, never by the shape of the answer.
+    static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
+    let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
+    let call = target.spawned.fetch_add(1, Ordering::AcqRel) + 1;
+    registry().calls.lock().insert(key, (pump_id, call));
     let status = ish_ffi_spawn_completion(
         entry,
         payload_json,
         None,
         Some(pump_notify),
-        pump_id as usize as *mut c_void,
+        key as usize as *mut c_void,
         token_id,
         callback_timeout_ms,
         handlers,
     );
+    if status != 0 {
+        // A call that did not start has no number: the next spawn reuses it.
+        registry().calls.lock().remove(&key);
+        target.spawned.fetch_sub(1, Ordering::AcqRel);
+    }
     if let (0, Some(handle)) = (status, stream) {
         forward_stream(target, handle);
     }
@@ -256,8 +290,8 @@ pub extern "C" fn ish_ffi_pump_route(
 
 /// Block until pump `pump` has a notification and return it as JSON: `{"id","name","args"}` for a
 /// completion notification (id 0: a notice such as `__ish_cancel` or the pumped call's
-/// `__ish_done`, whose args is its response envelope; `"routed": true` when a session routed to the
-/// pump sent it) or `{"event"}` for a stream event. Calling it again acknowledges the stream event
+/// `__ish_done`, whose args is its response envelope; `"call"`, the number of the spawned call that
+/// sent it, or `"routed": true` when a session routed to the pump sent it) or `{"event"}` for a stream event. Calling it again acknowledges the stream event
 /// it returned last (the host handled it): only then does Rust pull the stream's next event or its
 /// end. Free it with `ish_ffi_free`. NULL for an unknown pump, or once the pump is released.
 #[no_mangle]
@@ -354,6 +388,41 @@ mod tests {
         assert_eq!(ish_ffi_pump_release(pump), 0);
         assert_eq!(ish_ffi_pump_release(pump), 5);
         assert!(ish_ffi_pump_next(pump).is_null());
+    }
+
+    #[test]
+    fn each_call_spawned_on_a_pump_ends_with_its_own_number() {
+        let pump = ish_ffi_pump_create();
+        let entry = CString::new("ish_ffi_call").unwrap();
+        let schema = CString::new(r#"{"operation":"abi.schema","payload":{}}"#).unwrap();
+        let failing = CString::new(r#"{"operation":"no.such.operation","payload":{}}"#).unwrap();
+        for payload in [&schema, &failing, &schema] {
+            assert_eq!(
+                unsafe { ish_ffi_pump_spawn(pump, entry.as_ptr(), payload.as_ptr(), 0, 0, 0, 0) },
+                0
+            );
+        }
+        let mut ended: Vec<(u64, bool)> = (0..3)
+            .map(|_| {
+                let done = next(pump);
+                assert_eq!(done["name"], "__ish_done");
+                let envelope: Value = serde_json::from_str(done["args"].as_str().unwrap()).unwrap();
+                (done["call"].as_u64().unwrap(), envelope["ok"] == true)
+            })
+            .collect();
+        ended.sort();
+        assert_eq!(ended, [(1, true), (2, false), (3, true)]);
+        // A spawn that does not start has no number: the next call takes it.
+        assert_eq!(
+            unsafe { ish_ffi_pump_spawn(pump, entry.as_ptr(), schema.as_ptr(), 1, 0, 0, 0) },
+            3
+        );
+        assert_eq!(
+            unsafe { ish_ffi_pump_spawn(pump, entry.as_ptr(), schema.as_ptr(), 0, 0, 0, 0) },
+            0
+        );
+        assert_eq!(next(pump)["call"], 4);
+        assert_eq!(ish_ffi_pump_release(pump), 0);
     }
 
     #[test]

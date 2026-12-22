@@ -215,3 +215,57 @@ fn closing_a_calls_stream_leaves_the_callers_shared_cancellation_alone() {
     assert_eq!(answer.content, "done", "a later call under the shared Cancellation");
     pulling.join().unwrap();
 }
+
+/// Cancelling one job of a fleet cancels that job's request only (Rust's `__ish_cancel` notice for its id; no call's token is cancelled):
+/// the handler blocked in `Cancellation::wait` wakes, keeps running and still answers, and Rust waits for that answer; the handler of the
+/// other job running beside it is not cancelled.
+#[test]
+fn cancelling_one_fleet_job_wakes_only_its_own_handler_which_keeps_running_and_answers() {
+    let (started, began) = mpsc::channel::<String>();
+    let started = Mutex::new(started);
+    let woke: Arc<Mutex<std::collections::BTreeMap<String, bool>>> = Arc::default();
+    let finished: Arc<Mutex<std::collections::BTreeSet<String>>> = Arc::default();
+    let (record, done) = (woke.clone(), finished.clone());
+    let worker = Subagent::new(
+        "worker",
+        "Waits on its cancellation.",
+        move |arguments: Map<String, Json>, cancellation: Cancellation| -> Result<Json, Error> {
+            let prompt = arguments["prompt"].as_str().unwrap_or("").to_string();
+            let _ = started.lock().unwrap().send(prompt.clone());
+            let limit = if prompt == "a" { 10.0 } else { 3.0 };
+            let cancelled = cancellation.wait(Some(limit)).unwrap_or(false);
+            std::thread::sleep(Duration::from_millis(50)); // still running after the notice
+            record.lock().unwrap().insert(prompt.clone(), cancelled);
+            done.lock().unwrap().insert(prompt.clone());
+            Ok(json!(format!("stopped {prompt}")))
+        },
+    );
+    let fleet = Fleet::new([worker], FleetOptions::new()).unwrap();
+    let a = fleet.launch("worker", "a").unwrap().job.unwrap().job_id;
+    let b = fleet.launch("worker", "b").unwrap().job.unwrap().job_id;
+    for _ in 0..2 {
+        began
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the jobs never started");
+    }
+    fleet.cancel(&a).unwrap();
+    fleet.drain().unwrap();
+    let woke = woke.lock().unwrap().clone();
+    assert_eq!(
+        woke,
+        [("a".to_string(), true), ("b".to_string(), false)].into(),
+        "cancelling job a woke the handlers {woke:?}"
+    );
+    assert_eq!(
+        finished.lock().unwrap().len(),
+        2,
+        "Rust did not wait for the cancelled handler's answer"
+    );
+    assert_eq!(fleet.get(&a).unwrap().unwrap().status, "cancelled");
+    let job = fleet.get(&b).unwrap().unwrap();
+    assert_eq!(
+        (job.status.as_str(), job.result.as_deref()),
+        ("completed", Some("stopped b"))
+    );
+    fleet.close().unwrap();
+}

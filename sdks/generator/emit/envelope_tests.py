@@ -24,6 +24,8 @@ CASES: list[tuple[str, str | None, str, str | None]] = [
     ("a_failure_with_an_empty_code", '{"ok":false,"error":"x","code":""}', "unclassified_error", "x"),
 ]
 SUCCESS_WITHOUT_DATA = '{"ok":true}'
+# One string longer than any default JSON reader limit (Jackson's is 20,000,000): a host model answers it and the run's answer holds it whole.
+LONG_STRING = 20_000_001
 
 
 def _malformed(description: dict) -> str:
@@ -50,7 +52,7 @@ def python(description: dict) -> str:
 
 import pytest
 
-from ish import _kernel
+from ish import Agent, _kernel, types
 from ish.errors import IshError
 
 CASES = [
@@ -71,6 +73,12 @@ def test_a_raw_native_answer_is_raised_as_rust_normalises_it(name, raw, code, me
 def test_a_success_without_data_answers_null():
     _kernel.load_native()
     assert _kernel.open_envelope({SUCCESS_WITHOUT_DATA!r}) is None
+
+
+def test_an_answer_holding_one_string_of_over_20_million_characters_is_read_whole():
+    text = "a" * {LONG_STRING}
+    answer = Agent(model_handler=lambda request, chunks: types.ModelResponse(content=text)).run("go")
+    assert len(answer.content) == {LONG_STRING} and answer.content == text
 '''
 
 
@@ -82,6 +90,7 @@ def typescript(description: dict) -> str:
 import assert from "node:assert/strict";
 import {{ test }} from "node:test";
 import {{ IshError }} from "../dist/errors.js";
+import {{ Agent }} from "../dist/index.js";
 import {{ openEnvelope }} from "../dist/runtime.js";
 
 const CASES = [
@@ -100,6 +109,12 @@ for (const [name, raw, code, message] of CASES) {{
 test("a success without data answers undefined or null", () => {{
   assert.equal(openEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)}) ?? null, null);
 }});
+
+test("an answer holding one string of over 20 million characters is read whole", () => {{
+  const text = "a".repeat({LONG_STRING});
+  const answer = new Agent({{ model_handler: () => ({{ content: text }}) }}).run("go");
+  assert.ok(answer.content.length === {LONG_STRING} && answer.content === text, `content of ${{answer.content.length}} characters`);
+}});
 '''
 
 
@@ -113,9 +128,11 @@ package ish_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
@@ -151,6 +168,17 @@ func TestASuccessWithoutDataAnswersNull(t *testing.T) {{
 	data, err := core.OpenEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)}, true)
 	if err != nil || string(data) != "null" {{
 		t.Fatalf("answered %q, %v; want null", data, err)
+	}}
+}}
+
+func TestAnAnswerHoldingOneStringOfOver20MillionCharactersIsReadWhole(t *testing.T) {{
+	text := strings.Repeat("a", {LONG_STRING})
+	agent := ish.Agent{{ModelHandler: func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {{
+		return types.ModelResponse{{Content: &text}}, nil
+	}}}}
+	answer, err := agent.Run("go")
+	if err != nil || len(answer.Content) != {LONG_STRING} || answer.Content != text {{
+		t.Fatalf("content of %d characters, %v", len(answer.Content), err)
 	}}
 }}
 
@@ -228,6 +256,14 @@ public static class GeneratedEnvelopeTests
         var data = Runtime.OpenEnvelope({json.dumps(SUCCESS_WITHOUT_DATA)});
         if (data.ValueKind != System.Text.Json.JsonValueKind.Null) throw new Exception($"answered {{data}}, want null");
     }}
+
+    [Test]
+    public static void AnAnswerHoldingOneStringOfOver20MillionCharactersIsReadWhole()
+    {{
+        var text = new string('a', {LONG_STRING});
+        var answer = new Agent(modelHandler: (_, _) => new ModelResponse {{ Content = text }}).Run("go");
+        if (answer.Content?.Length != {LONG_STRING} || answer.Content != text) throw new Exception($"content of {{answer.Content?.Length}} characters");
+    }}
 }}
 '''
 
@@ -253,6 +289,17 @@ fn a_raw_native_answer_is_raised_as_rust_normalises_it() {{
 #[test]
 fn a_success_without_data_answers_null() {{
     assert_eq!(decode_envelope(Some({json.dumps(SUCCESS_WITHOUT_DATA)}.to_string())).expect("a success"), crate::runtime::Json::Null);
+}}
+
+#[test]
+fn an_answer_holding_one_string_of_over_20_million_characters_is_read_whole() {{
+    let text = "a".repeat({LONG_STRING});
+    let given = text.clone();
+    let answer = crate::Agent::new()
+        .model_handler(move |_, _| Ok(crate::types::ModelResponse::new().content(given.clone())))
+        .run("go")
+        .expect("the run answers");
+    assert!(answer.content.len() == {LONG_STRING} && answer.content == text, "content of {{}} characters", answer.content.len());
 }}
 
 #[test]

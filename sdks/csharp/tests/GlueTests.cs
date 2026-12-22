@@ -176,34 +176,36 @@ public static class GlueTests
         }
     }
 
+    /// <summary>Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled):
+    /// the handler blocked in Cancellation.Wait wakes, keeps running and still answers, and Rust waits for that answer; the handler of the other
+    /// job running beside it is not cancelled.</summary>
     [Test]
-    public static void AHandlerWaitingOnItsCancellationWakesWhenTheRunIsCancelledAndStillAnswers()
+    public static void CancellingOneFleetJobWakesOnlyItsOwnHandlerWhichKeepsRunningAndAnswers()
     {
-        var call = new Cancellation();
-        var woke = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var turns = 0;
-        var agent = new Agent(
-            tools: [Echo((_, handlerCancel) =>
-            {
-                call.Cancel();
-                woke.TrySetResult(handlerCancel.Wait(10));
-                return "stopped";
-            })],
-            modelHandler: (_, _) => turns++ == 0
-                ? new ModelResponse { ToolCalls = [Host<ToolCall>("""{"id":"call_1","name":"echo","arguments":{"text":"hi"}}""")] }
-                : new ModelResponse { Content = "done" });
-        var run = Task.Run(() =>
+        var started = new Dictionary<string, ManualResetEventSlim> { ["a"] = new(), ["b"] = new() };
+        var woke = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        var finished = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        var worker = new Subagent("worker", "Waits on its cancellation.", (arguments, cancellation) =>
         {
-            try
-            {
-                agent.Run("x", cancellation: call);
-            }
-            catch (IshException)
-            {
-            }
+            var prompt = arguments["prompt"]!.GetValue<string>();
+            started[prompt].Set();
+            woke[prompt] = cancellation.Wait(prompt == "a" ? 10 : 3);
+            Thread.Sleep(50); // still running after the notice
+            finished[prompt] = true;
+            return "stopped " + prompt;
         });
-        Check.That(woke.Task.Wait(TimeSpan.FromSeconds(20)) && woke.Task.Result, "the handler's Wait returned without its request being cancelled");
-        Check.That(run.Wait(TimeSpan.FromSeconds(20)), "the cancelled run never ended");
+        using var fleet = new Fleet([worker]);
+        var a = fleet.Launch("worker", "a").Job!.JobId;
+        var b = fleet.Launch("worker", "b").Job!.JobId;
+        Check.That(started["a"].Wait(TimeSpan.FromSeconds(20)) && started["b"].Wait(TimeSpan.FromSeconds(20)), "the jobs never started");
+        fleet.Cancel(a);
+        fleet.Drain();
+        Check.That(woke.GetValueOrDefault("a") && !woke.GetValueOrDefault("b", true), $"cancelling job a woke the handlers {string.Join(", ", woke)}");
+        Check.That(finished.ContainsKey("a") && finished.ContainsKey("b"), "Rust did not wait for the cancelled handler's answer");
+        Check.Equal("cancelled", fleet.Get(a)!.Status, "the cancelled job's status");
+        var job = fleet.Get(b)!;
+        Check.Equal("completed", job.Status, "the other job's status");
+        Check.Equal("stopped b", job.Result, "the other job's result");
     }
 
     /// <summary>Whether Rust still serves the fleet behind `handle` (asked by the handle id).</summary>

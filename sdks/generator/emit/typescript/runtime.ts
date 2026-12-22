@@ -637,10 +637,14 @@ export class Core {
     this.native = this.host.native;
   }
 
-  /** A blocking operation: a plain native call, or a pump when the request names a handle a retained session serves. */
-  call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): unknown {
+  /**
+   * A blocking operation: a plain native call, or a pump when the request names a handle a retained session serves, or when
+   * `route` names a session whose callbacks the operation waits on (the run of a stream opened asynchronously): its callbacks are
+   * served on this thread while it blocks.
+   */
+  call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session, route?: Session): unknown {
     const payload = encode(request);
-    const routed = this.retainedFor(request);
+    const routed = this.retainedFor(request) ?? route;
     return routed === undefined && cancellation === undefined ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload, routed), cancellation, causeSession);
   }
 
@@ -710,9 +714,9 @@ export function core(): Core {
   return (processCore ??= new Core());
 }
 
-export function callOp(operation: string, request: unknown, cancellation?: Cancellation, session?: Session): unknown {
+export function callOp(operation: string, request: unknown, cancellation?: Cancellation, session?: Session, route?: Session): unknown {
   const [asked, answered] = typesOf(operation);
-  return decodeShape(core().call(operation, encodeShape(request, asked), cancellation, session), answered);
+  return decodeShape(core().call(operation, encodeShape(request, asked), cancellation, session, route), answered);
 }
 
 export async function callOpAsync(operation: string, request: unknown, cancellation?: Cancellation, session?: Session): Promise<unknown> {
@@ -774,7 +778,7 @@ export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
   return done;
 }
 
-interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean }
+interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean; call?: number }
 
 function nextPumpItem(native: Native, id: unknown): Item {
   const text = native.ish_ffi_pump_next(id) as string | null;
@@ -790,7 +794,7 @@ export function* pump(core: Core, call: Call, tokenId: Id): Generator<string, st
     for (;;) {
       const item = nextPumpItem(native, id);
       if (item.event !== undefined) yield item.event;
-      else if (item.name === "__ish_done") return item.args as string;
+      else if (item.name === "__ish_done" && !item.routed && item.call === 1) return item.args as string;
       else serveItem(core, call, item);
     }
   } finally {
@@ -829,6 +833,8 @@ const pumpFinalizer = new FinalizationRegistry<{ native: Native; id: unknown }>(
 export class StreamPump {
   private readonly id: unknown;
   private done: string | undefined;
+  /** The calls spawned on the pump: Rust numbers each call's notifications (`call`), the run is call 1. */
+  private calls = 0;
 
   constructor(private readonly core: Core, private readonly call: Call, tokenId: Id) {
     const native = core.native;
@@ -837,6 +843,7 @@ export class StreamPump {
       if (call.routed) native.ish_ffi_pump_route(this.id, core.host.trampoline, call.routed.id);
       const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, BLOCKING_CALL_MASK | call.mask) as number;
       if (status !== 0) spawnFailed(core, call.session, status);
+      this.calls = 1;
     } catch (error) {
       native.ish_ffi_pump_release(this.id);
       throw error;
@@ -849,31 +856,31 @@ export class StreamPump {
   }
 
   private serve(item: Item): void {
-    if (item.name === "__ish_done" && !item.routed) this.done = item.args;
+    if (this.ended(item, 1)) this.done = item.args;
     else serveItem(this.core, this.call, item);
   }
 
-  private spawnCall(operation: string, request: object): void {
+  /** Whether the item is the final notice of call `call` of the pump (its response envelope is `args`). */
+  private ended(item: Item, call: number): boolean {
+    return item.name === "__ish_done" && !item.routed && item.call === call;
+  }
+
+  /** Spawns one operation on the pump and returns its call number. */
+  private spawnCall(operation: string, request: object): number {
     const payload = `{"operation":${JSON.stringify(operation)},"payload":${encode(request)}}`;
     const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, 0n, 0, 0) as number;
     if (status !== 0) spawnFailed(this.core, this.call.session, status);
+    return ++this.calls;
   }
 
-  /** The response envelope of the item when it is the answer of the operation (it has the member `answer`), else undefined. */
-  private answerOf(item: Item, answer: string): string | undefined {
-    const mine = item.name === "__ish_done" && !item.routed && answers(item.args as string, answer);
-    return mine ? item.args : undefined;
-  }
-
-  /** One operation of the stream, answered when its own response (the one that has the member `answer`) arrives. */
-  take(operation: string, request: object, answer: string): unknown {
-    this.spawnCall(operation, request);
+  /** One operation of the stream, answered by its own final notice (matched by its call number). */
+  take(operation: string, request: object): unknown {
+    const call = this.spawnCall(operation, request);
     for (;;) {
       const item = this.next();
-      const text = this.answerOf(item, answer);
-      if (text !== undefined) {
+      if (this.ended(item, call)) {
         const [, answered] = typesOf(operation);
-        return decodeShape(openEnvelope(text, this.call.session), answered);
+        return decodeShape(openEnvelope(item.args as string, this.call.session), answered);
       }
       this.serve(item);
     }
@@ -890,12 +897,6 @@ export class StreamPump {
     pumpFinalizer.unregister(this);
     this.core.native.ish_ffi_pump_release(this.id);
   }
-}
-
-function answers(envelope: string, member: string): boolean {
-  const answer = decode(envelope) as { ok?: unknown; data?: unknown } | null;
-  // The run's own response (it carries the trace_id) is not the answer: an answer without the member (the end of a stream is `{}`) is.
-  return answer?.ok === false || member in Object(answer?.data) || !("trace_id" in Object(answer?.data));
 }
 
 /** Runs a generator to its return value. */

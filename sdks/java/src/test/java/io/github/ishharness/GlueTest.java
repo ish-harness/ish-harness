@@ -193,32 +193,41 @@ class GlueTest {
     }
   }
 
+  /**
+   * Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled): the
+   * handler blocked in Cancellation.await wakes, keeps running and still answers, and Rust waits for that answer; the handler of the other job
+   * running beside it is not cancelled.
+   */
   @Test
-  void aHandlerWaitingOnItsCancellationWakesWhenTheRunIsCancelledAndStillAnswers() throws Exception {
-    Cancellation call = new Cancellation();
-    CompletableFuture<Boolean> woke = new CompletableFuture<>();
-    Tool echo = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
-      call.cancel();
-      woke.complete(cancel.await(10.0));
-      return "stopped";
-    });
-    int[] turns = {0};
-    Agent agent = new Agent().withTools(List.of(echo)).withModelHandler((request, sink) -> {
-      if (turns[0]++ == 0) {
-        ObjectNode arguments = new ObjectMapper().createObjectNode().put("text", "hi");
-        return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("1").withName("echo").withArguments(arguments)));
-      }
-      return new ModelResponse().withContent("done");
-    });
-    CompletableFuture<Void> ended = CompletableFuture.runAsync(() -> {
+  void cancellingOneFleetJobWakesOnlyItsOwnHandlerWhichKeepsRunningAndAnswers() throws Exception {
+    Map<String, CountDownLatch> started = Map.of("a", new CountDownLatch(1), "b", new CountDownLatch(1));
+    Map<String, Boolean> woke = new java.util.concurrent.ConcurrentHashMap<>();
+    Map<String, Boolean> finished = new java.util.concurrent.ConcurrentHashMap<>();
+    Subagent worker = new Subagent("worker", "Waits on its cancellation.", (args, cancel) -> {
+      String prompt = args.get("prompt").asText();
+      started.get(prompt).countDown();
+      woke.put(prompt, cancel.await(prompt.equals("a") ? 10.0 : 3.0));
       try {
-        agent.run("x", new AgentRunRequest().withCancellation(call));
-      } catch (IshError expected) {
-        // a cancelled run may fail as cancelled
+        Thread.sleep(50); // still running after the notice
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
       }
+      finished.put(prompt, true);
+      return "stopped " + prompt;
     });
-    assertTrue(woke.get(20, TimeUnit.SECONDS), "the handler's wait returned without its request being cancelled");
-    ended.get(20, TimeUnit.SECONDS);
+    try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
+      String a = fleet.launch("worker", "a").getJob().getJobId();
+      String b = fleet.launch("worker", "b").getJob().getJobId();
+      assertTrue(started.get("a").await(20, TimeUnit.SECONDS) && started.get("b").await(20, TimeUnit.SECONDS), "the jobs never started");
+      fleet.cancel(a);
+      fleet.drain();
+      assertEquals(Map.of("a", true, "b", false), Map.copyOf(woke), "cancelling job a woke the handlers");
+      assertEquals(Map.of("a", true, "b", true), Map.copyOf(finished), "Rust did not wait for the cancelled handler's answer");
+      assertEquals("cancelled", fleet.get(a).getStatus());
+      AsyncJob job = fleet.get(b);
+      assertEquals("completed", job.getStatus());
+      assertEquals("stopped b", job.getResult());
+    }
   }
 
   /** Whether Rust still serves the fleet handle (asked by id). */
