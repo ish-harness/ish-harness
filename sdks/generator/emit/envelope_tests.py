@@ -299,7 +299,7 @@ fn an_answer_holding_one_string_of_over_20_million_characters_is_read_whole() {{
         .model_handler(move |_, _| Ok(crate::types::ModelResponse::new().content(given.clone())))
         .run("go")
         .expect("the run answers");
-    assert!(answer.content.len() == {LONG_STRING} && answer.content == text, "content of {{}} characters", answer.content.len());
+    assert!(answer.content == text, "content of {{}} characters", answer.content.len());
 }}
 
 #[test]

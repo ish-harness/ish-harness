@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "describe"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 
 import build  # noqa: E402
+import codec_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import facade_tests  # noqa: E402
 import typing_tests  # noqa: E402
@@ -43,4 +44,5 @@ def render(spec):
     files["../tests/generated_values.rs"] = facade_tests.rust_values()
     files["../tests/generated_typing.rs"] = typing_tests.rust(emitter.Emitter(description), description)
     files["envelope_tests.rs"] = envelope_tests.rust(description)
+    files["../tests/generated_codec.rs"] = codec_tests.rust()
     return {name: rustfmt(text) for name, text in files.items()}
