@@ -1463,3 +1463,68 @@ async fn windows_named_pipe_dacl_admits_only_the_current_user() {
     );
     c.end_all().await;
 }
+
+/// One request line to a supervisor, read to its `END` line.
+fn ask(endpoint: &str, line: &str) -> std::io::Result<String> {
+    use std::io::{Read, Write};
+    #[cfg(unix)]
+    let mut c = std::os::unix::net::UnixStream::connect(endpoint)?;
+    #[cfg(windows)]
+    let mut c = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(endpoint)?;
+    c.write_all(format!("{line}\n").as_bytes())?;
+    let mut text = String::new();
+    let mut chunk = [0u8; 4096];
+    while !text.ends_with("END\n") {
+        let n = c.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        text.push_str(&String::from_utf8_lossy(&chunk[..n]));
+    }
+    Ok(text)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_wait_still_gets_the_done_reply() {
+    if !have_shell() {
+        return;
+    }
+    // A very short call with no job. The supervisor is driven directly: ish asks for the call's result
+    // only after the call has long ended, as it can on a loaded machine.
+    let dir = tempfile::tempdir().unwrap();
+    let exe = embedded::cache_file(Some(&dir.path().join("cache"))).unwrap();
+    #[cfg(unix)]
+    let endpoint = short_runtime_dir()
+        .join(format!("late-{}", std::process::id()))
+        .to_string_lossy()
+        .into_owned();
+    #[cfg(windows)]
+    let endpoint = format!(r"\\.\pipe\ish-late-wait-{}", std::process::id());
+    let out = dir.path().join("late.out");
+    let mut child = std::process::Command::new(&exe)
+        .args(["--id", "late", "--socket", &endpoint, "--out"])
+        .arg(&out)
+        .arg("--bglog")
+        .arg(dir.path().join("late.bg"))
+        .args(["--rotate-bytes", "1048576", "--term-grace-ms", "600"])
+        .args(["--call-command", "echo hi", "--cwd"])
+        .arg(dir.path())
+        .arg("--")
+        .arg(shell())
+        .args(["-c", "echo hi"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let reply = ask(&endpoint, "WAIT");
+    let _ = child.kill();
+    let _ = child.wait();
+    let reply = reply.expect("the supervisor is still there to answer a late WAIT");
+    assert!(reply.starts_with("DONE "), "{reply}");
+    assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "hi");
+}

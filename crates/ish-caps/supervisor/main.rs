@@ -590,6 +590,8 @@ mod unix {
         cgroup_on: bool,
         last_change: Instant,
         ended_all: bool,
+        /// ish has been given the call's result (a `DONE` reply to `WAIT`).
+        waited: bool,
     }
 
 
@@ -704,6 +706,7 @@ mod unix {
             cgroup_on: false,
             last_change: Instant::now(),
             ended_all: false,
+            waited: false,
         };
         #[cfg(target_os = "linux")]
         {
@@ -966,6 +969,7 @@ mod unix {
                         let reply = self.done_reply();
                         let _ = c.stream.write_all(reply.as_bytes());
                         c.waiting = false;
+                        self.waited = true;
                     }
                 }
                 clients.retain(|c| !c.dead);
@@ -973,7 +977,9 @@ mod unix {
                 let alive = self.live_count() > 0;
                 if self.call_done && !alive && !self.waiters(&clients) {
                     let since = *idle_since.get_or_insert_with(Instant::now);
-                    let seen_all = !self.jobs.iter().any(|j| j.dirty);
+                    // ish has been given the call's result and has seen every job's end (a late `WAIT` still gets
+                    // its reply), or five seconds have passed.
+                    let seen_all = self.waited && !self.jobs.iter().any(|j| j.dirty);
                     if (seen_all && since.elapsed() > Duration::from_millis(300)) || since.elapsed() > Duration::from_secs(5) {
                         break;
                     }
@@ -1361,6 +1367,7 @@ mod unix {
             let reply = match cmd {
                 "WAIT" => {
                     if self.call_done {
+                        self.waited = true;
                         self.done_reply()
                     } else {
                         c.waiting = true;
@@ -1886,6 +1893,8 @@ mod win {
         out_closed: bool,
         /// The shell has ended.
         exited: bool,
+        /// ish has been given the call's result (the reply to `WAIT`).
+        waited: bool,
         /// Bytes the reader has taken from the output pipe so far.
         consumed: u64,
         /// How many bytes of the pipe belong to the call: set by the reader when it first sees `exited` (what
@@ -2038,6 +2047,20 @@ mod win {
     static ACTIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     static QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+    /// One served control connection: whatever ends the serving thread (a panic included), the pipe instance
+    /// is disconnected and closed and the connection stops counting.
+    struct Served(usize);
+
+    impl Drop for Served {
+        fn drop(&mut self) {
+            unsafe {
+                DisconnectNamedPipe(self.0 as Handle);
+                CloseHandle(self.0 as Handle);
+            }
+            ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     /// Everything of the call's output the reader holds is in the call's output file once it has taken the
     /// bytes that were in the pipe when the shell ended; the rest is background output.
     fn close_call_output(s: &mut State) {
@@ -2070,6 +2093,7 @@ mod win {
                 {
                     let mut s = st.lock().unwrap();
                     if s.call_done {
+                        s.waited = true;
                         let mut t = format!("DONE {}\n", state_line(&s));
                         for (pid, c) in &s.stopped {
                             let _ = writeln!(t, "STOPPED pid={pid} cmd={}", hex(c));
@@ -2144,8 +2168,9 @@ mod win {
                 CloseHandle(h);
             }
             // The shell's stdin: inheritable, or the shell would get a handle value that is not valid in it.
+            let nul = CreateFileW(wide("NUL").as_ptr(), 0xC000_0000, 3, std::ptr::null_mut(), 3, 0, std::ptr::null_mut()); // our own stdio, for good
             let mut nul_sa = SecurityAttributes { len: std::mem::size_of::<SecurityAttributes>() as u32, desc: std::ptr::null_mut(), inherit: 1 };
-            let nul = CreateFileW(wide("NUL").as_ptr(), 0xC000_0000, 3, &mut nul_sa, 3, 0, std::ptr::null_mut());
+            let shell_stdin = CreateFileW(wide("NUL").as_ptr(), 0xC000_0000, 3, &mut nul_sa, 3, 0, std::ptr::null_mut());
             if nul != INVALID {
                 SetStdHandle(0xFFFF_FFF6, nul);
                 SetStdHandle(0xFFFF_FFF5, nul);
@@ -2171,6 +2196,7 @@ mod win {
                 out: File::create(&a.out).ok(),
                 out_closed: false,
                 exited: false,
+                waited: false,
                 consumed: 0,
                 cutoff: None,
                 bg: BgSink::new(a.bglog.clone(), rotate),
@@ -2216,6 +2242,7 @@ mod win {
                         let mut s = st.lock().unwrap();
                         route_output(&mut s, &buf[..n as usize]);
                     }
+                    CloseHandle(r);
                     let mut s = st.lock().unwrap();
                     s.out = None;
                     s.out_closed = true;
@@ -2233,7 +2260,7 @@ mod win {
                 base: StartupInfoW,
                 attrs: *mut c_void,
             }
-            let mut inherit: [Handle; 2] = [nul, w];
+            let mut inherit: [Handle; 2] = [shell_stdin, w];
             let mut list_size: usize = 0;
             InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut list_size);
             let mut list_buf = vec![0u64; list_size / 8 + 1];
@@ -2243,7 +2270,7 @@ mod win {
             let mut si: StartupInfoExW = std::mem::zeroed();
             si.base.cb = std::mem::size_of::<StartupInfoExW>() as u32;
             si.base.flags = 0x100; // STARTF_USESTDHANDLES
-            si.base.stdin = nul;
+            si.base.stdin = shell_stdin;
             si.base.stdout = w;
             si.base.stderr = w;
             si.attrs = list;
@@ -2264,6 +2291,7 @@ mod win {
             DeleteProcThreadAttributeList(list);
             // The write end lives on in the shell and its descendants only: the reader ends with the last of them.
             CloseHandle(w);
+            CloseHandle(shell_stdin);
             if ok == 0 {
                 let mut s = state.lock().unwrap();
                 s.spawn_error = Some(format!("could not start the shell: {}", std::io::Error::last_os_error()));
@@ -2297,6 +2325,7 @@ mod win {
                     }
                     let mut code = 0u32;
                     GetExitCodeProcess(h, &mut code);
+                    CloseHandle(h);
                     s.exit = Some(code as i32);
                     s.exited = true;
                     drop(s);
@@ -2345,7 +2374,7 @@ mod win {
                                 observe(&mut s, &live);
                                 sync_jobs(&mut s, &live);
                             }
-                            (s.call_done && live.is_empty() && ACTIVE.load(std::sync::atomic::Ordering::SeqCst) == 0, !s.jobs.iter().any(|j| j.dirty))
+                            (s.call_done && live.is_empty() && ACTIVE.load(std::sync::atomic::Ordering::SeqCst) == 0, s.waited && !s.jobs.iter().any(|j| j.dirty))
                         };
                         if !idle {
                             idle_since = None;
@@ -2371,6 +2400,22 @@ mod win {
             let mut inst = first;
             loop {
                 let connected = ConnectNamedPipe(inst, std::ptr::null_mut()) != 0 || std::io::Error::last_os_error().raw_os_error() == Some(535);
+                if !connected {
+                    // The client left before the accept (or the instance is unusable): a fresh instance, made
+                    // before the old one is closed so the pipe never has none, and a pause so a persistent
+                    // failure cannot spin.
+                    if QUIT.load(std::sync::atomic::Ordering::SeqCst) {
+                        break;
+                    }
+                    let fresh = pipe_for(false, &mut sa);
+                    CloseHandle(inst);
+                    if fresh == INVALID {
+                        break;
+                    }
+                    inst = fresh;
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
                 if connected {
                     {
                         let _g = state.lock().unwrap();
@@ -2382,6 +2427,7 @@ mod win {
                     let st = state.clone();
                     let h = inst as usize;
                     std::thread::spawn(move || {
+                        let _served = Served(h);
                         let h = h as Handle;
                         let mut buf = Vec::new();
                         let mut chunk = [0u8; 4096];
@@ -2400,9 +2446,6 @@ mod win {
                                 }
                             }
                         }
-                        DisconnectNamedPipe(h);
-                        CloseHandle(h);
-                        ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
                     });
                     inst = pipe_for(false, &mut sa);
                     if inst == INVALID {
