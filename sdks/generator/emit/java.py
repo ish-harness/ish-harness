@@ -352,8 +352,11 @@ class Emitter(ClassesMixin):
             "    return build(message, envelope.path(\"code\").asText(), details);\n  }\n\n"
             "  static IshError build(String message, String answered, Map<String, JsonNode> details) {\n"
             "    return Optional.ofNullable(MAKERS.get(answered)).map(maker -> maker.make(message, answered, details)).orElseThrow(() -> HostErrors.raise(\"envelope_malformed\", Map.of(), null));\n  }\n\n"
-            "  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */\n"
-            "  public static JsonNode report(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
+            "  /**\n   * The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. An error whose own\n"
+            "   * text cannot be read (its getMessage throws) is reported by its class name: the request is always answered.\n   */\n"
+            "  public static JsonNode report(Throwable error) {\n    try {\n      return described(error);\n    } catch (RuntimeException unreadable) {\n"
+            "      ObjectNode report = Wire.object();\n      report.put(\"type\", \"HostError\");\n      report.put(\"message\", error.getClass().getSimpleName());\n      return report;\n    }\n  }\n\n"
+            "  private static JsonNode described(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
             "    Optional.of(error).filter(IshError.class::isInstance).map(IshError.class::cast).ifPresent(typed -> {\n"
             "      report.put(\"code\", typed.getCode());\n      report.set(\"details\", Wire.mapOf(Wire::same).apply(typed.getRawDetails()));\n    });\n    return report;\n  }\n}\n")

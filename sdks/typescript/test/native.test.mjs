@@ -326,9 +326,10 @@ test("cancelling one fleet job wakes only its own handler, which keeps running a
   try {
     const a = fleet.launch("worker", "a").job.job_id;
     const b = fleet.launch("worker", "b").job.job_id;
+    const drained = fleet.drainAsync(); // the pending call keeps the event loop alive while the jobs start
     await Promise.all([began.a, began.b]);
     fleet.cancel(a);
-    await fleet.drainAsync();
+    await drained;
     assert.deepEqual(woke, { a: true, b: false }, "cancelling job a woke the handlers");
     assert.deepEqual([...finished].sort(), ["a", "b"], "Rust did not wait for the cancelled handler's answer");
     assert.equal(fleet.get(a).status, "cancelled");
@@ -337,6 +338,41 @@ test("cancelling one fleet job wakes only its own handler, which keeps running a
   } finally {
     fleet.close();
   }
+});
+
+test("a failed handler's error is dropped once Rust says no error will name it", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the
+  // failure report, and the error object is dropped then, not kept for the life of the fleet.
+  const raised = [];
+  const worker = new ish.Subagent("worker", "Fails.", (args) => {
+    const error = new Error(`boom ${args.prompt}`);
+    raised.push(new WeakRef(error));
+    throw error;
+  });
+  const fleet = new ish.Fleet([worker]);
+  try {
+    const jobs = [0, 1, 2].map((number) => fleet.launch("worker", String(number)).job.job_id);
+    await fleet.drainAsync();
+    assert.deepEqual(jobs.map((job) => fleet.get(job).status), ["failed", "failed", "failed"]);
+    assert.match(fleet.get(jobs[0]).error, /boom 0/);
+    assert.equal(raised.length, 3);
+    assert.ok(await eventually(() => raised.every((error) => error.deref() === undefined), 5), "the fleet keeps its handlers' errors");
+  } finally {
+    fleet.close();
+  }
+});
+
+test("a failure whose text cannot be read still answers its request", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A handler's error whose message throws is reported by its type: the request is answered and the run ends with that failure.
+  class Unreadable extends Error {
+    get message() {
+      throw new Error("no text");
+    }
+  }
+  const model = () => {
+    throw new Unreadable();
+  };
+  await assert.rejects(new ish.Agent({ model_handler: model }).runAsync("x"), (error) => error instanceof ish.errors.IshError && error.code === "model_failure" && error.message.includes("object"));
 });
 
 test("an integer above 2^53 round-trips exactly", { timeout: TEST_TIMEOUT_MS }, () => {

@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -59,6 +60,90 @@ func TestAPanickingOnCancelCallbackOfAReturnedHandlerDoesNotEndTheProcess(t *tes
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
+}
+
+// boom is a job handler's failure the test can watch being collected.
+type boom struct{ text string }
+
+func (b *boom) Error() string { return b.text }
+
+// A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the failure
+// report, and the error object is dropped then, not kept for the life of the fleet.
+func TestAFailedHandlersErrorIsDroppedOnceRustSaysNoErrorWillNameIt(t *testing.T) {
+	load(t)
+	var mu sync.Mutex
+	var raised []weak.Pointer[boom]
+	worker := ish.Subagent{Name: "worker", Description: "Fails.", Function: func(arguments map[string]any, _ *ish.Cancellation) (any, error) {
+		prompt, _ := arguments["prompt"].(string)
+		err := &boom{text: "boom " + prompt}
+		mu.Lock()
+		raised = append(raised, weak.Make(err))
+		mu.Unlock()
+		return nil, err
+	}}
+	fleet, err := ish.NewFleet([]ish.Subagent{worker}, ish.FleetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fleet.Close()
+	var jobs []string
+	for _, prompt := range []string{"0", "1", "2"} {
+		launched, err := fleet.Launch("worker", prompt)
+		if err != nil || launched.Job == nil {
+			t.Fatalf("launch %s: %v", prompt, err)
+		}
+		jobs = append(jobs, launched.Job.JobID)
+	}
+	if _, err := fleet.Drain(); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range jobs {
+		job, err := fleet.Get(id)
+		if err != nil || job == nil || job.Status != "failed" || job.Error == nil || !strings.Contains(*job.Error, "boom") {
+			t.Fatalf("job %s = %+v, %v; want a failed job with the handler's message", id, job, err)
+		}
+	}
+	mu.Lock()
+	watched := append([]weak.Pointer[boom](nil), raised...)
+	mu.Unlock()
+	if len(watched) != 3 {
+		t.Fatalf("%d handlers failed, want 3", len(watched))
+	}
+	kept := func() (count int) {
+		for _, pointer := range watched {
+			if pointer.Value() != nil {
+				count++
+			}
+		}
+		return count
+	}
+	for deadline := time.Now().Add(5 * time.Second); kept() != 0 && time.Now().Before(deadline); {
+		collect()
+	}
+	if count := kept(); count != 0 {
+		t.Fatalf("the fleet keeps %d of its handlers' errors", count)
+	}
+}
+
+// unreadable is an error whose text cannot be read.
+type unreadable struct{}
+
+func (unreadable) Error() string { panic("no text") }
+
+// A handler's error whose Error panics is reported by its type: the request is answered and the run ends with that failure.
+func TestAFailureWhoseTextCannotBeReadStillAnswersItsRequest(t *testing.T) {
+	load(t)
+	agent := ish.Agent{ModelHandler: func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{}, unreadable{}
+	}}
+	_, err := agent.Run("x")
+	var typed interface {
+		Code() *string
+		Message() string
+	}
+	if err == nil || !errors.As(err, &typed) || typed.Code() == nil || *typed.Code() != "model_failure" || !strings.Contains(typed.Message(), "unreadable") {
+		t.Fatalf("run = %v; want model_failure naming the error's type", err)
+	}
 }
 
 // Cancelling one job of a fleet cancels that job's request only (Rust's __ish_cancel notice for its id; no call's token is cancelled): the

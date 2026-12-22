@@ -858,10 +858,15 @@ fn answer(session: &Session, id: u64, result: Result<Json, Error>) {
     sent.err().into_iter().for_each(|error| refuse(session, id, error));
 }
 
+/// Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only while Rust
+/// may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that already ended) drops it.
 fn refuse(session: &Session, id: u64, error: Error) {
     let text = cstring(&encode_report(&error));
     let _ = session.last_failure.lock().map(|mut failures| failures.insert(id, error));
-    let _ = text.map(|text| unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) });
+    let kept = text.is_ok_and(|text| unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) } == 0);
+    if !kept {
+        session.failure(id);
+    }
 }
 
 fn serve(session: Arc<Session>, id: u64, name: String, args: String, cancel: Cancellation) {

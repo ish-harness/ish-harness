@@ -694,11 +694,21 @@ internal static class Runtime
         if (handle is not null) NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(handle)}}}");
     }
 
-    /// <summary>A handler's failure report: compact JSON {"type", "message"} plus "code" and "details" for a typed ISH error.</summary>
+    /// <summary>
+    /// A handler's failure report: compact JSON {"type", "message"} plus "code" and "details" for a typed ISH error. An error whose own text
+    /// cannot be read (its Message throws) is reported by its type name: the request is always answered.
+    /// </summary>
     internal static string Report(Exception error)
     {
-        var ish = error as IshException;
-        return Codec.Encode(new FailureReport { Type = error.GetType().Name, Message = error.Message, Code = ish?.Code, Details = ish?.Details });
+        try
+        {
+            var ish = error as IshException;
+            return Codec.Encode(new FailureReport { Type = error.GetType().Name, Message = error.Message, Code = ish?.Code, Details = ish?.Details });
+        }
+        catch (Exception)
+        {
+            return Codec.Encode(new FailureReport { Type = "HostError", Message = error.GetType().Name });
+        }
     }
 }
 
@@ -844,8 +854,10 @@ internal sealed unsafe class Session
         }
         catch (Exception error)
         {
+            // The error object is kept (the cause of the call's error that names the request) only while Rust may name it: Rust's answer
+            // says so (0), and any other answer (a failure its requester answers itself, a request that already ended) drops it.
             _failures[id] = error;
-            Library.CallbackFail(id, Runtime.Report(error));
+            if (Library.CallbackFail(id, Runtime.Report(error)) != 0) _failures.TryRemove(id, out _);
         }
         finally
         {

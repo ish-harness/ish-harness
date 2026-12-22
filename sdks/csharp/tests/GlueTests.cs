@@ -208,6 +208,61 @@ public static class GlueTests
         Check.Equal("stopped b", job.Result, "the other job's result");
     }
 
+    /// <summary>A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the
+    /// failure report, and the error object is dropped then, not kept for the life of the fleet.</summary>
+    [Test]
+    public static void AFailedHandlersErrorIsDroppedOnceRustSaysNoErrorWillNameIt()
+    {
+        var raised = new System.Collections.Concurrent.ConcurrentBag<WeakReference>();
+        using var fleet = FleetOfFailingJobs(raised, out var jobs);
+        Check.Equal("failed, failed, failed", string.Join(", ", jobs.Select(job => fleet.Get(job)!.Status)), "the jobs' statuses");
+        Check.That(fleet.Get(jobs[0])!.Error!.Contains("boom 0"), "the job's error is the handler's message");
+        Check.Equal(3, raised.Count, "failed handlers");
+        var deadline = Stopwatch.StartNew();
+        while (raised.Any(error => error.IsAlive) && deadline.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            GC.WaitForPendingFinalizers();
+            Thread.Sleep(20);
+        }
+        Check.Equal(0, raised.Count(error => error.IsAlive), "errors the fleet keeps of its handlers");
+    }
+
+    /// <summary>A fleet whose three jobs failed, drained (its own frame, so no local of the test keeps an error alive).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Fleet FleetOfFailingJobs(System.Collections.Concurrent.ConcurrentBag<WeakReference> raised, out List<string> jobs)
+    {
+        var worker = new Subagent("worker", "Fails.", (arguments, _) => throw Watched(raised, "boom " + arguments["prompt"]!.GetValue<string>()));
+        var fleet = new Fleet([worker]);
+        jobs = Enumerable.Range(0, 3).Select(number => fleet.Launch("worker", number.ToString()).Job!.JobId).ToList();
+        fleet.Drain();
+        return fleet;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static InvalidOperationException Watched(System.Collections.Concurrent.ConcurrentBag<WeakReference> raised, string message)
+    {
+        var error = new InvalidOperationException(message);
+        raised.Add(new WeakReference(error));
+        return error;
+    }
+
+    /// <summary>An error whose message cannot be read.</summary>
+    private sealed class UnreadableException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("no text");
+    }
+
+    /// <summary>A handler's error whose Message throws is reported by its type: the request is answered and the run ends with that failure.</summary>
+    [Test]
+    public static void AFailureWhoseTextCannotBeReadStillAnswersItsRequest()
+    {
+        var agent = new Agent(modelHandler: (_, _) => throw new UnreadableException());
+        var error = Check.Throws<IshException>(() => agent.Run("x"), "a run whose model handler failed");
+        Check.Equal("model_failure", error.Code, "code");
+        Check.That(error.Message.Contains("UnreadableException"), $"the failure names the error's type: {error.Message}");
+    }
+
     /// <summary>Whether Rust still serves the fleet behind `handle` (asked by the handle id).</summary>
     private static bool FleetOpen(string handle)
     {

@@ -3096,7 +3096,8 @@ pub unsafe extern "C" fn ish_ffi_async_jobs_open_fleet_completion(
 ) -> *mut c_char {
     open_fleet_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
-        let host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        let mut host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        host.answers_failures = true;
         let user_data = user_data as usize;
         let host: Arc<dyn super::host_ops::HostCall + Send> =
             Arc::new(super::completion::FleetCompletionHost(host));
@@ -3392,7 +3393,8 @@ pub unsafe extern "C" fn ish_ffi_http_server_open_completion(
 ) -> *mut c_char {
     open_http_server_envelope(options_json, || {
         let notify = notify.ok_or("completion callback is required")?;
-        let host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        let mut host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        host.answers_failures = true;
         let user_data = user_data as usize;
         let host: Arc<dyn super::host_ops::HostCall + Send> =
             Arc::new(super::completion::FleetCompletionHost(host));
@@ -3540,6 +3542,7 @@ fn completion_host(
         timeout: (timeout_ms > 0).then(|| std::time::Duration::from_millis(timeout_ms)),
         closed: tokio_util::sync::CancellationToken::new(),
         inflight: super::completion::Inflight::default(),
+        answers_failures: false,
     }
 }
 
@@ -4336,7 +4339,9 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
                     .unwrap_or_else(|_| ffi_error(format!("Rust core panicked in {entry}")));
                 drop(bound);
                 let done = CString::new("__ish_done").expect("static name");
-                (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void);
+                super::completion::notify_host(|| {
+                    (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void)
+                });
                 ish_ffi_free(response);
             });
         if spawned.is_ok() {
@@ -4380,7 +4385,11 @@ pub unsafe extern "C" fn ish_ffi_callback_complete(id: u64, result_json: *const 
 /// Fail a pending completion-mode callback: `error_text` is the handler's failure report, as the
 /// result text of a nonzero status of the synchronous callback: compact JSON `{"type", "message"}`
 /// plus `"code"` and `"details"` (any JSON) for a typed ISH error (`"type"` only marks the report
-/// and is never read; plain text is the message). Same return codes as `ish_ffi_callback_complete`.
+/// and is never read; plain text is the message). Same return codes as `ish_ffi_callback_complete`,
+/// and 4 when the failure was delivered and no error envelope will ever name it (a server's handler,
+/// whose failure is answered as its response, or a fleet job's, recorded as the job's error): the
+/// host keeps the failure's error object, to attach it as the cause of the error that names the
+/// request (`details.callback_id`), only after 0 and drops it after any other answer.
 ///
 /// # Safety
 /// `error_text` must be null or a valid NUL-terminated string.
@@ -4413,6 +4422,16 @@ pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
         )
     })
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
+}
+
+/// Stops Rust calling into the host, for a host runtime that is shutting down (an interpreter that is
+/// exiting while a run, a stream or a retained session is still alive): waits for every `notify` call
+/// running now and makes none after it returns, in the whole process and for good. A request Rust
+/// would send from then on fails as cancelled and a notice (`__ish_done` and the closed notices
+/// included) is dropped, so the host must not wait for one. Every other entry point stays callable.
+#[no_mangle]
+pub extern "C" fn ish_ffi_host_quiesce() {
+    let _ = catch_unwind(super::completion::quiesce_hosts);
 }
 
 /// Names the failure of a classic (non-completion) host callback. A host calls it on the callback's

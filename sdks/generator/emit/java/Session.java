@@ -173,10 +173,17 @@ final class Session implements Native.Sink {
     Ish.library().callbackComplete(id, Wire.text(result == null ? NullNode.getInstance() : result));
   }
 
+  /**
+   * Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only while
+   * Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that already
+   * ended) drops it.
+   */
   private void fail(long id, Throwable thrown) {
     Throwable error = unwrap(thrown);
     failures.put(id, error);
-    Ish.library().callbackFail(id, Wire.text(Errors.report(error)));
+    if (Ish.library().callbackFail(id, Wire.text(Errors.report(error))) != 0) {
+      failures.remove(id);
+    }
   }
 
   private static Throwable unwrap(Throwable error) {

@@ -7,6 +7,7 @@ operation-agnostic: the operation names it needs are spelled in `_ops.py`.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import base64
 import ctypes
 import dataclasses
@@ -425,11 +426,15 @@ async def _await(awaitable: Any) -> Any:
 
 
 def failure_report(error: BaseException) -> str:
-    """The failure report Rust parses: {"type": "HostError", "message"} plus "code" and "details" for a typed ISH error; Rust derives everything else."""
-    body: dict[str, Any] = {"type": "HostError", "message": str(error)}
-    if isinstance(error, IshError):
-        body.update(code=error.code, details=error._raw_details)
-    return json.dumps(body, separators=(",", ":"), default=str)
+    """The failure report Rust parses: {"type": "HostError", "message"} plus "code" and "details" for a typed ISH error; Rust derives everything
+    else. An error whose own text cannot be read (its `__str__` raises) is reported by its class name: the request is always answered."""
+    try:
+        body: dict[str, Any] = {"type": "HostError", "message": str(error)}
+        if isinstance(error, IshError):
+            body.update(code=error.code, details=error._raw_details)
+        return json.dumps(body, separators=(",", ":"), default=str)
+    except BaseException:
+        return json.dumps({"type": "HostError", "message": type(error).__name__}, separators=(",", ":"))
 
 
 # How often a blocking call's wait wakes so the main thread runs its signal handlers: CPython raises Ctrl-C's KeyboardInterrupt only
@@ -447,11 +452,6 @@ class Envelope:
     def put(self, text: str) -> None:
         self._text = text
         self._arrived.set()
-
-    def get(self) -> str:
-        """Waits for the envelope."""
-        self._arrived.wait()
-        return self._text
 
     def wait(self) -> str:
         """Waits for the envelope in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits. An interrupt that
@@ -576,8 +576,12 @@ class Session:
         native_library().ish_ffi_callback_complete(rid, _c_text(encode(value)))
 
     def fail(self, rid: int, error: BaseException) -> None:
+        """Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only
+        while Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that
+        already ended) drops it."""
         self.failures[rid] = error
-        native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error)))
+        if native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error))) != 0:
+            self.failures.pop(rid, None)
 
     def spawn(self, entry: str, payload: str, cancel: Cancellation | None, timeout_ms: int, mask: int) -> None:
         """Starts a completion entry point under the Cancellation's Rust token (none: no token); its answer arrives with the `__ish_done` notice.
@@ -610,6 +614,18 @@ def _on_notify(rid: int, name: bytes | None, args: bytes | None, user_data: int)
 _NOTIFY = NOTIFY(_on_notify)
 ctypes.pythonapi.Py_IncRef.argtypes = [ctypes.py_object]
 ctypes.pythonapi.Py_DecRef.argtypes = [ctypes.py_object]
+
+
+def _quiesce() -> None:
+    """At interpreter exit Rust stops calling into Python (`ish_ffi_host_quiesce`): a run, a stream or a retained session that is still alive
+    then ends without its notice. A Rust thread that asked for the interpreter while it finalizes would be killed inside Rust, which
+    aborts the process."""
+    library = native_library()
+    if library is not None:
+        library.ish_ffi_host_quiesce()
+
+
+atexit.register(_quiesce)
 
 
 def linked(cancellation: Cancellation | None) -> tuple[Cancellation, Callable[[], None]]:

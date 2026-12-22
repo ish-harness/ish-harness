@@ -577,13 +577,7 @@ def eventually(check, seconds=15.0):
 
 def run_ended(stream):
     """Whether the run of an agent stream ended: its `__ish_done` notice arrived."""
-    import queue
-
-    try:
-        stream._session.done.get(timeout=15)
-    except queue.Empty:
-        return False
-    return True
+    return stream._session.done._arrived.wait(15)
 
 
 def test_leaving_a_stream_loop_early_closes_the_stream_and_ends_its_run():
@@ -675,6 +669,32 @@ def test_an_error_from_a_pull_in_the_loop_closes_the_stream():
     env = {**os.environ, "ISH_ABI_FAULT_INJECT": "agent.stream.advance"}
     child = subprocess.run([sys.executable, "-c", PULL_FAULT_CHILD], env=env, capture_output=True, text=True, timeout=120)
     assert child.returncode == 0 and "pull fault child ok" in child.stdout, child.stdout + child.stderr
+
+
+EXIT_CHILD = """
+from ish import Agent, types
+
+
+def model(request, chunks):
+    return types.ModelResponse(content="done")
+
+
+stream = Agent(model_handler=model).stream("x")
+stream.close()
+print("exit child ok")
+"""
+
+
+def test_a_script_that_ends_while_rust_still_has_a_notice_to_send_exits_cleanly():
+    """A script that closes a stream and ends: the run's last notice is on its way on a Rust thread while the interpreter finalizes. At
+    exit Rust is told to stop calling into Python (`ish_ffi_host_quiesce`); without that the thread is killed inside Rust as it asks for
+    the interpreter, which aborts the process (Python 3.11 and 3.12)."""
+    import subprocess
+    import sys
+
+    for _ in range(5):
+        child = subprocess.run([sys.executable, "-c", EXIT_CHILD], capture_output=True, text=True, timeout=120)
+        assert child.returncode == 0 and "exit child ok" in child.stdout, f"{child.returncode} {child.stdout}{child.stderr}"
 
 
 def failing_model(request, chunks):
@@ -786,6 +806,8 @@ def test_ctrl_c_in_a_blocking_run_cancels_the_rust_run_and_waits_for_its_end():
 
 
 def test_a_second_ctrl_c_does_not_leave_the_cancelled_run_running():
+    """A tool that mutates is awaited through the cancel (Rust keeps waiting for its answer), so the blocking call is still waiting for
+    its run's end when the second interrupt arrives: it goes on waiting and returns only once the run ended."""
     ended = []
 
     def interrupt(arguments, cancellation):
@@ -796,7 +818,7 @@ def test_a_second_ctrl_c_does_not_leave_the_cancelled_run_running():
         ended.append(True)
         return "stopped"
 
-    agent = Agent(tools=[Tool("echo", "Echo", "text: string", interrupt)], model_handler=host_model([]))
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", interrupt, mutates=True)], model_handler=host_model([]))
     with pytest.raises(KeyboardInterrupt):
         agent.run("x")
     assert ended == [True], "the blocking call returned before its cancelled run ended"
@@ -872,6 +894,51 @@ def _pull_quietly(stream):
         stream.next()
     except Exception:
         pass
+
+
+class Boom(RuntimeError):
+    """A handler's error a test can refer to weakly."""
+
+
+class Unreadable(Exception):
+    """An error whose own text cannot be read."""
+
+    def __str__(self):
+        raise RuntimeError("no text")
+
+
+def test_a_failed_handlers_error_is_dropped_once_rust_says_no_error_will_name_it():
+    """A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the
+    failure report, and the error object is dropped then, not kept for the life of the fleet."""
+    raised = []
+
+    def boom(arguments, cancellation):
+        error = Boom("boom " + arguments["prompt"])
+        raised.append(weakref.ref(error))
+        raise error
+
+    fleet = ish.Fleet([ish.Subagent("worker", "Fails.", boom)])
+    try:
+        jobs = [fleet.launch("worker", str(number)).job.job_id for number in range(3)]
+        fleet.drain()
+        assert [fleet.get(job).status for job in jobs] == ["failed"] * 3
+        assert "boom 0" in fleet.get(jobs[0]).error
+        assert len(raised) == 3
+        assert eventually(lambda: gc.collect() is not None and all(error() is None for error in raised), 5), "the fleet keeps its handlers' errors"
+    finally:
+        fleet.close()
+
+
+def test_a_failure_whose_text_cannot_be_read_still_answers_its_request():
+    """A handler's error whose `__str__` raises is reported by its class name: the request is answered and the run ends with that failure."""
+
+    def model(request, chunks):
+        raise Unreadable()
+
+    with pytest.raises(IshError) as caught:
+        Agent(model_handler=model).run("x")
+    assert caught.value.code == "model_failure"
+    assert "Unreadable" in caught.value.message
 
 
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])

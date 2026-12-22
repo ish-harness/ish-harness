@@ -230,6 +230,56 @@ class GlueTest {
     }
   }
 
+  /**
+   * A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the failure
+   * report, and the error object is dropped then, not kept for the life of the fleet.
+   */
+  @Test
+  void aFailedHandlersErrorIsDroppedOnceRustSaysNoErrorWillNameIt() throws Exception {
+    List<WeakReference<Object>> raised = java.util.Collections.synchronizedList(new ArrayList<>());
+    Subagent worker = new Subagent("worker", "Fails.", (args, cancel) -> {
+      RuntimeException error = new IllegalStateException("boom " + args.get("prompt").asText());
+      raised.add(new WeakReference<>(error));
+      throw error;
+    });
+    try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
+      List<String> jobs = new ArrayList<>();
+      for (int number = 0; number < 3; number++) {
+        jobs.add(fleet.launch("worker", Integer.toString(number)).getJob().getJobId());
+      }
+      fleet.drain();
+      for (String job : jobs) {
+        assertEquals("failed", fleet.get(job).getStatus());
+      }
+      assertTrue(fleet.get(jobs.get(0)).getError().contains("boom 0"), "the job's error is the handler's message");
+      assertEquals(3, raised.size());
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (raised.stream().anyMatch(error -> error.get() != null) && System.nanoTime() < deadline) {
+        collectEverything();
+      }
+      assertEquals(0, raised.stream().filter(error -> error.get() != null).count(), "errors the fleet keeps of its handlers");
+    }
+  }
+
+  /** An error whose message cannot be read. */
+  private static final class Unreadable extends RuntimeException {
+    @Override
+    public String getMessage() {
+      throw new IllegalStateException("no text");
+    }
+  }
+
+  /** A handler's error whose getMessage throws is reported by its class name: the request is answered and the run ends with that failure. */
+  @Test
+  void aFailureWhoseTextCannotBeReadStillAnswersItsRequest() {
+    Agent agent = new Agent().withModelHandler((request, sink) -> {
+      throw new Unreadable();
+    });
+    IshError error = assertThrows(IshError.class, () -> agent.run("x"));
+    assertEquals("model_failure", error.getCode());
+    assertTrue(error.getMessage().contains("Unreadable"), error.getMessage());
+  }
+
   /** Whether Rust still serves the fleet handle (asked by id). */
   private static boolean fleetOpen(String handle) {
     ObjectNode request = Wire.object();

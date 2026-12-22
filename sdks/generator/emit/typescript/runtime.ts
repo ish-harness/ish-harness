@@ -318,11 +318,19 @@ export function openEnvelope(text: string | null, session?: Session): unknown {
   return openText(text, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, parseJson, session === undefined ? undefined : (details) => session.causeOf(details));
 }
 
-/** A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error that has a code; Rust derives everything else. */
+/**
+ * A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error that has a code; Rust derives
+ * everything else. An error whose own text cannot be read (its message or its conversion to text throws) is reported by its type: the
+ * request is always answered.
+ */
 export function report(error: unknown): string {
-  const known = error instanceof IshError ? error : undefined;
-  const type = known !== undefined ? known.type : error instanceof Error ? error.name : typeof error;
-  return encode({ type, message: messageOf(error), code: known?.code, details: known?.details });
+  try {
+    const known = error instanceof IshError ? error : undefined;
+    const type = known !== undefined ? known.type : error instanceof Error ? error.name : typeof error;
+    return encode({ type, message: messageOf(error), code: known?.code, details: known?.details });
+  } catch {
+    return encode({ type: "HostError", message: typeof error });
+  }
 }
 
 /** Rust's answer for the JSON `value` under `unionName` (`ish_ffi_union_variant`): the variant it belongs to and what the union adds. */
@@ -465,7 +473,7 @@ export class Session {
   readonly id: number;
   readonly pending = new Map<string, Cancellation>();
   /** The keys of the host failures this session raised in `Host.failures`; they are forgotten when its call ends. */
-  private raised: string[] = [];
+  private raised = new Set<string>();
   done: ((text: string) => void) | undefined;
   onClosed: (() => void) | undefined;
   /** The Rust token the call runs under (0: none); the Cancellation of each of its requests reads it too. */
@@ -485,12 +493,20 @@ export class Session {
 
   /** The host error of the callback an error envelope names (details.callback_id), when a host callback of this process raised it. */
   causeOf(details: JsonObject): unknown {
-    return this.core.host.failures.get(String(details.callback_id));
+    const cause = this.core.host.failures.get(String(details.callback_id));
+    this.drop(details.callback_id as Id);
+    return cause;
   }
 
   keep(id: Id, error: unknown): void {
     this.core.host.failures.set(String(id), error);
-    this.raised.push(String(id));
+    this.raised.add(String(id));
+  }
+
+  /** Forgets the failure of one request: the one error that names it took it, or Rust said that none will. */
+  drop(id: Id): void {
+    this.core.host.failures.delete(String(id));
+    this.raised.delete(String(id));
   }
 
   /** Ends a request: forgets its Cancellation and releases that Cancellation's Rust token. */
@@ -503,7 +519,7 @@ export class Session {
   /** Forgets the failures this session raised (its call ended, or it was released). */
   forget(): void {
     this.raised.forEach((key) => this.core.host.failures.delete(key));
-    this.raised = [];
+    this.raised.clear();
   }
 }
 
@@ -567,9 +583,14 @@ export class Host {
     this.native.ish_ffi_callback_complete(id, encode(value ?? null));
   }
 
+  /**
+   * Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only while
+   * Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that already
+   * ended) drops it.
+   */
   fail(session: Session, id: Id, error: unknown): void {
     session.keep(id, error);
-    this.native.ish_ffi_callback_fail(id, report(error));
+    if ((this.native.ish_ffi_callback_fail(id, report(error)) as number) !== 0) session.drop(id);
   }
 }
 
