@@ -140,11 +140,11 @@ internal sealed class HandleListConverter<T> : JsonConverter<IReadOnlyList<T>> w
     }
 }
 
-/// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
 /// <summary>Marks a plain text member (`empty_unset` in api.json): the empty string is not set, so the codec leaves the member out.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 internal sealed class EmptyUnsetAttribute : Attribute;
 
+/// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
 internal sealed class JsonValueConverter : JsonConverter<JsonElement>
 {
     public override JsonElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => JsonElement.ParseValue(ref reader);
@@ -485,11 +485,11 @@ internal static class Codec
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
-    /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     /// <summary>A member of a JSON object value (none when the value is not an object or lacks it).</summary>
     internal static JsonElement? ParseMember(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var member) ? member : null;
 
+    /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     internal static JsonObject ParseArguments(JsonElement element) =>
         element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();
 
