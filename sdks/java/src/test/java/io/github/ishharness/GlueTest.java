@@ -349,6 +349,9 @@ class GlueTest {
   void anErrorFromAPullInTheLoopClosesTheStream() throws Exception {
     ProcessBuilder builder = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--enable-native-access=ALL-UNNAMED", "-cp",
         System.getProperty("java.class.path"), GlueTest.class.getName());
+    String hooked = System.getenv("ISH_TEST_HOOK_LIBRARY");
+    org.junit.jupiter.api.Assertions.assertTrue(hooked != null && !hooked.isEmpty(), "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
+    builder.environment().put("ISH_NATIVE_LIBRARY", hooked);
     builder.environment().put("ISH_ABI_FAULT_INJECT", "agent.stream.advance");
     builder.redirectErrorStream(true);
     Process process = builder.start();

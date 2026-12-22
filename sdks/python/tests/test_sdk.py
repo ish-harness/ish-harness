@@ -694,7 +694,9 @@ def test_an_error_from_a_pull_in_the_loop_closes_the_stream():
     import subprocess
     import sys
 
-    env = {**os.environ, "ISH_ABI_FAULT_INJECT": "agent.stream.advance"}
+    hooked = os.environ.get("ISH_TEST_HOOK_LIBRARY")
+    assert hooked, "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote."
+    env = {**os.environ, "ISH_NATIVE_LIBRARY": hooked, "ISH_ABI_FAULT_INJECT": "agent.stream.advance"}
     child = subprocess.run([sys.executable, "-c", PULL_FAULT_CHILD], env=env, capture_output=True, text=True, timeout=120)
     assert child.returncode == 0 and "pull fault child ok" in child.stdout, child.stdout + child.stderr
 

@@ -228,7 +228,11 @@ func TestLeavingTheEventsLoopEarlyClosesTheStream(t *testing.T) {
 // left open would answer stream_not_finished. Rust fails every pull in a child process (ISH_ABI_FAULT_INJECT is read once per process).
 func TestAnErrorFromAPullInTheLoopClosesTheStream(t *testing.T) {
 	command := exec.Command(os.Args[0], "-test.run=^TestPullFaultChild$", "-test.v")
-	command.Env = append(os.Environ(), "ISH_TEST_PULL_FAULT_CHILD=1", "ISH_ABI_FAULT_INJECT=agent.stream.advance")
+	hooked := os.Getenv("ISH_TEST_HOOK_LIBRARY")
+	if hooked == "" {
+		t.Fatal("ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.")
+	}
+	command.Env = append(os.Environ(), "ISH_TEST_PULL_FAULT_CHILD=1", "ISH_NATIVE_LIBRARY="+hooked, "ISH_ABI_FAULT_INJECT=agent.stream.advance")
 	output, err := command.CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "--- PASS: TestPullFaultChild") {
 		t.Fatalf("the child: %v\n%s", err, output)

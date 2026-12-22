@@ -349,6 +349,9 @@ public static class GlueTests
         if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(GlueTests).Assembly.Location);
         start.ArgumentList.Add(nameof(FailEveryPullInTheLoops));
         start.Environment[PullFaultChild] = "1";
+        var hooked = Environment.GetEnvironmentVariable("ISH_TEST_HOOK_LIBRARY");
+        Check.That(!string.IsNullOrEmpty(hooked), "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
+        start.Environment["ISH_NATIVE_LIBRARY"] = hooked;
         start.Environment["ISH_ABI_FAULT_INJECT"] = "agent.stream.advance";
         using var child = Process.Start(start)!;
         var output = child.StandardOutput.ReadToEndAsync();

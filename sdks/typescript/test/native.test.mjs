@@ -497,8 +497,10 @@ test("an error from a pull in the loop is thrown once and closes the stream", { 
   // The pull operation itself fails in Rust (not the run): the loop throws it once and closes the stream at once, so the result is
   // Rust's stream_closed; a stream left open would answer stream_not_finished.
   const { spawnSync } = await import("node:child_process");
+  const hooked = process.env.ISH_TEST_HOOK_LIBRARY;
+  assert.ok(hooked, "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", PULL_FAULT_CHILD], {
-    env: { ...process.env, ISH_ABI_FAULT_INJECT: "agent.stream.advance" },
+    env: { ...process.env, ISH_NATIVE_LIBRARY: hooked, ISH_ABI_FAULT_INJECT: "agent.stream.advance" },
     encoding: "utf8",
     timeout: 120_000,
   });
