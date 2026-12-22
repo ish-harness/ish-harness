@@ -64,19 +64,70 @@ class GlueTest {
     assertFalse(shared.isCancelled(), "cancelling a completed future cancelled the Cancellation other calls share");
   }
 
+  /** The Cancellation a handler receives reads its call's token too: once the call is cancelled, `await` returns at once and `onCancel` runs at once, before (or without) the request's own cancel notice. */
   @Test
-  void cancellingARunningFutureCancelsItsCall() throws Exception {
-    CountDownLatch entered = new CountDownLatch(1);
-    Cancellation shared = new Cancellation();
-    Agent waiting = new Agent().withModelHandler((request, sink) -> {
-      entered.countDown();
-      shared.wait(10.0);
+  void aHandlersAwaitAndOnCancelSeeACallThatIsAlreadyCancelled() {
+    Cancellation call = new Cancellation();
+    call.cancel();
+    Cancellation request = new Cancellation(call.tokenId(), false);
+    long began = System.nanoTime();
+    assertTrue(request.await(10.0), "await answered not cancelled although the call was cancelled");
+    assertTrue(System.nanoTime() - began < TimeUnit.SECONDS.toNanos(5), "await slept although the call was cancelled");
+    AtomicBoolean ran = new AtomicBoolean();
+    request.onCancel(() -> ran.set(true));
+    assertTrue(ran.get(), "onCancel did not run although the call was cancelled");
+  }
+
+  /** `await()` with no timeout is the Cancellation's own wait (never `Object.wait`): it returns once the cancellation fires. */
+  @Test
+  void awaitWithNoTimeoutReturnsOnceCancelled() throws Exception {
+    Cancellation cancel = new Cancellation();
+    CompletableFuture<Boolean> woke = CompletableFuture.supplyAsync(cancel::await);
+    cancel.cancel();
+    assertTrue(woke.get(20, TimeUnit.SECONDS));
+  }
+
+  /** An agent whose first turn calls `echo`; the tool signals `started`, then waits on its own request's cancellation. */
+  private static Agent waitingInATool(CountDownLatch started) {
+    Tool echo = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
+      started.countDown();
+      cancel.await(30.0);
+      return "stopped";
+    });
+    AtomicInteger turns = new AtomicInteger();
+    return new Agent().withTools(List.of(echo)).withModelHandler((request, sink) -> {
+      if (turns.incrementAndGet() == 1) {
+        ObjectNode arguments = new ObjectMapper().createObjectNode().put("text", "hi");
+        return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName("echo").withArguments(arguments)));
+      }
       return new ModelResponse().withContent("done");
     });
-    CompletableFuture<AgentRunResponse> future = waiting.runAsync("x", new AgentRunRequest().withCancellation(shared));
-    assertTrue(entered.await(20, TimeUnit.SECONDS));
+  }
+
+  /** Cancelling one call's future cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end. */
+  @Test
+  void cancellingACallsFutureLeavesTheCallersSharedCancellationAlone() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    Cancellation shared = new Cancellation();
+    CompletableFuture<AgentRunResponse> future = waitingInATool(started).runAsync("x", new AgentRunRequest().withCancellation(shared));
+    assertTrue(started.await(20, TimeUnit.SECONDS), "the tool never started");
     assertTrue(future.cancel(true));
-    assertTrue(shared.isCancelled());
+    assertFalse(shared.isCancelled(), "cancelling one call's future cancelled the Cancellation other calls share");
+    assertEquals("done", agentAnswering().run("x", new AgentRunRequest().withCancellation(shared)).getContent(), "a later call under the shared Cancellation");
+  }
+
+  /** Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end. */
+  @Test
+  void closingACallsStreamLeavesTheCallersSharedCancellationAlone() throws Exception {
+    CountDownLatch started = new CountDownLatch(1);
+    Cancellation shared = new Cancellation();
+    AgentStream stream = waitingInATool(started).stream("x", new AgentRunRequest().withCancellation(shared));
+    CompletableFuture<?> pulling = CompletableFuture.runAsync(stream::next);
+    assertTrue(started.await(20, TimeUnit.SECONDS), "the tool never started");
+    stream.close();
+    assertFalse(shared.isCancelled(), "closing one call's stream cancelled the Cancellation other calls share");
+    assertEquals("done", agentAnswering().run("x", new AgentRunRequest().withCancellation(shared)).getContent(), "a later call under the shared Cancellation");
+    pulling.handle((value, error) -> null).get(20, TimeUnit.SECONDS);
   }
 
   @Test
@@ -148,7 +199,7 @@ class GlueTest {
     CompletableFuture<Boolean> woke = new CompletableFuture<>();
     Tool echo = new Tool("echo", "Echo", "text: string", (args, cancel) -> {
       call.cancel();
-      woke.complete(cancel.wait(10.0));
+      woke.complete(cancel.await(10.0));
       return "stopped";
     });
     int[] turns = {0};

@@ -92,7 +92,11 @@ func mustBeFile(path string) (string, *Failure) {
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		return "", hostError("library_not_found", nil, map[string]any{"path": path})
 	}
-	return path, nil
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", hostError("library_not_found", err, map[string]any{"path": path})
+	}
+	return absolute, nil
 }
 
 // BundledRelative is the package-relative path of the bundled copy for an operating system key and a processor name, if the table lists it.
@@ -317,8 +321,8 @@ func extractFailure(err error, relative string) *Failure {
 	return hostError("library_load_failed", err, map[string]any{"path": "/" + relative})
 }
 
-// Locate is the library to load: configured (the value of ISH_NATIVE_LIBRARY) when given, an existing regular file; else the bundled
-// copy; else the platform file name for the system loader.
+// Locate is the library to load, always by its absolute path (never a bare name the system loader would search for): configured (the value
+// of ISH_NATIVE_LIBRARY) when given, an existing regular file; else the bundled copy; else library_not_found.
 func Locate(configured string) (string, *Failure) {
 	given, ok, failure := readPath(configured)
 	if failure != nil {
@@ -327,16 +331,11 @@ func Locate(configured string) (string, *Failure) {
 	if ok {
 		return mustBeFile(given)
 	}
-	return bundledOrSystem()
-}
-
-// bundledOrSystem is the bundled copy, else the platform file name for the system loader.
-func bundledOrSystem() (string, *Failure) {
 	path, found, failure := bundled()
 	if failure != nil || found {
 		return path, failure
 	}
-	return files[systemKey()], nil
+	return "", hostError("library_not_found", nil, map[string]any{"path": files[systemKey()]})
 }
 
 func adopt(lib *Lib, check func(*Lib) error) error {
@@ -402,6 +401,16 @@ func open(path string) (*Lib, *Failure) {
 		return nil, hostError("library_load_failed", nativeText(C.GoString(reason)), map[string]any{"path": path})
 	}
 	return nil, hostError("library_load_failed", nil, map[string]any{"path": path})
+}
+
+// OpenAndRelease opens the library at path, binds every entry point and releases it again: the system loader's part of Load, without the
+// ABI check (the lookup tests load a copy from a folder whose name is not ASCII).
+func OpenAndRelease(path string) *Failure {
+	lib, failure := open(path)
+	if failure == nil {
+		lib.release()
+	}
+	return failure
 }
 '''
 

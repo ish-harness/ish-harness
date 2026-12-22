@@ -138,3 +138,80 @@ fn a_chunk_sent_after_the_run_ended_raises_chunk_refused() {
     let error = kept.lock().unwrap()[0].send("late").unwrap_err();
     assert_eq!(error.code(), Some("chunk_refused"), "{error}");
 }
+
+/// An agent whose first turn calls `echo`; the tool signals `started`, then waits on its own request's cancellation.
+fn waiting_in_a_tool(started: mpsc::Sender<()>) -> Agent {
+    let started = Mutex::new(started);
+    let tool = Tool::new(
+        "echo",
+        "Echo.",
+        "text: string",
+        move |_: Map<String, Json>, cancellation: Cancellation| -> Result<Json, Error> {
+            let _ = started.lock().unwrap().send(());
+            let _ = cancellation.wait(Some(30.0));
+            Ok(json!("stopped"))
+        },
+    );
+    Agent::new().tools([&tool]).model_handler(tool_then_done())
+}
+
+/// Cancelling one call's future (dropping it) cancels that call only: the Cancellation the caller shares with other calls stays
+/// uncancelled and a later call under it runs to its end.
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_a_calls_future_leaves_the_callers_shared_cancellation_alone() {
+    let (started, began) = mpsc::channel::<()>();
+    let shared = Cancellation::new();
+    let agent = waiting_in_a_tool(started);
+    let run = agent.run_with_async("x", AgentRunRequest::new().cancellation(&shared));
+    let waited = tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::select! {
+            _ = run => panic!("the run ended before its tool was cancelled"),
+            _ = tokio::task::spawn_blocking(move || began.recv_timeout(Duration::from_secs(20))) => {}
+        }
+    })
+    .await;
+    assert!(waited.is_ok(), "the tool never started");
+    assert!(
+        !shared.is_cancelled(),
+        "cancelling one call's future cancelled the Cancellation other calls share"
+    );
+    let later = Agent::new().model_handler(|_, _| Ok(ModelResponse::new().content("done")));
+    let answer = tokio::task::spawn_blocking(move || {
+        later.run_with("x", AgentRunRequest::new().cancellation(&shared))
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(answer.content, "done", "a later call under the shared Cancellation");
+}
+
+/// Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a
+/// later call under it runs to its end.
+#[test]
+fn closing_a_calls_stream_leaves_the_callers_shared_cancellation_alone() {
+    let (started, began) = mpsc::channel::<()>();
+    let shared = Cancellation::new();
+    let stream = waiting_in_a_tool(started)
+        .stream_with("x", AgentRunRequest::new().cancellation(&shared))
+        .unwrap();
+    let pulling = {
+        let stream = stream.clone();
+        std::thread::spawn(move || {
+            let _ = stream.next();
+        })
+    };
+    began
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the tool never started");
+    let _ = stream.close();
+    assert!(
+        !shared.is_cancelled(),
+        "closing one call's stream cancelled the Cancellation other calls share"
+    );
+    let later = Agent::new().model_handler(|_, _| Ok(ModelResponse::new().content("done")));
+    let answer = later
+        .run_with("x", AgentRunRequest::new().cancellation(&shared))
+        .unwrap();
+    assert_eq!(answer.content, "done", "a later call under the shared Cancellation");
+    pulling.join().unwrap();
+}

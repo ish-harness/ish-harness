@@ -185,18 +185,20 @@ internal static unsafe class Library
         return path is not null && new FileInfo(path).Exists ? path : null;
     }}
 
-    /// <summary>The library to load: the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else the platform file name for the system loader.</summary>
+    /// <summary>The library to load, always by its absolute path (never a bare name the system loader would search for): the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else library_not_found.</summary>
     internal static string Locate(string? configured)
     {{
         var given = Present(configured);
-        return given is not null ? MustBeFile(given) : BundledCopy() ?? FileName;
+        if (given is not null) return Path.GetFullPath(MustBeFile(given));
+        return BundledCopy() ?? HostErrors.Raise<string>("library_not_found", null, ("path", FileName));
     }}
 
-    private static nint Open(string path)
+    internal static nint Open(string path)
     {{
         try
         {{
-            return NativeLibrary.Load(path, typeof(Library).Assembly, null);
+            // Windows: the library's own dependencies are searched for in its folder and the system folders only, never the current folder or PATH.
+            return NativeLibrary.Load(path, typeof(Library).Assembly, DllImportSearchPath.SafeDirectories | DllImportSearchPath.UseDllDirectoryForDependencies);
         }}
         catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
         {{
@@ -245,7 +247,7 @@ internal static unsafe class Library
 
     private static void Ensure()
     {{
-        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader (no client opens it).
+        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy (no client opens it).
         if (Volatile.Read(ref _ready) == 0) Load();
     }}
 

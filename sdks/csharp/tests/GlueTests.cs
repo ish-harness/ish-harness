@@ -108,6 +108,74 @@ public static class GlueTests
 
     private static T Host<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
 
+    /// <summary>The Cancellation a handler receives reads its call's token too: once the call is cancelled, `Wait` returns at once and `OnCancel` runs at once, before (or without) the request's own cancel notice.</summary>
+    [Test]
+    public static void AHandlersWaitAndOnCancelSeeACallThatIsAlreadyCancelled()
+    {
+        var call = new Cancellation();
+        call.Cancel();
+        var request = new Cancellation(call.Token);
+        var began = Stopwatch.StartNew();
+        Check.That(request.Wait(10), "Wait answered not cancelled although the call was cancelled");
+        Check.That(began.Elapsed < TimeSpan.FromSeconds(5), "Wait slept although the call was cancelled");
+        var ran = false;
+        request.OnCancel(() => ran = true);
+        Check.That(ran, "OnCancel did not run although the call was cancelled");
+    }
+
+    /// <summary>An agent whose first turn calls `echo`; the tool signals `started`, then waits on its own request's cancellation.</summary>
+    private static Agent WaitingInATool(TaskCompletionSource started)
+    {
+        var turns = 0;
+        return new Agent(
+            tools: [Echo((_, handlerCancel) =>
+            {
+                started.TrySetResult();
+                handlerCancel.Wait(30);
+                return "stopped";
+            })],
+            modelHandler: (_, _) => Interlocked.Increment(ref turns) == 1
+                ? new ModelResponse { ToolCalls = [Host<ToolCall>("""{"id":"call_1","name":"echo","arguments":{"text":"hi"}}""")] }
+                : new ModelResponse { Content = "done" });
+    }
+
+    /// <summary>Cancelling one call's task cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end.</summary>
+    [Test]
+    public static async Task CancellingACallsTaskLeavesTheCallersSharedCancellationAlone()
+    {
+        var shared = new Cancellation();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var task = new CancellationTokenSource();
+        var run = WaitingInATool(started).RunAsync("x", cancellation: shared, cancellationToken: task.Token);
+        Check.That(started.Task.Wait(TimeSpan.FromSeconds(20)), "the tool never started");
+        task.Cancel();
+        var cancelled = await run.ConfigureAwait(false);
+        Check.Equal("cancelled", cancelled.StopReason.ToString(), "the stop reason of the run whose task was cancelled");
+        Check.That(!shared.IsCancelled(), "cancelling one call's task cancelled the Cancellation other calls share");
+        Check.Equal("done", AgentAnswering().Run("x", cancellation: shared).Content, "a later call under the shared Cancellation");
+    }
+
+    /// <summary>Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call under it runs to its end.</summary>
+    [Test]
+    public static void ClosingACallsStreamLeavesTheCallersSharedCancellationAlone()
+    {
+        var shared = new Cancellation();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = WaitingInATool(started).Stream("x", cancellation: shared);
+        var pulling = Task.Run(() => stream.Next());
+        Check.That(started.Task.Wait(TimeSpan.FromSeconds(20)), "the tool never started");
+        stream.Close();
+        Check.That(!shared.IsCancelled(), "closing one call's stream cancelled the Cancellation other calls share");
+        Check.Equal("done", AgentAnswering().Run("x", cancellation: shared).Content, "a later call under the shared Cancellation");
+        try
+        {
+            pulling.Wait(TimeSpan.FromSeconds(20));
+        }
+        catch (AggregateException)
+        {
+        }
+    }
+
     [Test]
     public static void AHandlerWaitingOnItsCancellationWakesWhenTheRunIsCancelledAndStillAnswers()
     {

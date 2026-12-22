@@ -1,7 +1,7 @@
 """The generated native layer of the Python SDK (ish/_native.py): library lookup and the ctypes binding of ish.h.
 
 The loader is the one lookup every SDK implements (sdks/generator/targets/native_library.py states it): the explicit path, the
-environment, the copy bundled with the package, the platform file name. The binding is parsed from sdks/c/include/ish.h:
+environment, else the copy bundled with the package. The binding is parsed from sdks/c/include/ish.h:
 the entry points the runtime description names, with their C signatures, and the two completion-mode callback typedefs.
 """
 
@@ -160,10 +160,15 @@ def _bundled() -> str:
 
 
 def locate(configured: str | None = None) -> str:
-    """The library to load: `configured` (the value of ISH_NATIVE_LIBRARY, trimmed; blank is none), an existing file; else the bundled
-    copy; else the platform file name for the system loader."""
+    """The library to load, always by its absolute path (never a bare name the system loader would search for): `configured` (the value of
+    ISH_NATIVE_LIBRARY, trimmed; blank is none), an existing file; else the bundled copy; else library_not_found."""
     given = _clean(configured)
-    return _must_be_file(given) if given else _bundled() or FILES[_system()]
+    if given:
+        return os.path.abspath(_must_be_file(given))
+    bundled = _bundled()
+    if not bundled:
+        raise _host_error("library_not_found", {{"path": FILES[_system()]}})
+    return bundled
 
 
 def _symbol(opened: Any, name: str) -> Any:
@@ -208,7 +213,7 @@ class NativeLibrary:
 
 
 def load_native(check: Callable[[Any], None]) -> Any:
-    """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader."""
+    """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy."""
     with _PROCESS.lock:
         if _PROCESS.library is None:
             _PROCESS.library = NativeLibrary(locate(os.environ.get(ENV)), check).opened
@@ -230,7 +235,7 @@ from .errors import IshError
 
 
 def native_library() -> Any:
-    """The native library, loaded on first use (`ISH_NATIVE_LIBRARY`, the copy bundled with the package, the system loader)."""
+    """The native library, loaded on first use (`ISH_NATIVE_LIBRARY`, else the copy bundled with the package)."""
     return loaded() or load_native()
 
 

@@ -60,7 +60,7 @@ test("koffi stays on 3.3.x: 3.4 crashes and 3.5 drops string arguments in host c
 
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { CELL, HANDLE, Session, callOp, core, releaseCancellation } from "../dist/runtime.js";
+import { CELL, HANDLE, Session, callOp, core, releaseCancellation, requestCancellation } from "../dist/runtime.js";
 
 setFlagsFromString("--expose-gc");
 const collect = runInNewContext("gc");
@@ -278,6 +278,40 @@ function toolThenDone() {
   let calls = 0;
   return () => (++calls === 1 ? { tool_calls: [{ id: "call_1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
 }
+
+test("a handler's wait and onCancel see a call that is already cancelled", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+  // The Cancellation a handler receives reads its call's token too: once the call is cancelled, wait returns at once and onCancel runs at
+  // once, before (or without) the request's own cancel notice.
+  const call = new ish.Cancellation();
+  call.cancel();
+  const request = requestCancellation(call.token);
+  const began = Date.now();
+  assert.ok(await request.wait(10), "wait answered not cancelled although the call was cancelled");
+  assert.ok(Date.now() - began < 5000, "wait slept although the call was cancelled");
+  let ran = false;
+  request.onCancel(() => (ran = true));
+  assert.ok(ran, "onCancel did not run although the call was cancelled");
+});
+
+test("closing a call's stream leaves the caller's shared Cancellation alone", { skip: !live, timeout: TEST_TIMEOUT_MS }, async () => {
+  // Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later call
+  // under it runs to its end.
+  const shared = new ish.Cancellation();
+  let started;
+  const began = new Promise((resolve) => (started = resolve));
+  const echo = new ish.Tool("echo", "Echo", { type: "object" }, async (_args, cancellation) => {
+    started();
+    await cancellation.wait(30);
+    return "stopped";
+  });
+  const stream = await new ish.Agent({ model_handler: toolThenDone(), tools: [echo] }).streamAsync("x", { cancellation: shared });
+  const pulling = stream.nextAsync().catch(() => undefined);
+  await began;
+  stream.close();
+  assert.ok(!shared.isCancelled(), "closing one call's stream cancelled the Cancellation other calls share");
+  assert.equal(new ish.Agent({ model_handler: model }).run("x", { cancellation: shared }).content, "done");
+  await pulling;
+});
 
 const isStreamClosed = (error) => error instanceof ish.errors.IshError && error.code === "stream_closed";
 

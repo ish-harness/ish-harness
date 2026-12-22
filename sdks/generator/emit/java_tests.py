@@ -79,14 +79,19 @@ def lookup(description: dict) -> str:
     cases = list(lib.CASES)
     message = native_tests._message(description)
     out = [HEAD + asserts("assertEquals", "assertThrows", "assertTrue")
-           + "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.internal.Kernel;\nimport java.io.IOException;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.List;\n"
+           + "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.internal.Kernel;\nimport io.github.ishharness.internal.Native;\nimport java.io.IOException;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.List;\n"
            "import java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.io.TempDir;\n\n"
-           "/** The native-library lookup (sdks/generator/targets/native_library.py): ISH_NATIVE_LIBRARY, then the bundled copy, then the system loader. */\n"
+           "/** The native-library lookup (sdks/generator/targets/native_library.py): ISH_NATIVE_LIBRARY, then the bundled copy, always by absolute path. */\n"
            "class GeneratedLibraryLookupTest {\n"
            f"  private static final String MESSAGE = {json.dumps(message)};\n"
            f"  private static final List<String> FILES = List.of({', '.join(json.dumps(f) for f in sorted(lib.FILES.values()))});\n\n"
            '  private static String fill(String text, Path root) {\n    return text == null ? null : text.replace("{file}", root.resolve("libish_core.test").toString()).replace("{directory}", root.resolve("directory").toString())'
-           '.replace("{missing}", root.resolve("missing").resolve("libish_core.test").toString());\n  }\n\n'
+           '.replace("{missing}", root.resolve("missing").resolve("libish_core.test").toString()).replace("{relative}", RELATIVE);\n  }\n\n'
+           "  /** The relative name of an existing regular file in the current folder (made by the test that names it). */\n"
+           '  private static final String RELATIVE = "ish-lookup-" + ProcessHandle.current().pid() + ".test";\n\n'
+           "  private static void absolute(Path root, String configured, String relative) throws IOException {\n    prepare(root);\n"
+           '    Path file = Path.of(fill(relative, root));\n    Files.writeString(file, "not a library");\n    try {\n'
+           "      assertEquals(file.toAbsolutePath().toString(), Kernel.locate(fill(configured, root)));\n    } finally {\n      Files.delete(file);\n    }\n  }\n\n"
            "  private static void prepare(Path root) throws IOException {\n"
            '    Files.writeString(root.resolve("libish_core.test"), "not a library");\n    Files.createDirectories(root.resolve("directory"));\n  }\n\n'
            "  private static void notFound(Path root, String configured, String path) throws IOException {\n    prepare(root);\n    String text = fill(path, root);\n"
@@ -97,14 +102,22 @@ def lookup(description: dict) -> str:
            '    IshError refused = assertThrows(IshError.class, () -> Kernel.locate(fill(configured, root)));\n    assertEquals("nul_byte", refused.getCode());\n  }\n\n'
            "  private static void located(Path root, String configured, String path) throws IOException {\n    prepare(root);\n    assertEquals(fill(path, root), Kernel.locate(fill(configured, root)));\n  }\n\n"
            "  private static void bundledOrSystem(Path root, String configured) throws IOException {\n    prepare(root);\n"
-           "    assertTrue(FILES.contains(Path.of(Kernel.locate(fill(configured, root))).getFileName().toString()));\n  }\n"]
+           "    String found;\n    try {\n      found = Kernel.locate(fill(configured, root));\n    } catch (IshError refused) {\n"
+           "      assertEquals(\"library_not_found\", refused.getCode());\n      assertTrue(FILES.contains(refused.getRawDetails().get(\"path\").asText()), refused.getMessage());\n      return;\n    }\n"
+           "    assertTrue(Path.of(found).isAbsolute() && FILES.contains(Path.of(found).getFileName().toString()), found);\n  }\n"]
     for n, c, o in cases:
         name = "".join(p.capitalize() if i else p for i, p in enumerate(n.split("_")))
         kind, _, rest = o.partition(":")
         configured = json.dumps(c) if c is not None else "null"
         call = (f"notFound(root, {configured}, {json.dumps(rest)})" if kind == "not_found" else f"located(root, {configured}, {json.dumps(rest)})" if kind == "path"
+                else f"absolute(root, {configured}, {json.dumps(rest)})" if kind == "absolute"
                 else f"nulByte(root, {configured})" if kind == "nul_byte" else f"bundledOrSystem(root, {configured})")
         out.append(f"\n  @Test\n  void {name}(@TempDir Path root) throws IOException {{\n    {call};\n  }}\n")
+    out.append("\n  @Test\n  void aLibraryInAFolderWhoseNameIsNotAsciiLoads(@TempDir Path root) throws IOException {\n"
+               '    Path source = Path.of(Kernel.locate(System.getenv("ISH_NATIVE_LIBRARY")));\n'
+               f"    Path folder = Files.createDirectory(root.resolve({json.dumps(lib.NON_ASCII_FOLDER)}));\n"
+               "    Path copy = Files.copy(source, folder.resolve(source.getFileName()));\n"
+               "    Native.open(copy.toString()).unload();\n  }\n")
     for index, (s, m, p) in enumerate(lib.BUNDLED_CASES):
         want = f"Optional.of({json.dumps(p)})" if p else "Optional.empty()"
         out.append(f"\n  @Test\n  void bundledCopyPath{index}() {{\n    assertEquals({want}, Kernel.bundledRelative({json.dumps(s)}, {json.dumps(m)}));\n  }}\n")

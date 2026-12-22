@@ -181,6 +181,9 @@ func (c *Cancellation) waitFor(limit time.Duration) bool {
 	if c == nil {
 		return false
 	}
+	if c.IsCancelled() {
+		return true
+	}
 	deadline, release := context.WithTimeout(context.Background(), limit)
 	defer release()
 	select {

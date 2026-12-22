@@ -201,7 +201,8 @@ public sealed class Cancellation
     /// </summary>
     public bool Wait(double? timeout = null)
     {
-        _signal.Wait(TimeSpan.FromMilliseconds(Runtime.WaitMilliseconds(timeout)));
+        var limit = TimeSpan.FromMilliseconds(Runtime.WaitMilliseconds(timeout));
+        if (!IsCancelled()) _signal.Wait(limit);
         return IsCancelled();
     }
 
@@ -210,7 +211,7 @@ public sealed class Cancellation
     {
         lock (_gate)
         {
-            if (!_cancelled)
+            if (!_cancelled && !IsCancelled())
             {
                 _callbacks.Add(callback);
                 return () =>
@@ -224,10 +225,15 @@ public sealed class Cancellation
     }
 }
 
-/// <summary>A host task's CancellationToken linked to the Cancellation a call runs under: cancelling the task cancels the Rust operation exactly as `Cancel()` does.</summary>
+/// <summary>
+/// The Cancellation a call runs under when a host task's CancellationToken is given: a Cancellation of the call's own, cancelled by that token
+/// and by the caller's Cancellation (when given). Cancelling the task cancels this call only, never the caller's Cancellation, which other
+/// calls may share.
+/// </summary>
 internal sealed class TaskLink : IDisposable
 {
     private Cancellation? _owned;
+    private Action? _unlink;
     private CancellationTokenRegistration _registration;
 
     internal TaskLink(Cancellation? cancellation, CancellationToken token)
@@ -240,14 +246,17 @@ internal sealed class TaskLink : IDisposable
 
     private void Own(Cancellation? cancellation, CancellationToken token)
     {
-        _owned = cancellation is null ? new Cancellation() : null;
-        Cancellation = cancellation ?? _owned;
-        _registration = token.CanBeCanceled ? token.Register(Cancellation!.Cancel) : default;
+        var owned = new Cancellation();
+        _owned = owned;
+        Cancellation = owned;
+        _unlink = cancellation?.OnCancel(owned.Cancel);
+        _registration = token.Register(owned.Cancel);
     }
 
     public void Dispose()
     {
         _registration.Dispose();
+        _unlink?.Invoke();
         _owned?.Release();
     }
 }

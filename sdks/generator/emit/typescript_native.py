@@ -62,6 +62,7 @@ def native_ts(d: dict, header_text: str) -> str:
 {lib.comment("//")}
 import koffi from "koffi";
 import {{ statSync }} from "node:fs";
+import {{ resolve as resolvePath }} from "node:path";
 import {{ fileURLToPath }} from "node:url";
 import * as core from "./error-core.js";
 import {{ fromEnvelope, openText }} from "./error-core.js";
@@ -129,11 +130,14 @@ function bundledLibrary(): string | undefined {{
   return path && isFile(path) ? path : undefined;
 }}
 
-/** The library to load: `configured` (the value of ISH_NATIVE_LIBRARY; blank is none), an existing file; else the bundled copy;
- * else the platform file name for the system loader. */
+/** The library to load, always by its absolute path (never a bare name the system loader would search for): `configured` (the value of
+ * ISH_NATIVE_LIBRARY; blank is none), an existing file; else the bundled copy; else library_not_found. */
 export function locateLibrary(configured?: string): string {{
   const given = configured?.trim();
-  return given ? mustBeFile(given) : (bundledLibrary() ?? (FILES[systemKey()] as string));
+  if (given) return resolvePath(mustBeFile(given));
+  const bundled = bundledLibrary();
+  if (bundled === undefined) throw hostError("library_not_found", {{ path: FILES[systemKey()] as string }});
+  return bundled;
 }}
 
 function open(path: string): ReturnType<typeof koffi.load> {{
@@ -142,6 +146,12 @@ function open(path: string): ReturnType<typeof koffi.load> {{
   }} catch (error) {{
     throw hostError("library_load_failed", {{ path }}, error);
   }}
+}}
+
+/** Opens the library at `path` and unloads it again: the system loader's part of loading, without binding or the ABI check (the lookup
+ * tests load a copy from a folder whose name is not ASCII). */
+export function openAndRelease(path: string): void {{
+  open(path).unload();
 }}
 
 /** A bound entry point; a string given to it must not hold a NUL, which the C string ABI cannot carry. */

@@ -6,6 +6,7 @@ import json
 import math
 import signal
 import threading
+import time
 import weakref
 
 import pytest
@@ -629,16 +630,42 @@ def test_ctrl_c_in_a_blocking_run_cancels_the_rust_run_and_waits_for_its_end():
     assert eventually(lambda: seen == [True], 5)
 
 
-def test_cancelling_an_asyncio_task_does_not_cancel_the_callers_shared_cancellation():
-    shared = Cancellation()
-    started = threading.Event()
+def test_a_handlers_wait_and_on_cancel_see_a_call_that_is_already_cancelled():
+    """The Cancellation a handler receives reads its call's token too: once the call is cancelled, `wait` returns at once and `on_cancel` runs
+    at once, before (or without) the request's own cancel notice."""
+    call = Cancellation()
+    call.cancel()
+    request = Cancellation()
+    request._parents = (call._token,)
+    began = time.monotonic()
+    assert request.wait(10), "wait answered not cancelled although the call was cancelled"
+    assert time.monotonic() - began < 5, "wait slept although the call was cancelled"
+    ran = []
+    request.on_cancel(lambda: ran.append(True))
+    assert ran == [True], "on_cancel did not run although the call was cancelled"
+
+
+def waiting_in_a_tool(started):
+    """An agent whose first turn calls `echo`; the tool signals `started`, then waits on its own request's cancellation."""
 
     def tool(arguments, cancellation):
         started.set()
         cancellation.wait(30)
         return "stopped"
 
-    agent = Agent(tools=[Tool("echo", "Echo", "text: string", tool)], model_handler=host_model([]))
+    return Agent(tools=[Tool("echo", "Echo", "text: string", tool)], model_handler=host_model([]))
+
+
+def answering_done(request, chunks):
+    return types.ModelResponse(content="done")
+
+
+def test_cancelling_a_calls_task_leaves_the_callers_shared_cancellation_alone():
+    """Cancelling one call's task cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later
+    call under it runs to its end."""
+    shared = Cancellation()
+    started = threading.Event()
+    agent = waiting_in_a_tool(started)
 
     async def main():
         task = asyncio.ensure_future(agent.run_async("x", cancellation=shared))
@@ -649,7 +676,30 @@ def test_cancelling_an_asyncio_task_does_not_cancel_the_callers_shared_cancellat
             await task
 
     asyncio.run(main())
-    assert not shared.is_cancelled()
+    assert not shared.is_cancelled(), "cancelling one call's task cancelled the Cancellation other calls share"
+    assert Agent(model_handler=answering_done).run("x", cancellation=shared).content == "done"
+
+
+def test_closing_a_calls_stream_leaves_the_callers_shared_cancellation_alone():
+    """Closing one call's stream cancels that call only: the Cancellation the caller shares with other calls stays uncancelled and a later
+    call under it runs to its end."""
+    shared = Cancellation()
+    started = threading.Event()
+    stream = waiting_in_a_tool(started).stream("x", cancellation=shared)
+    pulling = threading.Thread(target=_pull_quietly, args=(stream,), daemon=True)
+    pulling.start()
+    assert started.wait(20), "the tool never started"
+    stream.close()
+    assert not shared.is_cancelled(), "closing one call's stream cancelled the Cancellation other calls share"
+    assert Agent(model_handler=answering_done).run("x", cancellation=shared).content == "done"
+    pulling.join(20)
+
+
+def _pull_quietly(stream):
+    try:
+        stream.next()
+    except Exception:
+        pass
 
 
 def test_an_async_handler_keeps_running_after_its_cancel_notice_and_answers_its_request():

@@ -306,10 +306,13 @@ public final class Kernel {
     return bundledRelative(system(), System.getProperty("os.arch", "")).map(relative -> "/" + relative).filter(resource -> Kernel.class.getResource(resource) != null).map(Kernel::extract);
   }
 
-  /** The library to load: the file ISH_NATIVE_LIBRARY names (an existing file), else the bundled copy, else the platform file name for the system loader. */
+  /**
+   * The library to load, always by its absolute path (never a bare name the system loader would search for): the file ISH_NATIVE_LIBRARY names
+   * (an existing file), else the bundled copy, else library_not_found.
+   */
   public static String locate(String configured) {
-    Optional<String> found = text(configured).map(Kernel::mustBeFile).or(Kernel::bundled);
-    return found.isPresent() ? found.get() : FILES.get(system());
+    Optional<String> found = text(configured).map(Kernel::mustBeFile).map(given -> Path.of(given).toAbsolutePath().toString()).or(Kernel::bundled);
+    return found.orElseThrow(() -> HostErrors.raise("library_not_found", Map.of("path", Wire.str(FILES.get(system()))), null));
   }
 
   /** The library after Rust's ABI check; one that fails it is unloaded (its answer is already freed). */

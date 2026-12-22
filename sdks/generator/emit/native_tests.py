@@ -41,6 +41,7 @@ def python(description: dict) -> str:
 """The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py)."""
 
 import os
+import shutil
 
 import pytest
 
@@ -63,7 +64,11 @@ def paths(tmp_path):
     file.write_bytes(b"not a library")
     directory = tmp_path / "directory"
     directory.mkdir()
-    return {{"file": str(file), "directory": str(directory), "missing": str(tmp_path / "missing" / "libish_core.test")}}
+    relative = f"ish-lookup-{{os.getpid()}}.test"
+    with open(relative, "wb") as written:
+        written.write(b"not a library")
+    yield {{"file": str(file), "directory": str(directory), "missing": str(tmp_path / "missing" / "libish_core.test"), "relative": relative}}
+    os.remove(relative)
 
 
 def fill(text, paths):
@@ -86,8 +91,16 @@ def test_the_lookup_outcome_is_the_same_in_every_sdk(name, configured, outcome, 
         assert refused.value.code == "nul_byte"
     elif kind == "path":
         assert _kernel.locate(configured) == text
+    elif kind == "absolute":
+        found = _kernel.locate(configured)
+        assert os.path.isabs(found) and os.path.samefile(found, text)
     else:
-        assert os.path.basename(_kernel.locate(configured)) in FILES
+        try:
+            found = _kernel.locate(configured)
+        except IshError as refused:
+            assert refused.code == "library_not_found" and refused.details.path in FILES
+        else:
+            assert os.path.isabs(found) and os.path.basename(found) in FILES
 
 
 @pytest.mark.parametrize(("system", "machine", "path"), BUNDLED)
@@ -108,6 +121,15 @@ def test_a_library_that_fails_the_abi_check_is_unloaded_and_one_that_passes_is_n
     assert len(unloaded) == 1
     opened = _loader._open(path, lambda opened: None)
     assert opened is not None and len(unloaded) == 1
+
+
+def test_a_library_in_a_folder_whose_name_is_not_ascii_loads(tmp_path):
+    source = _kernel.locate(os.environ.get(_kernel.ENV))
+    folder = tmp_path / {lib.NON_ASCII_FOLDER!r}
+    folder.mkdir()
+    copy = folder / os.path.basename(source)
+    shutil.copyfile(source, copy)
+    _loader._unload(_loader._open(str(copy), lambda opened: None))
 '''
 
 
@@ -117,12 +139,12 @@ def typescript(description: dict) -> str:
     return f'''// {BANNER}
 // The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py).
 import assert from "node:assert/strict";
-import {{ mkdirSync, mkdtempSync, writeFileSync }} from "node:fs";
+import {{ copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync }} from "node:fs";
 import {{ tmpdir }} from "node:os";
-import {{ basename, join }} from "node:path";
+import {{ basename, dirname, isAbsolute, join }} from "node:path";
 import {{ test }} from "node:test";
 import {{ IshError }} from "../dist/errors.js";
-import {{ bundledRelative, locateLibrary }} from "../dist/native.js";
+import {{ bundledRelative, locateLibrary, openAndRelease }} from "../dist/native.js";
 
 const MESSAGE = {_js(_message(description))};
 const FILES = {_js(sorted(lib.FILES.values()))};
@@ -136,8 +158,11 @@ const BUNDLED = [
 const root = mkdtempSync(join(tmpdir(), "ish-lookup-"));
 mkdirSync(join(root, "directory"));
 writeFileSync(join(root, "libish_core.test"), "not a library");
-const paths = {{ file: join(root, "libish_core.test"), directory: join(root, "directory"), missing: join(root, "missing", "libish_core.test") }};
-const fill = (text) => (text === null ? undefined : text.replace(/\\{{(file|directory|missing)\\}}/g, (_, key) => paths[key]));
+const relative = `ish-lookup-${{process.pid}}.test`;
+writeFileSync(relative, "not a library");
+process.on("exit", () => rmSync(relative, {{ force: true }}));
+const paths = {{ file: join(root, "libish_core.test"), directory: join(root, "directory"), missing: join(root, "missing", "libish_core.test"), relative }};
+const fill = (text) => (text === null ? undefined : text.replace(/\\{{(file|directory|missing|relative)\\}}/g, (_, key) => paths[key]));
 
 for (const [name, configured, outcome] of CASES) {{
   test(`the lookup outcome is the same in every SDK: ${{name}}`, () => {{
@@ -156,8 +181,17 @@ for (const [name, configured, outcome] of CASES) {{
       assert.throws(() => locateLibrary(fill(configured)), (error) => error instanceof IshError && error.code === "nul_byte");
     }} else if (kind === "path") {{
       assert.equal(locateLibrary(fill(configured)), text);
+    }} else if (kind === "absolute") {{
+      const found = locateLibrary(fill(configured));
+      assert.ok(isAbsolute(found) && realpathSync(found) === realpathSync(text), found);
     }} else {{
-      assert.ok(FILES.includes(basename(locateLibrary(fill(configured)))));
+      let found;
+      try {{
+        found = locateLibrary(fill(configured));
+      }} catch (error) {{
+        assert.ok(error instanceof IshError && error.code === "library_not_found" && FILES.includes(error.details.path), String(error));
+      }}
+      if (found !== undefined) assert.ok(isAbsolute(found) && FILES.includes(basename(found)), found);
     }}
   }});
 }}
@@ -167,6 +201,19 @@ for (const [system, machine, path] of BUNDLED) {{
     assert.equal(bundledRelative(system, machine), path ?? undefined);
   }});
 }}
+
+test("a library in a folder whose name is not ASCII loads", () => {{
+  const source = locateLibrary(process.env.ISH_NATIVE_LIBRARY);
+  const folder = join(mkdtempSync(join(tmpdir(), "ish-lookup-")), {_js(lib.NON_ASCII_FOLDER)});
+  mkdirSync(folder);
+  const copy = join(folder, basename(source));
+  copyFileSync(source, copy);
+  try {{
+    openAndRelease(copy);
+  }} finally {{
+    rmSync(dirname(folder), {{ recursive: true, force: true }});
+  }}
+}});
 '''
 
 
@@ -179,8 +226,11 @@ package ish_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -197,7 +247,13 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 	// An existing regular file: this test's own source. An existing directory: a temporary one. A path that does not exist: below it.
 	_, file, _, _ := runtime.Caller(0)
 	directory := t.TempDir()
-	fill := strings.NewReplacer("{{file}}", file, "{{directory}}", directory, "{{missing}}", directory+"/missing/libish_core.test").Replace
+	// The relative name of an existing regular file in the current folder.
+	relative := "ish-lookup-" + strconv.Itoa(os.Getpid()) + ".test"
+	if err := os.WriteFile(relative, []byte("not a library"), 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	t.Cleanup(func() {{ os.Remove(relative) }})
+	fill := strings.NewReplacer("{{file}}", file, "{{directory}}", directory, "{{missing}}", directory+"/missing/libish_core.test", "{{relative}}", relative).Replace
 	codeOf := func(code *string) string {{
 		if code == nil {{
 			return ""
@@ -230,9 +286,21 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 				if failure != nil || path != text {{
 					t.Fatalf("Locate(%q) = %q, %v, want %q", configured, path, failure, text)
 				}}
+			case "absolute":
+				found, err := os.Stat(path)
+				given, _ := os.Stat(text)
+				if failure != nil || !filepath.IsAbs(path) || err != nil || !os.SameFile(found, given) {{
+					t.Fatalf("Locate(%q) = %q, %v, want the absolute path of %q", configured, path, failure, text)
+				}}
 			default:
-				if failure != nil || !slices.ContainsFunc(files, func(name string) bool {{ return strings.HasSuffix(path, name) }}) {{
-					t.Fatalf("Locate(%q) = %q, %v, want a platform file name", configured, path, failure)
+				if failure != nil {{
+					refused, ok := core.LoaderHostError(failure).(*isherrors.NativeLibraryError)
+					var root *isherrors.Error
+					if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || !slices.ContainsFunc(files, func(name string) bool {{ return root.Details["path"] == name }}) {{
+						t.Fatalf("Locate(%q) refused with %v, want the bundled copy or library_not_found naming a platform file name", configured, failure)
+					}}
+				}} else if !filepath.IsAbs(path) || !slices.Contains(files, filepath.Base(path)) {{
+					t.Fatalf("Locate(%q) = %q, want the absolute path of a platform file", configured, path)
 				}}
 			}}
 		}})
@@ -248,6 +316,28 @@ func TestTheBundledCopyPathComesFromTheOnePlatformTable(t *testing.T) {{
 		if path != c.path || listed != (c.path != "") {{
 			t.Errorf("BundledRelative(%q, %q) = %q, %v, want %q", c.system, c.machine, path, listed, c.path)
 		}}
+	}}
+}}
+
+func TestALibraryInAFolderWhoseNameIsNotASCIILoads(t *testing.T) {{
+	source, failure := native.Locate(os.Getenv("ISH_NATIVE_LIBRARY"))
+	if failure != nil {{
+		t.Fatal(failure)
+	}}
+	data, err := os.ReadFile(source)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	folder := filepath.Join(t.TempDir(), {json.dumps(lib.NON_ASCII_FOLDER)})
+	if err := os.Mkdir(folder, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	copy := filepath.Join(folder, filepath.Base(source))
+	if err := os.WriteFile(copy, data, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	if failure := native.OpenAndRelease(copy); failure != nil {{
+		t.Fatalf("the copy in %q did not load: %v", folder, failure)
 	}}
 }}
 '''
@@ -552,22 +642,38 @@ public static class GeneratedLibraryLookupTests
     private const string Message = {json.dumps(_message(description))};
     private static readonly string[] Files = {{ {", ".join(json.dumps(f) for f in sorted(lib.FILES.values()))} }};
 
-    private static (string File, string Directory, string Missing) Paths()
+    private static (string File, string Directory, string Missing, string Relative) Paths()
     {{
         var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
         var file = Path.Combine(root, "libish_core.test");
         File.WriteAllText(file, "not a library");
         var directory = Path.Combine(root, "directory");
         Directory.CreateDirectory(directory);
-        return (file, directory, Path.Combine(root, "missing", "libish_core.test"));
+        // The relative name of an existing regular file in the current folder.
+        var relative = $"ish-lookup-{{Environment.ProcessId}}.test";
+        File.WriteAllText(relative, "not a library");
+        return (file, directory, Path.Combine(root, "missing", "libish_core.test"), relative);
     }}
 
-    private static string? Fill(string? text, (string File, string Directory, string Missing) paths) =>
-        text?.Replace("{{file}}", paths.File).Replace("{{directory}}", paths.Directory).Replace("{{missing}}", paths.Missing);
+    private static string? Fill(string? text, (string File, string Directory, string Missing, string Relative) paths) =>
+        text?.Replace("{{file}}", paths.File).Replace("{{directory}}", paths.Directory).Replace("{{missing}}", paths.Missing).Replace("{{relative}}", paths.Relative);
 
     private static void Case(string? configured, string outcome)
     {{
         var paths = Paths();
+        try
+        {{
+            Outcome(configured, outcome, paths);
+        }}
+        finally
+        {{
+            File.Delete(paths.Relative);
+            Directory.Delete(Path.GetDirectoryName(paths.File)!, true);
+        }}
+    }}
+
+    private static void Outcome(string? configured, string outcome, (string File, string Directory, string Missing, string Relative) paths)
+    {{
         var (kind, text) = Fill(outcome, paths)!.Split(':', 2) is {{ Length: 2 }} parts ? (parts[0], parts[1]) : (Fill(outcome, paths)!, "");
         configured = Fill(configured, paths);
         if (kind == "not_found")
@@ -599,9 +705,42 @@ public static class GeneratedLibraryLookupTests
             Check.That(false, "Locate answered; want nul_byte");
         }}
         else if (kind == "path") Check.That(Library.Locate(configured) == text, "Locate answered another path than " + text);
-        else Check.That(Files.Contains(Path.GetFileName(Library.Locate(configured))), "Locate answered no platform file name");
+        else if (kind == "absolute") Check.That(Library.Locate(configured) == Path.GetFullPath(text), "Locate answered another path than the absolute path of " + text);
+        else
+        {{
+            string found;
+            try
+            {{
+                found = Library.Locate(configured);
+            }}
+            catch (IshException refused)
+            {{
+                Check.That(refused.Code == "library_not_found" && Files.Contains(refused.Details["path"].GetString()), "Locate refused with " + refused.Code);
+                return;
+            }}
+            Check.That(Path.IsPathFullyQualified(found) && Files.Contains(Path.GetFileName(found)), "Locate answered no absolute path of a platform file: " + found);
+        }}
     }}
 ''']
+    out.append(f'''
+    [Test]
+    public static void ALibraryInAFolderWhoseNameIsNotAsciiLoads()
+    {{{{
+        var source = Library.Locate(Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY"));
+        var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
+        try
+        {{{{
+            var folder = Directory.CreateDirectory(Path.Combine(root, {json.dumps(lib.NON_ASCII_FOLDER)})).FullName;
+            var copy = Path.Combine(folder, Path.GetFileName(source));
+            File.Copy(source, copy);
+            System.Runtime.InteropServices.NativeLibrary.Free(Library.Open(copy));
+        }}}}
+        finally
+        {{{{
+            Directory.Delete(root, true);
+        }}}}
+    }}}}
+''')
     for n, c, o in lib.CASES:
         out.append(f"\n    [Test]\n    public static void {_pascal(n)}() => Case({_cs(c)}, {json.dumps(o)});\n")
     for index, (s, m, p) in enumerate(lib.BUNDLED_CASES):
