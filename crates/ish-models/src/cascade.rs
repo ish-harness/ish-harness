@@ -93,6 +93,16 @@ impl ModelBackend for ModelCascade {
                 Err(error) if !error.is_terminal_for_cascade() => {
                     failures.push(format!("provider {}: {error}", index + 1))
                 }
+                Err(error)
+                    if matches!(
+                        error,
+                        ModelError::ContextOverflow(_)
+                            | ModelError::LengthError(_)
+                            | ModelError::RoomTooSmall { .. }
+                    ) =>
+                {
+                    return Err(error)
+                }
                 Err(error) => {
                     return Err(ModelError::Other(format!(
                         "Model cascade stopped at provider {}: {error}",
@@ -135,6 +145,16 @@ impl ModelBackend for ModelCascade {
                 Ok(reply) => return Ok(reply),
                 Err(error) if !error.is_terminal_for_cascade() => {
                     failures.push(format!("provider {}: {error}", index + 1))
+                }
+                Err(error)
+                    if matches!(
+                        error,
+                        ModelError::ContextOverflow(_)
+                            | ModelError::LengthError(_)
+                            | ModelError::RoomTooSmall { .. }
+                    ) =>
+                {
+                    return Err(error)
                 }
                 Err(error) => {
                     return Err(ModelError::Other(format!(
@@ -276,5 +296,184 @@ impl ModelBackend for ModelCascade {
             "All model cascade providers failed: {}",
             failures.join("; ")
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    struct StubBackend {
+        reply_limit: Option<u32>,
+        result: Mutex<Option<Result<ModelReply, ModelError>>>,
+        seen_limits: Arc<Mutex<Vec<Option<u32>>>>,
+    }
+
+    impl StubBackend {
+        fn new(
+            reply_limit: Option<u32>,
+            result: Result<ModelReply, ModelError>,
+            seen_limits: Arc<Mutex<Vec<Option<u32>>>>,
+        ) -> Self {
+            Self {
+                reply_limit,
+                result: Mutex::new(Some(result)),
+                seen_limits,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl ModelBackend for StubBackend {
+        fn resolved_limits(&self) -> ResolvedLimits {
+            ResolvedLimits {
+                reply_limit: self.reply_limit,
+                ..ResolvedLimits::default()
+            }
+        }
+
+        async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
+            unreachable!()
+        }
+
+        async fn call(
+            &self,
+            _history: &[ChatMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            options: &ModelCallOptions,
+            _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        ) -> Result<ModelReply, ModelError> {
+            self.seen_limits.lock().unwrap().push(options.reply_limit);
+            self.result
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| Err(ModelError::Other("exhausted".into())))
+        }
+
+        async fn call_messages(
+            &self,
+            _messages: &[WireMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            options: &ModelCallOptions,
+            _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        ) -> Result<ModelReply, ModelError> {
+            self.seen_limits.lock().unwrap().push(options.reply_limit);
+            self.result
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| Err(ModelError::Other("exhausted".into())))
+        }
+    }
+
+    fn ok_reply() -> ModelReply {
+        ModelReply::from_response(ModelResponse {
+            content: Some("ok".into()),
+            tool_calls: Vec::new(),
+            prompt_tokens: 1,
+            cached_prompt_tokens: 0,
+            cache_write_tokens: 0,
+            completion_tokens: 1,
+            reasoning_tokens: 0,
+            total_tokens: 2,
+            latency_ms: 1.0,
+            provider: None,
+            model: None,
+            estimated_cost_usd: None,
+            cost_rate_provenance: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn cascade_preserves_loop_errors_on_call_and_call_messages() {
+        for err in [
+            ModelError::ContextOverflow("too long".into()),
+            ModelError::LengthError("max tokens too large".into()),
+            ModelError::RoomTooSmall {
+                room: 100,
+                needed: 1_024,
+            },
+        ] {
+            let first_seen = Arc::new(Mutex::new(Vec::new()));
+            let second_seen = Arc::new(Mutex::new(Vec::new()));
+            let cascade = ModelCascade {
+                providers: vec![
+                    Arc::new(StubBackend::new(
+                        Some(8_192),
+                        Err(err.clone()),
+                        first_seen.clone(),
+                    )),
+                    Arc::new(StubBackend::new(
+                        Some(8_192),
+                        Ok(ok_reply()),
+                        second_seen.clone(),
+                    )),
+                ],
+            };
+            let got = cascade
+                .call(&[], &[], None, &ModelCallOptions::default(), &mut |_| {})
+                .await
+                .unwrap_err();
+            assert_eq!(got, err);
+            assert_eq!(second_seen.lock().unwrap().len(), 0);
+
+            let first_seen_msg = Arc::new(Mutex::new(Vec::new()));
+            let second_seen_msg = Arc::new(Mutex::new(Vec::new()));
+            let cascade_msg = ModelCascade {
+                providers: vec![
+                    Arc::new(StubBackend::new(
+                        Some(8_192),
+                        Err(err.clone()),
+                        first_seen_msg.clone(),
+                    )),
+                    Arc::new(StubBackend::new(
+                        Some(8_192),
+                        Ok(ok_reply()),
+                        second_seen_msg.clone(),
+                    )),
+                ],
+            };
+            let got_msg = cascade_msg
+                .call_messages(&[], &[], None, &ModelCallOptions::default(), &mut |_| {})
+                .await
+                .unwrap_err();
+            assert_eq!(got_msg, err);
+            assert_eq!(second_seen_msg.lock().unwrap().len(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn cascade_uses_member_reply_limit_when_loop_passes_largest() {
+        let first_seen = Arc::new(Mutex::new(Vec::new()));
+        let second_seen = Arc::new(Mutex::new(Vec::new()));
+        let cascade = ModelCascade {
+            providers: vec![
+                Arc::new(StubBackend::new(
+                    Some(16_384),
+                    Err(ModelError::RequestTransport("timeout".into())),
+                    first_seen.clone(),
+                )),
+                Arc::new(StubBackend::new(
+                    Some(8_192),
+                    Ok(ok_reply()),
+                    second_seen.clone(),
+                )),
+            ],
+        };
+        assert_eq!(cascade.resolved_limits().reply_limit, Some(16_384));
+        let options = ModelCallOptions {
+            reply_limit: Some(16_384),
+            ..ModelCallOptions::default()
+        };
+        cascade
+            .call(&[], &[], None, &options, &mut |_| {})
+            .await
+            .unwrap();
+        assert_eq!(*first_seen.lock().unwrap(), vec![None]);
+        assert_eq!(*second_seen.lock().unwrap(), vec![None]);
     }
 }

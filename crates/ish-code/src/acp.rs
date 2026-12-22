@@ -46,6 +46,16 @@ impl CodingSessionFactory {
             flags.effort = Some(effort.to_string());
         }
         let env = Arc::clone(&self.env);
+        // Validate non-auth configuration first so invalid options report `invalid_request`
+        // rather than `auth_required`.
+        RunSettings::resolve(
+            &flags,
+            &move |name| env(name),
+            std::path::Path::new("/"),
+            false,
+        )
+        .map_err(invalid)?;
+        let env = Arc::clone(&self.env);
         RunSettings::resolve(
             &flags,
             &move |name| env(name),
@@ -111,7 +121,32 @@ impl SessionFactory for CodingSessionFactory {
     }
 
     fn auth_env_names(&self) -> Vec<String> {
-        self.options.flags.api_key_env.iter().cloned().collect()
+        let provider_text = self
+            .options
+            .flags
+            .provider_api
+            .clone()
+            .or_else(|| (self.env)("ISH_PROVIDER_API").filter(|v| !v.is_empty()));
+        let provider_api = provider_text
+            .as_deref()
+            .and_then(|v| crate::config::ProviderApi::parse(v).ok())
+            .unwrap_or(crate::config::ProviderApi::ChatCompletions);
+        let mut names: Vec<String> = ish_models::config::api_key_env_names(provider_api.provider())
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        if let Some(custom) = self
+            .options
+            .flags
+            .api_key_env
+            .clone()
+            .or_else(|| (self.env)("ISH_API_KEY_ENV").filter(|v| !v.is_empty()))
+        {
+            if !names.contains(&custom) {
+                names.push(custom);
+            }
+        }
+        names
     }
 
     fn agent_info(&self) -> (String, String) {
@@ -187,4 +222,82 @@ where
 {
     let store = SessionStore::open_in_memory().expect("in-memory session store");
     serve_acp(reader, writer, server_config(options, env, store)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::parse_options_from;
+
+    fn env_of(pairs: &[(&str, &str)]) -> EnvFn {
+        let map: std::collections::BTreeMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        Arc::new(move |name| map.get(name).cloned())
+    }
+
+    #[test]
+    fn auth_env_names_includes_provider_defaults_and_custom_env() {
+        let options = parse_options_from(
+            [
+                "serve-acp",
+                "--provider-api",
+                "anthropic",
+                "--api-key-env",
+                "MY_KEY",
+            ]
+            .into_iter()
+            .map(str::to_string),
+        )
+        .unwrap();
+        let factory = CodingSessionFactory {
+            options,
+            env: env_of(&[]),
+            effort_values: Vec::new(),
+        };
+        let names = factory.auth_env_names();
+        assert!(names.iter().any(|n| n == "ANTHROPIC_API_KEY"), "{names:?}");
+        assert!(names.iter().any(|n| n == "MY_KEY"), "{names:?}");
+
+        let default_options =
+            parse_options_from(["serve-acp"].into_iter().map(str::to_string)).unwrap();
+        let default_factory = CodingSessionFactory {
+            options: default_options,
+            env: env_of(&[("ISH_API_KEY_ENV", "ENV_CUSTOM_KEY")]),
+            effort_values: Vec::new(),
+        };
+        let default_names = default_factory.auth_env_names();
+        assert!(
+            default_names.iter().any(|n| n == "OPENAI_API_KEY"),
+            "{default_names:?}"
+        );
+        assert!(
+            default_names.iter().any(|n| n == "ENV_CUSTOM_KEY"),
+            "{default_names:?}"
+        );
+    }
+
+    #[test]
+    fn settings_reports_invalid_request_on_bad_effort_not_auth_required() {
+        let options = parse_options_from(
+            ["serve-acp", "--provider-api", "anthropic"]
+                .into_iter()
+                .map(str::to_string),
+        )
+        .unwrap();
+        let factory = CodingSessionFactory {
+            options,
+            env: env_of(&[]),
+            effort_values: Vec::new(),
+        };
+        let mut bad_effort = std::collections::BTreeMap::new();
+        bad_effort.insert("effort".into(), json!("extreme"));
+        let err = factory.settings(&bad_effort).unwrap_err();
+        assert_eq!(err.code, UiErrorCode::InvalidRequest);
+
+        let empty = std::collections::BTreeMap::new();
+        let auth_err = factory.settings(&empty).unwrap_err();
+        assert_eq!(auth_err.code, UiErrorCode::AuthRequired);
+    }
 }

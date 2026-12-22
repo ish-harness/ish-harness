@@ -665,6 +665,17 @@ impl CoreRunner {
                 stop_result!(StopReason::Cancelled)
             };
         }
+        macro_rules! or_cancel {
+            ($expr:expr) => {
+                match $expr {
+                    Ok(value) => value,
+                    Err(error) if error.starts_with("StreamCancelled:") => {
+                        cancelled_result!();
+                    }
+                    Err(error) => return Err(CoreRunnerError::Other(error)),
+                }
+            };
+        }
         for turn in next_turn..self.config.max_turns {
             if cancellation
                 .as_ref()
@@ -682,7 +693,7 @@ impl CoreRunner {
             // Compaction on the window trigger (A.8): the history is replaced
             // by one new prefix; nothing is pruned between compactions.
             if window.due(&history) {
-                let (new_history, archive) = self
+                let Some((new_history, archive)) = self
                     .compact_history(
                         &mut window,
                         std::mem::take(&mut history),
@@ -692,8 +703,12 @@ impl CoreRunner {
                         &mut model_usages,
                         &mut on_event,
                         &mut warnings,
+                        cancellation.as_ref(),
                     )
-                    .await?;
+                    .await?
+                else {
+                    cancelled_result!();
+                };
                 history = new_history;
                 if let Some((key, serialized)) = archive {
                     source_data.insert(key, serialized);
@@ -797,7 +812,7 @@ impl CoreRunner {
                 if self.config.compaction {
                     match window.reply_limit(&history) {
                         ReplyLimitDecision::CompactFirst => {
-                            let (new_history, archive) = self
+                            let Some((new_history, archive)) = self
                                 .compact_history(
                                     &mut window,
                                     std::mem::take(&mut history),
@@ -807,8 +822,12 @@ impl CoreRunner {
                                     &mut model_usages,
                                     &mut on_event,
                                     &mut warnings,
+                                    cancellation.as_ref(),
                                 )
-                                .await?;
+                                .await?
+                            else {
+                                cancelled_result!();
+                            };
                             history = new_history;
                             if let Some((key, serialized)) = archive {
                                 source_data.insert(key, serialized);
@@ -942,7 +961,7 @@ impl CoreRunner {
                                 ));
                             }
                         } else {
-                            let (new_history, archive) = self
+                            let Some((new_history, archive)) = self
                                 .compact_history(
                                     &mut window,
                                     std::mem::take(&mut history),
@@ -952,8 +971,12 @@ impl CoreRunner {
                                     &mut model_usages,
                                     &mut on_event,
                                     &mut warnings,
+                                    cancellation.as_ref(),
                                 )
-                                .await?;
+                                .await?
+                            else {
+                                cancelled_result!();
+                            };
                             history = new_history;
                             if let Some((key, serialized)) = archive {
                                 source_data.insert(key, serialized);
@@ -971,7 +994,7 @@ impl CoreRunner {
                             )));
                         }
                         let failed_count = window.count(&history).tokens;
-                        let (new_history, archive) = self
+                        let Some((new_history, archive)) = self
                             .compact_history(
                                 &mut window,
                                 std::mem::take(&mut history),
@@ -981,8 +1004,12 @@ impl CoreRunner {
                                 &mut model_usages,
                                 &mut on_event,
                                 &mut warnings,
+                                cancellation.as_ref(),
                             )
-                            .await?;
+                            .await?
+                        else {
+                            cancelled_result!();
+                        };
                         history = new_history;
                         if let Some((key, serialized)) = archive {
                             source_data.insert(key, serialized);
@@ -1249,7 +1276,16 @@ impl CoreRunner {
             }
 
             if final_turn {
-                // The last allowed turn: the reply is the answer.
+                // The last allowed turn: the reply is the answer (unless the provider refused).
+                if reply_meta.finish == crate::replies::Finish::Refusal {
+                    final_content = resp.content.unwrap_or_default();
+                    history.push(crate::replies::assistant_message(
+                        &reasoning_parts,
+                        &final_content,
+                    ));
+                    stop_reason = StopReason::Refusal;
+                    break;
+                }
                 resp.tool_calls.clear();
             } else {
                 // A call whose arguments did not parse is answered with a
@@ -1597,17 +1633,18 @@ impl CoreRunner {
                 let mut tool_call_arguments = tc.arguments.clone();
                 if self.config.sanitize_literal_arguments {
                     if let Some(control) = self.config.async_data_plane_access_control.as_deref() {
-                        let sanitized = await_with_run_cancellation(
-                            sanitize_literal_tool_arguments_async(
-                                &tool_call_arguments,
-                                control,
-                                &self.config.agent_name,
-                                &canonical_target_tool,
-                            ),
-                            cancellation.as_ref(),
-                        )
-                        .await
-                        .map_err(CoreRunnerError::Other)?;
+                        let sanitized = or_cancel!(
+                            await_with_run_cancellation(
+                                sanitize_literal_tool_arguments_async(
+                                    &tool_call_arguments,
+                                    control,
+                                    &self.config.agent_name,
+                                    &canonical_target_tool,
+                                ),
+                                cancellation.as_ref(),
+                            )
+                            .await
+                        );
                         tool_call_arguments = sanitized.map_err(CoreRunnerError::Other)?;
                     } else if let Some(control) = self.config.data_plane_access_control.as_deref() {
                         tool_call_arguments = sanitize_literal_tool_arguments(
@@ -1625,62 +1662,65 @@ impl CoreRunner {
                         if handle_resolution_mode == ToolHandleResolutionMode::HostAdapter
                             || self.config.skip_rust_deref
                         {
-                            let access_check = await_with_run_cancellation(
-                                try_validate_host_handle_access_async(
-                                    &tool_call_arguments,
-                                    register_source,
-                                    register_inherited,
-                                    self.config.data_plane_policy.as_ref(),
-                                    control,
-                                    &self.config.agent_name,
-                                    &canonical_target_tool,
-                                ),
-                                cancellation.as_ref(),
-                            )
-                            .await
-                            .map_err(CoreRunnerError::Other)?;
+                            let access_check = or_cancel!(
+                                await_with_run_cancellation(
+                                    try_validate_host_handle_access_async(
+                                        &tool_call_arguments,
+                                        register_source,
+                                        register_inherited,
+                                        self.config.data_plane_policy.as_ref(),
+                                        control,
+                                        &self.config.agent_name,
+                                        &canonical_target_tool,
+                                    ),
+                                    cancellation.as_ref(),
+                                )
+                                .await
+                            );
                             match access_check {
                                 Err(error) => Err(CoreRunnerError::HostHandleAccess(error)),
                                 Ok(())
                                     if self.config.resolve_source_data_in_rust
                                         && register_scope_matches =>
                                 {
-                                    let resolved = await_with_run_cancellation(
-                                        try_dereference_source_registers_async(
-                                            &tool_call_arguments,
-                                            register_source,
-                                            register_inherited,
-                                            self.config.data_plane_policy.as_ref(),
-                                            control,
-                                            &self.config.agent_name,
-                                            &canonical_target_tool,
-                                            true,
-                                        ),
-                                        cancellation.as_ref(),
-                                    )
-                                    .await
-                                    .map_err(CoreRunnerError::Other)?;
+                                    let resolved = or_cancel!(
+                                        await_with_run_cancellation(
+                                            try_dereference_source_registers_async(
+                                                &tool_call_arguments,
+                                                register_source,
+                                                register_inherited,
+                                                self.config.data_plane_policy.as_ref(),
+                                                control,
+                                                &self.config.agent_name,
+                                                &canonical_target_tool,
+                                                true,
+                                            ),
+                                            cancellation.as_ref(),
+                                        )
+                                        .await
+                                    );
                                     resolved.map_err(CoreRunnerError::SourceRegisterResolution)
                                 }
                                 Ok(()) => Ok(tool_call_arguments.clone()),
                             }
                         } else {
-                            await_with_run_cancellation(
-                                dereference_json_value_with_async_access_control(
-                                    &tool_call_arguments,
-                                    register_source,
-                                    register_inherited,
-                                    self.config.blob_table.as_ref(),
-                                    self.config.object_table.as_ref(),
-                                    self.config.data_plane_policy.as_ref(),
-                                    control,
-                                    &self.config.agent_name,
-                                    &canonical_target_tool,
-                                ),
-                                cancellation.as_ref(),
+                            or_cancel!(
+                                await_with_run_cancellation(
+                                    dereference_json_value_with_async_access_control(
+                                        &tool_call_arguments,
+                                        register_source,
+                                        register_inherited,
+                                        self.config.blob_table.as_ref(),
+                                        self.config.object_table.as_ref(),
+                                        self.config.data_plane_policy.as_ref(),
+                                        control,
+                                        &self.config.agent_name,
+                                        &canonical_target_tool,
+                                    ),
+                                    cancellation.as_ref(),
+                                )
+                                .await
                             )
-                            .await
-                            .map_err(CoreRunnerError::Other)?
                             .map_err(CoreRunnerError::Other)
                         }
                     } else if handle_resolution_mode == ToolHandleResolutionMode::HostAdapter {
@@ -1853,18 +1893,19 @@ impl CoreRunner {
                                 if let Some(control) =
                                     self.config.async_data_plane_access_control.as_deref()
                                 {
-                                    let sanitized = await_with_run_cancellation(
-                                        sanitize_resolved_secret_arguments_async(
-                                            &unresolved_secret_args,
-                                            &args,
-                                            control,
-                                            &self.config.agent_name,
-                                            &canonical_target_tool,
-                                        ),
-                                        cancellation.as_ref(),
-                                    )
-                                    .await
-                                    .map_err(CoreRunnerError::Other)?;
+                                    let sanitized = or_cancel!(
+                                        await_with_run_cancellation(
+                                            sanitize_resolved_secret_arguments_async(
+                                                &unresolved_secret_args,
+                                                &args,
+                                                control,
+                                                &self.config.agent_name,
+                                                &canonical_target_tool,
+                                            ),
+                                            cancellation.as_ref(),
+                                        )
+                                        .await
+                                    );
                                     args = sanitized.map_err(CoreRunnerError::Other)?;
                                 } else if let Some(control) =
                                     self.config.data_plane_access_control.as_deref()
@@ -2586,17 +2627,23 @@ impl CoreRunner {
         model_usages: &mut Vec<ModelUsage>,
         on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
         warnings: &mut Vec<Warning>,
-    ) -> Result<(Vec<ChatMessage>, Option<(String, String)>), CoreRunnerError> {
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<Option<(Vec<ChatMessage>, Option<(String, String)>)>, CoreRunnerError> {
         let before = history.len();
-        let (new_history, outcome, new_warnings) = window
-            .compact(history, summarizer, failed_count, deterministic_only)
-            .await
-            .map_err(|error| match error {
-                CompactionError::ContextOverflow(message) => {
-                    CoreRunnerError::ContextOverflow(message)
-                }
-                CompactionError::Model(message) => CoreRunnerError::Other(message),
-            })?;
+        let compact_fut = window.compact(history, summarizer, failed_count, deterministic_only);
+        let outcome = if let Some(cancellation) = cancellation {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return Ok(None),
+                res = compact_fut => res,
+            }
+        } else {
+            compact_fut.await
+        };
+        let (new_history, outcome, new_warnings) = outcome.map_err(|error| match error {
+            CompactionError::ContextOverflow(message) => CoreRunnerError::ContextOverflow(message),
+            CompactionError::Model(message) => CoreRunnerError::Other(message),
+        })?;
         for usage in outcome.usages.iter().cloned() {
             model_usages.push(usage);
         }
@@ -2626,7 +2673,7 @@ impl CoreRunner {
                 ..Default::default()
             });
         }
-        Ok((new_history, outcome.archive))
+        Ok(Some((new_history, outcome.archive)))
     }
 }
 

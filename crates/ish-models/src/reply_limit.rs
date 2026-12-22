@@ -6,6 +6,8 @@ pub const ANTHROPIC_DEFAULT_REPLY_LIMIT: u32 = 8_192;
 pub const WINDOW_MARGIN: i64 = 4_096;
 /// The room below which the request is not sent (compaction runs first) is min(L, this).
 pub const MIN_ROOM: u32 = 1_024;
+/// The smallest context window that uses a compaction trigger and margin check.
+pub const MIN_TRIGGER_WINDOW: u64 = 16_384;
 
 /// The prompt count C of a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +66,7 @@ pub fn plan_reply_limit(inputs: LimitInputs) -> ReplyLimit {
         return ReplyLimit::Send(Some(limit));
     };
     let quarter = (window / 4).min(u32::MAX as u64) as u32;
-    if inputs.first_request {
+    if window < MIN_TRIGGER_WINDOW || inputs.first_request {
         return ReplyLimit::Send(Some(limit.min(quarter)));
     }
     let Some(prompt) = inputs.prompt else {
@@ -256,5 +258,34 @@ mod tests {
         assert_eq!(strict_window_retry_limit(Some(8_192), Some(32_768)), 4_096);
         assert_eq!(strict_window_retry_limit(None, Some(32_768)), 8_192);
         assert_eq!(strict_window_retry_limit(None, None), 4_096);
+    }
+
+    #[test]
+    fn small_windows_below_16384_send_min_l_and_quarter_on_every_request() {
+        assert_eq!(
+            plan_reply_limit(inputs(Some(1_024), Some(4_096), Some((1_000, true)), false)),
+            ReplyLimit::Send(Some(1_024))
+        );
+        assert_eq!(
+            plan_reply_limit(inputs(
+                Some(8_192),
+                Some(16_383),
+                Some((15_000, true)),
+                false
+            )),
+            ReplyLimit::Send(Some(4_095))
+        );
+        assert!(matches!(
+            plan_reply_limit(inputs(
+                Some(8_192),
+                Some(16_384),
+                Some((12_000, true)),
+                false
+            )),
+            ReplyLimit::RoomTooSmall {
+                room: 288,
+                needed: 1_024
+            }
+        ));
     }
 }

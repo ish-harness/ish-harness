@@ -340,12 +340,18 @@ impl SessionStore {
         };
         state.closed_reason = None;
         state.jobs.clear();
-        self.create_session(new_id, &state)?;
         let events = self.all_events(id)?;
+        let now = Self::now_ms();
+        let state_json = serde_json::to_string(&state)?;
         let conn = self.conn.lock();
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
+            params![new_id, now, state.title, state.closed_reason, state_json],
+        )?;
         for event in events {
             let new_event_id = CoreEvent::event_id_for(new_id, event.sequence);
-            conn.execute(
+            tx.execute(
                 "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
                 params![
                     new_id,
@@ -359,6 +365,7 @@ impl SessionStore {
                 ],
             )?;
         }
+        tx.commit()?;
         Ok(true)
     }
 

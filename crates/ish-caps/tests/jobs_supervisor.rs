@@ -795,6 +795,32 @@ async fn override_to_a_valid_supervisor_is_used() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
+async fn fallback_warning_names_the_reason() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    // A cache folder that cannot be created, and no memory file: the supervisor cannot be started.
+    e.cfg.cache_dir = Some(PathBuf::from("/dev/null/x"));
+    e.cfg.test_hooks.no_memfd = true;
+    let c = JobController::new(e.cfg.clone());
+    let out = c.run_call(req(&e, "c1", "echo hi", 10.0)).await.unwrap();
+    assert_eq!(out.exit_code, Some(0));
+    assert_eq!(out.tracking, Tracking::ProcessGroup);
+    let (_, msg) = out
+        .warnings
+        .iter()
+        .find(|(code, _)| code == "supervisor_fallback")
+        .unwrap_or_else(|| panic!("no fallback warning: {:?}", out.warnings));
+    assert!(
+        msg.contains("could not write the supervisor to the cache folder")
+            && msg.contains("Not a directory"),
+        "{msg}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
 async fn supervisor_unavailable_falls_back_to_process_group_control() {
     if !have_shell() || !have_perl() {
         eprintln!("skipped: needs bash and perl");

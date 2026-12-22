@@ -933,3 +933,152 @@ async fn a_subagents_events_and_history_reach_the_parent_loop_under_the_call() {
         .unwrap();
     assert!(sub < end);
 }
+
+struct RefusalOnSecondTurnModel {
+    calls: AtomicUsize,
+}
+
+#[async_trait]
+impl ModelBackend for RefusalOnSecondTurnModel {
+    async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
+        unreachable!()
+    }
+
+    async fn call(
+        &self,
+        _messages: &[ChatMessage],
+        _tools: &[Value],
+        _structured_output: Option<&Value>,
+        _options: &crate::models::ModelCallOptions,
+        _on_event: &mut (dyn FnMut(crate::models::ModelEvent) + Send),
+    ) -> Result<crate::models::ModelReply, crate::models::ModelError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        let resp = ModelResponse {
+            content: if n == 0 {
+                None
+            } else {
+                Some("cannot comply".into())
+            },
+            tool_calls: if n == 0 {
+                vec![call("c1", "probe", json!({}))]
+            } else {
+                vec![]
+            },
+            prompt_tokens: if n == 0 { 10 } else { 20 },
+            cached_prompt_tokens: 0,
+            cache_write_tokens: 0,
+            completion_tokens: if n == 0 { 5 } else { 3 },
+            reasoning_tokens: 0,
+            total_tokens: if n == 0 { 15 } else { 23 },
+            latency_ms: 0.0,
+            provider: None,
+            model: None,
+            estimated_cost_usd: Some(0.0),
+            cost_rate_provenance: None,
+        };
+        Ok(crate::models::ModelReply {
+            response: resp,
+            reasoning: Vec::new(),
+            finish: if n == 0 {
+                crate::models::FinishReason::ToolCalls
+            } else {
+                crate::models::FinishReason::Refusal
+            },
+            malformed_tool_calls: Vec::new(),
+            text_call_error: None,
+            failed_attempts: Vec::new(),
+            warnings: Vec::new(),
+            attempt: 0,
+            reply_limit_sent: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn final_turn_refusal_returns_refusal_stop_reason() {
+    let model = Arc::new(RefusalOnSecondTurnModel {
+        calls: AtomicUsize::new(0),
+    });
+    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("probe", false, false, false));
+    let cfg = RunnerConfig {
+        max_turns: 2,
+        ..Default::default()
+    };
+    let run = CoreRunner::with_config(model, vec![tool], 2, ArtifactBarrierConfig::default(), cfg);
+    let result = run
+        .run_with_history_streaming_cancellable(
+            "refusal-final".into(),
+            None,
+            "go".into(),
+            None,
+            &mut |_| {},
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::Refusal);
+    assert_eq!(result.content, "cannot comply");
+}
+
+struct BlockingSanitizer {
+    entered: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl crate::permissions::AsyncDataPlaneAccessControl for BlockingSanitizer {
+    async fn check_access(
+        &self,
+        _principal: &str,
+        _tool_name: &str,
+        _register: &str,
+        _size: usize,
+    ) -> Result<bool, String> {
+        Ok(true)
+    }
+
+    async fn sanitize_payload(
+        &self,
+        _calling_agent: &str,
+        _source_tool: &str,
+        _target_tool: &str,
+        payload: &str,
+    ) -> Result<Option<String>, String> {
+        self.entered.notify_one();
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        Ok(Some(payload.to_string()))
+    }
+}
+
+#[tokio::test]
+async fn cancel_during_async_data_plane_returns_cancelled_result_with_usage() {
+    let model = Scripted::new(|_, _| reply(None, vec![call("c1", "probe", json!({"x": "val"}))]));
+    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("probe", false, false, false));
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let cfg = RunnerConfig {
+        sanitize_literal_arguments: true,
+        async_data_plane_access_control: Some(Arc::new(BlockingSanitizer {
+            entered: entered.clone(),
+        })),
+        ..Default::default()
+    };
+    let cancel = CancellationToken::new();
+    let cancel_trigger = cancel.clone();
+    tokio::spawn(async move {
+        entered.notified().await;
+        cancel_trigger.cancel();
+    });
+    let result = runner(model, vec![tool], 5, cfg)
+        .run_with_history_streaming_cancellable(
+            "cancel-dp".into(),
+            None,
+            "go".into(),
+            None,
+            &mut |_| {},
+            cancel,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, StopReason::Cancelled);
+    assert_eq!(result.prompt_tokens, 10);
+    assert_eq!(result.completion_tokens, 5);
+}

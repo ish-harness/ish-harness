@@ -2942,7 +2942,7 @@ pub async fn handle_request(
                 })
                 .unwrap_or_default();
             let bb = state.blackboard.read();
-            let context: HashMap<String, Value> = bb
+            let context: std::collections::BTreeMap<String, Value> = bb
                 .iter()
                 .filter(|(key, _)| keys.is_empty() || keys.contains(key))
                 .map(|(key, entry)| {

@@ -84,6 +84,15 @@ pub(super) fn run(
     drop(cmd);
     let bash_pid = child.id();
     let pgid = bash_pid;
+    // Once bash is reaped its pid (the group id) can be reused: later group scans count only processes that
+    // started no earlier than bash.
+    let bash_start = procid::start_time(bash_pid).unwrap_or(0);
+    let members_of = move |pgid: u32| -> Vec<procid::ProcInfo> {
+        procid::group_members(pgid)
+            .into_iter()
+            .filter(|p| p.start >= bash_start)
+            .collect()
+    };
 
     // Reader: the call's output file until the call returns, then the rotated background log.
     let returned = Arc::new(AtomicBool::new(false));
@@ -176,7 +185,7 @@ pub(super) fn run(
     if timed_out || cancelled {
         let deadline = std::time::Instant::now() + req.term_grace + Duration::from_secs(2);
         loop {
-            let members: Vec<_> = procid::group_members(pgid);
+            let members: Vec<_> = members_of(pgid);
             if members.is_empty() || std::time::Instant::now() >= deadline {
                 break;
             }
@@ -195,7 +204,7 @@ pub(super) fn run(
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    let live = procid::group_members(pgid);
+    let live = members_of(pgid);
     returned.store(true, Ordering::SeqCst);
     for _ in 0..100 {
         if acked.load(Ordering::SeqCst) {

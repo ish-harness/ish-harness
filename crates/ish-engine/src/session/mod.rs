@@ -125,6 +125,7 @@ pub(crate) struct HostInner {
     factory: Arc<dyn SessionFactory>,
     jobs: Arc<dyn JobHost>,
     live: Mutex<HashMap<String, Arc<Session>>>,
+    load_lock: tokio::sync::Mutex<()>,
 }
 
 /// Many sessions, one store.
@@ -154,6 +155,7 @@ impl SessionHost {
                 factory: config.factory,
                 jobs: config.jobs,
                 live: Mutex::new(HashMap::new()),
+                load_lock: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -232,6 +234,7 @@ impl SessionHost {
                 server.validate()?;
             }
         }
+        let _load_guard = self.inner.load_lock.lock().await;
         let live = self.inner.live.lock().get(id).cloned();
         if let Some(session) = live {
             if !session.is_closed() {
@@ -320,6 +323,7 @@ impl SessionHost {
 
     /// Delete a session: it closes with reason `deleted`, then its log and state are removed.
     pub async fn delete_session(&self, id: &str) -> Result<(), UiError> {
+        let _load_guard = self.inner.load_lock.lock().await;
         let live = self.inner.live.lock().get(id).cloned();
         let session = match live {
             Some(session) => session,

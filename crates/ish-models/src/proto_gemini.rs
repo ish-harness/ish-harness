@@ -277,13 +277,15 @@ impl StreamParser for GeminiStream {
             }
             let candidates = get("candidatesTokenCount");
             let thoughts = get("thoughtsTokenCount");
-            if candidates.is_some() || thoughts.is_some() {
+            if let Some(thoughts) = thoughts {
+                self.usage.reasoning = thoughts;
+            }
+            if let Some(candidates) = candidates {
                 // Thought tokens are billed as output: they stay inside the completion count and
                 // are also reported as reasoning tokens.
-                self.usage.completion = candidates
-                    .unwrap_or(0)
-                    .saturating_add(thoughts.unwrap_or(0));
-                self.usage.reasoning = thoughts.unwrap_or(0);
+                self.usage.completion = candidates.saturating_add(self.usage.reasoning);
+            } else if let Some(thoughts) = thoughts {
+                self.usage.completion = self.usage.completion.max(thoughts);
             }
             if let Some(cached) = get("cachedContentTokenCount") {
                 self.usage.cached = cached;

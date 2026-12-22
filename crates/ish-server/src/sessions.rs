@@ -483,6 +483,7 @@ impl SessionFactory for ServerSessionFactory {
             max_turns: options.max_turns,
             max_total_tokens: options.max_total_tokens,
             max_cost_usd: options.max_cost_usd,
+            context_max_output_tokens: options.max_output_tokens.map(|n| n as usize),
             ..RunnerConfig::default()
         };
         Ok(TurnAgent {

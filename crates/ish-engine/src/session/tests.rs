@@ -1333,3 +1333,118 @@ async fn a_client_error_becomes_the_tools_error_result_and_no_capability_means_l
     .await;
     assert_eq!(local[1].calls.load(Ordering::SeqCst), 1);
 }
+
+struct RawOutputTool {
+    path: std::path::PathBuf,
+}
+
+#[async_trait]
+impl ToolBackend for RawOutputTool {
+    fn name(&self) -> &str {
+        "raw_tool"
+    }
+    fn description(&self) -> &str {
+        "returns a raw_output_path via call_parts"
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        Ok("fallback without raw_output_path".to_string())
+    }
+    async fn call_parts(
+        &self,
+        _arguments: Value,
+        _context: ish_data_plane::tool_backend::ToolCallContext<'_>,
+    ) -> Result<ish_data_plane::tool_backend::ToolOutput, ish_data_plane::tool_backend::ToolCallError>
+    {
+        let mut out = ish_data_plane::tool_backend::ToolOutput::text("short inline");
+        out.raw_output_path = Some(self.path.clone());
+        Ok(out)
+    }
+}
+
+#[tokio::test]
+async fn gated_tool_preserves_call_parts_raw_output_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let raw_path = dir.path().join("full-output.txt");
+    std::fs::write(&raw_path, "very long full output").unwrap();
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "raw_tool", json!({}))]),
+        response(Some("done"), vec![]),
+    ]);
+    let tool: Arc<dyn ToolBackend> = Arc::new(RawOutputTool {
+        path: raw_path.clone(),
+    });
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let factory = Arc::new(TestFactory {
+        model,
+        tools: vec![tool],
+        max_turns: 4,
+    });
+    let host = SessionHost::new(SessionHostConfig {
+        store,
+        factory,
+        jobs: Arc::new(NoJobs),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let mut turn = session
+        .prompt(vec![ContentPart::Text {
+            text: "run raw_tool".into(),
+        }])
+        .await
+        .unwrap();
+    let mut events = Vec::new();
+    while let Some(event) = turn.next().await {
+        events.push(event);
+    }
+    let tool_end = events
+        .iter()
+        .find(|e| e.kind == "tool_end" && e.payload["id"] == "c1")
+        .expect("tool_end event");
+    assert_eq!(
+        tool_end.payload["raw_output_path"].as_str(),
+        Some(raw_path.to_string_lossy().as_ref())
+    );
+}
+
+#[tokio::test]
+async fn concurrent_load_session_after_restart_is_serialized() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let factory = Arc::new(TestFactory {
+        model: ScriptModel::new(vec![response(Some("ok"), vec![])]),
+        tools: vec![],
+        max_turns: 4,
+    });
+    let store = Arc::new(SessionStore::open(&db).unwrap());
+    let host = SessionHost::new(SessionHostConfig {
+        store,
+        factory: factory.clone(),
+        jobs: Arc::new(NoJobs),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1"}));
+    session.emit(
+        kind::TOOL_START,
+        json!({"id": "c1", "name": "bash", "kind": "execute"}),
+    );
+    drop(session);
+    drop(host);
+
+    let store = Arc::new(SessionStore::open(&db).unwrap());
+    let host = SessionHost::new(SessionHostConfig {
+        store: store.clone(),
+        factory,
+        jobs: Arc::new(NoJobs),
+    });
+    let (a, b) = tokio::join!(host.load_session(&id, None), host.load_session(&id, None));
+    let a = a.unwrap();
+    let b = b.unwrap();
+    assert!(Arc::ptr_eq(&a.session, &b.session));
+    let events = store.all_events(&id).unwrap();
+    let turn_ends: Vec<_> = events.iter().filter(|e| e.kind == kind::TURN_END).collect();
+    assert_eq!(turn_ends.len(), 1);
+    assert_eq!(turn_ends[0].payload["stop_reason"], "interrupted");
+}

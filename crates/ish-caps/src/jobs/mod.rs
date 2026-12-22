@@ -541,7 +541,7 @@ impl JobController {
             .enumerate()
         {
             let procs: Vec<(u32, u64)> = std::iter::once((p.pid, p.start))
-                .chain(descendants(&live, p.pid))
+                .chain(descendants(&live, p))
                 .collect();
             jobs.push(JobInfo {
                 id: format!("{key}-{}", n + 1),
@@ -1075,16 +1075,28 @@ pub(crate) fn now_ms() -> u64 {
 }
 
 #[cfg(unix)]
-fn descendants(live: &[&procid::ProcInfo], root: u32) -> Vec<(u32, u64)> {
-    let mut out = Vec::new();
-    let mut frontier = vec![root];
-    while let Some(p) = frontier.pop() {
-        for c in live.iter().filter(|q| q.ppid == p) {
+fn descendants(live: &[&procid::ProcInfo], root: &procid::ProcInfo) -> Vec<(u32, u64)> {
+    let mut out: Vec<(u32, u64)> = Vec::new();
+    let mut frontier = vec![(root.pid, root.start)];
+    while let Some((p, ps)) = frontier.pop() {
+        // A child cannot have started before its parent: otherwise the pid was reused.
+        for c in live.iter().filter(|q| q.ppid == p && q.start >= ps) {
+            if out.iter().any(|(x, _)| *x == c.pid) {
+                continue;
+            }
             out.push((c.pid, c.start));
-            frontier.push(c.pid);
+            frontier.push((c.pid, c.start));
         }
     }
     out
+}
+
+/// A group member that descends from a recorded process (its parent is recorded and started no later than
+/// the member) and is not recorded itself.
+#[cfg(unix)]
+fn is_new_child(procs: &[(u32, u64)], m: &procid::ProcInfo) -> bool {
+    procs.iter().any(|(p, ps)| *p == m.ppid && m.start >= *ps)
+        && !procs.iter().any(|(p, _)| *p == m.pid)
 }
 
 /// Each recorded process is signalled only if its start time still matches (SIGKILL / TerminateProcess).
@@ -1095,11 +1107,14 @@ fn kill_identity(procs: &[(u32, u64)], left: &mut Vec<u32>) {
             // Include descendants the recorded process has now: they are part of the job.
             let mut targets = vec![(*pid, *start)];
             let all = procid::all();
-            let mut frontier = vec![*pid];
-            while let Some(p) = frontier.pop() {
-                for c in all.iter().filter(|q| q.ppid == p && !q.zombie) {
+            let mut frontier = vec![(*pid, *start)];
+            while let Some((p, ps)) = frontier.pop() {
+                for c in all
+                    .iter()
+                    .filter(|q| q.ppid == p && q.start >= ps && !q.zombie)
+                {
                     targets.push((c.pid, c.start));
-                    frontier.push(c.pid);
+                    frontier.push((c.pid, c.start));
                 }
             }
             for (p, s) in targets {
@@ -1129,9 +1144,7 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
             if let Backend::Group { pgid } = &rec.backend {
                 let members = procid::group_members(*pgid);
                 for m in members {
-                    if j.procs.iter().any(|(p, _)| *p == m.ppid)
-                        && !j.procs.iter().any(|(p, _)| *p == m.pid)
-                    {
+                    if is_new_child(&j.procs, &m) {
                         j.procs.push((m.pid, m.start));
                     }
                 }
@@ -1167,3 +1180,42 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
 
 #[allow(unused)]
 fn _path(_: &Path) {}
+
+#[cfg(all(test, unix))]
+mod reuse_tests {
+    use super::*;
+
+    fn pi(pid: u32, ppid: u32, start: u64) -> procid::ProcInfo {
+        procid::ProcInfo {
+            pid,
+            ppid,
+            pgid: 1,
+            start,
+            zombie: false,
+        }
+    }
+
+    #[test]
+    fn a_member_that_started_before_its_recorded_parent_is_not_a_child() {
+        let procs = vec![(100u32, 50u64)];
+        assert!(is_new_child(&procs, &pi(200, 100, 60)));
+        assert!(is_new_child(&procs, &pi(200, 100, 50)));
+        // pid 100 was reused: the member predates the recorded process.
+        assert!(!is_new_child(&procs, &pi(200, 100, 40)));
+        // already recorded
+        assert!(!is_new_child(&[(100, 50), (200, 60)], &pi(200, 100, 60)));
+    }
+
+    #[test]
+    fn descendants_skip_children_older_than_their_parent() {
+        let root = pi(100, 1, 50);
+        let kid = pi(200, 100, 60);
+        let stale = pi(300, 100, 10);
+        let grandkid = pi(400, 200, 70);
+        let old_grandkid = pi(500, 200, 55);
+        let all = vec![&kid, &stale, &grandkid, &old_grandkid];
+        let mut d = descendants(&all, &root);
+        d.sort();
+        assert_eq!(d, vec![(200, 60), (400, 70)]);
+    }
+}

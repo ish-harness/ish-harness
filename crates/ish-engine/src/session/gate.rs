@@ -98,6 +98,19 @@ impl ToolBackend for GatedTool {
             .call_with_runtime_context(arguments, context)
             .await
     }
+    async fn call_parts(
+        &self,
+        arguments: Value,
+        context: ToolCallContext<'_>,
+    ) -> Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError> {
+        self.gate(&arguments).await?;
+        if let Some(outcome) = self.delegated(&arguments).await {
+            return outcome
+                .map(ish_data_plane::tool_backend::ToolOutput::text)
+                .map_err(ToolCallError::Recoverable);
+        }
+        self.inner.call_parts(arguments, context).await
+    }
     fn uses_staged_invocation(&self) -> bool {
         self.inner.uses_staged_invocation()
     }

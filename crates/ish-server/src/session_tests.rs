@@ -942,3 +942,28 @@ async fn the_removed_streaming_chat_route_is_gone_and_chat_still_answers() {
     assert_eq!(status, 200);
     env.stop();
 }
+
+#[test]
+fn agent_max_output_tokens_sets_runner_context_max_output_tokens() {
+    let root = std::env::temp_dir().join(format!("ish-srv-limit-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&root);
+    let factory = ServerSessionFactory::new(
+        root.clone(),
+        root.join("x.sqlite3"),
+        ResolvedSettings::default(),
+    );
+    let config = BTreeMap::new();
+    let agent = json!({"provider": "mock", "max_output_tokens": 512});
+    let turn = factory
+        .build_turn(&TurnBuild {
+            session_id: "s-limit",
+            mode: ish_data_plane::events::Mode::Auto,
+            config: &config,
+            cwd: None,
+            agent: Some(&agent),
+            client: None,
+        })
+        .unwrap();
+    assert_eq!(turn.config.context_max_output_tokens, Some(512));
+    let _ = std::fs::remove_dir_all(root);
+}

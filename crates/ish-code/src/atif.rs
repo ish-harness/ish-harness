@@ -142,7 +142,7 @@ impl TrajectoryWriter {
     pub fn on_event(&mut self, event: &StreamEvent) {
         let data = &event.data;
         match event.event_type.as_str() {
-            "token" | "reasoning" | "thinking" => {
+            "token" | "thought" | "reasoning" | "thinking" => {
                 let text = data
                     .as_str()
                     .or_else(|| data.get("text").and_then(Value::as_str))
@@ -239,6 +239,13 @@ impl TrajectoryWriter {
                 }));
                 let _ = self.flush(None);
             }
+            "stream_retry" => {
+                if let Some(open) = self.open.as_mut() {
+                    open.message.clear();
+                    open.reasoning.clear();
+                    open.metrics = None;
+                }
+            }
             "subagent" => {
                 let built = self.subagent_trajectory(data);
                 if let (Some(parent), Some(trajectory)) = (
@@ -247,7 +254,7 @@ impl TrajectoryWriter {
                 ) {
                     let session = trajectory.get("session_id").cloned().unwrap_or(Value::Null);
                     let reference = json!({"session_id": session, "trajectory": trajectory});
-                    // The result may already be stored in the open step.
+                    // The result may already be stored in the open step or in a closed step.
                     let mut attached = false;
                     if let Some(open) = self.open.as_mut() {
                         for result in open.results.iter_mut() {
@@ -256,6 +263,28 @@ impl TrajectoryWriter {
                                 result["subagent_trajectory_ref"] = json!([reference.clone()]);
                                 attached = true;
                             }
+                        }
+                    }
+                    if !attached {
+                        'steps: for step in self.steps.iter_mut().rev() {
+                            if let Some(results) = step
+                                .pointer_mut("/observation/results")
+                                .and_then(Value::as_array_mut)
+                            {
+                                for result in results.iter_mut() {
+                                    if result.get("source_call_id").and_then(Value::as_str)
+                                        == Some(parent)
+                                    {
+                                        result["subagent_trajectory_ref"] =
+                                            json!([reference.clone()]);
+                                        attached = true;
+                                        break 'steps;
+                                    }
+                                }
+                            }
+                        }
+                        if attached {
+                            let _ = self.flush(None);
                         }
                     }
                     if !attached {
@@ -493,5 +522,59 @@ mod tests {
         assert_eq!(nested["steps"][0]["message"], "child task");
         assert_eq!(nested["steps"][1]["message"], "child result");
         assert_eq!(nested["final_metrics"]["extra"]["stop_reason"], "end_turn");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stream_retry_discards_superseded_partial_chunks() {
+        let dir = std::env::temp_dir().join(format!("ish-atif-retry-{}", std::process::id()));
+        let path = dir.join("trajectory.json");
+        let mut w = TrajectoryWriter::new(&path, "m", "s-retry");
+        w.begin("go").unwrap();
+        w.on_event(&event("reasoning", json!("wrong ")));
+        w.on_event(&event("token", json!("partial ")));
+        w.on_event(&event(
+            "stream_retry",
+            json!({"attempt": 2, "reason": "eof"}),
+        ));
+        w.on_event(&event("thought", json!("right")));
+        w.on_event(&event("token", json!("final")));
+        w.finish(json!({})).unwrap();
+        let doc = read(&path);
+        let step = &doc["steps"][1];
+        assert_eq!(step["message"], "final");
+        assert_eq!(step["reasoning_content"], "right");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn subagent_arriving_after_tool_end_attaches_to_closed_step() {
+        let dir = std::env::temp_dir().join(format!("ish-atif-sub-late-{}", std::process::id()));
+        let path = dir.join("trajectory.json");
+        let mut w = TrajectoryWriter::new(&path, "m", "s-late");
+        w.begin("go").unwrap();
+        w.on_event(&event(
+            "tool_start",
+            json!({"name": "task", "id": "c1", "arguments": {"prompt": "p"}}),
+        ));
+        w.on_event(&event(
+            "tool_end",
+            json!({"name": "task", "id": "c1", "result": "child result"}),
+        ));
+        // Step is already closed when the subagent event arrives.
+        w.on_event(&event(
+            "subagent",
+            json!({
+                "parent_call_id": "c1", "name": "worker", "content": "child result", "stop_reason": "end_turn",
+                "history": [ish_data_plane::types::ChatMessage::user("child task")],
+                "events": [{"event_type": "token", "data": "child result", "sequence": 0}],
+            }),
+        ));
+        let doc = read(&path);
+        let nested = &doc["steps"][1]["observation"]["results"][0]["subagent_trajectory_ref"][0]
+            ["trajectory"];
+        assert_eq!(nested["steps"][0]["message"], "child task");
+        assert_eq!(nested["steps"][1]["message"], "child result");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

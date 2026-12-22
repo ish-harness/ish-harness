@@ -89,6 +89,8 @@ fn forward_stream(pump: Arc<Pump>, handle: String) {
         if pump.released.load(Ordering::Acquire) {
             return;
         }
+        // `next` fails only for a handle that is no longer registered (released or closed and dropped):
+        // there is no stream left to end, so `reach_end` would find nothing.
         let Ok(page) = super::stream::next(&json!({"stream": handle, "max_events": 1})) else {
             return;
         };
@@ -129,7 +131,13 @@ fn text(value: *const c_char) -> String {
 }
 
 /// Queue a completion notification of a session routed to a pump instead of calling its host
-/// `notify`. Returns false when the session is not routed.
+/// `notify`. Returns false when the session is not routed (now), so the sender calls `notify` itself.
+///
+/// A route that points at a pump that is released (or gone) is stale: it is dropped and the lookup
+/// repeats, so a request that raced the release reaches the pump the session was routed to next
+/// (a host that blocks again routes the session to a new pump) instead of calling the host's
+/// `notify` from the sending thread while that host thread blocks on a pump that never sees it.
+/// The loop ends: each pass drops the route it found or finds one re-pointed at a newer pump.
 pub(crate) fn routed(
     notify: IshCompletionCallback,
     user: usize,
@@ -137,21 +145,25 @@ pub(crate) fn routed(
     name: &str,
     args: &str,
 ) -> bool {
-    let Some(target) = registry()
-        .routes
-        .lock()
-        .get(&(notify as usize, user))
-        .copied()
-    else {
-        return false;
-    };
-    let Some(pump) = pump(target) else {
-        return false;
-    };
-    pump.push_open((
-        json!({"id": id, "name": name, "args": args, "routed": true}),
-        Some((notify, user)),
-    ))
+    let key = (notify as usize, user);
+    loop {
+        let Some(target) = registry().routes.lock().get(&key).copied() else {
+            return false;
+        };
+        if let Some(pump) = pump(target) {
+            let item = (
+                json!({"id": id, "name": name, "args": args, "routed": true}),
+                Some((notify, user)),
+            );
+            if pump.push_open(item) {
+                return true;
+            }
+        }
+        let mut routes = registry().routes.lock();
+        if routes.get(&key) == Some(&target) {
+            routes.remove(&key);
+        }
+    }
 }
 
 unsafe extern "C" fn pump_notify(
@@ -481,6 +493,96 @@ mod tests {
         }
     }
 
+    /// A route left pointing at a released pump is dropped on the next request, which is then
+    /// served by the pump the session is routed to next, or refused when it is routed nowhere.
+    #[test]
+    fn a_stale_route_is_dropped_and_the_request_follows_the_newer_route() {
+        let old = ish_ffi_pump_create();
+        assert_eq!(
+            ish_ffi_pump_route(old, Some(never), 4_001 as *mut c_void),
+            0
+        );
+        assert_eq!(ish_ffi_pump_release(old), 0);
+        // A route inserted behind the release (route racing release) points at a pump that is gone.
+        registry()
+            .routes
+            .lock()
+            .insert((never as *const () as usize, 4_001), old);
+        assert!(!routed(never, 4_001, 1, "s", "{}"));
+        assert!(!registry()
+            .routes
+            .lock()
+            .contains_key(&(never as *const () as usize, 4_001)));
+        let newer = ish_ffi_pump_create();
+        registry()
+            .routes
+            .lock()
+            .insert((never as *const () as usize, 4_002), old);
+        // Routing the session anew replaces the stale route before the request looks.
+        assert_eq!(
+            ish_ffi_pump_route(newer, Some(never), 4_002 as *mut c_void),
+            0
+        );
+        assert!(routed(never, 4_002, 2, "s", "{}"));
+        assert_eq!(next(newer)["id"], json!(2));
+        assert_eq!(ish_ffi_pump_release(newer), 0);
+    }
+
+    /// Requests racing the release of a pump and the routing of a newer one are never lost and never
+    /// queued where nobody takes them: each is re-delivered by a release, refused to its sender, or
+    /// queued on the newer pump (re-delivered by its release here).
+    #[test]
+    fn requests_racing_a_release_and_a_new_route_are_all_accounted_for() {
+        use std::sync::atomic::AtomicUsize;
+        static DELIVERED: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn count(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+            DELIVERED.fetch_add(1, Ordering::SeqCst);
+        }
+        for round in 0..300usize {
+            DELIVERED.store(0, Ordering::SeqCst);
+            let user = 50_000 + round;
+            let first = ish_ffi_pump_create();
+            assert_eq!(
+                ish_ffi_pump_route(first, Some(count), user as *mut c_void),
+                0
+            );
+            let senders: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        for id in 1..=50u64 {
+                            if !routed(count, user, id, "s", "{}") {
+                                // The sender calls the host itself, as `CompletionHost::send` does.
+                                unsafe {
+                                    count(
+                                        id,
+                                        std::ptr::null(),
+                                        std::ptr::null(),
+                                        std::ptr::null_mut(),
+                                    )
+                                };
+                            }
+                        }
+                    })
+                })
+                .collect();
+            assert_eq!(ish_ffi_pump_release(first), 0);
+            let second = ish_ffi_pump_create();
+            assert_eq!(
+                ish_ffi_pump_route(second, Some(count), user as *mut c_void),
+                0
+            );
+            for sender in senders {
+                sender.join().unwrap();
+            }
+            assert_eq!(ish_ffi_pump_release(second), 0);
+            assert_eq!(
+                DELIVERED.load(Ordering::SeqCst),
+                200,
+                "round {round}: a routed request was lost or queued behind a release"
+            );
+        }
+    }
+
     #[test]
     fn a_routed_session_queues_its_requests_until_release() {
         let pump = ish_ffi_pump_create();
@@ -495,6 +597,67 @@ mod tests {
         assert_eq!(request["routed"], json!(true));
         assert_eq!(ish_ffi_pump_release(pump), 0);
         assert!(!routed(never, 77, 10, "__ish_storage", "{}"));
+    }
+
+    /// A host `notify` whose user data is a boxed `Sender<String>` it owns from its first call: the
+    /// `__ish_done` notification sends the response and drops the box before `notify` returns, as a host
+    /// must. `notify` is still running when the receiving side wakes, so the receiving side must never
+    /// free the user data (or drop the channel's last other end) on its own: the call's thread was still
+    /// inside `Sender::send`, a use after free.
+    unsafe extern "C" fn done_into_sender(
+        _: u64,
+        name: *const c_char,
+        args: *const c_char,
+        user: *mut c_void,
+    ) {
+        if text(name) == "__ish_done" {
+            let sender = &*(user as *const std::sync::mpsc::Sender<String>);
+            let _ = sender.send(text(args));
+            // The receiver is awake now and may drop its end while `notify` is still returning.
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// The receiving side of a spawned call is dropped the moment the response arrives, while `notify`
+    /// is still returning: the call's thread touches the host only through `notify`, so nothing it
+    /// still uses is freed under it.
+    #[test]
+    fn the_done_notification_may_outlive_the_receiving_side() {
+        use crate::ffi::c_api::{
+            ish_ffi_cancellation_token_create, ish_ffi_cancellation_token_release,
+        };
+        let entry = CString::new("ish_ffi_call").unwrap();
+        let request = CString::new(r#"{"operation":"abi.schema","payload":{}}"#).unwrap();
+        for _ in 0..200 {
+            let (sender, receiver) = std::sync::mpsc::channel::<String>();
+            let user = Box::into_raw(Box::new(sender)) as *mut c_void;
+            let token = ish_ffi_cancellation_token_create();
+            assert_eq!(
+                unsafe {
+                    ish_ffi_spawn_completion(
+                        entry.as_ptr(),
+                        request.as_ptr(),
+                        None,
+                        Some(done_into_sender),
+                        user,
+                        token,
+                        0,
+                        0,
+                    )
+                },
+                0
+            );
+            let answer: Value = serde_json::from_str(
+                &receiver
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+            drop(unsafe { Box::from_raw(user as *mut std::sync::mpsc::Sender<String>) });
+            drop(receiver);
+            ish_ffi_cancellation_token_release(token);
+        }
     }
 
     /// The cancellable operations stop with `stream_cancelled` when the call's token fires, through both
@@ -558,17 +721,7 @@ mod tests {
             // The spawn entry point with a host callback.
             let (sender, receiver) = std::sync::mpsc::channel::<String>();
             let user = Box::into_raw(Box::new(sender)) as *mut c_void;
-            unsafe extern "C" fn done(
-                _: u64,
-                name: *const c_char,
-                args: *const c_char,
-                user: *mut c_void,
-            ) {
-                if text(name) == "__ish_done" {
-                    let sender = &*(user as *const std::sync::mpsc::Sender<String>);
-                    let _ = sender.send(text(args));
-                }
-            }
+            let done = done_into_sender;
             let token = ish_ffi_cancellation_token_create();
             if !during {
                 assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
@@ -605,7 +758,6 @@ mod tests {
                 "during={during}: {answer}"
             );
             ish_ffi_cancellation_token_release(token);
-            drop(unsafe { Box::from_raw(user as *mut std::sync::mpsc::Sender<String>) });
         }
     }
 }

@@ -178,6 +178,13 @@ pub(super) fn start(
                         "supervisor file is not executable (test hook)".into(),
                     ));
                 }
+                if !is_executable(p) {
+                    note(
+                        &mut last_err,
+                        format!("the cached supervisor {} is not executable", p.display()),
+                    );
+                    continue;
+                }
                 cmd = Command::new(p);
             }
             #[cfg(target_os = "linux")]
@@ -273,7 +280,10 @@ pub(super) fn start(
         let mut child = match spawned {
             Ok(c) => c,
             Err(e) => {
-                last_err = format!("{e}");
+                note(
+                    &mut last_err,
+                    format!("could not start the supervisor: {e}"),
+                );
                 if is_override {
                     return Err(LaunchError::Fatal(JobError::Config(format!(
                         "ISH_JOB_SUPERVISOR could not be started: {e}"
@@ -283,29 +293,20 @@ pub(super) fn start(
             }
         };
         let pid = child.id();
-        // Wait for readiness (up to 10 s). EOF without the byte means the supervisor failed to start.
-        let mut ready = false;
-        {
-            let mut pfd = libc::pollfd {
-                fd: rd.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            let n = unsafe { libc::poll(&mut pfd, 1, 10_000) };
-            if n > 0 {
-                let mut b = [0u8; 1];
-                let r = unsafe { libc::read(rd.as_raw_fd(), b.as_mut_ptr().cast(), 1) };
-                ready = r == 1 && b[0] == b'R';
-            }
-        }
-        // Reap the supervisor when it ends; after an ish restart it belongs to init.
-        std::thread::spawn(move || {
-            let _ = child.wait();
-        });
+        // Wait for readiness (up to 10 s in total). EOF without the byte means the supervisor failed to start.
+        let ready = wait_ready(rd.as_raw_fd(), Duration::from_secs(10));
         if ready {
+            // Reap the supervisor when it ends; after an ish restart it belongs to init.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
             return Ok(Launched { endpoint, pid });
         }
-        last_err = "the supervisor did not become ready".into();
+        // Not ready: it has not started bash yet, so ending it leaves nothing behind. It is our unreaped
+        // child, so the pid cannot have been reused.
+        let _ = child.kill();
+        let _ = child.wait();
+        note(&mut last_err, "the supervisor did not become ready".into());
         if is_override {
             return Err(LaunchError::Fatal(JobError::Config(last_err)));
         }
@@ -314,12 +315,144 @@ pub(super) fn start(
     Err(LaunchError::Unavailable(last_err))
 }
 
+/// Waits until the readiness pipe delivers `R`, for at most `total`; a signal that interrupts the wait
+/// resumes it with the time that is left.
+/// Appends why one candidate failed, so the final reason names every candidate that was tried.
+#[cfg(unix)]
+fn note(all: &mut String, why: String) {
+    if all.is_empty() {
+        *all = why;
+    } else {
+        all.push_str("; ");
+        all.push_str(&why);
+    }
+}
+
+#[cfg(unix)]
+fn wait_ready(fd: std::os::fd::RawFd, total: Duration) -> bool {
+    let deadline = std::time::Instant::now() + total;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        // Round up so a sub-millisecond remainder does not become a zero-length poll.
+        let ms = left.as_millis().saturating_add(1).min(i32::MAX as u128) as libc::c_int;
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let n = unsafe { libc::poll(&mut pfd, 1, ms) };
+        if n < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return false;
+        }
+        if n == 0 {
+            continue; // the deadline check at the top decides
+        }
+        let mut b = [0u8; 1];
+        let r = unsafe { libc::read(fd, b.as_mut_ptr().cast(), 1) };
+        if r < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        return r == 1 && b[0] == b'R';
+    }
+}
+
 #[cfg(unix)]
 fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p)
         .map(|m| m.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
+}
+
+#[cfg(all(test, unix))]
+mod wait_ready_tests {
+    use super::*;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    extern "C" fn noop(_: libc::c_int) {}
+
+    /// Delivers SIGUSR1 to the calling thread every 5 ms (handler installed without SA_RESTART, so a blocked
+    /// poll returns EINTR) until dropped.
+    struct Interrupter {
+        stop: Arc<AtomicBool>,
+        h: Option<std::thread::JoinHandle<()>>,
+    }
+    impl Interrupter {
+        fn new() -> Self {
+            unsafe {
+                let mut sa: libc::sigaction = std::mem::zeroed();
+                sa.sa_sigaction = noop as *const () as usize;
+                sa.sa_flags = 0;
+                libc::sigemptyset(&mut sa.sa_mask);
+                assert_eq!(libc::sigaction(libc::SIGUSR1, &sa, std::ptr::null_mut()), 0);
+            }
+            let me = unsafe { libc::pthread_self() } as usize;
+            let stop = Arc::new(AtomicBool::new(false));
+            let s2 = stop.clone();
+            let h = std::thread::spawn(move || {
+                while !s2.load(Ordering::Relaxed) {
+                    unsafe { libc::pthread_kill(me as libc::pthread_t, libc::SIGUSR1) };
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
+            Interrupter { stop, h: Some(h) }
+        }
+    }
+    impl Drop for Interrupter {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(h) = self.h.take() {
+                let _ = h.join();
+            }
+        }
+    }
+
+    fn pipe() -> (OwnedFd, OwnedFd) {
+        let mut fds = [0 as libc::c_int; 2];
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+    }
+
+    #[test]
+    fn signals_during_the_wait_do_not_cancel_it() {
+        let (rd, wr) = pipe();
+        let _i = Interrupter::new();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            unsafe { libc::write(wr.as_raw_fd(), b"R".as_ptr().cast(), 1) };
+            wr
+        });
+        assert!(wait_ready(rd.as_raw_fd(), Duration::from_secs(10)));
+        drop(t.join().unwrap());
+    }
+
+    #[test]
+    fn signals_do_not_extend_or_shorten_the_deadline() {
+        let (rd, _wr) = pipe();
+        let _i = Interrupter::new();
+        let t0 = std::time::Instant::now();
+        assert!(!wait_ready(rd.as_raw_fd(), Duration::from_millis(400)));
+        let e = t0.elapsed();
+        assert!(
+            e >= Duration::from_millis(390) && e < Duration::from_millis(1500),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn eof_without_the_byte_is_not_ready() {
+        let (rd, wr) = pipe();
+        drop(wr);
+        assert!(!wait_ready(rd.as_raw_fd(), Duration::from_secs(5)));
+    }
 }
 
 // ───────────────────────────────── Windows ─────────────────────────────────
