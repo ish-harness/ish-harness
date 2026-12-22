@@ -146,7 +146,7 @@ class ClassesMixin(CallsMixin):
             if m.get("wire_parent"):
                 puts.append(f"    Wire.putIn(object, {lit(m['wire_parent'])}, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
             else:
-                puts.append(f"    Wire.put(object, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
+                puts.append(f"    Wire.{'putSent' if m.get('null_sent') else 'put'}(object, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
         return ("  /** The members as the wire carries them (host functions are never sent). */\n  ObjectNode wire() {\n    ObjectNode object = Wire.object();\n" + "".join(puts)
                 + "    return object;\n  }\n\n")
 
@@ -257,7 +257,7 @@ class ClassesMixin(CallsMixin):
             lines.append("    ObjectNode body = Wire.object();\n")
         for p in m["params"]:
             if p["kind"] == "member":
-                lines.append(f"    Wire.put(body, {lit(p['key'])}, {ident(p['name'])}, {self.member_enc(p)});\n")
+                lines.append(f"    Wire.{'putSent' if p.get('null_sent') else 'put'}(body, {lit(p['key'])}, {ident(p['name'])}, {self.member_enc(p)});\n")
             elif p["kind"] == "graph":
                 lines.append(f"    body.put(\"graph_handle\", {ident(p['name'])}.handleId());\n")
         pinned = []

@@ -65,9 +65,10 @@ def wire_members(members: Mapping[str, object], renames: dict[str, str]) -> dict
     return {renames[name] if name in renames else name: wire_value(value) for name, value in members.items() if value is not None}
 
 
-def request_rows(rows: list[tuple[str, Any]]) -> dict[str, Any]:
-    """The request of one call from its (wire key, value) rows: a member that is set (None is absent), objects as handle ids."""
-    return {key: wire_value(value) for key, value in rows if value is not None}
+def request_rows(rows: list[tuple[str, Any]], sent: tuple[str, ...] = ()) -> dict[str, Any]:
+    """The request of one call from its (wire key, value) rows: a member that is set (None is absent, except for the `sent` keys: a required
+    any-JSON member, None sent as JSON null), objects as handle ids."""
+    return {key: wire_value(value) for key, value in rows if value is not None or key in sent}
 
 
 @functools.cache
@@ -91,7 +92,7 @@ def send(owner: Any, operation: str, params: dict[str, Any], options: Mapping[st
     request = built_request(owner, params, options, shape)
     if shape["cancellable"]:
         return run_operation(operation, request, cancel, loop)
-    return native_call(operation, encode(request))
+    return native_call(operation, encode(request_of(operation, request)))
 
 
 def call(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], response: Any, **shape: Any) -> Any:
@@ -123,7 +124,7 @@ def open_operation(owner: Object, operation: str, members: dict[str, Any], respo
 
 
 def open_plain(operation: str, response: Any, plain: dict[str, Any], renames: dict[str, str]) -> tuple[Any, Any]:
-    data = native_call(operation, encode(wire_members(plain, renames)))
+    data = native_call(operation, encode(request_of(operation, wire_members(plain, renames))))
     return data, decode(response, data)
 
 

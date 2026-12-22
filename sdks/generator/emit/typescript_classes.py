@@ -53,6 +53,8 @@ class ClassesMixin(AgentMixin):
     def assign_member(self, m: dict, src: str, is_async: bool, required: bool, indent: str = "    ") -> str:
         """One member's assignment into `request`: required ones always, optional ones when given."""
         value = self.convert(m, src, is_async)
+        if m.get("null_sent"):
+            value = f"{value} ?? null"  # a required any-JSON member: undefined, like null, is sent as JSON null (runtime.json json_codec)
         parent = m.get("wire_parent")
         line = (f"((request[{lit(parent)}] ??= {{}}) as JsonObject)[{lit(m['key'])}] = {value}; // disjoint: nested-parents" if parent
                 else self.set_request(m["key"], value))

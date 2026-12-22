@@ -333,16 +333,21 @@ export const operations = new Operations();
             if t["kind"] == "struct":
                 members = {f["key"]: self.shape_ref(f["type"]) for f in t["fields"]}
                 route = {f["key"]: ("hidden" if f.get("shown") is False else "known") for f in t["fields"]}
+                sent = [f["key"] for f in t["fields"] if f.get("null_sent")]
                 rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') == 'keep')}, fields: {json.dumps(members, separators=(',', ':'))}"
-                            + f", route: {json.dumps(route, separators=(',', ':'))} }},\n")
+                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''} }},\n")
             elif t["kind"] == "union":
                 fields: dict = {}
+                sent = []
                 for variant in t["variants"]:
                     for f in self.T[variant]["fields"]:
                         shape = self.shape_ref(f["type"])
                         if fields.setdefault(f["key"], shape) != shape:
                             raise SystemExit(f"union {name}: the member {f['key']} has two shapes in its variants")
-                union_rows.append(f"  {json.dumps(name)}: {{ open: false, keep: false, route: {{}}, fields: {json.dumps(fields, separators=(',', ':'))} }},\n")
+                        if f.get("null_sent") and f["key"] not in sent:
+                            sent.append(f["key"])
+                union_rows.append(f"  {json.dumps(name)}: {{ open: false, keep: false, route: {{}}, fields: {json.dumps(fields, separators=(',', ':'))}"
+                                  + f"{f', sent: {json.dumps(sent)}' if sent else ''} }},\n")
                 unions.append(f"  {json.dumps(name)}: {json.dumps(t['variants'], separators=(',', ':'))},\n")
         ops = []
         for op, o in sorted(self.d["operations"].items()):
@@ -352,7 +357,8 @@ export const operations = new Operations();
                 ops.append(f"  {json.dumps(op)}: [{json.dumps(req)}, {json.dumps(resp)}],\n")
         return (BANNER + "// What each typed member holds, so a null member is read as unset: the SDK never sends one and never reads one.\n\n"
                 "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | \"y\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
-                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref } }\n\n"
+                "// `sent`: the required any-JSON members, always sent (null as JSON null); every other typed member that is null is left out.\n"
+                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; sent?: string[] }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
                 "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
                 "/** The fields of every union: its variants' fields in one table (the generator checks that a key two variants hold has one shape). */\n"

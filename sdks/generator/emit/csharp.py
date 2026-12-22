@@ -229,6 +229,9 @@ class Emitter(ClassesMixin, AgentMixin):
             elif f.get("render") != "filled" and ft["k"] == "list" and ft["of"]["k"] == "class":
                 lines.append(f"    [JsonConverter(typeof(HandleListConverter<{self.qn(ft['of']['name'])}>))]\n")
             lines.append(f"    [JsonPropertyName({lit(f['key'])})]\n")
+            if f.get("null_sent"):
+                # a required any-JSON member: always sent, null as JSON null (runtime.json json_codec)
+                lines.append("    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]\n")
             if f.get("render") == "filled":
                 # filled by the SDK from the object's handle or the registered functions: part of the wire form, not of the caller-facing type
                 lines.append(f"    internal {ty} {name} {{ get; set; }}\n\n")

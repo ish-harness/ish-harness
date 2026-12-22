@@ -204,10 +204,11 @@ def _decode_typeddict(cls: type, data: Any) -> Any:
 
 
 @functools.cache
-def _hints(cls: type) -> dict[str, Any]:
+def _hints(cls: type, extras: bool = False) -> dict[str, Any]:
     from . import facades, values  # the classes a request type names (a Tool, a Context) are imported for type checking only
 
-    return typing.get_type_hints(cls, localns={"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)})
+    namespace = {"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)}
+    return typing.get_type_hints(cls, localns=namespace, include_extras=extras)
 
 
 def _decoded_members(plan: _Plan, data: dict[str, Any]) -> dict[str, Any]:
@@ -282,6 +283,72 @@ def decode(hint: Any, data: Any) -> Any:
     """The typed value of Rust's JSON answer: scalars verbatim, unknown members kept in `extra` of an open struct."""
     origin = typing.get_origin(hint) or hint
     return _DECODERS.get(origin, _decode_named)(hint, data)
+
+
+# ---- the request walk (runtime.json json_codec): a typed member given as None is left out at any depth ----------------
+
+
+@functools.cache
+def _shape_members(hint: Any) -> dict[str, tuple[Any, bool]]:
+    """The members of a request type (a TypedDict, or every TypedDict of a union): wire key -> (hint, null_sent). A required member of any-JSON
+    type (`Any`) is `null_sent`: it is always sent, None as JSON null."""
+    members: dict[str, tuple[Any, bool]] = {}
+    for option in [hint] if typing.is_typeddict(hint) else [arg for arg in typing.get_args(hint) if typing.is_typeddict(arg)]:
+        for key, member in _hints(option, True).items():
+            required = typing.get_origin(member) is typing.Required
+            member = typing.get_args(member)[0] if required else member
+            members.setdefault(key, (member, required and member is typing.Any))
+    return members
+
+
+def _shaped_members(hint: Any, value: dict[str, Any]) -> dict[str, Any]:
+    members = _shape_members(hint)
+    out: dict[str, Any] = {}
+    for key, item in value.items():
+        member, null_sent = members.get(key, (typing.Any, True))  # a member the type does not declare goes as given
+        if item is not None or null_sent:
+            out[key] = shaped(member, item)
+    return out
+
+
+def _shaped_items(hint: Any, value: Any) -> Any:
+    if isinstance(value, list):
+        (item,) = typing.get_args(hint)
+        return [shaped(item, element) for element in value]
+    return value
+
+
+def _shaped_map(hint: Any, value: Any) -> Any:
+    if isinstance(value, dict):
+        _key, item = typing.get_args(hint)
+        return {key: shaped(item, element) for key, element in value.items()}
+    return value
+
+
+def _shaped_alternatives(hint: Any, value: Any) -> Any:
+    """A union: a dict is walked by the members of its TypedDict alternatives; a value of a single non-None alternative by that one."""
+    if isinstance(value, dict) and _shape_members(hint):
+        return _shaped_members(hint, value)
+    options = _non_none(hint)
+    return shaped(options[0], value) if len(options) == 1 else value
+
+
+def shaped(hint: Any, value: Any) -> Any:
+    """`value` as a request of type `hint` is sent: every typed member given as None left out, at any depth, except a required any-JSON member
+    (sent as JSON null); members the type does not declare, objects (sent as their handle) and the content of any-JSON values as given."""
+    if value is None or isinstance(value, Object) or dataclasses.is_dataclass(value):
+        return value
+    if typing.is_typeddict(hint):
+        return _shaped_members(hint, value) if isinstance(value, dict) else value
+    origin = typing.get_origin(hint)
+    walk = {list: _shaped_items, dict: _shaped_map, typing.Union: _shaped_alternatives, types.UnionType: _shaped_alternatives}.get(origin)
+    return walk(hint, value) if walk else value
+
+
+def request_of(operation: str, request: Any) -> Any:
+    """The request of `operation` as it is sent (`shaped` by the operation's request type, `_ops.REQUESTS`)."""
+    name = _ops.REQUESTS.get(operation)
+    return request if name is None else shaped(getattr(wire_types, name, typing.Any), request)
 
 
 # ---- the native call ---------------------------------------------------------------------------------------------
@@ -612,12 +679,12 @@ def route_or_none(handler: Any) -> Route | None:
 
 def run_operation(operation: str, request: Any, cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation that names no host handler through the plain call entry point, under the cancellation token."""
-    return run_call(_ops.CALL, {"operation": operation, "payload": request}, None, {}, cancel, loop)
+    return run_call(_ops.CALL, {"operation": operation, "payload": request_of(operation, request)}, None, {}, cancel, loop)
 
 
 def run_handlers(operation: str, request: Any, reserved: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation through the handler-taking entry point: Rust plans it and calls the named host handlers."""
-    payload = with_member(request, "registered_handlers", registered(None, reserved))
+    payload = with_member(request_of(operation, request), "registered_handlers", registered(None, reserved))
     return run_call(_ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": payload}, None, routes_of(reserved), cancel, loop)
 
 

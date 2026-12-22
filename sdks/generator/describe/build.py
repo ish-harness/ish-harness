@@ -312,6 +312,22 @@ def build() -> dict:
                     o["render"] = member_render(o)
                 for o in me["options"]["host"]:
                     o["render"] = "optional"
+    # `null_sent` (runtime.json json_codec): a required member of any-JSON type is always sent, and the language's null given for it is sent
+    # as JSON null (Rust stores or refuses it, as its schema says); every other member given as the language's null is left out, at any depth.
+    def mark_null_sent(f: dict) -> None:
+        if f.get("type", {}).get("k") == "json" and f.get("render") == "required" and not f.get("host") and not f.get("handle"):
+            f["null_sent"] = True
+
+    for t in M.types.values():
+        for f in t.get("fields", []) if t["kind"] == "struct" else []:
+            mark_null_sent(f)
+    for c in classes.values():
+        for m in c["members"]:
+            mark_null_sent(m)
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                for p in [*me["params"], *me["options"]["members"]]:
+                    mark_null_sent(p)
     # Handle options on request types (contract-description.md section 26): a request member that carries a handle is named after the option the
     # caller writes (`persistence`, not `handle` / `persistence_handle`) and typed as the class; its wire key stays `key` and the id it holds is the
     # class's handle (`wire_type`). Read from the methods whose request is the type, so the type, the class member and the option agree.

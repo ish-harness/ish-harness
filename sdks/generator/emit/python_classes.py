@@ -93,7 +93,10 @@ class ClassesMixin:
                       + [f"({json.dumps(k)}, {v!r})" for k, v in fixed.items()]
                       + ([] if handle_field is None else [f"({json.dumps(handle_field)}, self._handle())"]))
         # The members the class carries and the call fixes are laid over the request by Rust (`agent.request.layer`), as in every SDK.
-        literal = f"layered(request_rows([{', '.join(own)}]), request_rows([{', '.join(fixed_rows)}]))" if fixed_rows else f"request_rows([{', '.join(own)}])"
+        # A required any-JSON member (`null_sent`) is always sent: None goes as JSON null (runtime.json json_codec).
+        sent = tuple(x["key"] for x in [*m["options"]["members"], *(p for p in m["params"] if p["kind"] == "member")] if x.get("null_sent"))
+        own_rows = f"request_rows([{', '.join(own)}]{f', sent={sent!r}' if sent else ''})"
+        literal = f"layered({own_rows}, request_rows([{', '.join(fixed_rows)}]))" if fixed_rows else own_rows
         # Every key of the shape is written for every call: the kernel reads `shape[key]` and supplies nothing.
         parts = [f"request=lambda: {literal}", f"allowed={tuple(m['options']['names'])!r}", f"cancellable={bool(m['cancellable'])}"]
         return "".join(", " + p for p in parts)

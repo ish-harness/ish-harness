@@ -51,6 +51,17 @@ internal sealed class TextConverter : JsonConverter<string>
     }
 }
 
+/// <summary>A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every
+/// SDK; a date goes as the text the caller chose.</summary>
+internal sealed class RefusedDate<T> : JsonConverter<T>
+{
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException($"a {typeof(T).Name} is not a JSON value");
+
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+        throw new NotSupportedException($"a {typeof(T).Name} is not a JSON value: send its text");
+}
+
 /// <summary>An open enum is a string: any string is carried to Rust, which validates it.</summary>
 internal sealed class OpenEnumConverter<T> : JsonConverter<T> where T : struct
 {
@@ -278,6 +289,10 @@ internal static class Codec
         options.Converters.Add(new FloatConverter());
         options.Converters.Add(new TextConverter());
         options.Converters.Add(new JsonValueConverter());
+        options.Converters.Add(new RefusedDate<DateTime>());
+        options.Converters.Add(new RefusedDate<DateTimeOffset>());
+        options.Converters.Add(new RefusedDate<DateOnly>());
+        options.Converters.Add(new RefusedDate<TimeOnly>());
         return options;
     }
 
@@ -308,11 +323,15 @@ internal static class Codec
         }
     }
 
+    private static bool NullSent(JsonPropertyInfo property) =>
+        property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), false).OfType<JsonIgnoreAttribute>().Any(ignore => ignore.Condition == JsonIgnoreCondition.Never) == true;
+
     private static void WriteRecordedNulls(JsonTypeInfo info)
     {
         if (info.Kind != JsonTypeInfoKind.Object || info.Type.Namespace != "Ish.Harness.Types") return;
         foreach (var property in info.Properties)
         {
+            if (NullSent(property)) continue; // a required any-JSON member is always sent, null as JSON null
             var name = property.Name;
             property.ShouldSerialize = (owner, value) => value is not null || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
         }

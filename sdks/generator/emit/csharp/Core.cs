@@ -82,9 +82,12 @@ internal static partial class Core
     /// <summary>The payload of an operation run through `ish_ffi_call_with_completion_handlers`: the request with the names of the handlers served.</summary>
     internal static string HandlersPayload(string operation, object request, IReadOnlyCollection<string> names)
     {
-        var body = JsonNode.Parse(Codec.Encode(request))!.AsObject();
-        body["registered_handlers"] = JsonSerializer.SerializeToNode(names, Codec.Options);
-        return $"{{\"operation\":{Codec.Encode(operation)},\"payload\":{body.ToJsonString()}}}";
+        // The request's own text with the names added as its last member (Rust keeps the last of a repeated key): the request is encoded once and
+        // never read back, so what the codec writes (a non-finite float Rust refuses with its own error) reaches Rust as it is.
+        var body = Codec.Encode(request);
+        var names_ = $"\"registered_handlers\":{Codec.Encode(names)}";
+        var payload = body == "{}" ? $"{{{names_}}}" : $"{body[..^1]},{names_}}}";
+        return $"{{\"operation\":{Codec.Encode(operation)},\"payload\":{payload}}}";
     }
 
 }

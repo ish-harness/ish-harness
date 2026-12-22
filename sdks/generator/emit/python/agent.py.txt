@@ -222,7 +222,7 @@ def agent_operation(agent: Any, operation: str, key: str, rows: list[tuple[str, 
         members = request_rows(parent_rows)
         if members:
             request[parent] = members
-    return decode(response, native_call(operation, encode(request)))
+    return decode(response, native_call(operation, encode(request_of(operation, request))))
 
 
 def run_on(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]], stop: Cancellation, loop: Any) -> Any:

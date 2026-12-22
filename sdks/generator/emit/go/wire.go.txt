@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
@@ -85,10 +86,22 @@ var MarshalerType = reflect.TypeFor[json.Marshaler]()
 
 var NumberType = reflect.TypeFor[json.Number]()
 
+var TimeType = reflect.TypeFor[time.Time]()
+
+// RefusedDate stands for a date in a request: writing it fails the call with encode_failed, as in every SDK.
+type RefusedDate struct{}
+
+func (RefusedDate) MarshalJSON() ([]byte, error) {
+	return nil, fmt.Errorf("a time.Time is not a JSON value: send its text")
+}
+
 // marked is value as a tree of plain JSON values in which a non-finite float is a mark (restored to the bare token Rust refuses).
 func Marked(value reflect.Value) any {
 	if !value.IsValid() {
 		return nil
+	}
+	if value.Type() == TimeType {
+		return RefusedDate{} // only JSON values are sent: a date goes as the text the caller chose (runtime.json json_codec)
 	}
 	walk, known := MarkedKinds[value.Kind()]
 	if !known || value.Type().Implements(MarshalerType) {
@@ -160,8 +173,9 @@ func markedItems(value reflect.Value, mark func(reflect.Value) any) []any {
 func MarkedStruct(value reflect.Value, mark func(reflect.Value) any) any {
 	out := map[string]any{}
 	nulls := value.FieldByName("nulls")
+	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes) // a caller's own struct in any-JSON content goes as encoding/json writes it
 	for index := range value.NumField() {
-		if name, kept := JsonMember(value, index); kept {
+		if name, kept := JsonMember(value, index); kept && !(generated && unsetTyped(value.Field(index))) {
 			out[name] = mark(value.Field(index))
 		} else if sentNull(value, nulls, name, index) {
 			out[name] = nil // a member Rust sent as null and the host left unset goes back as null; an absent one stays absent
@@ -211,6 +225,21 @@ func JsonMember(value reflect.Value, index int) (string, bool) {
 	field := value.Type().Field(index)
 	name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
 	return name, field.IsExported() && name != "-" && !OmittedZero(options, value.Field(index))
+}
+
+// GeneratedTypes is the package path prefix of the SDK's own types: their members follow the codec's rules, a caller's types do not.
+const GeneratedTypes = "github.com/ish-harness/ish-harness/sdks/go/ish"
+
+// unsetTyped is whether a member holds the nil of a typed value (a pointer, list, map or union): it is left out, never sent as null. Only a
+// member of any-JSON type (the empty interface) that is required is sent as null when nil (runtime.json json_codec).
+func unsetTyped(member reflect.Value) bool {
+	switch member.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map:
+		return member.IsNil()
+	case reflect.Interface:
+		return member.IsNil() && member.Type().NumMethod() > 0
+	}
+	return false
 }
 
 func OmittedZero(options string, member reflect.Value) bool {

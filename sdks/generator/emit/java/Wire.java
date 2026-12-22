@@ -1,8 +1,12 @@
 package io.github.ishharness.internal;
 
 import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.JsonSerializer;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -10,6 +14,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.errors.IshError;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,7 +28,24 @@ import java.util.stream.StreamSupport;
 
 /** The one JSON codec of the SDK: compact UTF-8 text, unset members never sent, 64-bit integers exact, non-finite floats written as the bare tokens NaN, Infinity and -Infinity and non-ASCII text (a lone surrogate included) written as \\u escapes, so that Rust refuses them. */
 public final class Wire {
-  private static final ObjectMapper MAPPER = new JsonMapper().configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true);
+  private static final ObjectMapper MAPPER = new JsonMapper().configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true)
+      .registerModule(refusedDates());
+
+  /** A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every SDK;
+   * a date goes as the text the caller chose. */
+  private static SimpleModule refusedDates() {
+    JsonSerializer<Object> refuse = new JsonSerializer<>() {
+      @Override
+      public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) throws IOException {
+        provider.reportMappingProblem("a %s is not a JSON value: send its text", value.getClass().getSimpleName());
+      }
+    };
+    SimpleModule module = new SimpleModule();
+    for (Class<?> date : List.of(java.util.Date.class, java.util.Calendar.class, java.time.temporal.TemporalAccessor.class)) {
+      module.addSerializer(date.asSubclass(Object.class), refuse);
+    }
+    return module;
+  }
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private Wire() {}
@@ -141,6 +163,11 @@ public final class Wire {
     if (value != null) {
       object.set(key, encoder.apply(value));
     }
+  }
+
+  /** Sets a required any-JSON member: always sent, null as JSON null (runtime.json json_codec). */
+  public static <T> void putSent(ObjectNode object, String key, T value, Function<T, JsonNode> encoder) {
+    object.set(key, value == null ? NullNode.getInstance() : encoder.apply(value));
   }
 
   // What lives beside a decoded value, in a private field of its class that is no member of the type: the members that arrived as explicit
@@ -343,7 +370,11 @@ public final class Wire {
 
   /** A plain value (null, text, number, boolean, list, map, or a JSON tree) as JSON. */
   public static JsonNode fromPlain(Object value) {
-    return value == null ? NullNode.getInstance() : MAPPER.valueToTree(value);
+    try {
+      return value == null ? NullNode.getInstance() : MAPPER.valueToTree(value);
+    } catch (IllegalArgumentException error) {
+      throw HostErrors.raise("encode_failed", Map.of(), error);
+    }
   }
 
   /** JSON as the plain value it holds: null, String, Long or Double, Boolean, List or Map. */

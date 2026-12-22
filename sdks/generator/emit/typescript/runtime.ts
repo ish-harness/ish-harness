@@ -22,8 +22,17 @@ const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJ
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 
-function encodeReplacer(_key: string, value: unknown): unknown {
-  return typeof value === "bigint" ? rawJSON(value.toString()) : typeof value === "number" && !Number.isFinite(value) ? NON_FINITE[String(value)] : value;
+/** What the codec writes for a value JSON has no form of its own: bytes as base64 text (in any-JSON content as in a typed member), a date refused
+ * (runtime.json json_codec: only JSON values are sent; a date is sent as the text the caller chose). `raw` is the value before its toJSON. */
+function encodeRaw(raw: unknown, value: unknown): unknown {
+  if (raw instanceof Uint8Array) return encodeBytes(raw);
+  if (raw instanceof Date) throw new TypeError("a Date is not a JSON value: send its text");
+  return value;
+}
+
+function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown {
+  const written = encodeRaw(this[key], value);
+  return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? NON_FINITE[String(written)] : written;
 }
 
 function bareTokens(text: string): string {
@@ -97,7 +106,12 @@ function encodeBytes(value: unknown): unknown {
 }
 
 /** The encoder of each scalar kind of the shape table; a kind with no entry is written as it is. */
-const ENCODE_SCALARS: { [kind: string]: (value: unknown) => unknown } = { y: encodeBytes };
+const ENCODE_SCALARS: { [kind: string]: (value: unknown) => unknown } = { y: encodeBytes, n: encodeFloat };
+
+/** A typed float member: a whole value keeps its fraction part (150.0), as every SDK writes a float, so Rust reads a float. */
+function encodeFloat(value: unknown): unknown {
+  return typeof value === "number" && Number.isFinite(value) && !/[.e]/.test(String(value)) ? rawJSON(`${value}.0`) : value;
+}
 
 function asItIs(value: unknown): unknown {
   return value;
@@ -128,8 +142,14 @@ function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref)
   if (item !== null && item !== undefined) out[key] = encodeShape(item, ref);
 }
 
+/** A declared member: null or undefined is left out, except for a required any-JSON member (`sent`), which goes as JSON null. */
+function encodeDeclaredField(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
+  if (item == null && shape.sent?.includes(key)) out[key] = null;
+  else encodeKnownField(out, key, item, shape.fields[key]!);
+}
+
 function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
-  if (key in shape.fields) encodeKnownField(out, key, item, shape.fields[key]!);
+  if (key in shape.fields) encodeDeclaredField(out, key, item, shape);
   else out[key] = item;
 }
 
@@ -164,6 +184,9 @@ function encodeMap(value: JsonObject, of: Ref): JsonObject {
 
 const ENCODE_WALKS = { s: encodeStruct, u: encodeUnion, l: encodeList, m: encodeMap };
 
+/** Standard base64 with its padding: other text is refused with decode_failed, as every SDK refuses it. */
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
 function decodeScalar(value: unknown, kind: string): unknown {
   const table: Record<string, (v: unknown) => unknown> = {
     s: (v) => (typeof v === "string" ? v : decodeError()),
@@ -171,7 +194,7 @@ function decodeScalar(value: unknown, kind: string): unknown {
     b: (v) => (typeof v === "boolean" ? v : decodeError()),
     i: (v) => (typeof v === "number" || typeof v === "bigint" ? v : decodeError()),
     n: (v) => (typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : decodeError()),
-    y: (v) => (typeof v === "string" ? new Uint8Array(Buffer.from(v, "base64")) : decodeError()),
+    y: (v) => (typeof v === "string" && BASE64.test(v) ? new Uint8Array(Buffer.from(v, "base64")) : decodeError()),
   };
   return table[kind]!(value);
 }

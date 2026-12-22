@@ -314,7 +314,7 @@ class Emitter(ClassesMixin):
                 continue
             if f.get("host"):
                 continue
-            puts.append(f"    Wire.put(object, {lit(f['key'])}, value.{getter(name)}(), {self.member_enc(f)});\n")
+            puts.append(f"    Wire.{'putSent' if f.get('null_sent') else 'put'}(object, {lit(f['key'])}, value.{getter(name)}(), {self.member_enc(f)});\n")
             if f.get("handle"):
                 h = f["handle"]
                 one = f"Wire.borrow({h['class']}.class)"
