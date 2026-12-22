@@ -41089,121 +41089,6 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "82459192ec5bdfe2dae9b75c59dbba8a78de1344a06360a7e69837a8452a5756",
-      "kind": "function",
-      "line": 3725,
-      "name": "ish_ffi_agent_run_completion",
-      "parent": null,
-      "signature": {
-        "default_unstable": null,
-        "generics": {
-          "params": [],
-          "where_predicates": []
-        },
-        "has_body": true,
-        "header": {
-          "abi": {
-            "C": {
-              "unwind": false
-            }
-          },
-          "is_async": false,
-          "is_const": false,
-          "is_unsafe": true
-        },
-        "sig": {
-          "inputs": [
-            [
-              "payload_json",
-              {
-                "raw_pointer": {
-                  "is_mutable": false,
-                  "type": {
-                    "resolved_path": {
-                      "args": null,
-                      "path": "std::os::raw::c_char"
-                    }
-                  }
-                }
-              }
-            ],
-            [
-              "notify",
-              {
-                "resolved_path": {
-                  "args": {
-                    "angle_bracketed": {
-                      "args": [
-                        {
-                          "type": {
-                            "resolved_path": {
-                              "args": null,
-                              "path": "IshCompletionCallback"
-                            }
-                          }
-                        }
-                      ],
-                      "constraints": []
-                    }
-                  },
-                  "path": "Option"
-                }
-              }
-            ],
-            [
-              "user_data",
-              {
-                "raw_pointer": {
-                  "is_mutable": true,
-                  "type": {
-                    "resolved_path": {
-                      "args": null,
-                      "path": "std::os::raw::c_void"
-                    }
-                  }
-                }
-              }
-            ],
-            [
-              "token",
-              {
-                "raw_pointer": {
-                  "is_mutable": false,
-                  "type": {
-                    "resolved_path": {
-                      "args": null,
-                      "path": "IshCancellationToken"
-                    }
-                  }
-                }
-              }
-            ],
-            [
-              "callback_timeout_ms",
-              {
-                "primitive": "u32"
-              }
-            ]
-          ],
-          "is_c_variadic": false,
-          "output": {
-            "raw_pointer": {
-              "is_mutable": true,
-              "type": {
-                "resolved_path": {
-                  "args": null,
-                  "path": "std::os::raw::c_char"
-                }
-              }
-            }
-          }
-        }
-      },
-      "source": "crates/ish-core/src/ffi/c_api.rs"
-    },
-    {
-      "crate": "ish_core",
-      "documentation_present": true,
       "id": "74cfb349a5fe062be0fe4abf83d3c337e4e180fd6de788cfbb3a7491c9b2d701",
       "kind": "function",
       "line": 3953,
@@ -43697,144 +43582,6 @@
                     }
                   }
                 }
-              }
-            ]
-          ],
-          "is_c_variadic": false,
-          "output": {
-            "raw_pointer": {
-              "is_mutable": true,
-              "type": {
-                "resolved_path": {
-                  "args": null,
-                  "path": "std::os::raw::c_char"
-                }
-              }
-            }
-          }
-        }
-      },
-      "source": "crates/ish-core/src/ffi/c_api.rs"
-    },
-    {
-      "crate": "ish_core",
-      "documentation_present": true,
-      "id": "1b7aaca832c207dadd7e74c8ecae12b4dcc378102a0770d9644153c7648843c8",
-      "kind": "function",
-      "line": 3751,
-      "name": "ish_ffi_agent_stream_completion",
-      "parent": null,
-      "signature": {
-        "default_unstable": null,
-        "generics": {
-          "params": [],
-          "where_predicates": []
-        },
-        "has_body": true,
-        "header": {
-          "abi": {
-            "C": {
-              "unwind": false
-            }
-          },
-          "is_async": false,
-          "is_const": false,
-          "is_unsafe": true
-        },
-        "sig": {
-          "inputs": [
-            [
-              "payload_json",
-              {
-                "raw_pointer": {
-                  "is_mutable": false,
-                  "type": {
-                    "resolved_path": {
-                      "args": null,
-                      "path": "std::os::raw::c_char"
-                    }
-                  }
-                }
-              }
-            ],
-            [
-              "on_event",
-              {
-                "resolved_path": {
-                  "args": {
-                    "angle_bracketed": {
-                      "args": [
-                        {
-                          "type": {
-                            "resolved_path": {
-                              "args": null,
-                              "path": "IshStreamEventCallback"
-                            }
-                          }
-                        }
-                      ],
-                      "constraints": []
-                    }
-                  },
-                  "path": "Option"
-                }
-              }
-            ],
-            [
-              "notify",
-              {
-                "resolved_path": {
-                  "args": {
-                    "angle_bracketed": {
-                      "args": [
-                        {
-                          "type": {
-                            "resolved_path": {
-                              "args": null,
-                              "path": "IshCompletionCallback"
-                            }
-                          }
-                        }
-                      ],
-                      "constraints": []
-                    }
-                  },
-                  "path": "Option"
-                }
-              }
-            ],
-            [
-              "user_data",
-              {
-                "raw_pointer": {
-                  "is_mutable": true,
-                  "type": {
-                    "resolved_path": {
-                      "args": null,
-                      "path": "std::os::raw::c_void"
-                    }
-                  }
-                }
-              }
-            ],
-            [
-              "token",
-              {
-                "raw_pointer": {
-                  "is_mutable": false,
-                  "type": {
-                    "resolved_path": {
-                      "args": null,
-                      "path": "IshCancellationToken"
-                    }
-                  }
-                }
-              }
-            ],
-            [
-              "callback_timeout_ms",
-              {
-                "primitive": "u32"
               }
             ]
           ],
@@ -991611,7 +991358,7 @@
     "assoc_const": 406,
     "constant": 203,
     "enum": 96,
-    "function": 7591,
+    "function": 7589,
     "module": 161,
     "static": 2,
     "struct": 1718,
@@ -991621,7 +991368,7 @@
     "use": 490,
     "variant": 465
   },
-  "mapped_item_count": 16243,
+  "mapped_item_count": 16241,
   "mapping_note": "Every Rust declaration is portable (linked to a described API entry that conformance exercises) or rust-specific with an approved reason (rust-public-api-rules.json).",
   "packages": [
     "ish_caps",
@@ -991638,8 +991385,8 @@
     "ish_testkit",
     "ish_workflows"
   ],
-  "public_item_count": 16243,
+  "public_item_count": 16241,
   "schema_version": 2,
-  "surface_fingerprint": "34745d36d2e80e65095b1433e9672d096aca896678a0b449d9c95131bb1d8b68",
+  "surface_fingerprint": "14118dec0e0d5dc4280b61100b223089c34ad74bfac5452824cc080399683946",
   "unmapped_item_count": 0
 }

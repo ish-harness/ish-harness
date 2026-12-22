@@ -11584,13 +11584,6 @@
         "id": "AgentStreamCloseRequest.failure"
       }
     },
-    "1b7aaca832c207dadd7e74c8ecae12b4dcc378102a0770d9644153c7648843c8": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "1b81d4215476b9b2c0c99137545b147582a10ba4d2b5d72647a6ae5ef8549b42": {
       "classification": "portable",
       "link": {
@@ -56004,13 +55997,6 @@
       "link": {
         "kind": "operation_group",
         "id": "agent."
-      }
-    },
-    "82459192ec5bdfe2dae9b75c59dbba8a78de1344a06360a7e69837a8452a5756": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "824fad275bf8dba31d4eb25df8f8508f6ab514281231b6cc4c46009f6cde21d5": {
