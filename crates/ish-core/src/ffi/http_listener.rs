@@ -573,21 +573,47 @@ fn stop(args: &Value) -> Result<Value, String> {
     Ok(json!({"stopped": true, "drained": drained}))
 }
 
-/// Start a connection's thread (a served connection or a refusal). When no thread can start the
-/// error is returned and the closure, with the socket it owns, is dropped (the connection closes):
-/// the accept loop goes on instead of panicking.
+/// The 503 of a connection no thread could be started for.
+const NO_CONNECTION_THREAD: &str = "the server could not start a thread for the connection";
+
+/// Start the thread of a connection (a served one or a refusal), which gets `socket`. When no
+/// thread can start, the socket is handed back: the accept loop answers it ([`refuse_here`]) and
+/// goes on instead of panicking.
 fn spawn_connection_thread(
     port: u16,
-    body: impl FnOnce() + Send + 'static,
-) -> std::io::Result<JoinHandle<()>> {
+    socket: TcpStream,
+    body: impl FnOnce(TcpStream) + Send + 'static,
+) -> Result<JoinHandle<()>, TcpStream> {
     #[cfg(test)]
     if tests::refuse_threads_on(port) {
-        return Err(std::io::Error::other("no thread for a test"));
+        return Err(socket);
     }
     let _ = port;
+    let handed = Arc::new(Mutex::new(Some(socket)));
+    let taken = Arc::clone(&handed);
     std::thread::Builder::new()
         .name("ish-http-connection".into())
-        .spawn(body)
+        .spawn(move || {
+            if let Some(socket) = taken.lock().take() {
+                body(socket);
+            }
+        })
+        .map_err(|_| handed.lock().take().expect("the thread never started"))
+}
+
+/// Answer `socket` 503 on the accept thread and close it (a lingering close, so the answer is not
+/// lost to a reset): what a connection gets when no thread can be started for it. Bounded by the
+/// write timeout and the linger time; called with no lock held.
+fn refuse_here(server: &Server, socket: &TcpStream) {
+    let _ = socket.set_write_timeout(Some(Duration::from_secs(2)));
+    if let Ok(response) = server_host::guard_response(503, NO_CONNECTION_THREAD) {
+        if (&mut &*socket)
+            .write_all(&plain_bytes(&response, false))
+            .is_ok()
+        {
+            crate::session_http::linger_close_blocking(socket, &|| server.shutdown.is_cancelled());
+        }
+    }
 }
 
 fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
@@ -611,7 +637,7 @@ fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
                         continue;
                     };
                     let stop = server.shutdown.clone();
-                    let _ = spawn_connection_thread(port, move || {
+                    let spawned = spawn_connection_thread(port, socket, move |socket| {
                         let _slot = slot;
                         let _ = socket.set_write_timeout(Some(Duration::from_secs(2)));
                         if let Ok(response) = server_host::guard_response(
@@ -628,13 +654,16 @@ fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
                             }
                         }
                     });
+                    if let Err(socket) = spawned {
+                        refuse_here(server, &socket);
+                    }
                     continue;
                 }
                 if let Ok(clone) = socket.try_clone() {
                     state.sockets.push((id, clone));
                 }
                 let connection = Arc::clone(server);
-                match spawn_connection_thread(port, move || {
+                match spawn_connection_thread(port, socket, move |socket| {
                     connection.serve(socket);
                     connection
                         .state
@@ -643,8 +672,11 @@ fn accept_loop(server: &Arc<Server>, listener: &TcpListener) {
                         .retain(|(open, _)| *open != id);
                 }) {
                     Ok(thread) => state.connections.push(thread),
-                    // The connection closes (its socket went with the closure); its clone too.
-                    Err(_) => state.sockets.retain(|(open, _)| *open != id),
+                    Err(socket) => {
+                        state.sockets.retain(|(open, _)| *open != id);
+                        drop(state);
+                        refuse_here(server, &socket);
+                    }
                 }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => std::thread::sleep(POLL),
@@ -1485,23 +1517,33 @@ mod tests {
         }
     }
 
-    /// Send `raw` and read the answer; a write the server's close refused is not an error here.
-    fn try_exchange(server: &Running, raw: &str) -> String {
-        let mut socket = server.connect();
-        let _ = socket.write_all(local(raw).as_bytes());
-        let mut text = String::new();
-        let _ = socket.read_to_string(&mut text);
-        text
-    }
-
     #[test]
-    fn a_connection_that_gets_no_thread_is_closed_and_accepting_goes_on() {
+    fn a_connection_that_gets_no_thread_is_answered_503_and_accepting_goes_on() {
         let server = running(json!({}));
         REFUSE_THREADS.lock().push(server.port);
-        let refused = try_exchange(&server, &post("/run", r#"{"prompt":"a"}"#));
-        assert_eq!(refused, "");
-        let answer = try_exchange(&server, &post("/run", r#"{"prompt":"b"}"#));
+        let refused = server.exchange(&post("/run", r#"{"prompt":"a"}"#));
+        assert!(
+            refused.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{refused}"
+        );
+        assert!(refused.contains(NO_CONNECTION_THREAD), "{refused}");
+        let answer = server.exchange(&post("/run", r#"{"prompt":"b"}"#));
         assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+        // A refusal over the connection cap that gets no thread is answered the same way.
+        let held: Vec<TcpStream> = (0..2).map(|_| server.connect()).collect();
+        set_max_connections(&server, 2);
+        wait_until(
+            &|| lookup(&server.handle).unwrap().state.lock().sockets.len() == 2,
+            "the two connections were never accepted",
+        );
+        REFUSE_THREADS.lock().push(server.port);
+        let refused = server.exchange(&post("/run", r#"{"prompt":"c"}"#));
+        assert!(
+            refused.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+            "{refused}"
+        );
+        assert!(refused.contains(NO_CONNECTION_THREAD), "{refused}");
+        drop(held);
         server.stop();
     }
 
