@@ -59,7 +59,8 @@ fn run_error(url: &str) -> String {
     result["error"].as_str().unwrap().to_owned()
 }
 
-fn failed_with(body: String) -> String {
+fn failed_with(body: impl Into<Vec<u8>>) -> String {
+    let body = body.into();
     let (base, server) = serve_one(move |stream| {
         let _ = write!(
             stream,
@@ -67,7 +68,7 @@ fn failed_with(body: String) -> String {
              Content-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
-        let _ = stream.write_all(body.as_bytes());
+        let _ = stream.write_all(&body);
     });
     let error = run_error(&base);
     server.join().unwrap();
@@ -77,7 +78,7 @@ fn failed_with(body: String) -> String {
 #[test]
 fn a_failed_response_is_repeated_whole_when_short_and_cut_when_long() {
     assert_eq!(
-        failed_with("no such agent".into()),
+        failed_with("no such agent"),
         "RemoteAgent error (500): no such agent"
     );
     // A long body: the cut would fall inside a two-byte character.
@@ -89,6 +90,20 @@ fn a_failed_response_is_repeated_whole_when_short_and_cut_when_long() {
         .unwrap_or_else(|| panic!("{}", &error[..error.len().min(200)]));
     assert_eq!(repeated.len(), REMOTE_AGENT_ERROR_BODY_BYTES - 1);
     assert_eq!(repeated, format!("x{}", "é".repeat(1023)));
+}
+
+/// A body that is not all UTF-8 is still cut between characters, not inside the last one.
+#[test]
+fn a_cut_body_with_a_bad_byte_does_not_end_in_half_a_character() {
+    let mut body = vec![0xff];
+    body.extend_from_slice("é".repeat(1024 * 1024).as_bytes());
+    let error = failed_with(body);
+    assert!(
+        error.ends_with("é… (truncated)"),
+        "{}",
+        &error[error.len() - 40..]
+    );
+    assert_eq!(error.matches('\u{FFFD}').count(), 1);
 }
 
 #[test]

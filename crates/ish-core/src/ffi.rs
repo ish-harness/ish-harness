@@ -999,10 +999,10 @@ async fn remote_agent_body(
             return Err(too_large());
         }
         body.extend_from_slice(&chunk[..room]);
-        // No half character at the cut.
-        if let Err(error) = std::str::from_utf8(&body) {
-            if error.error_len().is_none() {
-                body.truncate(error.valid_up_to());
+        // No half character at the cut, whatever came before it.
+        if let Some(start) = body.iter().rposition(|byte| byte & 0xC0 != 0x80) {
+            if std::str::from_utf8(&body[start..]).is_err_and(|error| error.error_len().is_none()) {
+                body.truncate(start);
             }
         }
         body.extend_from_slice("… (truncated)".as_bytes());
