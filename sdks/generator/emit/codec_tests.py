@@ -657,6 +657,15 @@ public static class GeneratedCodecTests
     }}
 
     [Test]
+    public static void AMemberNameThatIsNotUnicodeIsRefusedByRust()
+    {{
+        using var context = new Context();
+        Check.Equal("invalid_argument", Code(() => context.Set("k", new Dictionary<string, object> {{ ["a\\ud800"] = 1 }}), "a lone surrogate in a name"), "code");
+        context.Set("k", new Dictionary<string, object> {{ ["\\ud83d\\ude00"] = 1 }});
+        Check.That(Codec.ToElement(context.Get("k")!.Value).TryGetProperty("\\ud83d\\ude00", out _), "a paired surrogate is an ordinary name");
+    }}
+
+    [Test]
     public static void ANonFiniteFloatIsRefusedByRust()
     {{
         using var context = new Context();

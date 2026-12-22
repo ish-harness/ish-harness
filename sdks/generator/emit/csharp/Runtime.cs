@@ -50,6 +50,11 @@ internal sealed class TextConverter : JsonConverter<string>
     {
         writer.WriteRawValue("\"" + string.Concat(value.Select(EscapedText)) + "\"", true);
     }
+
+    /// <summary>A member name cannot be written raw, so a name that is not valid Unicode is written as the shared mark, which becomes a lone
+    /// surrogate escape (Codec.NonFinite): Rust refuses it, as it refuses such a text.</summary>
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+        writer.WritePropertyName(string.Concat(value.EnumerateRunes()) == value ? value : "\0ish:invalid\0");
 }
 
 /// <summary>A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every
@@ -441,13 +446,14 @@ internal static class Codec
         }
     }
 
-    /// <summary>A non-finite number held in an untyped value (a JsonElement cannot hold one) is the marker text every SDK shares; it is written as the
-    /// bare token NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
+    /// <summary>The marker texts every SDK shares, and what each is written as: a non-finite number held in an untyped value (a JsonElement cannot hold
+    /// one) becomes the bare token NaN, Infinity or -Infinity, and a member name that is not valid Unicode a lone surrogate escape; Rust refuses both.</summary>
     private static readonly (string Mark, string Token)[] NonFinite =
     {
         ("\"\\u0000ish:NaN\\u0000\"", "NaN"),
         ("\"\\u0000ish:+Inf\\u0000\"", "Infinity"),
         ("\"\\u0000ish:-Inf\\u0000\"", "-Infinity"),
+        ("\\u0000ish:invalid\\u0000", "\\ud800"),
     };
 
     /// <summary>The open enum `T` of a text (null stays null).</summary>
