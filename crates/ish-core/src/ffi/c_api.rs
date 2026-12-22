@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0005_0000
+    0x0006_0000
 }
 
 /// Decides whether this library can serve a host built for ABI `major`.`minor`: the major must be equal and the
@@ -6369,8 +6369,8 @@ mod c_host_handler_tests {
     }
 
     #[test]
-    fn abi_version_is_5_0() {
-        assert_eq!(ish_ffi_abi_version(), 0x0005_0000);
+    fn abi_version_is_6_0() {
+        assert_eq!(ish_ffi_abi_version(), 0x0006_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
@@ -6385,23 +6385,23 @@ mod c_host_handler_tests {
             value
         };
         assert_eq!(
-            answer(5, 0),
-            json!({"ok": true, "data": {"major": 5, "minor": 0}})
+            answer(6, 0),
+            json!({"ok": true, "data": {"major": 6, "minor": 0}})
         );
         let wrong_major = answer(99, 0);
         assert_eq!(wrong_major["ok"], false);
         assert_eq!(wrong_major["code"], "library_abi_mismatch");
         assert_eq!(
             wrong_major["error"],
-            "unsupported ISH ABI version 0x00050000; this SDK needs major 99, minor >= 0"
+            "unsupported ISH ABI version 0x00060000; this SDK needs major 99, minor >= 0"
         );
         assert_eq!(
             wrong_major["details"],
-            json!({"found": "0x00050000", "major": 99, "minor": 0})
+            json!({"found": "0x00060000", "major": 99, "minor": 0})
         );
-        assert_eq!(answer(5, 1)["code"], "library_abi_mismatch");
-        // The ABI that removed the client is not the one before it.
-        assert_eq!(answer(4, 0)["code"], "library_abi_mismatch");
+        assert_eq!(answer(6, 1)["code"], "library_abi_mismatch");
+        // This ABI is not the one before it.
+        assert_eq!(answer(5, 0)["code"], "library_abi_mismatch");
     }
 
     #[test]

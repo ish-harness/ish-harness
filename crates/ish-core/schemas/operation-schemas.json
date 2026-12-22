@@ -1,5 +1,5 @@
 {
-  "abi_version": "5.0",
+  "abi_version": "6.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
   "covered_operation_count": 499,

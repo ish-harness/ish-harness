@@ -11,7 +11,7 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "5.0",
+    "abi_version": "6.0",
     "operation_count": 499,
     "operation_manifest": [
       "a2a.clear",

@@ -242,7 +242,7 @@ The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x
 
 ### ABI version check
 
-The first call rejects a library whose ABI major differs from 5 or whose minor is below 5.0.
+The first call rejects a library whose ABI major differs from 6 or whose minor is below 6.0.
 
 ## Building from source
 

@@ -2,9 +2,9 @@
  "description_version": 2,
  "package_version": "0.2.1",
  "abi": {
-  "major": 5,
+  "major": 6,
   "minor": 0,
-  "encoded": 327680
+  "encoded": 393216
  },
  "operation_count": 499,
  "types": {
