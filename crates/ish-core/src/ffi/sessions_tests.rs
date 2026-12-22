@@ -1094,10 +1094,10 @@ fn a_waiting_event_stream_of_an_idle_session_sleeps_until_its_session_is_release
     data("handle.close", json!({"handle": persistence}));
 }
 
-/// A prompt whose pump thread cannot start fails with that error instead of panicking, and its
-/// turn is cancelled (the model here never answers, so only the cancel ends the turn).
+/// A prompt whose pump thread cannot start fails with that error instead of panicking, and the
+/// session records nothing of it.
 #[test]
-fn a_prompt_that_gets_no_pump_thread_fails_and_its_turn_is_cancelled() {
+fn a_prompt_that_gets_no_pump_thread_fails_and_records_nothing() {
     // Connections wait in the listener's backlog: no request is ever answered.
     let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -1127,16 +1127,17 @@ fn a_prompt_that_gets_no_pump_thread_fails_and_its_turn_is_cancelled() {
         .as_str()
         .unwrap()
         .to_string();
-    let end = loop {
-        let event = advance_within(&log, 20)["data"]["event"].clone();
-        assert_ne!(event, Value::Null, "the log ended before the turn did");
-        if event["kind"] == "turn_end" {
-            break event;
-        }
-    };
-    assert_eq!(end["payload"]["stop_reason"], "cancelled", "{end}");
-    data("handle.close", json!({"handle": log}));
+    // Closing the session ends its log.
     data("handle.close", json!({"handle": handle}));
+    loop {
+        let event = advance_within(&log, 20)["data"]["event"].clone();
+        if event == Value::Null {
+            break;
+        }
+        assert_ne!(event["kind"], "turn_start", "{event}");
+        assert!(!event.to_string().contains("\"hi\""), "{event}");
+    }
+    data("handle.close", json!({"handle": log}));
     data("handle.close", json!({"handle": persistence}));
 }
 

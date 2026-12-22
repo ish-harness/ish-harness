@@ -685,6 +685,14 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
     // The turn keeps its session open until it ends, or until its stream is closed or released: a
     // session whose SDK object was collected (`handle.release`) while its stream is read closes then.
     let pins = super::handles::Pins::of(&json!({ "handle": args.get("handle") }));
+    // The thread that reads the turn starts first: with none, the prompt fails before the session
+    // records anything. It is given its work once there is a turn.
+    let (work, given) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+    super::spawn_thread("ish-session-prompt", move || {
+        if let Ok(read_turn) = given.recv() {
+            read_turn();
+        }
+    })?;
     let turn =
         super::run_on_shared_ffi_runtime_no_enter(async move { session.prompt(content).await })?
             .map_err(ui_error)?;
@@ -692,7 +700,7 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
     let stream_closed = CancellationToken::new();
     agent_stream.link_cancellation(stream_closed.clone());
     let mut cursor = turn.into_cursor();
-    super::spawn_thread("ish-session-prompt", move || {
+    let _ = work.send(Box::new(move || {
         let runtime = super::shared_ffi_runtime().handle().clone();
         let mut pins = Some(pins);
         let mut outcome: Option<Result<Value, String>> = None;
@@ -738,12 +746,7 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
         });
         agent_stream.record_outcome(&outcome);
         agent_stream.finish();
-    })
-    .inspect_err(|_| {
-        // No thread reads the turn: it is cancelled and its stream is gone.
-        entry.session.cancel();
-        stream::close_handle(&handle);
-    })?;
+    }));
     Ok(json!({"stream": handle}))
 }
 
