@@ -3349,7 +3349,23 @@ fn error_envelope(error: String) -> Value {
     // `details` is always an object (`{}` when the failure has none), so a host never branches on
     // its presence or type.
     envelope::finish_failure(&mut envelope);
+    // Whatever it was wrapped in, a thread that cannot start is one kind of failure.
+    if envelope["code"] == "unclassified_error"
+        && envelope["error"]
+            .as_str()
+            .is_some_and(is_thread_start_error)
+    {
+        envelope["details"]["kind"] = json!("thread_unavailable");
+    }
     envelope
+}
+
+/// The text of [`spawn_thread`] and the other thread starts when the process can start no thread:
+/// `failed to start <name> thread: <reason>`.
+fn is_thread_start_error(message: &str) -> bool {
+    message
+        .split_once("failed to start ")
+        .is_some_and(|(_, rest)| rest.contains(" thread: "))
 }
 
 /// The message of a request that does not decode (serde's decode error text): code
@@ -10697,5 +10713,29 @@ mod credential_redirect_tests {
             0,
             "the redirect target received the export"
         );
+    }
+}
+
+#[cfg(test)]
+mod thread_start_error_tests {
+    #[test]
+    fn a_thread_that_cannot_start_is_a_coded_failure() {
+        let name = "ish-test-thread";
+        let _refused = super::test_pause::refuse_threads(name);
+        let refused = super::spawn_thread(name, || ()).unwrap_err();
+        for error in [
+            refused.clone(),
+            format!("Storage connector error: {refused}"),
+        ] {
+            let envelope = super::error_envelope(error.clone());
+            assert_eq!(envelope["code"], "unclassified_error", "{envelope}");
+            assert_eq!(
+                envelope["details"]["kind"], "thread_unavailable",
+                "{envelope}"
+            );
+            assert_eq!(envelope["error"], error.as_str());
+        }
+        let other = super::error_envelope("failed to start the server".into());
+        assert_eq!(other["details"], serde_json::json!({}));
     }
 }
