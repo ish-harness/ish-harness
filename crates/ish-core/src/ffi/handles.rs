@@ -1512,4 +1512,99 @@ mod tests {
             true
         );
     }
+    /// A run's claim is released (by close, a failed finish or the reaper) with neither the run's
+    /// state nor a guard of the store map held: the store may call the host, whose handler may
+    /// open or close another store or use the run.
+    #[test]
+    fn a_run_releases_its_claim_with_no_lock_held() {
+        for path in ["close", "finish", "reap"] {
+            // What the store's connector saw at each request once armed: (store map locked, run locked).
+            let seen = Arc::new(ParkingMutex::new(Vec::new()));
+            let named = Arc::new(OnceLock::<(String, String)>::new());
+            let (record, names) = (seen.clone(), named.clone());
+            let store = connector_store(move || {
+                if let Some((store, run)) = names.get() {
+                    let store_locked = matches!(
+                        global_registry().persistence.try_get_mut(store),
+                        dashmap::try_result::TryResult::Locked
+                    );
+                    let run_locked = super::super::eval::run_is_locked(global_registry(), run);
+                    record.lock().push((store_locked, run_locked));
+                }
+                Ok(())
+            });
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let run = invoke(
+                "eval.run.prepare",
+                serde_json::json!({"cases": [{"input": "x"}], "handle": store, "run_id": run_id}),
+            )["run_handle"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            named.set((store.clone(), run.clone())).unwrap();
+            match path {
+                "close" => assert_eq!(
+                    invoke("handle.close", serde_json::json!({"handle": run}))["closed"],
+                    true
+                ),
+                "finish" => assert_eq!(
+                    invoke(
+                        "eval.run.finish",
+                        serde_json::json!({"run_handle": run, "status": "failed"})
+                    )["released"],
+                    true
+                ),
+                _ => super::super::eval::reap_for_test(global_registry(), &run),
+            }
+            assert!(!global_registry().eval_runs.contains_key(&run), "{path}");
+            let seen = seen.lock().clone();
+            assert!(!seen.is_empty(), "{path}: the claim was never released");
+            assert!(
+                seen.iter().all(|locks| *locks == (false, false)),
+                "{path}: (store map locked, run locked) = {seen:?}"
+            );
+            assert_eq!(
+                invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
+                true
+            );
+        }
+    }
+    /// The evaluation operations on a store call it with no guard of the store map held (the store
+    /// may call the host, whose handler may open or close another store).
+    #[test]
+    fn eval_store_operations_hold_no_guard_of_the_store_map() {
+        let seen = Arc::new(ParkingMutex::new(Vec::new()));
+        let named = Arc::new(OnceLock::<String>::new());
+        let (record, name) = (seen.clone(), named.clone());
+        let store = connector_store(move || {
+            if let Some(store) = name.get() {
+                record.lock().push(matches!(
+                    global_registry().persistence.try_get_mut(store),
+                    dashmap::try_result::TryResult::Locked
+                ));
+            }
+            Ok(())
+        });
+        named.set(store.clone()).unwrap();
+        let run = serde_json::json!({"handle": store, "run_id": "run-guard"});
+        for (operation, request) in [
+            ("eval.run.claim", run.clone()),
+            ("eval.run.release", run.clone()),
+            ("eval.run.get", run.clone()),
+            ("eval.run.list", serde_json::json!({"handle": store})),
+        ] {
+            let before = seen.lock().len();
+            invoke(operation, request);
+            let seen = seen.lock();
+            assert!(seen.len() > before, "{operation} never called the store");
+            assert!(
+                seen[before..].iter().all(|locked| !locked),
+                "{operation} called the store with the store map locked"
+            );
+        }
+        assert_eq!(
+            invoke("handle.close", serde_json::json!({"handle": store}))["closed"],
+            true
+        );
+    }
 }

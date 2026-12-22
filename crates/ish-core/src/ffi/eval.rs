@@ -100,6 +100,76 @@ pub(super) fn close_calls_host(reg: &UniversalHandleRegistry, handle: &str) -> b
     })
 }
 
+/// The store `handle` names, as a reference of its own (a store is shared by its clones) and not a
+/// guard of the store map. A store call can reach the host (a store a host connector backs), whose
+/// handler may open or close another store, and that must not wait for a guard held here.
+fn store_of(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+) -> Result<crate::persistence::SqliteWalLogger, String> {
+    reg.persistence
+        .get(handle)
+        .map(|logger| logger.clone())
+        .ok_or_else(|| "Invalid persistence handle".to_string())
+}
+
+/// Take a prepared run out of use so that its claim can be released with no lock held (the release
+/// may call the host): the run is finishing until [`end_release`]. The claim it holds, if any.
+fn begin_release(state: &mut EvalRunState) -> (Option<String>, Option<String>) {
+    state.finalizing = true;
+    (state.persistence_handle.clone(), state.run_id.clone())
+}
+
+/// The end of a release begun with [`begin_release`]: a released run leaves the registry with its
+/// slot (whether it was still there), a run whose claim could not be released is open again.
+fn end_release(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+    state: &parking_lot::Mutex<EvalRunState>,
+    released: bool,
+) -> bool {
+    if !released {
+        state.lock().finalizing = false;
+        return false;
+    }
+    state.lock().terminal = true;
+    let removed = reg.eval_runs.remove(handle).is_some();
+    if removed {
+        release_eval_run_slot(reg);
+    }
+    removed
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Set by a test: the prepared run that the reaper, run on this thread, takes at any age.
+    static REAPED_NOW: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The age at which the abandoned prepared run `handle` is reaped.
+fn eval_run_retention(handle: &str) -> std::time::Duration {
+    #[cfg(test)]
+    if REAPED_NOW.with(|reaped| reaped.borrow().as_deref() == Some(handle)) {
+        return std::time::Duration::ZERO;
+    }
+    let _ = handle;
+    EVAL_RUN_RETENTION
+}
+
+/// For a test: run the reaper with the prepared run `handle` old enough to be taken.
+#[cfg(test)]
+pub(super) fn reap_for_test(reg: &UniversalHandleRegistry, handle: &str) {
+    REAPED_NOW.with(|reaped| *reaped.borrow_mut() = Some(handle.to_owned()));
+    reap_expired_eval_runs(reg);
+    REAPED_NOW.with(|reaped| *reaped.borrow_mut() = None);
+}
+
+/// For a test: whether the state of the prepared run `handle` is locked right now.
+#[cfg(test)]
+pub(super) fn run_is_locked(reg: &UniversalHandleRegistry, handle: &str) -> bool {
+    eval_run_state(reg, handle).is_some_and(|state| state.try_lock().is_none())
+}
+
 fn pause_at(point: &'static str, handle: &str) {
     super::test_pause::at(point, handle);
 }
@@ -115,23 +185,21 @@ fn reap_expired_eval_runs(reg: &UniversalHandleRegistry) {
     for (handle, state_arc) in runs {
         pause_at("reap.before_state_lock", &handle);
         let mut state = state_arc.lock();
-        if state.created_at.elapsed() < EVAL_RUN_RETENTION || state.terminal || state.finalizing {
+        if state.created_at.elapsed() < eval_run_retention(&handle)
+            || state.terminal
+            || state.finalizing
+        {
             continue;
         }
-        if let (Some(persistence_handle), Some(run_id)) =
-            (state.persistence_handle.as_deref(), state.run_id.as_deref())
-        {
-            let Some(logger) = reg.persistence.get(persistence_handle) else {
-                continue;
-            };
-            if logger.release_eval_run_claim(run_id).is_err() {
-                continue;
-            }
-        }
-        state.terminal = true;
-        if reg.eval_runs.remove(&handle).is_some() {
-            release_eval_run_slot(reg);
-        }
+        let claim = begin_release(&mut state);
+        drop(state);
+        let released = match claim {
+            (Some(persistence_handle), Some(run_id)) => store_of(reg, &persistence_handle)
+                .and_then(|logger| logger.release_eval_run_claim(&run_id))
+                .is_ok(),
+            _ => true,
+        };
+        end_release(reg, &handle, &state_arc, released);
     }
 }
 
@@ -147,19 +215,17 @@ pub(super) fn close_eval_run(reg: &UniversalHandleRegistry, handle: &str) -> Res
         return Ok(false);
     }
     pause_at("close.state_held", handle);
-    if let (Some(persistence_handle), Some(run_id)) =
-        (state.persistence_handle.as_deref(), state.run_id.as_deref())
-    {
-        if let Some(logger) = reg.persistence.get(persistence_handle) {
-            logger.release_eval_run_claim(run_id)?;
+    let claim = begin_release(&mut state);
+    drop(state);
+    if let (Some(persistence_handle), Some(run_id)) = claim {
+        if let Ok(logger) = store_of(reg, &persistence_handle) {
+            if let Err(error) = logger.release_eval_run_claim(&run_id) {
+                end_release(reg, handle, &state_arc, false);
+                return Err(error);
+            }
         }
     }
-    state.terminal = true;
-    if reg.eval_runs.remove(handle).is_some() {
-        release_eval_run_slot(reg);
-        return Ok(true);
-    }
-    Ok(false)
+    Ok(end_release(reg, handle, &state_arc, true))
 }
 
 fn unix_time_seconds() -> f64 {
@@ -731,10 +797,7 @@ pub(super) fn dispatch(
                     args.get("run_id").and_then(Value::as_str),
                 ) {
                     (Some(handle), Some(run_id)) => {
-                        let logger = reg
-                            .persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?;
+                        let logger = store_of(reg, handle)?;
                         let encoded = serde_json::to_string(&finalized).map_err(|error| {
                             format!("Could not serialize evaluation artifact: {error}")
                         })?;
@@ -767,10 +830,7 @@ pub(super) fn dispatch(
                 args.get("run_id").and_then(Value::as_str),
             ) {
                 (Some(handle), Some(run_id)) => {
-                    let logger = reg
-                        .persistence
-                        .get(handle)
-                        .ok_or("Invalid persistence handle")?;
+                    let logger = store_of(reg, handle)?;
                     let encoded = serde_json::to_string(&artifact).map_err(|error| {
                         format!("Could not serialize evaluation artifact: {error}")
                     })?;
@@ -840,10 +900,7 @@ pub(super) fn dispatch(
         }
         "eval.run.save" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let artifact_json = serde_json::to_string(
                 args.get("artifact")
@@ -865,10 +922,7 @@ pub(super) fn dispatch(
         }
         "eval.run.claim" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let claimed_at = match args.get("claimed_at") {
                 None => std::time::SystemTime::now()
@@ -884,20 +938,14 @@ pub(super) fn dispatch(
         }
         "eval.run.release" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let released = logger.release_eval_run_claim(run_id)?;
             Ok(json!({"released": released, "run_id": run_id}))
         }
         "eval.run.save_claimed" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let artifact_json = serde_json::to_string(
                 args.get("artifact")
@@ -1150,19 +1198,16 @@ pub(super) fn dispatch(
                 let handle = state.persistence_handle.clone();
                 let run_id = state.run_id.clone();
                 if status != "completed" {
-                    let released = match (handle.as_deref(), run_id.as_deref()) {
-                        (Some(handle), Some(run_id)) => reg
-                            .persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?
-                            .release_eval_run_claim(run_id)?,
-                        (None, None) => false,
-                        _ => return Err("Invalid evaluation persistence claim state".into()),
-                    };
-                    state.terminal = true;
-                    reg.eval_runs.remove(run_handle);
+                    begin_release(&mut state);
                     drop(state);
-                    release_eval_run_slot(reg);
+                    let released = match (handle.as_deref(), run_id.as_deref()) {
+                        (Some(handle), Some(run_id)) => store_of(reg, handle)
+                            .and_then(|logger| logger.release_eval_run_claim(run_id)),
+                        (None, None) => Ok(false),
+                        _ => Err("Invalid evaluation persistence claim state".into()),
+                    };
+                    end_release(reg, run_handle, &state_arc, released.is_ok());
+                    let released = released?;
                     return Ok(
                         json!({"finished": false, "status": status, "released": released, "run_id": run_id}),
                     );
@@ -1211,10 +1256,7 @@ pub(super) fn dispatch(
             if status != "completed" {
                 let released = match (handle, run_id) {
                     (Some(handle), Some(run_id)) => {
-                        let logger = reg
-                            .persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?;
+                        let logger = store_of(reg, handle)?;
                         logger.release_eval_run_claim(run_id)?
                     }
                     (None, None) => false,
@@ -1240,7 +1282,7 @@ pub(super) fn dispatch(
                 }
                 Err(error) => {
                     if let (Some(handle), Some(run_id)) = (handle, run_id) {
-                        if let Some(logger) = reg.persistence.get(handle) {
+                        if let Ok(logger) = store_of(reg, handle) {
                             let _ = logger.release_eval_run_claim(run_id);
                         }
                     }
@@ -1250,10 +1292,7 @@ pub(super) fn dispatch(
         }
         "eval.run.get" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let run_id = args.get("run_id").and_then(Value::as_str).unwrap_or("");
             let artifact = match logger.get_eval_run(run_id)? {
                 Some(text) => serde_json::from_str::<Value>(&text)
@@ -1264,10 +1303,7 @@ pub(super) fn dispatch(
         }
         "eval.run.list" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let logger = reg
-                .persistence
-                .get(handle)
-                .ok_or("Invalid persistence handle")?;
+            let logger = store_of(reg, handle)?;
             let limit = match args.get("limit") {
                 None => 100,
                 Some(value) => value.as_u64().ok_or_else(|| {
