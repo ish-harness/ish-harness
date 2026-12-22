@@ -9,7 +9,9 @@ The lookup, in this order; the first step that yields a path decides:
 
 1. the environment variable ISH_NATIVE_LIBRARY (trimmed; blank is none): it must name an existing regular file; a relative value is
    resolved against the current folder when the lookup runs. There is no client or options object, so no public API can hand the loader
-   a path (rule 1 of docs/design/simple-agent-api.md);
+   a path (rule 1 of docs/design/simple-agent-api.md). Trimming removes the characters of TRIM from both ends and no others: the six
+   ASCII white-space characters. Each language's own "trim" removes a different set (a no-break space, U+001C to U+001F, a byte order
+   mark), so no loader uses it;
 2. the copy bundled with the package, at `native/<os>-<arch>/<file>` under the package root (PLATFORMS), when that file exists
    (a Go build embeds the file of its platform's module, and the copy is extracted like the jar's).
 
@@ -24,14 +26,32 @@ step that handles a path) is the catalogue's `nul_byte`: the loader refuses it b
 platform. Rust links the core in process and has no loader, so no library path exists there; its `nul_byte` is the one of the call boundary (a
 string that cannot become a C string), not of the lookup. The loader's other failures are
 `library_load_failed` (the system loader refused the file), `library_symbol_missing` (an entry point is absent),
-`library_abi_mismatch` (Rust's own answer to ish_ffi_abi_check, passed through ish_ffi_envelope_normalize like every answer;
-a NULL answer is `native_null`). `library_already_loaded` is gone: the library is loaded once, on first use, and nothing a caller
+`library_abi_mismatch` (Rust's own answer to ish_ffi_abi_check, passed through ish_ffi_envelope_normalize like every answer).
+`library_already_loaded` is gone: the library is loaded once, on first use, and nothing a caller
 can pass later names another file, so no second, different file can be requested.
+
+The failures of PRELOAD_CODES are worded by the SDK from the catalogue's message (error-codes.json host_codes), never by asking the
+library: the four the lookup raises before a library is open, and the two a library cannot be trusted to word about itself, `native_null`
+(ish_ffi_envelope_normalize answered no text) and `envelope_malformed` (its answer is not an envelope). The ABI check of a library that
+answers NULL to everything therefore fails once with `native_null`; no loader asks that library for the message or starts the lookup
+again while it is checking it.
+
+Extraction (EXTRACTION), for the two SDKs whose bundled copy the system loader cannot open (a jar entry in Java, an embedded file in Go):
+the folders and what the loader may do to each are one rule in both.
 """
 
 from __future__ import annotations
 
 ENV = "ISH_NATIVE_LIBRARY"
+# The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: space, tab, line feed, vertical tab, form feed, carriage
+# return. A value of these alone is blank (none given). Every loader trims with this set, not with its language's own trim.
+TRIM = " \t\n\x0b\x0c\r"
+# The host codes an SDK words itself from the catalogue's message, without asking the library: the lookup's (no library is open yet), and
+# the two a library cannot be trusted to word about itself (its own normalize answered NULL, or something that is not an envelope).
+UNANSWERED_CODES = ("native_null", "envelope_malformed")
+PRELOAD_CODES = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte") + UNANSWERED_CODES
+# Text ish_ffi_envelope_normalize never answers (it is not JSON): what the tests' library answers for `envelope_malformed`.
+NOT_AN_ENVELOPE = "not an envelope"
 FILES = {"linux": "libish_core.so", "macos": "libish_core.dylib", "windows": "ish_core.dll"}
 # The names a runtime reports for its processor, mapped to the table's architecture.
 ARCHITECTURES = {"x86_64": "x86_64", "amd64": "x86_64", "x64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
@@ -86,12 +106,19 @@ FAILURES = {
 CASES = [
     ("environment_file", "{file}", "path:{file}"),
     ("environment_file_is_trimmed", "  {file}  ", "path:{file}"),
+    ("environment_file_is_trimmed_of_the_six_ascii_white_space_characters", f"{TRIM}{{file}}{TRIM}", "path:{file}"),
+    # Characters one language's own trim removes and another's does not: none is trimmed, so each is part of the path, which no file has.
+    ("environment_no_break_space_is_not_trimmed", "\u00a0{file}", "not_found:\u00a0{file}"),
+    ("environment_information_separator_is_not_trimmed", "{file}\x1f", "not_found:{file}\x1f"),
+    ("environment_byte_order_mark_is_not_trimmed", "\ufeff{file}", "not_found:\ufeff{file}"),
+    ("environment_next_line_is_not_blank", "\u0085", "not_found:\u0085"),
     ("environment_relative_file_is_made_absolute", "{relative}", "absolute:{relative}"),
     ("environment_missing", "{missing}", "not_found:{missing}"),
     ("environment_directory", "{directory}", "not_found:{directory}"),
     ("environment_nul_byte", "a\x00b", "nul_byte"),
     ("environment_nul_byte_in_blank", "  \x00", "nul_byte"),
     ("blank_environment_falls_through", "  ", "platform"),
+    ("environment_of_trimmed_characters_alone_is_blank", TRIM, "platform"),
     ("nothing_given_falls_through", None, "platform"),
 ]
 # The bundled-path tests: (operating system key, processor name as a runtime reports it) -> the package-relative path, or None.

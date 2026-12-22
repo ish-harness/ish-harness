@@ -7,6 +7,7 @@ links the core in process and has no loader."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -19,6 +20,27 @@ PLACEHOLDERS = ("file", "directory", "missing")
 
 def _message(description: dict) -> str:
     return description["errors"]["host"]["library_not_found"]["message"]
+
+
+def _unanswered(description: dict) -> list[tuple[str, str, str | None]]:
+    """(code, the catalogue's message, what the library's normalize answers: None is NULL) for the two failures an SDK words itself."""
+    host = description["errors"]["host"]
+    return [(code, host[code]["message"], None if code == "native_null" else lib.NOT_AN_ENVELOPE) for code in lib.UNANSWERED_CODES]
+
+
+# The name of each platform of FILES in Go's runtime.GOOS.
+GOOS = {"linux": "linux", "macos": "darwin", "windows": "windows"}
+
+
+def _entry_points() -> list[str]:
+    """Every entry point of the C ABI, from the header."""
+    from python_native import HEADER
+    text = re.sub(r"/\*.*?\*/", "", HEADER.read_text(encoding="utf-8"), flags=re.S)
+    return sorted(set(re.findall(r"\b(ish_ffi_\w+)\s*\(", re.sub(r"typedef[^;]*;", "", text, flags=re.S))))
+
+
+def _go_unanswered(description: dict) -> str:
+    return "\n".join(f"\t\t{{{json.dumps(code)}, {json.dumps(message)}, {json.dumps(normalized or '')}}}," for code, message, normalized in _unanswered(description))
 
 
 def _pascal(name: str) -> str:
@@ -40,6 +62,7 @@ def python(description: dict) -> str:
     return f'''# {BANNER}
 """The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py)."""
 
+import ctypes as C
 import os
 import shutil
 
@@ -56,6 +79,7 @@ CASES = [
 BUNDLED = [
 {bundled},
 ]
+UNANSWERED = {_unanswered(description)!r}
 
 
 @pytest.fixture
@@ -123,6 +147,34 @@ def test_a_library_that_fails_the_abi_check_is_unloaded_and_one_that_passes_is_n
     assert opened is not None and len(unloaded) == 1
 
 
+class Silent:
+    """A library whose every entry point answers NULL, but for ish_ffi_envelope_normalize, which answers `normalized` (None: NULL too)."""
+
+    _handle = 0
+
+    def __init__(self, normalized):
+        self.text = None if normalized is None else C.create_string_buffer(normalized.encode())
+
+    def __getattr__(self, name):
+        if not name.startswith("ish_ffi_"):
+            raise AttributeError(name)
+        answer = C.addressof(self.text) if name == "ish_ffi_envelope_normalize" and self.text is not None else None
+        return lambda *arguments: answer
+
+
+@pytest.mark.parametrize(("code", "message", "normalized"), UNANSWERED)
+def test_a_library_that_cannot_answer_fails_the_abi_check_once_and_is_never_asked_to_word_it(code, message, normalized, monkeypatch):
+    path = _kernel.locate(os.environ.get(_kernel.ENV))
+    opened, unloaded = [], []
+    monkeypatch.setattr(_loader.C, "CDLL", lambda name: opened.append(name) or Silent(normalized))
+    monkeypatch.setattr(_loader, "_unload", unloaded.append)
+    monkeypatch.setattr(_loader._PROCESS, "library", None)  # the library under check is not yet the process's: asking for one would load again
+    with pytest.raises(IshError) as refused:
+        _loader._open(path, _kernel._check_abi)
+    assert (refused.value.code, str(refused.value)) == (code, message)
+    assert opened == [path] and len(unloaded) == 1
+
+
 def test_a_library_in_a_folder_whose_name_is_not_ascii_loads(tmp_path):
     source = _kernel.locate(os.environ.get(_kernel.ENV))
     folder = tmp_path / {lib.NON_ASCII_FOLDER!r}
@@ -139,6 +191,7 @@ def typescript(description: dict) -> str:
     return f'''// {BANNER}
 // The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py).
 import assert from "node:assert/strict";
+import {{ spawnSync }} from "node:child_process";
 import {{ copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync }} from "node:fs";
 import {{ tmpdir }} from "node:os";
 import {{ basename, dirname, isAbsolute, join }} from "node:path";
@@ -202,6 +255,26 @@ for (const [system, machine, path] of BUNDLED) {{
   }});
 }}
 
+// A library whose every entry point answers NULL, but for ish_ffi_envelope_normalize, which answers `normalized` (null: NULL too), is checked
+// in a process that has no library and whose ISH_NATIVE_LIBRARY names no file: the failure is worded without asking any library.
+for (const [code, message, normalized] of {_js(_unanswered(description))}) {{
+  test(`a library that cannot answer fails the ABI check and is never asked to word it: ${{code}}`, () => {{
+    const script = `
+      import {{ checkAbi }} from ${{JSON.stringify(new URL("../dist/native.js", import.meta.url).href)}};
+      const normalized = ${{JSON.stringify(normalized)}};
+      const silent = new Proxy({{}}, {{ get: (_target, name) => () => (name === "ish_ffi_envelope_normalize" ? normalized : null) }});
+      try {{
+        checkAbi(silent);
+        console.log(JSON.stringify(["answered"]));
+      }} catch (error) {{
+        console.log(JSON.stringify([error.code, error.message]));
+      }}`;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {{ env: {{ ...process.env, ISH_NATIVE_LIBRARY: join(root, "missing", "libish_core.test") }}, encoding: "utf8" }});
+    assert.equal(child.status, 0, child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout), [code, message]);
+  }});
+}}
+
 test("a library in a folder whose name is not ASCII loads", () => {{
   const source = locateLibrary(process.env.ISH_NATIVE_LIBRARY);
   const folder = join(mkdtempSync(join(tmpdir(), "ish-lookup-")), {_js(lib.NON_ASCII_FOLDER)});
@@ -222,11 +295,13 @@ def go(description: dict) -> str:
     bundled = "\n".join(f"\t\t{{{json.dumps(s)}, {json.dumps(m)}, {json.dumps(p or '')}}}," for s, m, p in lib.BUNDLED_CASES)
     return f'''// {BANNER}
 
-package ish_test
+package tests
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -339,6 +414,81 @@ func TestALibraryInAFolderWhoseNameIsNotASCIILoads(t *testing.T) {{
 	if failure := native.OpenAndRelease(copy); failure != nil {{
 		t.Fatalf("the copy in %q did not load: %v", folder, failure)
 	}}
+}}
+
+// silentLibrary builds a library whose every entry point answers NULL, but for ish_ffi_envelope_normalize, which answers `normalized`
+// ("": NULL too), with the C compiler cgo builds this SDK with.
+func silentLibrary(t *testing.T, normalized string) string {{
+	t.Helper()
+	compiler, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	answer := "0"
+	if normalized != "" {{
+		answer = strconv.Quote(normalized)
+	}}
+	var text strings.Builder
+	entries := {_go_list(_entry_points())}
+	for _, name := range entries {{
+		if name == "ish_ffi_envelope_normalize" {{
+			fmt.Fprintf(&text, "const char *%s(void) {{ return %s; }}\\n", name, answer)
+		}} else {{
+			fmt.Fprintf(&text, "void *%s(void) {{ return 0; }}\\n", name)
+		}}
+	}}
+	directory := t.TempDir()
+	source := filepath.Join(directory, "silent.c")
+	if err := os.WriteFile(source, []byte(text.String()), 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	files := map[string]string{{{", ".join(f"{json.dumps(GOOS[system])}: {json.dumps(name)}" for system, name in lib.FILES.items())}}}
+	library := filepath.Join(directory, files[runtime.GOOS])
+	command := strings.Fields(string(compiler))
+	if runtime.GOOS != "windows" {{
+		command = append(command, "-fPIC")
+	}}
+	command = append(command, "-shared", "-o", library, source)
+	if output, err := exec.Command(command[0], command[1:]...).CombinedOutput(); err != nil {{
+		t.Fatalf("%v: %v\\n%s", command, err, output)
+	}}
+	return library
+}}
+
+// A library that cannot answer is loaded by a child process (this test binary, running only the probe below): the ABI check fails with the
+// SDK's own wording, and that library is never asked for it.
+func TestALibraryThatCannotAnswerFailsTheAbiCheckAndIsNeverAskedToWordIt(t *testing.T) {{
+	cases := []struct{{ code, message, normalized string }}{{
+{_go_unanswered(description)}
+	}}
+	for _, c := range cases {{
+		t.Run(c.code, func(t *testing.T) {{
+			command := exec.Command(os.Args[0], "-test.run=^TestTheSilentLibraryProbe$", "-test.v")
+			command.Env = append(os.Environ(), native.Env+"="+silentLibrary(t, c.normalized), "ISH_SILENT_LIBRARY_PROBE=1")
+			output, _ := command.CombinedOutput()
+			if want := "PROBE " + c.code + " " + c.message + "\\n"; !strings.Contains(string(output), want) {{
+				t.Fatalf("want %q in the child's output:\\n%s", want, output)
+			}}
+		}})
+	}}
+}}
+
+// The child of the test above: it loads the library ISH_NATIVE_LIBRARY names and prints how that failed. Alone it does nothing.
+func TestTheSilentLibraryProbe(t *testing.T) {{
+	if os.Getenv("ISH_SILENT_LIBRARY_PROBE") == "" {{
+		return
+	}}
+	err := core.LoadNative()
+	var root *isherrors.Error
+	if !errors.As(err, &root) {{
+		fmt.Println("PROBE answered", err)
+		return
+	}}
+	code := "none"
+	if root.Code() != nil {{
+		code = *root.Code()
+	}}
+	fmt.Println("PROBE", code, root.Message())
 }}
 '''
 
@@ -725,21 +875,73 @@ public static class GeneratedLibraryLookupTests
     out.append(f'''
     [Test]
     public static void ALibraryInAFolderWhoseNameIsNotAsciiLoads()
-    {{{{
+    {{
         var source = Library.Locate(Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY"));
         var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
         try
-        {{{{
+        {{
             var folder = Directory.CreateDirectory(Path.Combine(root, {json.dumps(lib.NON_ASCII_FOLDER)})).FullName;
             var copy = Path.Combine(folder, Path.GetFileName(source));
             File.Copy(source, copy);
             System.Runtime.InteropServices.NativeLibrary.Free(Library.Open(copy));
-        }}}}
+        }}
         finally
-        {{{{
+        {{
             Directory.Delete(root, true);
-        }}}}
-    }}}}
+        }}
+    }}
+''')
+    out.append(f'''
+    /// <summary>A failure a library cannot word about itself is worded here: a child process (this runner, running only the probe below) that
+    /// has no library, and whose ISH_NATIVE_LIBRARY names no file, still answers the code with the catalogue's message.</summary>
+    [Test]
+    public static void ALibraryThatCannotAnswerIsNeverAskedToWordIt()
+    {{
+        var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
+        try
+        {{
+            foreach (var (code, message) in new[] {{ {", ".join(f"({json.dumps(code)}, {json.dumps(message)})" for code, message, _ in _unanswered(description))} }})
+            {{
+                var host = Environment.ProcessPath!;
+                var arguments = new List<string>();
+                if (Path.GetFileNameWithoutExtension(host) == "dotnet")
+                {{
+                    arguments.Add(System.Reflection.Assembly.GetEntryAssembly()!.Location);
+                }}
+                arguments.Add("GeneratedLibraryLookupTests.UnansweredProbe");
+                var start = new System.Diagnostics.ProcessStartInfo(host, arguments) {{ RedirectStandardOutput = true, RedirectStandardError = true }};
+                start.Environment["ISH_NATIVE_LIBRARY"] = Path.Combine(root, "missing", "libish_core.test");
+                start.Environment["ISH_UNANSWERED_PROBE"] = code;
+                using var process = System.Diagnostics.Process.Start(start)!;
+                var output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                var line = output.Split('\\n').FirstOrDefault(text => text.StartsWith("PROBE ", StringComparison.Ordinal))?.Trim();
+                Check.That(line == "PROBE " + code + " " + message, code + " is worded without a library: " + output);
+            }}
+        }}
+        finally
+        {{
+            Directory.Delete(root, true);
+        }}
+    }}
+
+    /// <summary>The child of the test above: the host error of the code ISH_UNANSWERED_PROBE names. Alone it does nothing.</summary>
+    [Test]
+    public static void UnansweredProbe()
+    {{
+        var code = Environment.GetEnvironmentVariable("ISH_UNANSWERED_PROBE");
+        if (code is null) return;
+        IshException error;
+        try
+        {{
+            error = Ish.Harness.Errors.HostErrors.Make(code, null);
+        }}
+        catch (IshException refused)
+        {{
+            error = refused;
+        }}
+        Console.WriteLine("PROBE " + error.Code + " " + error.Message);
+    }}
 ''')
     for n, c, o in lib.CASES:
         out.append(f"\n    [Test]\n    public static void {_pascal(n)}() => Case({_cs(c)}, {json.dumps(o)});\n")

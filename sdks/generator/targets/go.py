@@ -51,7 +51,7 @@ def generated_tests(description: dict, header_text: str) -> dict[str, str]:
         "tests/generated_values_test.go": facade_tests.go_values(),
         "ish/types/unions_generated_test.go": facade_tests.go_unions(description),
         "ish/numbers_generated_test.go": facade_tests.go_numbers(),
-        "ish/library_lookup_generated_test.go": native_tests.go(description),
+        "tests/generated_library_lookup_test.go": native_tests.go(description),
         "ish/envelope_generated_test.go": envelope_tests.go(description),
         "tests/generated_native_extraction_test.go": native_tests.go_extraction(),
         "tests/generated_typing_test.go": typing_tests.go(emitter.Emitter(description, header_text), description),

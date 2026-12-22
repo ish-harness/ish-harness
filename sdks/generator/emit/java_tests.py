@@ -79,7 +79,7 @@ def lookup(description: dict) -> str:
     cases = list(lib.CASES)
     message = native_tests._message(description)
     out = [HEAD + asserts("assertEquals", "assertThrows", "assertTrue")
-           + "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.internal.Kernel;\nimport io.github.ishharness.internal.Native;\nimport java.io.IOException;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.List;\n"
+           + "import io.github.ishharness.errors.IshError;\nimport io.github.ishharness.internal.HostErrors;\nimport io.github.ishharness.internal.Kernel;\nimport io.github.ishharness.internal.Native;\nimport java.io.IOException;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.List;\nimport java.util.Map;\n"
            "import java.util.Optional;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.io.TempDir;\n\n"
            "/** The native-library lookup (sdks/generator/targets/native_library.py): ISH_NATIVE_LIBRARY, then the bundled copy, always by absolute path. */\n"
            "class GeneratedLibraryLookupTest {\n"
@@ -118,6 +118,21 @@ def lookup(description: dict) -> str:
                f"    Path folder = Files.createDirectory(root.resolve({json.dumps(lib.NON_ASCII_FOLDER)}));\n"
                "    Path copy = Files.copy(source, folder.resolve(source.getFileName()));\n"
                "    Native.open(copy.toString()).unload();\n  }\n")
+    rows = ", ".join(f"new String[] {{{json.dumps(code)}, {json.dumps(text)}}}" for code, text, _ in native_tests._unanswered(description))
+    out.append("\n  /** A failure a library cannot word about itself is worded here: a child JVM that has no library, and whose ISH_NATIVE_LIBRARY names no file,\n"
+               "   * still answers the code with the catalogue's message. */\n"
+               "  @Test\n  void aLibraryThatCannotAnswerIsNeverAskedToWordIt(@TempDir Path root) throws Exception {\n"
+               f"    for (String[] row : List.of({rows})) {{\n"
+               '      ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"),\n'
+               "          GeneratedLibraryLookupTest.class.getName(), row[0]);\n"
+               '      builder.environment().put("ISH_NATIVE_LIBRARY", root.resolve("missing").resolve("libish_core.test").toString());\n'
+               "      builder.redirectErrorStream(true);\n      Process process = builder.start();\n"
+               "      String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();\n"
+               "      assertEquals(0, process.waitFor(), output);\n"
+               "      assertEquals(row[0] + \" \" + row[1], output.substring(output.lastIndexOf('\\n') + 1));\n    }\n  }\n\n"
+               "  /** The child JVM of the test above: the host error of the code. */\n"
+               "  public static void main(String[] args) {\n    IshError error;\n    try {\n      error = HostErrors.raise(args[0], Map.of(), null);\n    } catch (IshError refused) {\n      error = refused;\n    }\n"
+               '    System.out.println(error.getCode() + " " + error.getMessage());\n  }\n')
     for index, (s, m, p) in enumerate(lib.BUNDLED_CASES):
         want = f"Optional.of({json.dumps(p)})" if p else "Optional.empty()"
         out.append(f"\n  @Test\n  void bundledCopyPath{index}() {{\n    assertEquals({want}, Kernel.bundledRelative({json.dumps(s)}, {json.dumps(m)}));\n  }}\n")

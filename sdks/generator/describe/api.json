@@ -129287,7 +129287,7 @@
    "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",
    "rules": [
     "Output is compact UTF-8 JSON; key order is the order of the typed members (Rust does not depend on order).",
-    "An unset member is not sent; null is never sent for a typed member (Rust treats null as omitted for every typed member).",
+    "An unset member is not sent: a member given as the language's null (None, null, nil, undefined) is left out at any depth of a typed value, including a literal (a dict or object literal) given for a typed member (Rust treats null as omitted for every typed member). The one exception is a required member of any-JSON type (`null_sent` in api.json): it is always sent, and the language's null given for it is sent as JSON null, so scratchpad.set(key, null) stores a JSON null in every SDK. The content of an any-JSON value is sent exactly as given (a null inside it is a JSON null).",
     "Integers are exact up to 64 bits (a number that does not fit is sent as the language's big integer text, never rounded); a number that is not an integer is a 64-bit float written in the shortest form that round-trips.",
     "A non-finite float (NaN, Infinity, -Infinity) is written as the bare token NaN, Infinity or -Infinity so that Rust refuses it with invalid_argument and its own message; the SDK never refuses it itself.",
     "A value the codec cannot encode (an unserialisable handler result, a cyclic value) fails the call with the encoder's own message as an InvalidArgument error carrying code invalid_argument; nothing is sent.",
@@ -129824,6 +129824,31 @@
      "outcome": "path:{file}"
     },
     {
+     "name": "environment_file_is_trimmed_of_the_six_ascii_white_space_characters",
+     "environment": " \t\n\u000b\f\r{file} \t\n\u000b\f\r",
+     "outcome": "path:{file}"
+    },
+    {
+     "name": "environment_no_break_space_is_not_trimmed",
+     "environment": " {file}",
+     "outcome": "not_found: {file}"
+    },
+    {
+     "name": "environment_information_separator_is_not_trimmed",
+     "environment": "{file}\u001f",
+     "outcome": "not_found:{file}\u001f"
+    },
+    {
+     "name": "environment_byte_order_mark_is_not_trimmed",
+     "environment": "﻿{file}",
+     "outcome": "not_found:﻿{file}"
+    },
+    {
+     "name": "environment_next_line_is_not_blank",
+     "environment": "",
+     "outcome": "not_found:"
+    },
+    {
      "name": "environment_relative_file_is_made_absolute",
      "environment": "{relative}",
      "outcome": "absolute:{relative}"
@@ -129851,6 +129876,11 @@
     {
      "name": "blank_environment_falls_through",
      "environment": "  ",
+     "outcome": "platform"
+    },
+    {
+     "name": "environment_of_trimmed_characters_alone_is_blank",
+     "environment": " \t\n\u000b\f\r",
      "outcome": "platform"
     },
     {

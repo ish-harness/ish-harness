@@ -74,7 +74,7 @@ def loader_py(d: dict) -> str:
     typedefs, rows = _bindings(d)
     abi = d["abi"]
     host = json.loads((ROOT / "crates/ish-core/schemas/error-codes.json").read_text(encoding="utf-8"))["host_codes"]
-    preload = "".join(f"    {code!r}: {host[code]['message']!r},\n" for code in ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte"))
+    preload = "".join(f"    {code!r}: {host[code]['message']!r},\n" for code in lib.PRELOAD_CODES)
     return f'''{BANNER}"""The native library: lookup, load and the ctypes binding of ish.h."""
 
 {lib.comment("#")}
@@ -91,7 +91,11 @@ from typing import Any, Callable
 from .errors import IshError
 
 ENV = "{lib.ENV}"
-# The failures that happen before the library is loaded: Rust cannot render them (error-codes.json host_codes).
+# The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones (the six ASCII white-space characters; str.strip() alone
+# would also remove a no-break space and others, which the other SDKs keep).
+TRIM = {lib.TRIM!r}
+# The failures the SDK words itself from the catalogue (error-codes.json host_codes), never by asking the library: the lookup's, raised
+# before a library is open, and the two a library cannot be trusted to word about itself (native_null, envelope_malformed).
 MESSAGES = {{
 {preload}}}
 ABI_MAJOR, ABI_MINOR = {abi["major"]}, {abi["minor"]}
@@ -116,7 +120,7 @@ _PROCESS = _Process()
 
 
 def _host_error(code: str, details: dict[str, str], cause: BaseException | None = None) -> IshError:
-    """The catalogue error of a failure before the library is loaded."""
+    """The catalogue error of a failure the SDK words itself (MESSAGES): no library is asked."""
     envelope = {{"error": MESSAGES[code].format_map(details), "code": code, "details": details}}
     return IshError._from_envelope(envelope, cause)
 
@@ -127,7 +131,7 @@ def loaded() -> Any:
 
 
 def _clean(text: str | None) -> str:
-    return text.strip() if text is not None else ""
+    return text.strip(TRIM) if text is not None else ""
 
 
 def _system() -> str:
@@ -254,18 +258,20 @@ def _check_abi(opened: Any, major: int = ABI_MAJOR, minor: int = ABI_MINOR) -> N
 
 def _normalized(text: str | None, library: Any) -> Any:
     """Rust's normalised envelope of a raw native answer (NULL included), parsed: native_null only when normalize itself answers no
-    text, envelope_malformed when its answer does not parse."""
+    text, envelope_malformed when its answer does not parse. Both are worded from the catalogue's message the loader carries, never by
+    asking `library` (which just failed to answer) and never by loading: this also runs while a library is being checked, before it is
+    the process's library."""
     pointer = library.ish_ffi_envelope_normalize(None if text is None else text.encode())
     if not pointer:
-        raise _host_error("native_null")
+        raise _loader_host_error("native_null", {{}})
     try:
         answer = C.string_at(pointer).decode("utf-8", "replace")
     finally:
         library.ish_ffi_free(pointer)
     try:
-        return json.loads(answer, parse_constant=_reject_non_finite)
-    except (ValueError, IshError) as error:
-        raise _host_error("envelope_malformed", cause=error) from error
+        return json.loads(answer, parse_constant=int)  # NaN, Infinity and -Infinity are not JSON: int() refuses each with a ValueError
+    except ValueError as error:
+        raise _loader_host_error("envelope_malformed", {{}}, error) from error
 
 
 def _open_envelope(text: str | None, library: Any, cause_of: Any = None) -> Any:

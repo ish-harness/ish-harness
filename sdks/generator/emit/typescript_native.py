@@ -55,7 +55,8 @@ def native_ts(d: dict, header_text: str) -> str:
     callbacks, protos = prototypes(header_text)
     host = d["errors"]["host"]
     loader = "".join("  %s: %s,\n" % (json.dumps(code), json.dumps(host[code]["message"]))
-                     for code in ("nul_byte", "library_not_found", "library_load_failed", "library_symbol_missing"))
+                     for code in lib.PRELOAD_CODES)
+    trim = "".join("\\x%02x" % ord(c) for c in lib.TRIM)
     cb = ",\n".join(f'  "{c}"' for c in callbacks)
     pr = ",\n".join(f'  {name}: "{sig}"' for name, sig in sorted(protos.items()))
     return BANNER + f'''// The library lookup, the ABI check and the koffi binding of libish_core.
@@ -64,13 +65,15 @@ import koffi from "koffi";
 import {{ statSync }} from "node:fs";
 import {{ resolve as resolvePath }} from "node:path";
 import {{ fileURLToPath }} from "node:url";
-import * as core from "./error-core.js";
-import {{ fromEnvelope, openText }} from "./error-core.js";
+import {{ fromEnvelope }} from "./error-core.js";
 
 /** The ABI major of libish_core, and the minimum minor. */
 export const ABI_MAJOR = {abi["major"]};
 export const ABI_MINOR = {abi["minor"]};
 const LIBRARY_ENV = "{lib.ENV}";
+/** The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters (String.trim()
+ * would also remove a no-break space, a byte order mark and others, which the other SDKs keep). */
+const TRIMMED = /^[{trim}]+|[{trim}]+$/g;
 const FILES: {{ [system: string]: string }} = {json.dumps(lib.FILES)};
 const ARCHITECTURES: {{ [machine: string]: string }} = {json.dumps(lib.ARCHITECTURES)};
 const BUNDLED: {{ [platform: string]: string }} = {{
@@ -82,8 +85,9 @@ const PROTOS: {{ [name: string]: string }} = {{
 {pr}
 }};
 
-/** The failure of the loader, which runs before there is a library to ask (every other host error is Rust's, `core.hostError`): the catalogue's error of one of the loader's codes (the three of the library, and a NUL byte in the path, as in the Go and Python loaders)
- * (error-codes.json host_codes), its message the catalogue's template with the details filled in. */
+/** The failures the SDK words itself from the catalogue's message (error-codes.json host_codes), never by asking the library (every other
+ * host error is Rust's, `hostError` of error-core): the lookup's, raised before a library is open, and the two a library cannot be trusted to word
+ * about itself (native_null, envelope_malformed). The message is the catalogue's template with the details filled in. */
 const LOADER_MESSAGES: {{ [code: string]: string }} = {{
 {loader}}};
 
@@ -133,7 +137,7 @@ function bundledLibrary(): string | undefined {{
 /** The library to load, always by its absolute path (never a bare name the system loader would search for): `configured` (the value of
  * ISH_NATIVE_LIBRARY; blank is none), an existing file; else the bundled copy; else library_not_found. */
 export function locateLibrary(configured?: string): string {{
-  const given = configured?.trim();
+  const given = configured?.replace(TRIMMED, "");
   if (given) return resolvePath(mustBeFile(given));
   const bundled = bundledLibrary();
   if (bundled === undefined) throw hostError("library_not_found", {{ path: FILES[systemKey()] as string }});
@@ -163,14 +167,27 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
     throw hostError("library_symbol_missing", {{ symbol: name }});
   }}
   return (...args) => {{
-    if (args.some((arg) => String(arg).includes("\\0"))) throw core.hostError("nul_byte");
+    if (args.some((arg) => String(arg).includes("\\0"))) throw hostError("nul_byte", {{}});
     return native(...args);
   }};
 }}
 
-/** Rust decides whether the library can serve this SDK's ABI (library_abi_mismatch is its answer). */
+/** Rust decides whether the library can serve this SDK's ABI (library_abi_mismatch is its answer, normalised by ish_ffi_envelope_normalize
+ * like every answer). The library under check is not yet the process's library: when its normalize answers no text (native_null) or text
+ * that is not JSON (envelope_malformed), the loader words the failure itself; it never asks that library and never starts the lookup again. */
 export function checkAbi(native: Native, major: number = ABI_MAJOR, minor: number = ABI_MINOR): void {{
-  openText(native.ish_ffi_abi_check(major, minor) as string | null, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, JSON.parse);
+  const answer = native.ish_ffi_envelope_normalize(native.ish_ffi_abi_check(major, minor) as string | null) as string | null;
+  if (answer === null) throw hostError("native_null", {{}});
+  const envelope = parsed(answer);
+  if (!envelope.ok) throw fromEnvelope(envelope);
+}}
+
+function parsed(text: string): Parameters<typeof fromEnvelope>[0] & {{ ok: boolean }} {{
+  try {{
+    return JSON.parse(text);
+  }} catch (error) {{
+    throw hostError("envelope_malformed", {{}}, error);
+  }}
 }}
 
 function registerTypes(): void {{

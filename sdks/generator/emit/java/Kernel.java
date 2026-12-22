@@ -60,7 +60,31 @@ public final class Kernel {
     if (value != null && value.indexOf(0) >= 0) {
       throw HostErrors.raise("nul_byte", Map.of(), null);
     }
-    return Optional.ofNullable(value).map(String::strip).filter(stripped -> !stripped.isBlank());
+    return Optional.ofNullable(value).map(Kernel::trimmed).filter(path -> !path.isEmpty());
+  }
+
+  /** The text without the characters of TRIMMED at its ends. */
+  private static String trimmed(String value) {
+    int start = leading(value);
+    return value.substring(start, trailing(value, start));
+  }
+
+  /** How many characters of TRIMMED the text starts with. */
+  private static int leading(String value) {
+    int start = 0;
+    while (start < value.length() && TRIMMED.indexOf(value.charAt(start)) >= 0) {
+      start++;
+    }
+    return start;
+  }
+
+  /** Where the text ends once the characters of TRIMMED after `start` are left off. */
+  private static int trailing(String value, int start) {
+    int end = value.length();
+    while (end > start && TRIMMED.indexOf(value.charAt(end - 1)) >= 0) {
+      end--;
+    }
+    return end;
   }
 
   private static String mustBeFile(String path) {

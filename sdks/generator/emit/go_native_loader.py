@@ -5,6 +5,7 @@ through ish_ffi_envelope_normalize like every native answer."""
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -34,6 +35,10 @@ import (
 
 // Env is the environment variable that names the native library.
 const Env = "%(env)s"
+
+// trimmed is the characters trimmed from both ends of the value of Env, and the only ones: the six ASCII white-space characters
+// (strings.TrimSpace would also remove a no-break space and U+0085, which the other SDKs keep).
+const trimmed = %(trim)s
 
 // AbiMajor and AbiMinor are the ABI this SDK was generated against; Rust's ish_ffi_abi_check decides whether the library serves it.
 const (
@@ -84,7 +89,7 @@ func readPath(text string) (string, bool, *Failure) {
 	if strings.ContainsRune(text, 0) {
 		return "", false, hostError("nul_byte", nil, nil)
 	}
-	path := strings.TrimSpace(text)
+	path := strings.Trim(text, trimmed)
 	return path, path != "", nil
 }
 
@@ -424,7 +429,7 @@ def go_loader(abi: dict, host_codes: dict, banner: str) -> tuple[str, str]:
     files = ", ".join(f'"{system}": "{name}"' for system, name in lib.FILES.items())
     architectures = ", ".join(f'"{machine}": "{arch}"' for machine, arch in lib.ARCHITECTURES.items())
     bundled = "".join(f'\t"{system}-{arch}": "{lib.bundled_relative(system, arch)}",\n' for system, arch in lib.PLATFORMS)
-    text = TEMPLATE % {"banner": banner, "comment": lib.comment("//"), "env": lib.ENV, "major": abi["major"], "minor": abi["minor"], "files": files,
+    text = TEMPLATE % {"banner": banner, "comment": lib.comment("//"), "env": lib.ENV, "trim": json.dumps(lib.TRIM), "major": abi["major"], "minor": abi["minor"], "files": files,
                        "architectures": architectures, "bundled": bundled}
     return text, OPEN
 

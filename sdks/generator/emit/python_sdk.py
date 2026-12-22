@@ -270,6 +270,7 @@ def kernel_py(description: dict) -> str:
     froms = [f"from {m} import {', '.join(sorted(n))}" for m, n in sorted(imports.items())]
     header = "\n".join(plain + froms + ["", "from . import _ops", "from . import _internal as wire_internal",
                           "from ._loader import ABI_MAJOR, ABI_MINOR, ENV, EVENT, FILES, NOTIFY, _system, bundled_relative, loaded, locate",
+            "from ._loader import _host_error as _loader_host_error  # the failures the SDK words itself, never by asking the library (MESSAGES)",
                           "from ._loader import load_native as _load", "from . import types as wire_types", "from .errors import IshError"])
     return BANNER + KERNEL_HEAD + "from __future__ import annotations\n\n" + header + "\n\n\n" + "\n\n\n".join(bodies) + "\n"
 

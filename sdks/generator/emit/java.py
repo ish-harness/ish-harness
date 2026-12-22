@@ -94,7 +94,10 @@ def _library_lookup(text: str) -> str:
     bundled = {f"{s}-{a}": native_library.bundled_relative(s, a) for s, a in native_library.PLATFORMS}
     tables = (f"  private static final Map<String, String> FILES = Map.of({quoted(native_library.FILES)});\n"
               f"  private static final Map<String, String> BUNDLED = Map.of(\n      {quoted(bundled)});\n"
-              f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});")
+              f"  private static final Map<String, String> ARCHITECTURES = Map.of({quoted(native_library.ARCHITECTURES)});\n"
+              f"  /** The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters ({{@code strip()}} would\n"
+              f"   * also remove U+001C to U+001F, which the other SDKs keep). */\n"
+              f"  private static final String TRIMMED = {json.dumps(native_library.TRIM)};")
     return text.replace("%%LOOKUP%%", native_library.comment("").replace("\n", "\n * ").strip().replace(f"{native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>", f"{{@code {native_library.BUNDLED_DIRECTORY}/<os>-<arch>/<file>}}")).replace("%%TABLES%%", tables)
 
 
@@ -360,10 +363,10 @@ class Emitter(ClassesMixin):
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
             "    Optional.of(error).filter(IshError.class::isInstance).map(IshError.class::cast).ifPresent(typed -> {\n"
             "      report.put(\"code\", typed.getCode());\n      report.set(\"details\", Wire.mapOf(Wire::same).apply(typed.getRawDetails()));\n    });\n    return report;\n  }\n}\n")
-        loader = ("library_not_found", "library_load_failed", "library_symbol_missing", "nul_byte")  # raised before the library is loaded (or at the C-string boundary): the only codes the SDK words itself
+        loader = native_library.PRELOAD_CODES  # the only codes the SDK words itself: the lookup's (no library is loaded yet, or the C-string boundary) and the two a library cannot word about itself
         rows = "".join(f"      {{{lit(code)}, {lit(e['host'][code]['message'])}}},\n" for code in loader)
         files["internal/HostErrors.java"] = (
-            head("internal") + ALL_IMPORTS + javadoc("The one way the SDK raises a failure of its own: Rust words it (`ish_ffi_host_error`), except the three loader codes raised before the library is loaded.")
+            head("internal") + ALL_IMPORTS + javadoc("The one way the SDK raises a failure of its own: Rust words it (`ish_ffi_host_error`), except the codes worded here from the catalogue's message without asking the library: the lookup's, raised before the library is loaded, and native_null and envelope_malformed, which a library cannot word about itself.")
             + "public final class HostErrors {\n"
             f"  private static final String[][] LOADER = {{\n{rows}  }};\n\n"
             "  private HostErrors() {}\n\n"
