@@ -1578,13 +1578,14 @@ fn a_run_that_fails_on_its_request_gives_the_stream_it_names_its_error() {
     let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
 }
 
-/// What the host of [`a_failing_event_handler_tells_the_model_handler_in_flight_before_the_run_returns`] saw.
+/// What the host of [`a_failing_event_handler_tells_the_model_handler_in_flight_before_its_host_closes`] saw.
 #[derive(Default)]
 struct EventFailureHost {
     model_request: Mutex<Option<u64>>,
-    /// For each cancel notice of the model request: whether the run had returned.
-    cancel_notices: Mutex<Vec<bool>>,
-    returned: std::sync::atomic::AtomicBool,
+    /// The cancel notices of the model request.
+    cancel_notices: std::sync::atomic::AtomicUsize,
+    /// Told of each of those notices.
+    noticed: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
 /// Leaves its model request unanswered after one chunk of text and fails the event of that text.
@@ -1601,8 +1602,11 @@ unsafe extern "C" fn fail_the_text_event(
         if name == CANCEL_NOTICE {
             let cancelled = serde_json::from_str::<Value>(&args).unwrap()["id"].as_u64();
             if cancelled == *host.model_request.lock() {
-                let returned = host.returned.load(std::sync::atomic::Ordering::SeqCst);
-                host.cancel_notices.lock().push(returned);
+                host.cancel_notices
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if let Some(noticed) = host.noticed.lock().as_ref() {
+                    let _ = noticed.send(());
+                }
             }
         }
         return;
@@ -1629,12 +1633,22 @@ unsafe extern "C" fn fail_the_text_event(
 }
 
 /// Host-served events and no caller token: when an event handler fails, the run ends with
-/// `stream_handler_failed` and the model handler still in flight hears `__ish_cancel` once, before
-/// the entry point returns (the host may release `notify` after that).
+/// `stream_handler_failed` and the model handler still in flight hears `__ish_cancel` once, from the
+/// run's own token: the notice comes while the run's host is still open, not from its close.
 #[test]
-fn a_failing_event_handler_tells_the_model_handler_in_flight_before_the_run_returns() {
+fn a_failing_event_handler_tells_the_model_handler_in_flight_before_its_host_closes() {
     // Leaked: a notify may still be returning into Rust when the test ends.
     let host: &'static EventFailureHost = Box::leak(Box::default());
+    let (noticed_tx, noticed_rx) = std::sync::mpsc::channel();
+    *host.noticed.lock() = Some(noticed_tx);
+    // The run stays in front of its host's close until the notice came (or never does).
+    let key = format!("{:p}", host as *const EventFailureHost);
+    let (open_tx, open_rx) = std::sync::mpsc::channel();
+    let (noticed_rx, open_tx) = (Mutex::new(noticed_rx), Mutex::new(open_tx));
+    super::test_pause::set("agent_run.before_host_close", &key, move || {
+        let noticed = noticed_rx.lock().recv_timeout(Duration::from_secs(10));
+        let _ = open_tx.lock().send(noticed.is_ok());
+    });
     let payload = payload();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let runner = std::thread::spawn(move || {
@@ -1648,16 +1662,23 @@ fn a_failing_event_handler_tells_the_model_handler_in_flight_before_the_run_retu
                 HANDLER_MODEL | HANDLER_EVENT,
             )
         });
-        host.returned
-            .store(true, std::sync::atomic::Ordering::SeqCst);
         let _ = done_tx.send(outcome);
     });
     let outcome = done_rx
-        .recv_timeout(Duration::from_secs(20))
-        .expect("the run waited for a model handler that was never told of the failure");
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the run never returned");
     runner.join().unwrap();
+    super::test_pause::clear(&key);
     assert_eq!(outcome["code"], "stream_handler_failed", "{outcome}");
-    assert_eq!(*host.cancel_notices.lock(), vec![false]);
+    assert!(
+        open_rx.try_recv().unwrap(),
+        "the model handler heard no __ish_cancel while the run's host was open"
+    );
+    assert_eq!(
+        host.cancel_notices
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
 }
 
 /// The storage requests of [`queue_storage`] that wait for the host thread, and whether the

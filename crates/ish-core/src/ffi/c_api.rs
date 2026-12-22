@@ -3849,6 +3849,8 @@ unsafe fn ffi_agent_completion_v2(
             },
         )
     });
+    #[cfg(test)]
+    super::test_pause::at("agent_run.before_host_close", &format!("{user_data:p}"));
     // The host hears of every request the run abandoned before the run's stream (if any) has its
     // outcome: a consumer that waits for `agent.stream.result` sees those notices first.
     run.host.close();
