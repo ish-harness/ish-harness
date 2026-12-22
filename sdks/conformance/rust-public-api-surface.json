@@ -41314,9 +41314,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "0065f1164a68ca24fa83f0155591a16fc396a40d8afea634ceea21ca889a81aa",
+      "id": "2323bf08ebcefe35166dc662976f4fe5126536feea1cfa0e3b25684b8a9cccb8",
       "kind": "function",
-      "line": 3941,
+      "line": 3947,
       "name": "ish_ffi_agent_run_completion_v2",
       "parent": null,
       "signature": {
@@ -43829,9 +43829,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "b71dd5e9ad386845df212109167120a2280dde3bc8e17b484b8ea8940bcf26ba",
+      "id": "2b360824ea78947c17f8be9394290533d3bc20a91666f2f7ca69e9fc72daa396",
       "kind": "function",
-      "line": 3969,
+      "line": 3975,
       "name": "ish_ffi_agent_stream_completion_v2",
       "parent": null,
       "signature": {
@@ -45048,9 +45048,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "da9cb9bbaa53dd0438523bedab4e54e7fa4c81ee3e7e66d0a6c66fead433f666",
+      "id": "5ee3860ece1a3ad309d480bd37e689fd22aa5f3ca515c722b932bae9781a7f02",
       "kind": "function",
-      "line": 2966,
+      "line": 2969,
       "name": "ish_ffi_agent_stream_with_tools_cancelable",
       "parent": null,
       "signature": {
@@ -45203,9 +45203,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "7762dabead62502a47792d5da1900de08f306b3dc7ef05cedb511ed5740e4428",
+      "id": "6dcd01798f90d439ef04bd572dda783c0493b9c3b5bf4c8e5a4e90d8daf52881",
       "kind": "function",
-      "line": 3095,
+      "line": 3101,
       "name": "ish_ffi_async_jobs_open_fleet",
       "parent": null,
       "signature": {
@@ -45344,9 +45344,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "82b7caa24ff7ca5f6b977d8c874819de14f0e00de4f71a6b9aaddfa417b6cff0",
+      "id": "12a17c610b15db831b10454a9826ab23d66533e3d30c8c39bcb1bf4d76197ee3",
       "kind": "function",
-      "line": 3141,
+      "line": 3147,
       "name": "ish_ffi_async_jobs_open_fleet_completion",
       "parent": null,
       "signature": {
@@ -45517,9 +45517,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "3ff72a4cbc3cfbcc58188824148a0ddfcf9c85ec4a7e2d3084f3e388e3a67164",
+      "id": "88807604dd5b61c89f00e7ae811bfca91c51a372d62e959432643282fce1ebf6",
       "kind": "function",
-      "line": 3662,
+      "line": 3668,
       "name": "ish_ffi_call_with_completion_handlers",
       "parent": null,
       "signature": {
@@ -45626,9 +45626,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "8dc142952267be711a0392e5e935e17f46b288d996a63b6ea0620fe24a175c32",
+      "id": "10aa0936f2333a4df684bc99ddcc9959479d2872c73d04c1e28f46d9141c0246",
       "kind": "function",
-      "line": 3507,
+      "line": 3513,
       "name": "ish_ffi_call_with_handlers",
       "parent": null,
       "signature": {
@@ -45758,9 +45758,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "9ed24479dfc185e02cbc08b0152dff39f2bc26348a0cee2c110f31ff3198af30",
+      "id": "807ff0a44446876ba2cb6be5f7e4ee1e3e4d61909b6947e611881202f8c3edc1",
       "kind": "function",
-      "line": 4456,
+      "line": 4462,
       "name": "ish_ffi_callback_cancel",
       "parent": null,
       "signature": {
@@ -45800,9 +45800,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "6a12c0ee94199f2544a0cba1a66e682c93b545597ab3ba7f7a682cb21008b545",
+      "id": "63c91a69e660afcc3bce4161480e4393263f1860820bbb4a957659997d39a15c",
       "kind": "function",
-      "line": 4439,
+      "line": 4445,
       "name": "ish_ffi_callback_chunk",
       "parent": null,
       "signature": {
@@ -45856,9 +45856,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "92e35094ee3efcd11da8e860bb7b76b2b1c004dcd0058ae18bc6d1489dd118f7",
+      "id": "35b2caf41e8d987663c21469a63ec84bf08e0b46e85588c689fe9f15121821dd",
       "kind": "function",
-      "line": 4370,
+      "line": 4376,
       "name": "ish_ffi_callback_complete",
       "parent": null,
       "signature": {
@@ -45912,9 +45912,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "b9d667424a81bc318b66bcdf83c035986bd94b8b474eac87e3bb80eb860c1fad",
+      "id": "255f85cfbcfeed324c2cd6fad858c5d14286166470877ae392694f363b75fd67",
       "kind": "function",
-      "line": 4382,
+      "line": 4388,
       "name": "ish_ffi_callback_fail",
       "parent": null,
       "signature": {
@@ -45968,9 +45968,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "5661bb9a344630ae848b744c94d2228f774565ff2fd3c51cfbe6e40acd9218fd",
+      "id": "aa3cbe79670a47983119da0c9cc216a1533b059cc87ec8e848c0e26f50093b17",
       "kind": "function",
-      "line": 4421,
+      "line": 4427,
       "name": "ish_ffi_callback_failure_id",
       "parent": null,
       "signature": {
@@ -46003,9 +46003,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "81152cbcb37060312b4ec2b054083abf67d40e9cd48c803fe8e46cb1d627e04b",
+      "id": "42a097fd40021b43ee79302c0a47ed804b2b5f0542d211d061558b2b09abc055",
       "kind": "function",
-      "line": 4402,
+      "line": 4408,
       "name": "ish_ffi_callback_reject_async",
       "parent": null,
       "signature": {
@@ -46170,9 +46170,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "1eec3fd415007e5684386e97cfc1cc4dd8ef187607ed3b598ba3bfc5a7ce9242",
+      "id": "affcd83bf136ba97e754ffe0473342a92b2eb84803b3b2070373d71ff384ac76",
       "kind": "function",
-      "line": 4475,
+      "line": 4481,
       "name": "ish_ffi_cancellation_token_fail",
       "parent": null,
       "signature": {
@@ -46336,9 +46336,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "03e06413498a757b4b62c61912ac1c402d2fb9af35c74ffd5f65f473a054bd78",
+      "id": "155e23f701cf86dd7ace32fdd7d6b370759a1f7a123f2d4a3245404b58ced250",
       "kind": "function",
-      "line": 3997,
+      "line": 4003,
       "name": "ish_ffi_cancellation_token_is_cancelled",
       "parent": null,
       "signature": {
@@ -46726,9 +46726,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "53fb38431cb88c2c79b6fad752bf2fe3b569f2b66e99a943e4f50709a8d720e2",
+      "id": "b9f16bcddf414449dd4bc6adb40dc5499de5386cce2fc673e88b886dc1df6950",
       "kind": "function",
-      "line": 3225,
+      "line": 3231,
       "name": "ish_ffi_host_callback_open",
       "parent": null,
       "signature": {
@@ -46867,9 +46867,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "080964e5e6c714895e78718e4bb74aa4199461d5989844f4185ecf87198a1b6e",
+      "id": "3908169fe35f3cca89ebd3e7424476bfaaa289adf6ee753f7a626ce31714c5c2",
       "kind": "function",
-      "line": 3264,
+      "line": 3270,
       "name": "ish_ffi_host_callback_open_completion",
       "parent": null,
       "signature": {
@@ -47040,9 +47040,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "dbd503b07a9147db1968992531a9f7fae9eac54c5c43f5cee22591ae0d8e082a",
+      "id": "0efb63d4aa58abff2cb9909da8162b04bf502df055cdb799b530c8f7c65a1e85",
       "kind": "function",
-      "line": 3385,
+      "line": 3391,
       "name": "ish_ffi_http_server_open",
       "parent": null,
       "signature": {
@@ -47181,9 +47181,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "331072c15e6bde501b783c15373b52bb10bbf957a0dc504ef56d6b286e774c91",
+      "id": "2ce2e2e42d92e4d6c5053d7c0b100657445d801706c80c0d611899260073816e",
       "kind": "function",
-      "line": 3429,
+      "line": 3435,
       "name": "ish_ffi_http_server_open_completion",
       "parent": null,
       "signature": {
@@ -47423,9 +47423,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "08b932c83f60931234a7fcc97e8aae5dd8de6d5f67786da0975ef2f6bc1d84bf",
+      "id": "1b0d3cb4da885a7a70d7dbf2e7e3f57cbf949107c9e699dff7d635159f1356b5",
       "kind": "function",
-      "line": 4126,
+      "line": 4132,
       "name": "ish_ffi_persistence_open_connector_completion",
       "parent": null,
       "signature": {
@@ -47524,9 +47524,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "a32376823069bca56e6e24e5534ae4c4d5914212866bf8d5cec094fe590250f7",
+      "id": "fcfee8319b009dcf7a7343b47b844af63a2df2be1ec03770e7d0bd758c01a115",
       "kind": "function",
-      "line": 4271,
+      "line": 4277,
       "name": "ish_ffi_spawn_completion",
       "parent": null,
       "signature": {
@@ -47784,9 +47784,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "dfcd8f918ce8cb47b04f076575b4bd779f1840169ea857590f764b0152be0358",
+      "id": "0fd879676969173779b5afe2ce6b227e456fe711d7956977b1045f0205e6c6f0",
       "kind": "function",
-      "line": 4087,
+      "line": 4093,
       "name": "ish_ffi_transactional_side_effect_run_completion",
       "parent": null,
       "signature": {
@@ -48103,9 +48103,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "20863dc6f1e0078b588ffbc7251836ab97c60c8db33968ce34d64de6d3041cfe",
+      "id": "e553b2150edd211dd4ce6fc5dd35f32999a2f9f0e7a900ee9da6be0659e03c78",
       "kind": "function",
-      "line": 4056,
+      "line": 4062,
       "name": "ish_ffi_workflow_callback_step_run_completion",
       "parent": null,
       "signature": {
@@ -48468,9 +48468,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "c03aaa02629de0c747752d5ef69bbe2278d78ef2ecb8278d9548ccd4b09de77b",
+      "id": "31bfc5d0bb50501e31ccfe14f30c71aa2f4041d99c42e5f25984f880f39005ce",
       "kind": "function",
-      "line": 4025,
+      "line": 4031,
       "name": "ish_ffi_workflow_graph_run_completion",
       "parent": null,
       "signature": {
@@ -961182,7 +961182,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "19db37ace46ab5bcda93a61d2c7108d192c4bb17a0efd0ef20470ef446cd2eed",
+      "id": "29ca2588ddb5f36fff98f83b91b374e0847335ce6dea29ef4cd9ab7926b45547",
       "kind": "module",
       "line": 1,
       "name": "ish_storage",
@@ -961196,13 +961196,13 @@
           82,
           650,
           654,
-          1432,
           1433,
           1434,
           1435,
           1436,
           1437,
-          1438
+          1438,
+          1439
         ]
       },
       "source": "crates/ish-storage/src/lib.rs"
@@ -966884,9 +966884,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "e0c1366098fb34a93c799e07e29f16bb0628e65b62c1c79db19382bd20d0b287",
+      "id": "3fbc32582d8e44ea20a69b4373101478e19239a0df0b3830c4c1e170dd92b512",
       "kind": "constant",
-      "line": 592,
+      "line": 602,
       "name": "DEFAULT_WAL_SQLITE_BUSY_TIMEOUT_MS",
       "parent": null,
       "signature": {
@@ -966904,9 +966904,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "bd83c8832812cfc6a6776f0e64e44e4effc0cf7946099e1356f3280767afa0f1",
+      "id": "d671937859c42c4f4c070e9e7033e476e3f73854168bbceeb7773c9b6d61e059",
       "kind": "constant",
-      "line": 590,
+      "line": 600,
       "name": "DEFAULT_WAL_SQLITE_SYNCHRONOUS",
       "parent": null,
       "signature": {
@@ -966950,9 +966950,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f29143893c1350a9313516e305c98bc0fd38cdf6c6ab52f79b1b9a42c8308efa",
+      "id": "5ae118c443e0f7fb892eac48dd78d0e106bb8104fd33a73eab61b0a929b05898",
       "kind": "enum",
-      "line": 350,
+      "line": 360,
       "name": "CapabilityTier",
       "parent": null,
       "signature": {
@@ -967003,9 +967003,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "8d8c18a7df15ec864860e8005f8417df92826abd8cd30c10a395e0a94212b44d",
+      "id": "972aaf51db9e73a1369707f8bb1a2ba5276b707ff788be4b4b9ca1909eae1b06",
       "kind": "enum",
-      "line": 427,
+      "line": 437,
       "name": "DurabilityError",
       "parent": null,
       "signature": {
@@ -967052,9 +967052,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "1b2c620de8caa1ce6b014437de4ada177417e34eece411f209f9896c558153fd",
+      "id": "c861e0d9a0c026659d35c05d608c0a5e3995b9bc9337d60b4c2b53d5ea452315",
       "kind": "enum",
-      "line": 453,
+      "line": 463,
       "name": "LogOperation",
       "parent": null,
       "signature": {
@@ -967099,9 +967099,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "21d6e8286f3053747116eb0b401b5e89f72c36bb34756371a7ac0a6c10c25a91",
+      "id": "31b65ba8570b059f80cc29eb6f9b9298615b228b8109980ee5b471aee5575ba3",
       "kind": "enum",
-      "line": 342,
+      "line": 352,
       "name": "OverflowPolicy",
       "parent": null,
       "signature": {
@@ -967152,9 +967152,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "a842279487a51d9726442bba75a8bc2ed42060300ef91b71ab14890c64a0d261",
+      "id": "59348538093e1af860e8bf09c010f38a9c9faee819256b84b2af2155063fce06",
       "kind": "enum",
-      "line": 413,
+      "line": 423,
       "name": "SideEffectPreparation",
       "parent": null,
       "signature": {
@@ -967204,9 +967204,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "42179162a0dcc29cbb4e9ac43bcdd44087988e38927ae96702b6a9436b1c8b63",
+      "id": "ccc3b273c6ae9fa1cf998e88c17a9a835349603fc1134671b38eba5c7e21649b",
       "kind": "enum",
-      "line": 358,
+      "line": 368,
       "name": "SideEffectStatus",
       "parent": null,
       "signature": {
@@ -967260,9 +967260,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f0605fa6d78923fcdb0c0ba0faf5c491a6ec7ab7048d91717afec887345c1b7e",
+      "id": "dc3953bf9779f60605793e0d5693b0ed840b552c61d2694b1dda1ef8ac82c00d",
       "kind": "enum",
-      "line": 334,
+      "line": 344,
       "name": "WalMode",
       "parent": null,
       "signature": {
@@ -967313,9 +967313,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d6ed7aaf502ae9181e604a5bcf701dafdb4159d4365b586612926d877a0b14df",
+      "id": "cf28822b74a042ec11a3d456b772e092dec34c019cc9a1b0c3e3eee2387a8712",
       "kind": "function",
-      "line": 1965,
+      "line": 1975,
       "name": "await_durable_ack",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -967408,9 +967408,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "e5a5d23954c4a14443640ad61d4e9f5708c9b62ed501ad4e91005a139508d8f3",
+      "id": "42cdc74226e96da02173afadbbdb45747c9aea9594fc0b2cbcfa6b4971610e25",
       "kind": "function",
-      "line": 608,
+      "line": 618,
       "name": "busy_timeout_ms",
       "parent": "WalSqliteSettings",
       "signature": {
@@ -967452,9 +967452,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "f666082bd9331f1ae30aeb261f2e3aed217255261a44fdc2f052e3241de57860",
+      "id": "fcd3e7a4babbf52ab6b72f0a7bd13ba18fd596fea167d3fa6d29485b9172b513",
       "kind": "function",
-      "line": 2132,
+      "line": 2142,
       "name": "claim_irreversible_intent",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -967550,9 +967550,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "1cc91d9e2514371463e2a01f273896dc1236abce0eb3b6874a1ec79a44b37889",
+      "id": "58e2c5646c3cd0b513b2ffd7187c0608044c25ae2e4ece96a7805a07a7d1515f",
       "kind": "function",
-      "line": 891,
+      "line": 901,
       "name": "clear_diagnostics",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -967592,9 +967592,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "afa7a6680680aa37b6b7f0953f35f46cac5bdd062d3d8740d7d727e8942efd33",
+      "id": "8a43bab9795dea8f360856e9002e6cb7fd44d269d8a89de9ef5606c3a1cd4f7d",
       "kind": "function",
-      "line": 909,
+      "line": 919,
       "name": "commit_latency_percentiles",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -967639,9 +967639,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "6c9080a57b424e577f05e2ac5f29a219c2e76dc7e45ac8193c853bd29bcff076",
+      "id": "dce322a6fd6dee5d87fc89e845393251bc47f37c4726496d546b68a4cfb14d7c",
       "kind": "function",
-      "line": 923,
+      "line": 933,
       "name": "commit_latency_samples",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -967697,9 +967697,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "75cfdba297bf6bd4e5ea02081b230e2c6dcb14877c74f78c2701617dc97a531c",
+      "id": "3e8fe762460965ebad0422f00004af7dff14857f21758e9351f363151314fc69",
       "kind": "function",
-      "line": 1154,
+      "line": 1164,
       "name": "complete_runner_checkpoint",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -967833,9 +967833,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "621b25f4379511e5365099bf95a5f26e063919732c95c6856a0ba64f15174c30",
+      "id": "09eb659b3d9ae4a12bf44e1ef4403cda6e456b6ff9c8e4b6b32137f2ac171095",
       "kind": "function",
-      "line": 887,
+      "line": 897,
       "name": "diagnostics",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -967894,9 +967894,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2e7d92683c72fab3bede3cfe87fbafcbd7755c17f06f462de96d862ee8552469",
+      "id": "60a6ac93f9eb6db0a9383cc4c4248c57a1686af1f2d9f20951df88c1c554d884",
       "kind": "function",
-      "line": 2615,
+      "line": 2625,
       "name": "execute_transactional_side_effect",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968164,9 +968164,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "e18bad65b21a9a46fb4dfe5ca3edf9bd9af267dc876648687a0dcb62fd26dd71",
+      "id": "7fceeed3128ad193a567aa0f2c639352ea3d199f04efffa1abee5270336f2dad",
       "kind": "function",
-      "line": 2577,
+      "line": 2587,
       "name": "finish_transactional_side_effect",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968279,9 +968279,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "1c8a0a2e57a7111baec29e929c9c5d3ea14e2a3f803bb3b969773df6ede53d6a",
+      "id": "64e239140e3040d396549f2cca476c5440a0c0485d58ac50c15e281b8a80324f",
       "kind": "function",
-      "line": 1907,
+      "line": 1917,
       "name": "flush",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968345,9 +968345,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "ae27d6860cb94174064d5bf13111df51aa2dc7bc1ee28edf1a24d6110ab515ac",
+      "id": "b15e4ead0b1e16aadc3c539d83c81687d0d7f364d025db0dfc173fc8a696e7a5",
       "kind": "function",
-      "line": 835,
+      "line": 845,
       "name": "from_connector",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968410,9 +968410,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "5ada62078fbec8d8ddc7289a7ff0dea1e3598c25df321ad95ef28a5f1a7315c1",
+      "id": "af87427972fdc59d1d173484d52db4e6a2bdc78b1b133b6a67a00b27cd8cdb8e",
       "kind": "function",
-      "line": 2031,
+      "line": 2041,
       "name": "get_intent",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968505,9 +968505,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "e644f8dfd67e8456243f463741e8d1fa74fe64294d96fe2424c73509971cd670",
+      "id": "2f93a7fe46ab2c567570e2b6f04ea45c3b7a5309841d71b4bfbde05f813cff6d",
       "kind": "function",
-      "line": 2072,
+      "line": 2082,
       "name": "get_intent_by_idempotency_key",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968600,9 +968600,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "d9dea8042f77cac41a0a50bb190b3a9db3835327a7af946c4d2c43558002bff6",
+      "id": "845d3d420269e6e1403b9a0a2384a3832d9ff9b30fdbeddd606e2c805cb4b60c",
       "kind": "function",
-      "line": 1005,
+      "line": 1015,
       "name": "get_runner_checkpoint",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968695,9 +968695,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "6e21bd37d90bd35c18d656b6664746597ef106f52f5d510e940368ec517e5c08",
+      "id": "1706964b7bae43f1facc9df39afdd5a12a05c0bf8a74fa3a6c25be3664b8d2a6",
       "kind": "function",
-      "line": 810,
+      "line": 820,
       "name": "in_memory",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968748,9 +968748,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "c3aae45ffd50138ef55e147e0414239c7a8416af3bccdc3bd2cf594ad60c9611",
+      "id": "599f932bc539e12fa39ba1a71f7659e8730a2f39057c7ee0a1f53d85eca2eae3",
       "kind": "function",
-      "line": 814,
+      "line": 824,
       "name": "in_memory_with_capacity",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968817,9 +968817,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "864436ef566b480c736f103de9d9ba7d0b5596c3ea55a0edf93062c4e7d9bb47",
+      "id": "91cf1deb1d368a147ae272b1e3003b902121b330acf2a3a00f7a916a898bf8f7",
       "kind": "function",
-      "line": 935,
+      "line": 945,
       "name": "is_connector_backed",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968861,9 +968861,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "742e771d171b583a1414f4b9450198578409fe8865a2b176f33a7b74d57f3216",
+      "id": "23d4f1d1a39657fab63eaa0d84a6d55120bd1402e38f3542bdb74b3ed507830a",
       "kind": "function",
-      "line": 1090,
+      "line": 1100,
       "name": "latest_runner_checkpoint",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -968956,9 +968956,56 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2797478fd08bfe8b49abfd3c1bd3a922fdecae69916b10fefacc18ebf34a1f8e",
+      "id": "bb416e6452bb5181aebb68a9e413d3b8dc57a94e877e17f21c51ae563220f74e",
       "kind": "function",
-      "line": 765,
+      "line": 525,
+      "name": "new",
+      "parent": "NonOverwritingRingBuffer",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "capacity",
+              {
+                "primitive": "usize"
+              }
+            ],
+            [
+              "overflow_policy",
+              {
+                "resolved_path": {
+                  "args": null,
+                  "path": "OverflowPolicy"
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "generic": "Self"
+          }
+        }
+      },
+      "source": "crates/ish-storage/src/wal.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "f9a5ef44ddd5b8582af34563084675a5b7a87871ce89934d3924279ff6f8a27c",
+      "kind": "function",
+      "line": 775,
       "name": "new",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -969052,56 +969099,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f8cedbc14a9e550b78408331a6492faff72d1d269b09949ef4d63e6346642894",
+      "id": "bcd214cc38a82eedeee807f86e3f01d3dfbf5c1e81b2289b4f0dc7a57a5953fb",
       "kind": "function",
-      "line": 515,
-      "name": "new",
-      "parent": "NonOverwritingRingBuffer",
-      "signature": {
-        "default_unstable": null,
-        "generics": {
-          "params": [],
-          "where_predicates": []
-        },
-        "has_body": true,
-        "header": {
-          "abi": "Rust",
-          "is_async": false,
-          "is_const": false,
-          "is_unsafe": false
-        },
-        "sig": {
-          "inputs": [
-            [
-              "capacity",
-              {
-                "primitive": "usize"
-              }
-            ],
-            [
-              "overflow_policy",
-              {
-                "resolved_path": {
-                  "args": null,
-                  "path": "OverflowPolicy"
-                }
-              }
-            ]
-          ],
-          "is_c_variadic": false,
-          "output": {
-            "generic": "Self"
-          }
-        }
-      },
-      "source": "crates/ish-storage/src/wal.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "b13771a2b004a6e4dd5745b2d4056aeaaf494c9dd33162fcf1f2ac1688bde3a3",
-      "kind": "function",
-      "line": 769,
+      "line": 779,
       "name": "new_with_mode",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -969219,9 +969219,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "3ff6962b4760f27f11be40d7666a9f00c6c6507bb6ddb10e36a35d93658c5493",
+      "id": "342d027a4c972f6d084f214b677d1b1dfc61d90f98873c02659661778d4e3e19",
       "kind": "function",
-      "line": 779,
+      "line": 789,
       "name": "new_with_settings",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -969348,9 +969348,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "cceb5e2eb228c4df382edffcc44ba3c13585de74883b9c0f84bb548a3b5ff2f4",
+      "id": "e6886b215315616db06cebf05ac1fe829d93fbc2d57339c8ad1c89c6abf5ada7",
       "kind": "function",
-      "line": 645,
+      "line": 655,
       "name": "normalize_options",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -969490,9 +969490,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "dc1dc5dc09c07afd3d9ff013881a6143b753c8310d3b900e36e49138a4ebe8bb",
+      "id": "9c62190a443635ac4aeb945776dfc290347ba6d4e72111a001e6429bf6d6c7ee",
       "kind": "function",
-      "line": 668,
+      "line": 678,
       "name": "normalize_sqlite_options",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -969658,9 +969658,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "81ba1415effedfdf0edb12996cec262bcd32c31ec5a37e39ef83b3c4b40b251b",
+      "id": "6b115f99458fcb2069869187f6e34efefe5b13945b8819d290c5baa4203c9125",
       "kind": "function",
-      "line": 700,
+      "line": 710,
       "name": "open_sqlite_path",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -969800,9 +969800,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "12b6fb50647efe72c03186241b64cba2d30a9045bb224a987f1e47b213ebf5ea",
+      "id": "2e422e5ca856bb168747bd4389979efe12afe19b991f38404fc16f457c1f9b8c",
       "kind": "function",
-      "line": 716,
+      "line": 726,
       "name": "open_sqlite_path_with_settings",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -969951,9 +969951,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "4cb82b330452ff760242aa0ecc98b1b4376931db278c41101c16fc6506492b54",
+      "id": "4927181c15beefa6d6a8cea14d20d6daf538d43922ba26769b88180f9ca7626a",
       "kind": "function",
-      "line": 686,
+      "line": 696,
       "name": "open_with_options",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -970248,9 +970248,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "df7e71de61bb8dfaa0d33d96f969e4769eeb06dc206b6121a7677d37ebf600ed",
+      "id": "53a86258e9a551616ffdf7d0f2f2987cb66bbd3e10d5693cc76dc16e4358b6c1",
       "kind": "function",
-      "line": 384,
+      "line": 394,
       "name": "pending",
       "parent": "SideEffectIntent",
       "signature": {
@@ -970620,9 +970620,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "777282d9158eeb7ec331acf9d5ee25e77bcadfff860c28014896486701eb21cc",
+      "id": "84c35ba4d2c5fe8d37bbd1af412d112fef3fb85c40849382ecb793b9547ead81",
       "kind": "function",
-      "line": 2004,
+      "line": 2014,
       "name": "persist_intent",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -970701,9 +970701,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "36c3cf0df8aa59a3efc306832d1b0171cdc67078339d14fe792c9e198bdb0e44",
+      "id": "9c728826bfade17ef1e9ac774110cfa0547dc14893259b62bd9aaf6e6c4db9ab",
       "kind": "function",
-      "line": 2282,
+      "line": 2292,
       "name": "prepare_transactional_side_effect",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -970785,9 +970785,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "99cd9377bf4e0ac381f7bef9ba68bd39d4516ee9f2fe3b99e350b941c8c662e3",
+      "id": "ac3f093ff919f37138f07ac390b6dee9b1234cb9d17e3289cc85fd56ed4512b3",
       "kind": "function",
-      "line": 1811,
+      "line": 1821,
       "name": "push_op",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -970860,9 +970860,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "ee02d8150ae88a083488b9ffc05839a52380334b1c2de92f61da87807ace4982",
+      "id": "819c8ba27751c93acea04965c846b658e1ef03f3b66393b3b57876bd89213cc1",
       "kind": "function",
-      "line": 1100,
+      "line": 1110,
       "name": "reconcile_runner_checkpoint",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -970971,9 +970971,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "787125e2049cfb00eef88f62c5dbc6aa41f9aff7c468d34c9fe173ca6062411c",
+      "id": "8846a612ec04cb1070d3a607dd71cc1d1aa4466956e7bbc3ffdfccef0638fc52",
       "kind": "function",
-      "line": 896,
+      "line": 906,
       "name": "record_commit_latency",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971043,9 +971043,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "491ee4e9b945ac871ba7658a55f6793a5c622ffbb7aac6326edc95b0e124b00e",
+      "id": "03d38f63e728f1d8e3983ec7a9385134332bc8eb4d9d19902b5a99c12522410b",
       "kind": "function",
-      "line": 865,
+      "line": 875,
       "name": "record_diagnostic",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971127,9 +971127,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "d5135dc2c07701b3520966a8804b8e5524423634a37b5cf054ed98fd90892178",
+      "id": "1b352df0c3cac7d8dde5034faca404d176450caddc603e439f269f4e05455aae",
       "kind": "function",
-      "line": 2495,
+      "line": 2505,
       "name": "resolve_side_effect_status_lookup",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971253,9 +971253,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "1541af5df56fc0cbd057cd9ba646c611f4ff2c1fe9405709b1ee1ffa860907a7",
+      "id": "feed65de22bb9a49b4c6e275c14a181d2137a8cc31c625cfb5866d3aeb78d096",
       "kind": "function",
-      "line": 1994,
+      "line": 2004,
       "name": "ring_buffer_stats",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971310,9 +971310,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "1a5a77a903084e7a60e5754eae7f4d587cedbdbb4a59fcbbfce0b98268c51242",
+      "id": "4645196e74db934c7e330d404e603eaf2e9e6b3f1f36c581aa5a1d5e42a59f49",
       "kind": "function",
-      "line": 982,
+      "line": 992,
       "name": "save_runner_checkpoint",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971444,9 +971444,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "d30f5ac68874cafa28a1d0867225dfed7f6c27b43c064ecbb81d4fc8e95a328b",
+      "id": "a48fef13a1f3573a9f36bf9b679bfa20c6f7ad79019087e35a545eda7b2b23bf",
       "kind": "function",
-      "line": 852,
+      "line": 862,
       "name": "set_diagnostic_capacity",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971679,9 +971679,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "1e589716ed9375a11c0ea061dd47b89ff6ed4d01b370427307a6cc3c8986acae",
+      "id": "6a97d08517125345cdd0e672f1a4278fd4f384f001c5410cbd6759054c1762e6",
       "kind": "function",
-      "line": 952,
+      "line": 962,
       "name": "sqlite_settings",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971750,9 +971750,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "abc4129424bc5a3b9df107799c3ca1b5b99bb3edd19063e1bd3e9bbc08aaef5d",
+      "id": "15ccb34d78f99030a3b3bef491d929b1e08aa03469036c44fd01930c4b1fb2c4",
       "kind": "function",
-      "line": 618,
+      "line": 628,
       "name": "sqlite_synchronous_name",
       "parent": null,
       "signature": {
@@ -971794,9 +971794,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d9bdf2a9e8f098e2801851f01102ce38d78be5a96180618cd1d0b9f10f1a540e",
+      "id": "3e9d13cf2f0781ff8ab67424f50a9d8976195ca8ae3019d4fac1e7aca48be450",
       "kind": "function",
-      "line": 604,
+      "line": 614,
       "name": "synchronous",
       "parent": "WalSqliteSettings",
       "signature": {
@@ -971844,9 +971844,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d2c9807683e46432d62dc76b7eecec1bd56201923c96799ca7373432f511b46c",
+      "id": "7fb888ee923dd28e4958f7a78728045abe1148f936d0ea898f576896c2751b5e",
       "kind": "function",
-      "line": 2011,
+      "line": 2021,
       "name": "update_intent_status",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -971983,9 +971983,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "bb2ca067359ed5242eeff2fdf4f4727e65a7f3c9b6fcd645ff5fc322357251a1",
+      "id": "7bfaae069a2f2ea364dbed3325e92c26bbb817e9ebb693c16b8cfb731dd34585",
       "kind": "function",
-      "line": 946,
+      "line": 956,
       "name": "wal_mode",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -972030,7 +972030,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "9cd4ebe68495540e89a8d4ec4e2bcc59373285d316137c69464df2cd45835961",
+      "id": "7d30df434de744f7eab7c1b28942e215648f1b42a3f503e35af0617569e1599f",
       "kind": "module",
       "line": 1,
       "name": "wal",
@@ -972065,10 +972065,10 @@
           1112,
           1248,
           1281,
-          1393,
           1394,
-          1336,
-          1431
+          1395,
+          1337,
+          1432
         ]
       },
       "source": "crates/ish-storage/src/wal.rs"
@@ -972076,9 +972076,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "efb83367c96aff700760f7632a5de88d825517c068b601416b28f8768011f4bd",
+      "id": "88d2d2765dc53995bd3506c959048ede97f49b1c895764297f2c56ea9731e678",
       "kind": "struct",
-      "line": 506,
+      "line": 516,
       "name": "NonOverwritingRingBuffer",
       "parent": null,
       "signature": {
@@ -972122,9 +972122,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "e1f70c8bf878d8441eecebafb483200a494f05500838dee25bff315683547ef0",
+      "id": "804262393ff2c3c4cf55b9fdfbd8d78e6ad4b2f0dfb72f9528dcfaf198b379cd",
       "kind": "struct",
-      "line": 500,
+      "line": 510,
       "name": "RingBufferEntry",
       "parent": null,
       "signature": {
@@ -972169,9 +972169,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "55e027efb51d2070470548244761c5d1e9fbda887d2ff8723b50b767bdefb328",
+      "id": "e4321e8fd69b1a0088e4203f9324bc2b86d0fa407b3d89ce13aa5ef19b6d697b",
       "kind": "struct",
-      "line": 368,
+      "line": 378,
       "name": "SideEffectIntent",
       "parent": null,
       "signature": {
@@ -972228,9 +972228,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "40f4c6b5c5665fe87217d54d7b0fbe1f08f03d2296f5f2fe111f592258c694eb",
+      "id": "518be611b47dbcd24b84bed7f06609b23074e489dfa2f3eb55784a00e01332c1",
       "kind": "struct",
-      "line": 566,
+      "line": 576,
       "name": "SqliteWalLogger",
       "parent": null,
       "signature": {
@@ -972240,11 +972240,10 @@
         },
         "impls": [
           1287,
-          1297,
-          1309,
-          1320,
-          1330,
-          1373,
+          1298,
+          1310,
+          1321,
+          1331,
           1374,
           1375,
           1376,
@@ -972262,7 +972261,8 @@
           1388,
           1389,
           1390,
-          1392
+          1391,
+          1393
         ],
         "kind": {
           "plain": {
@@ -972276,9 +972276,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "db6779653793e2487a623a8a585fdafe6c6f1f5361123874b91a7114d0241bdf",
+      "id": "71ac51fd2ca38393c8069e73f10ae0078f05892d6a2232ca85e4c61fbe35e9be",
       "kind": "struct",
-      "line": 527,
+      "line": 537,
       "name": "StepSnapshotRecord",
       "parent": null,
       "signature": {
@@ -972329,9 +972329,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "de48607080ca585b1da2133fc2232c3648041083ba4cb2e4290a9cccdf7050e0",
+      "id": "3cdba8d950a73ebe46443e30e84937f15443fa84f37cb84eb614c141c02b91ef",
       "kind": "struct",
-      "line": 597,
+      "line": 607,
       "name": "WalSqliteSettings",
       "parent": null,
       "signature": {
@@ -972340,7 +972340,6 @@
           "where_predicates": []
         },
         "impls": [
-          1399,
           1400,
           1401,
           1402,
@@ -972361,19 +972360,20 @@
           1417,
           1418,
           1419,
-          1421,
+          1420,
           1422,
-          1424,
-          1426,
+          1423,
+          1425,
           1427,
-          1429,
-          1430
+          1428,
+          1430,
+          1431
         ],
         "kind": {
           "plain": {
             "fields": [
-              1395,
-              1396
+              1396,
+              1397
             ],
             "has_stripped_fields": false
           }
@@ -972384,9 +972384,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d63df85386acd64624fc7dcda8ee7ecfb48f7abd3e7962e58a21d31b18ed0f9e",
+      "id": "2463042c1dcc6eb5749fa3cf8c0c38729b848ed1d253d15181b84cf4690947eb",
       "kind": "struct",
-      "line": 540,
+      "line": 550,
       "name": "WorkflowStepClaimRecord",
       "parent": null,
       "signature": {
@@ -972439,9 +972439,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "9924198a36bac5739c386eafe711f4f39a394237578a7bcded4c3b262c53d23d",
+      "id": "2f8dedf6ef668a98f25843de66bbd27fd70da42ad2e595c068f5deaba18e63c4",
       "kind": "struct_field",
-      "line": 373,
+      "line": 383,
       "name": "arguments_json",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972455,9 +972455,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "5438fe3464443ec369a850a35cda2385e05f95d1d1ba77a30c75fd8cb71588d1",
+      "id": "63f47b300fc7c309a30813be0fbe380e4501825244a2fcb215dc0aed6c7b1c57",
       "kind": "struct_field",
-      "line": 600,
+      "line": 610,
       "name": "busy_timeout_ms",
       "parent": "WalSqliteSettings",
       "signature": {
@@ -972482,9 +972482,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "3be0504db3c59f8bc270e59cbc113dc878d2b5f9d33688d238fb90e26d28443b",
+      "id": "4eadecff4ca5837f8d98b03a28b0bc1cac16311114a3cd76264cf3d1b992107c",
       "kind": "struct_field",
-      "line": 374,
+      "line": 384,
       "name": "capability_tier",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972498,9 +972498,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "e4208b0eba8f26976fdc63a5730d67e14b5af9114c3a3f57b21648e02a0f66c8",
+      "id": "3863db31757493fe6cdf5f8fe3baf70617d17e3df5b43d5f8d60aa64a0b59bf5",
       "kind": "struct_field",
-      "line": 507,
+      "line": 517,
       "name": "capacity",
       "parent": "NonOverwritingRingBuffer",
       "signature": {
@@ -972511,9 +972511,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "aa44fcd4db2f431b3e0966f82116aab1f5b68874520a6d3b56610c9f502db4bd",
+      "id": "ac3266fc3b5e79ba8bae2a3ab5dd320854ff02ed3a89b8e053985740d8f1a450",
       "kind": "struct_field",
-      "line": 376,
+      "line": 386,
       "name": "created_at",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972524,9 +972524,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4e4932bcd5b852bb668f40d91b20998becb7543f527f85f4f9fb5d3f019a005d",
+      "id": "a8b037a63918306bd7028c26f9e3f0ad1f62c5fa7017cd92af3372b9e4bd7205",
       "kind": "struct_field",
-      "line": 503,
+      "line": 513,
       "name": "durable",
       "parent": "RingBufferEntry",
       "signature": {
@@ -972537,9 +972537,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "e6dcecceb85343bf2b23f12a7f45c8a93f71a8b50d8bc9eab756f4f446dcddd0",
+      "id": "f99f9cde5595a14c448dc6e7469fb36a68bad1ebc08170cb163260cf72f3ab37",
       "kind": "struct_field",
-      "line": 510,
+      "line": 520,
       "name": "durable_seq",
       "parent": "NonOverwritingRingBuffer",
       "signature": {
@@ -972550,9 +972550,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2e6b82298222cd0477112a82d44ce51cfdbd9752558774c24fc20dc410fe9e9f",
+      "id": "cb6b137d09b3da0f623e97902cc56622b9d34f463e2535e75b039ecac9136997",
       "kind": "struct_field",
-      "line": 536,
+      "line": 546,
       "name": "duration_ms",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -972563,9 +972563,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "7886f902879fcf547a4eaef59b33b4d402be1b1db6e08e5bbcc2cd465ebcf777",
+      "id": "fd87006d4d2a4f91e66cab08a6ad58e3d00aeadcdf76d1bb6bbb3aaf023a8c27",
       "kind": "struct_field",
-      "line": 511,
+      "line": 521,
       "name": "entries",
       "parent": "NonOverwritingRingBuffer",
       "signature": {
@@ -972593,9 +972593,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "c9d441e0572acefeeeaee4a13357cded17f5d077e6b51bf42a700bad5f1fd538",
+      "id": "fb763fbd2718dbde4ddc38050d54c42a08016bcc9f1295a4b8c7a3931a1f80d8",
       "kind": "struct_field",
-      "line": 547,
+      "line": 557,
       "name": "error",
       "parent": "WorkflowStepClaimRecord",
       "signature": {
@@ -972623,9 +972623,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "e31458071327d293d69f6715e7aaf536d4dd1c8c0bbb2716d94496dabfdd5dad",
+      "id": "fe4aa3d780f911eaac2102a5c83551d2507930457399b6181fe14f97b454ab29",
       "kind": "struct_field",
-      "line": 535,
+      "line": 545,
       "name": "error",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -972653,9 +972653,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "266ccdedbef0d86bff16bf1cce34bf49ce940812cb30e5ee45892620190c3195",
+      "id": "eae94292eea91d9f88026a7e623c128baaae155b9c10a0192f2788939d286899",
       "kind": "struct_field",
-      "line": 379,
+      "line": 389,
       "name": "error_message",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972683,9 +972683,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d78615ab3af72dfdcb8ab99faf686aaecf8a59354d96c3e3b357b864b000f1fe",
+      "id": "9e4e4420ad30e49ea4326c613fd6308e4e33606812d68d952972b749b46156a7",
       "kind": "struct_field",
-      "line": 509,
+      "line": 519,
       "name": "head",
       "parent": "NonOverwritingRingBuffer",
       "signature": {
@@ -972696,9 +972696,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "5c18f1499e4708d41c205b2e065330c29a91a8b6c8f5611aa795558a5b2f3c38",
+      "id": "37b686fb1d4258a10b2fda9989ed97e439ab71513b1483f113815036f9d5fe2d",
       "kind": "struct_field",
-      "line": 371,
+      "line": 381,
       "name": "idempotency_key",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972712,9 +972712,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a4b6f757afa461b2be3c7bce0d13e726bc29e7969b3ce31cb6f89484f29a2b8f",
+      "id": "97664ca2aeb0f939604d7788b0719077c8aa704bcf9d857bbff313f30b2b6d4d",
       "kind": "struct_field",
-      "line": 533,
+      "line": 543,
       "name": "input_json",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -972742,9 +972742,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a648445ce1254e138c54b71e8d03ba5f45eeae133c7d87e3bad2003febe78e9f",
+      "id": "e943a65785460c6fd34988fc9fba743012ec425481b07c9cfe4eae595e755730",
       "kind": "struct_field",
-      "line": 544,
+      "line": 554,
       "name": "input_json",
       "parent": "WorkflowStepClaimRecord",
       "signature": {
@@ -972758,9 +972758,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4abda41b4a0e4c9fd241d7fb684d61b9f8a7e0b4ef97efc8a60c578979270b15",
+      "id": "b6e69da4eced4e13f6a33cbc13bff80e7293940f04a4f45cb4a8c2695b59935f",
       "kind": "struct_field",
-      "line": 369,
+      "line": 379,
       "name": "intent_id",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972774,9 +972774,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d9c88e6eaf996320801e5ee653c6e59153424f30057aca1f407fa6e84774904e",
+      "id": "39a92038a508dfc2f7c62cfc6d99c0504f00da58facb5ae511915c22f94f9068",
       "kind": "struct_field",
-      "line": 502,
+      "line": 512,
       "name": "op",
       "parent": "RingBufferEntry",
       "signature": {
@@ -972790,9 +972790,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "0e112441f501f92ba16c620e7351d08709860b349737d7beb98701a658887a9d",
+      "id": "165a934e1f7d38c0c0d5051588faca493abbb5cd4400f946ccda453160620adf",
       "kind": "struct_field",
-      "line": 534,
+      "line": 544,
       "name": "output_json",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -972820,9 +972820,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a8ffc62772196d63f6072126ee5e3595212fb78a77c273d2b6f5a34a566e6fae",
+      "id": "9fa3d0c2cf93781e93d7d7de339a0137ed2fdb7ab3be444d15d3e53d63d5ab39",
       "kind": "struct_field",
-      "line": 546,
+      "line": 556,
       "name": "output_json",
       "parent": "WorkflowStepClaimRecord",
       "signature": {
@@ -972850,9 +972850,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "9d5911a609d590876720021681d186e2bef140b072e33ce0af6fdee796020c64",
+      "id": "9796367139547700e771f1e39d84619406c5dcd473f982bed96ac352ed6e5fce",
       "kind": "struct_field",
-      "line": 508,
+      "line": 518,
       "name": "overflow_policy",
       "parent": "NonOverwritingRingBuffer",
       "signature": {
@@ -972866,9 +972866,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "77859b92a953339af84b1d4cdad863edb5151c53aaaaedff1148544ddab07493",
+      "id": "2f25de44d6edad077112dbf5b5d75e2058e6f65fe9d081a1c75c7b40aaf3a225",
       "kind": "struct_field",
-      "line": 378,
+      "line": 388,
       "name": "result_json",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972896,9 +972896,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "b268e971e26b6fe04ae122dc1ab3e8975c5dce12d6930785e50d4c3395cc8353",
+      "id": "3b949bdc6ad33acaa6a059909708c66bf4b3551bd41f8e72f70b1db959cb6c9a",
       "kind": "struct_field",
-      "line": 501,
+      "line": 511,
       "name": "seq",
       "parent": "RingBufferEntry",
       "signature": {
@@ -972909,9 +972909,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ac6efca6078a9b03783b84b340676a63b20013b2f8a11c59505326c314fce62d",
+      "id": "174f449e6c0e1f40fa56dd42f68c95f0e6d803f2639f91aea3582f4447d18d85",
       "kind": "struct_field",
-      "line": 528,
+      "line": 538,
       "name": "snapshot_id",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -972925,9 +972925,25 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "04efadd446c57231c56fdc5dee236db4531f32ab5348b48486f51407323b1015",
+      "id": "8046d366bf42cc08d0637a852d5af188ca9150d438d7187a58f3ce2c7ff81600",
       "kind": "struct_field",
-      "line": 375,
+      "line": 555,
+      "name": "status",
+      "parent": "WorkflowStepClaimRecord",
+      "signature": {
+        "resolved_path": {
+          "args": null,
+          "path": "String"
+        }
+      },
+      "source": "crates/ish-storage/src/wal.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "f04e493c0c83fedabd0cae58052d50fad47f7f07bdf95a09d6bb3a1694877dba",
+      "kind": "struct_field",
+      "line": 385,
       "name": "status",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972941,9 +972957,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f5b01178b43826bbed34f00185d7704a051e1eb3c4557f156f6651eac5d28ec0",
+      "id": "fea834e2b65f181b3ffb274c4adcce371f49fb4decfce8dcac6732bbd83cc899",
       "kind": "struct_field",
-      "line": 532,
+      "line": 542,
       "name": "status",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -972957,25 +972973,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f9af2cd1de940c8a4feccdd2842264c59fb0cfd70d71015ba705c207bb7a3bb3",
+      "id": "b81d716142710c6371e6c022e0f2b32ee1b90811581b2270871c6871eaa2a8a7",
       "kind": "struct_field",
-      "line": 545,
-      "name": "status",
-      "parent": "WorkflowStepClaimRecord",
-      "signature": {
-        "resolved_path": {
-          "args": null,
-          "path": "String"
-        }
-      },
-      "source": "crates/ish-storage/src/wal.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "437b7decc88e4243cb102d21c7afec7efe7a3f0f27b61f421754032bb6c4a33e",
-      "kind": "struct_field",
-      "line": 370,
+      "line": 380,
       "name": "step_id",
       "parent": "SideEffectIntent",
       "signature": {
@@ -972989,25 +972989,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "54cf8551ee381586f3d46c86cb3aaf5da27092926b1b4029f21da14d5887e5b9",
+      "id": "8174bb89518c304a0113d42df2c755ba23b7554f849ea91efd7612854cd5c2f2",
       "kind": "struct_field",
-      "line": 543,
-      "name": "step_key",
-      "parent": "WorkflowStepClaimRecord",
-      "signature": {
-        "resolved_path": {
-          "args": null,
-          "path": "String"
-        }
-      },
-      "source": "crates/ish-storage/src/wal.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "81703d46de20d3626ef276650c0c21cb00e2de09e7621f6dc2bdb65ffaa33f77",
-      "kind": "struct_field",
-      "line": 531,
+      "line": 541,
       "name": "step_key",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -973035,11 +973019,11 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "857226ec47d443460c9e9372088a1e8bda037b1957ab156866b46f412111d246",
+      "id": "f1be51af59bb6be786c9e0af5b5f0889ae27f0f7f81a5be4bbb0dbae953b0a6b",
       "kind": "struct_field",
-      "line": 530,
-      "name": "step_name",
-      "parent": "StepSnapshotRecord",
+      "line": 553,
+      "name": "step_key",
+      "parent": "WorkflowStepClaimRecord",
       "signature": {
         "resolved_path": {
           "args": null,
@@ -973051,9 +973035,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "bc58dc5889fd7393c5fe81c5c6255f1c96f8f88f8142bb7c90d8cecee5dc5d31",
+      "id": "8b8103bc76458979074efde2bdff59a4e03a05510163b3039ab6d619eb36d860",
       "kind": "struct_field",
-      "line": 542,
+      "line": 552,
       "name": "step_name",
       "parent": "WorkflowStepClaimRecord",
       "signature": {
@@ -973066,10 +973050,26 @@
     },
     {
       "crate": "ish_storage",
-      "documentation_present": true,
-      "id": "775ccdcbcefa2a458b349909dd1c9c7d18a7367e3c3e5ab6957a87c1fc459855",
+      "documentation_present": false,
+      "id": "db1abea34a71eaca4e62bd5678578f07418d4e73970629d5c0f6fa9ee8207ada",
       "kind": "struct_field",
-      "line": 599,
+      "line": 540,
+      "name": "step_name",
+      "parent": "StepSnapshotRecord",
+      "signature": {
+        "resolved_path": {
+          "args": null,
+          "path": "String"
+        }
+      },
+      "source": "crates/ish-storage/src/wal.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": true,
+      "id": "6fb9a6432ff02119a4dd3df72af8c1d9a689e19ca41afa7dcbf469062683e68e",
+      "kind": "struct_field",
+      "line": 609,
       "name": "synchronous",
       "parent": "WalSqliteSettings",
       "signature": {
@@ -973100,9 +973100,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4b7c9d507e46d2616e0d303ed572eeadcc0172fb429d406b1e057ba673907ebe",
+      "id": "fa5fd70d391fcb631294cef6536f688eab6322152ef48c8725943e6224e99fd2",
       "kind": "struct_field",
-      "line": 372,
+      "line": 382,
       "name": "tool_name",
       "parent": "SideEffectIntent",
       "signature": {
@@ -973116,22 +973116,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "55fd6f0ea6ea0b554cfa0c17e0faa8d7569ffaf1c6e5fccc702622d453248fa6",
+      "id": "bead7078ab85b1325c9542b940abab639367b586ee47182c91fa8d594226e1fa",
       "kind": "struct_field",
-      "line": 377,
-      "name": "updated_at",
-      "parent": "SideEffectIntent",
-      "signature": {
-        "primitive": "f64"
-      },
-      "source": "crates/ish-storage/src/wal.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "80967b7924cd8c590fb6d2bc7380b3a46f5f06110fff508b4f428ff26b4aa76b",
-      "kind": "struct_field",
-      "line": 548,
+      "line": 558,
       "name": "updated_at",
       "parent": "WorkflowStepClaimRecord",
       "signature": {
@@ -973142,9 +973129,22 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "00c5719cac6ce4f4f507fcd78f670ab55f877bc2d1116f3ba18310b35e1eb622",
+      "id": "f7739a6a2575b2f79a800d32ce10428af76473f4375119dd21ede6b89d1d87aa",
       "kind": "struct_field",
-      "line": 541,
+      "line": 387,
+      "name": "updated_at",
+      "parent": "SideEffectIntent",
+      "signature": {
+        "primitive": "f64"
+      },
+      "source": "crates/ish-storage/src/wal.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "87c7cf4eb1c8eed2ad892467737bf292bcb4af1b5d20ada0de5191f6edb7e8b8",
+      "kind": "struct_field",
+      "line": 551,
       "name": "workflow_id",
       "parent": "WorkflowStepClaimRecord",
       "signature": {
@@ -973158,9 +973158,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f33a371f9eb3c0e68cbf9e6658d2896e23e971c47fc43f6998139283cedce569",
+      "id": "a0bc0a4ed103318e35c0f002c90826a063139c563679dd510e7604a339b37d51",
       "kind": "struct_field",
-      "line": 529,
+      "line": 539,
       "name": "workflow_id",
       "parent": "StepSnapshotRecord",
       "signature": {
@@ -973600,9 +973600,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "05e026ad585834f67d32029e47841533eb595f7fdd198da0b22f1bbb79ecd985",
+      "id": "4450fec4b1f73077642cf32b798d30dbe6d8edef3773a99b13c42f74f42735f0",
       "kind": "variant",
-      "line": 345,
+      "line": 355,
       "name": "Block",
       "parent": "OverflowPolicy",
       "signature": {
@@ -973614,9 +973614,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "b302f5f6dffabe70852de913a68e74d23c958fdc5e3fe88dd7cf7f5830fe3b40",
+      "id": "27020d1230bfd61a245e51914aa720f39f0a55a127d28c53bc674d981a65f6b0",
       "kind": "variant",
-      "line": 429,
+      "line": 439,
       "name": "BufferFull",
       "parent": "DurabilityError",
       "signature": {
@@ -973636,9 +973636,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f4309c15ef96a8f55baf78ce3979bc379b67ff9481cdc1c2ec68d8dbba389289",
+      "id": "30d3a0dc209f05c435e0163679e48853324b1a45bea9b21367f82eba9714e1d4",
       "kind": "variant",
-      "line": 360,
+      "line": 370,
       "name": "CommittedIntent",
       "parent": "SideEffectStatus",
       "signature": {
@@ -973650,23 +973650,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4ed7e0ee6ce92208029e44d2105b53ec09c7524cdb46b23fca5f19c96a695a07",
+      "id": "4950793eb7b45d565ce208419ba64f81cc78aaf6e9c9083b79e575ba223f7aa5",
       "kind": "variant",
-      "line": 362,
-      "name": "Completed",
-      "parent": "SideEffectStatus",
-      "signature": {
-        "discriminant": null,
-        "kind": "plain"
-      },
-      "source": "crates/ish-storage/src/wal.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "6c549565fbb39e809fe7f5afa854d9a1bc51faec549321f5f6c9a0df029c6b9b",
-      "kind": "variant",
-      "line": 420,
+      "line": 430,
       "name": "Completed",
       "parent": "SideEffectPreparation",
       "signature": {
@@ -973686,9 +973672,23 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "0c084ee11ada3b9ede4f49901920bbd98778331605a2dc81493416f086510535",
+      "id": "cac4f6336281f9b5f0ee9111350c0a94385f1317a75fddbbae36469de370abc1",
       "kind": "variant",
-      "line": 436,
+      "line": 372,
+      "name": "Completed",
+      "parent": "SideEffectStatus",
+      "signature": {
+        "discriminant": null,
+        "kind": "plain"
+      },
+      "source": "crates/ish-storage/src/wal.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "abd2fa13fa8ae386485923dd23fb20ce09ab3dbcfb28fd0529cda8918b2dd514",
+      "kind": "variant",
+      "line": 446,
       "name": "Connector",
       "parent": "DurabilityError",
       "signature": {
@@ -973704,9 +973704,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "64d1b3223576ab119b5bffb93ae0cf2487c0183476ec83016a28c56efb4adcfd",
+      "id": "d6b7fbc403b752d35bc94920cf99c4d0fe133df3d0f174de6ef329f44f144a11",
       "kind": "variant",
-      "line": 337,
+      "line": 347,
       "name": "DiskSync",
       "parent": "WalMode",
       "signature": {
@@ -973718,9 +973718,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ef999a3111d79820f0a9f343e2574369410632e09663f77dd94cdfbdc75d0d99",
+      "id": "75a6e23e5394664b25878cc96f818e2391951e7e1274bd8bdb69e590ecdff361",
       "kind": "variant",
-      "line": 414,
+      "line": 424,
       "name": "Execute",
       "parent": "SideEffectPreparation",
       "signature": {
@@ -973739,9 +973739,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "31a436527564b6773856d10e105a9fd3312fe941294a19f2cefe235d58c3888d",
+      "id": "0ee89412e269ef103b958de4098fa838b3217d61fe9848371d981763e72542e0",
       "kind": "variant",
-      "line": 361,
+      "line": 371,
       "name": "Executed",
       "parent": "SideEffectStatus",
       "signature": {
@@ -973753,9 +973753,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "533fb0c02ddc1c6d973f604717a0d1bc21486e5342a304d993176037779febaa",
+      "id": "8c1e7eae5ba13bfa92d96857c1f43688695990d793c6555e0168057752d20849",
       "kind": "variant",
-      "line": 447,
+      "line": 457,
       "name": "ExecutionFailed",
       "parent": "DurabilityError",
       "signature": {
@@ -973771,9 +973771,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "db21174c165406c98e00612b667682489a9ceb3ec773572636a81e1e19605f46",
+      "id": "3d0ac915138f9c2ecaa5db6961ddbfcd8eae201a3bdec46e60362c8892a614c9",
       "kind": "variant",
-      "line": 363,
+      "line": 373,
       "name": "Failed",
       "parent": "SideEffectStatus",
       "signature": {
@@ -973785,9 +973785,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "0e12ddca6932cd4ea3f3b4bb749f96547dc8d515305bd3e28c389ce0fbd1a2ad",
+      "id": "e07d9594e7478749c8591aa4b95b893f13b97ed0ca32142c83d1a28e952b892e",
       "kind": "variant",
-      "line": 460,
+      "line": 470,
       "name": "FinishTrace",
       "parent": "LogOperation",
       "signature": {
@@ -973808,9 +973808,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "30dfa22f07b63282803027029b2fc1b7eecc6a2aac32e44525281a4dd7dd8273",
+      "id": "5f99e3af3020983a46ef5b31c831265ac88b274af54583edffaec3961d28ab0c",
       "kind": "variant",
-      "line": 344,
+      "line": 354,
       "name": "ForceFlush",
       "parent": "OverflowPolicy",
       "signature": {
@@ -973822,9 +973822,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "07fb196cd7e3fa377d05ef068d180fc98bc72093c79edc62ef4f1b0a9d822fa0",
+      "id": "cdfc8a2a118f32da25328e33ec5ae79e3bbc403713fe049285406ebdf56c6bd7",
       "kind": "variant",
-      "line": 445,
+      "line": 455,
       "name": "InvalidIrreversibleClaimCapability",
       "parent": "DurabilityError",
       "signature": {
@@ -973836,9 +973836,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "97f7c9aa751959b9cce7aa8ebd02c69b3c6e190c466336541b8b17cdfde7a2af",
+      "id": "fec378a8047c1fd69a47ad3f5e7c5bd275575b593b6fca5b588edec725b47e8f",
       "kind": "variant",
-      "line": 478,
+      "line": 488,
       "name": "LogSpan",
       "parent": "LogOperation",
       "signature": {
@@ -973863,9 +973863,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "6b45b00add5df16715af9f82fc7ced1508ffec6fa80593fa1cda4fefc1e3b621",
+      "id": "aa33e6cc6b1dfaaa0862c23269e1a100efbefae072165375436d46de344b90e4",
       "kind": "variant",
-      "line": 417,
+      "line": 427,
       "name": "Lookup",
       "parent": "SideEffectPreparation",
       "signature": {
@@ -973884,9 +973884,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "94ca57e7c27b26bb6f7ebca451b86a723bd23910d4e605b2a177c7474f3fb7cb",
+      "id": "9f6971c85ee7757a56d630c8c3216baaa29feed4d5ecaa7f357d8595cbf2ed5a",
       "kind": "variant",
-      "line": 440,
+      "line": 450,
       "name": "ManualReconciliationRequired",
       "parent": "DurabilityError",
       "signature": {
@@ -973906,9 +973906,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a65f641a775240fa0ff7f74a74b09794a90283d4dcb4a6b6e4f5a704563b093e",
+      "id": "a300aa52f08c5497258ca7dbdd81574a9292940d045854775e1df730107ccea8",
       "kind": "variant",
-      "line": 364,
+      "line": 374,
       "name": "ManualReconciliationRequired",
       "parent": "SideEffectStatus",
       "signature": {
@@ -973920,9 +973920,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "7f01cc34873bfb6b556da97b01f0b5d5f7beed4551e4c6bbec1b62c8d679eb25",
+      "id": "ecdf97a604ecd206ae104385fd59fbd32182e96ed04591430aaec7099d41447d",
       "kind": "variant",
-      "line": 335,
+      "line": 345,
       "name": "Memory",
       "parent": "WalMode",
       "signature": {
@@ -973934,9 +973934,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "52acc1f45b5d3ab3b7388110fd64fd093dd6681ba4036275f5472d71be5ed483",
+      "id": "4cb2830aedbfd0bffe53ed7a95a0d65f784b6f2ac0949dab7f337b5d68e03118",
       "kind": "variant",
-      "line": 353,
+      "line": 363,
       "name": "Neither",
       "parent": "CapabilityTier",
       "signature": {
@@ -973948,9 +973948,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a80fffb5a71fa1198360003094894a31cab3a2f32f350633a3da354416392dc3",
+      "id": "bc8db4530dbf22a760983095bda9c1ed7afbf316393b1121cc97cdfa6754d6fb",
       "kind": "variant",
-      "line": 359,
+      "line": 369,
       "name": "PendingIntent",
       "parent": "SideEffectStatus",
       "signature": {
@@ -973962,9 +973962,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "1a2814940bb4dedc20e242b6610269797211dbb1b56a4c98ac96d5a62f9e05f2",
+      "id": "aaaf90122c60a3f86d4fe3d34551964fdb77693a16de96f00207293649675807",
       "kind": "variant",
-      "line": 487,
+      "line": 497,
       "name": "PersistIntent",
       "parent": "LogOperation",
       "signature": {
@@ -973983,9 +973983,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d03a06569df61a5f0ba723c368d08dfe17c4f3b5dcc56cf4af7d251781cc0e16",
+      "id": "b3d4923af6eec22204ab882a745f89023c09393621d15183bedfa3671eec9bb0",
       "kind": "variant",
-      "line": 343,
+      "line": 353,
       "name": "Reject",
       "parent": "OverflowPolicy",
       "signature": {
@@ -973997,9 +973997,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "337f3647c426dd6d6a3c06bdbce15d751ed0ec483545b5f04eed23863ea6e9d7",
+      "id": "34a3effe44983c4abb46bf68d2bb1b5d9969cf433ba28a5ddf410eeb19a75237",
       "kind": "variant",
-      "line": 469,
+      "line": 479,
       "name": "SaveSessionMessage",
       "parent": "LogOperation",
       "signature": {
@@ -974024,9 +974024,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a7e6920b11cba897a2de5e5af0292d127ce29008c77df4cb9a78b3ce31519889",
+      "id": "03654b8a4214c7c0c17ebcc2b000a84324ecc80cc54ba17f7bc3c91768d3ca3b",
       "kind": "variant",
-      "line": 465,
+      "line": 475,
       "name": "SaveStepSnapshot",
       "parent": "LogOperation",
       "signature": {
@@ -974046,9 +974046,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2cf0680f9e126ed1f4f4f429daf04547d2d369aed2e8c6175fd76925c7af6188",
+      "id": "e0d08418c3f8934a4b5c9914d57fa7998afec3f5dc27d318b6d65af2bee33a98",
       "kind": "variant",
-      "line": 434,
+      "line": 444,
       "name": "Sqlite",
       "parent": "DurabilityError",
       "signature": {
@@ -974064,9 +974064,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "6522892a4e198ccee6082b23f6062fc2e8860953250cd3340554d679b460c6ac",
+      "id": "986cf65877244b4b5ef149a0c6d6f33a7369a94c62b22de849578016afe77c79",
       "kind": "variant",
-      "line": 351,
+      "line": 361,
       "name": "StableIdempotency",
       "parent": "CapabilityTier",
       "signature": {
@@ -974078,9 +974078,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "139a6daf61462cd3a29a6bb03bf290fdf8d5e6d2a2e7a27e6cf6b1ce38c752e6",
+      "id": "50097b17d7906051cad96a06af2701c87651c0205399b6826f215cb292bd06be",
       "kind": "variant",
-      "line": 454,
+      "line": 464,
       "name": "StartTrace",
       "parent": "LogOperation",
       "signature": {
@@ -974102,9 +974102,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d4779dbced55c96a110cfd58b40237e25f9e2f9ffdb626c3bde08069df6c14ca",
+      "id": "b5a2e751ffa140e660cb2e9fbd5038fa8c50d1c92e403e50555561e64cce94a6",
       "kind": "variant",
-      "line": 352,
+      "line": 362,
       "name": "StatusLookup",
       "parent": "CapabilityTier",
       "signature": {
@@ -974116,9 +974116,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "27df1904007cc758a75e22a33572f5d98746859656bb5d38d5c2d3da6c674344",
+      "id": "b4ac5b5ff9256dc530b148a9e2f5cd30fe172305f487c00b73cb2563fe28cf3f",
       "kind": "variant",
-      "line": 336,
+      "line": 346,
       "name": "Tiered",
       "parent": "WalMode",
       "signature": {
@@ -974130,9 +974130,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "505d9e1c4c1408ac618f782cdfcc636d3b971616dd1971f8e79bfb68d35cca9a",
+      "id": "b1e2f8064fdfa2b77dddb6ffba786bbacec4706c1294413db6d1822abf0e21af",
       "kind": "variant",
-      "line": 438,
+      "line": 448,
       "name": "Timeout",
       "parent": "DurabilityError",
       "signature": {
@@ -974148,9 +974148,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "310123f06a542b45b3f19e1ab2af1f563dec02ec61233e28a248caf836615762",
+      "id": "1fbb1568ff1913d0192c5c60b70ea842882b19c6008f6509cbe374ee06380316",
       "kind": "variant",
-      "line": 490,
+      "line": 500,
       "name": "UpdateIntentStatus",
       "parent": "LogOperation",
       "signature": {
@@ -974173,9 +974173,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "014523d6ab3a55742b111203561962d8dc3232f439e06d86c89b010ec772db68",
+      "id": "146c3e15d4df8138ddd0adddc63790485e2f13c9c81c58193aacf06f40295f5d",
       "kind": "variant",
-      "line": 449,
+      "line": 459,
       "name": "WorkflowClaimResolution",
       "parent": "DurabilityError",
       "signature": {
@@ -975254,9 +975254,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "092d78cd1e71013a441ea526b629bd8a1f94630c8079ed5c67d8599c797477f8",
+      "id": "64b7c61e50952d64d54ebaae389ceb83f5595a7ca4f98ea5e3f69dd2e72371fc",
       "kind": "function",
-      "line": 112,
+      "line": 114,
       "name": "claim_eval_run",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -975338,9 +975338,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "ee857c4c18af287d5adcb38305398dfcdf22cb5a18ceccb61ea1c0626907aedc",
+      "id": "08b618892310df61e1881304d2cf249ecc19228ff648e45da16c843ceb714cd1",
       "kind": "function",
-      "line": 121,
+      "line": 123,
       "name": "claim_eval_run_as",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -975474,9 +975474,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "8b34acc8fa5cbcfa55ea4f086e119cee374d3433acc02d10406eb2fb74abd8f0",
+      "id": "596659a3149cdb6f57a4ac5292cb8a288b85961ebb06946695d3c0475915676e",
       "kind": "function",
-      "line": 469,
+      "line": 471,
       "name": "get_eval_run",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -975569,9 +975569,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "a756d3853786c6913682a95ce44358d80db0c393c740c23bbfe849f7e1d80d90",
+      "id": "e34db918b1c61cd55c3d4bc460ae24ba8e63db8acdf3a20776e2dd0b6740baec",
       "kind": "function",
-      "line": 499,
+      "line": 501,
       "name": "list_eval_runs",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -975658,9 +975658,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "af3232b185480de9f77651a0c5399742eb9799d6d527d2d02640e5940a26cdea",
+      "id": "5642ab2f094b5af02e8cbeafcc6ebab773049e2d8ea6550e521af663c225ac4c",
       "kind": "function",
-      "line": 217,
+      "line": 219,
       "name": "release_eval_run_claim",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -975736,9 +975736,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "b05b11f95147d9a1161162c07459f58d4406f33b886998a0aed7eded1afe0377",
+      "id": "3e29822a94782c8050338507258905f01c675869d5c326f872c109b43f0bd932",
       "kind": "function",
-      "line": 243,
+      "line": 245,
       "name": "release_eval_run_claim_of",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -975826,9 +975826,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "10cfc91de7e90eb5cd35b2c5249b89a9510222a72ef10aff581e396ab032019b",
+      "id": "bdca73268da68464ead70cf3acb8a2725089c0b79f5f5e8b088bc87c4cbda4f3",
       "kind": "function",
-      "line": 277,
+      "line": 279,
       "name": "save_claimed_eval_run",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -975925,9 +975925,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "d18510e4cd1d659a089b0f8812ab2c7df29fe4be63fef95c7044aa0ce2bff813",
+      "id": "3aea266b01c4cff0dceceffd22ed0412b104e57dcbdea412dbe1bb2c5fd2894d",
       "kind": "function",
-      "line": 417,
+      "line": 419,
       "name": "save_eval_run",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -992391,6 +992391,6 @@
   ],
   "public_item_count": 16257,
   "schema_version": 2,
-  "surface_fingerprint": "d5f8486a7e30c5a387ebe3c6f906549ee7674a281b68833e743e3213464d5705",
+  "surface_fingerprint": "18348ce19ffcf8c745e0c4e578050b40e3fc0a35ce3dcb166b69470fc04ef42f",
   "unmapped_item_count": 0
 }
