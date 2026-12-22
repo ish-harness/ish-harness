@@ -1994,19 +1994,26 @@ unsafe fn ffi_agent_run_callbacks_v2(
     require_stream: bool,
 ) -> *mut c_char {
     if require_stream && on_event.is_none() {
-        return ffi_error("on_event callback is required for streaming".into());
+        return refused_run(
+            payload_ptr,
+            "on_event callback is required for streaming".into(),
+        );
     }
     if on_policy_decision.is_some() != release_policy_result.is_some()
         || on_tool.is_some() != release_tool_result.is_some()
         || on_lifecycle.is_some() != release_lifecycle_result.is_some()
         || on_model.is_some() != release_model_result.is_some()
     {
-        return ffi_error(
+        return refused_run(
+            payload_ptr,
             "callback and matching release callback must be provided together".into(),
         );
     }
     if on_policy.is_some() && on_policy_decision.is_some() {
-        return ffi_error("provide either on_policy or on_policy_decision, not both".into());
+        return refused_run(
+            payload_ptr,
+            "provide either on_policy or on_policy_decision, not both".into(),
+        );
     }
     ffi_agent_run_with_lifecycle_callbacks(
         payload_ptr,
@@ -2085,7 +2092,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_callbacks_v2_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2162,7 +2169,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_callbacks_v2_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2283,7 +2290,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_callbacks_v3_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2326,7 +2333,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_callbacks_v3_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_callbacks_v2(
         payload_json,
@@ -2361,7 +2368,7 @@ pub unsafe extern "C" fn ish_ffi_agent_stream(
     user_data: *mut c_void,
 ) -> *mut c_char {
     if on_event.is_none() {
-        return ffi_error("on_event callback is required".into());
+        return refused_run(payload_json, "on_event callback is required".into());
     }
     ffi_agent_run_with_callbacks(payload_json, on_event, None, user_data, None, None)
 }
@@ -2385,10 +2392,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     if on_event.is_none() {
-        return ffi_error("on_event callback is required".into());
+        return refused_run(payload_json, "on_event callback is required".into());
     }
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2418,10 +2425,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     if on_event.is_none() || on_policy.is_none() {
-        return ffi_error("on_event and on_policy callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event and on_policy callbacks are required".into(),
+        );
     }
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2455,7 +2465,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy(
     user_data: *mut c_void,
 ) -> *mut c_char {
     if on_policy.is_none() {
-        return ffi_error("on_policy callback is required".into());
+        return refused_run(payload_json, "on_policy callback is required".into());
     }
     ffi_agent_run_with_callbacks(payload_json, None, on_policy, user_data, None, None)
 }
@@ -2474,7 +2484,7 @@ pub unsafe extern "C" fn ish_ffi_agent_run_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2500,10 +2510,10 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     if on_policy.is_none() {
-        return ffi_error("on_policy callback is required".into());
+        return refused_run(payload_json, "on_policy callback is required".into());
     }
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2532,7 +2542,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy(
     user_data: *mut c_void,
 ) -> *mut c_char {
     if on_event.is_none() || on_policy.is_none() {
-        return ffi_error("on_event and on_policy callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event and on_policy callbacks are required".into(),
+        );
     }
     ffi_agent_run_with_callbacks(payload_json, on_event, on_policy, user_data, None, None)
 }
@@ -2553,7 +2566,10 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision(
     user_data: *mut c_void,
 ) -> *mut c_char {
     let (Some(on_policy), Some(release_result)) = (on_policy, release_result) else {
-        return ffi_error("on_policy and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_policy and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2580,10 +2596,13 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let (Some(on_policy), Some(release_result)) = (on_policy, release_result) else {
-        return ffi_error("on_policy and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_policy and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2612,7 +2631,10 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision(
     let (Some(on_event), Some(on_policy), Some(release_result)) =
         (on_event, on_policy, release_result)
     else {
-        return ffi_error("on_event, on_policy, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_policy, and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2642,10 +2664,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision_cancelable(
     let (Some(on_event), Some(on_policy), Some(release_result)) =
         (on_event, on_policy, release_result)
     else {
-        return ffi_error("on_event, on_policy, and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_event, on_policy, and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2684,7 +2709,8 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision_and_tools(
         on_tool,
         release_tool_result,
     ) else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "policy and tool callbacks with their release callbacks are required".into(),
         );
     };
@@ -2721,12 +2747,13 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_policy_decision_and_tools_cancel
         on_tool,
         release_tool_result,
     ) else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "policy and tool callbacks with their release callbacks are required".into(),
         );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2768,7 +2795,8 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision_and_tools(
         release_tool_result,
     )
     else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "event, policy, and tool callbacks with release callbacks are required".into(),
         );
     };
@@ -2814,12 +2842,13 @@ pub unsafe extern "C" fn ish_ffi_agent_stream_with_policy_decision_and_tools_can
         release_tool_result,
     )
     else {
-        return ffi_error(
+        return refused_run(
+            payload_json,
             "event, policy, and tool callbacks with release callbacks are required".into(),
         );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_decision_callbacks(
         payload_json,
@@ -2853,7 +2882,10 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_tools(
     user_data: *mut c_void,
 ) -> *mut c_char {
     let (Some(on_tool), Some(release_result)) = (on_tool, release_result) else {
-        return ffi_error("on_tool and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_tool and release_result callbacks are required".into(),
+        );
     };
     ffi_agent_run_with_callbacks(
         payload_json,
@@ -2879,10 +2911,13 @@ pub unsafe extern "C" fn ish_ffi_agent_run_with_tools_cancelable(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let (Some(on_tool), Some(release_result)) = (on_tool, release_result) else {
-        return ffi_error("on_tool and release_result callbacks are required".into());
+        return refused_run(
+            payload_json,
+            "on_tool and release_result callbacks are required".into(),
+        );
     };
     let Some(token) = token_arg(token) else {
-        return ffi_error("cancellation token is required".into());
+        return refused_run(payload_json, "cancellation token is required".into());
     };
     ffi_agent_run_with_callbacks(
         payload_json,

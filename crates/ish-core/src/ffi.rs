@@ -5345,10 +5345,13 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str, omit_unset: bool) -> 
             }
         }
     }
-    if let Err(error) = extra_members::fold(op, &mut args) {
-        return error_envelope(error).to_string();
-    }
-    if let Err(error) = required_members::require(op, &args) {
+    let members =
+        extra_members::fold(op, &mut args).and_then(|()| required_members::require(op, &args));
+    if let Err(error) = members {
+        // A run refused for its request still ends the stream it names.
+        if op == "agent.run" {
+            stream::refuse_run_in(payload_json, &error);
+        }
         return error_envelope(error).to_string();
     }
     let reg = global_registry();

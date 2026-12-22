@@ -1547,6 +1547,53 @@ fn a_run_payload_that_is_not_utf8_ends_the_stream_it_names() {
     }
 }
 
+/// A run the operation or a classic run entry refuses before it starts ends the stream it names,
+/// with the refusal as its outcome.
+#[test]
+fn a_run_refused_before_it_starts_ends_the_stream_it_names() {
+    type Refuse = fn(&CStr) -> Value;
+    let operation: Refuse = |payload| {
+        serde_json::from_str(&ish_invoke_json("agent.run", payload.to_str().unwrap())).unwrap()
+    };
+    // The classic entry with a policy callback and no callback to free its decision.
+    let classic: Refuse = |payload| {
+        unsafe extern "C" fn policy(
+            _: *const c_char,
+            _: *mut *const c_char,
+            _: *mut c_void,
+        ) -> i32 {
+            0
+        }
+        envelope(unsafe {
+            super::c_api::ish_ffi_agent_run_callbacks_v2(
+                payload.as_ptr(),
+                None,
+                Some(policy),
+                None,
+                None,
+                None,
+                None,
+                None,
+                std::ptr::null_mut(),
+            )
+        })
+    };
+    for refuse in [operation, classic] {
+        let stream = open_stream();
+        let request = json!({
+            "stream_handle": stream,
+            "user_prompt": "p",
+            "extra": {"user_prompt": "q"},
+        });
+        let out = refuse(&CString::new(request.to_string()).unwrap());
+        assert_eq!(out["ok"], false, "{out}");
+        let result = result_returns(&stream);
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["error"], out["error"], "{result}");
+        let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
+    }
+}
+
 /// A run that fails on its own request (an `extra` member that collides with a declared one) ends
 /// the stream it names, and the stream's result is the run's error.
 #[test]
