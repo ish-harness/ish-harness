@@ -3139,22 +3139,22 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 16241,
-    "mapped_item_count": 16241,
+    "public_item_count": 16257,
+    "mapped_item_count": 16257,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "14118dec0e0d5dc4280b61100b223089c34ad74bfac5452824cc080399683946",
+    "surface_fingerprint": "d5f8486a7e30c5a387ebe3c6f906549ee7674a281b68833e743e3213464d5705",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 15102,
-    "rust_specific_item_count": 1139,
+    "portable_item_count": 15117,
+    "rust_specific_item_count": 1140,
     "classification_by_crate": {
       "ish_caps": {
-        "portable": 398,
+        "portable": 402,
         "rust-specific": 53
       },
       "ish_code": {
-        "rust-specific": 149
+        "rust-specific": 150
       },
       "ish_context": {
         "rust-specific": 15,
@@ -3162,11 +3162,11 @@
       },
       "ish_core": {
         "rust-specific": 205,
-        "portable": 190
+        "portable": 195
       },
       "ish_data_plane": {
         "rust-specific": 159,
-        "portable": 750
+        "portable": 752
       },
       "ish_engine": {
         "portable": 802,
@@ -3190,7 +3190,7 @@
       },
       "ish_storage": {
         "rust-specific": 31,
-        "portable": 333
+        "portable": 337
       },
       "ish_testkit": {
         "rust-specific": 46
@@ -3204,14 +3204,14 @@
       "class": 132,
       "error": 682,
       "member": 7023,
-      "namespace": 526,
+      "namespace": 531,
       "operation": 902,
-      "operation_group": 3136,
+      "operation_group": 3146,
       "runtime": 8,
       "type": 2693
     },
     "rust_specific_reason_counts": {
-      "coding-agent-application": 127,
+      "coding-agent-application": 128,
       "host-binding-error": 45,
       "internal-operation-type": 115,
       "model-http-transport": 42,
