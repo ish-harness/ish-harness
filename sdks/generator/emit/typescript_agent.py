@@ -411,17 +411,9 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private resultPumped(pumped: StreamPump): AgentRunResponse {{
-    const answered = this.takeResult(pumped);
+    const answered = pumped.take("agent.stream.result", {{ stream: this.cell.id() }}) as AgentRunResponse;
     this.finishPumped(pumped);
     return answered;
-  }}
-
-  private takeResult(pumped: StreamPump): AgentRunResponse {{
-    try {{
-      return pumped.take("agent.stream.result", {{ stream: this.cell.id() }}) as AgentRunResponse;
-    }} catch (error) {{
-      throw error;
-    }}
   }}
 
   private resultDirect(): AgentRunResponse {{

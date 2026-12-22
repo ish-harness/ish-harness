@@ -1050,11 +1050,6 @@ func Spawn[T any](work func() (T, error)) *Future[T] {
 	return f
 }
 
-// Widen is the await function of an untyped result of a typed await function.
-func Widen[T any](await func() (T, error)) func() (any, error) {
-	return func() (any, error) { value, err := await(); return value, err }
-}
-
 // ---- routes of host functions ------------------------------------------------------------------------------------------
 
 // Done is the work of a request whose function already ran.
@@ -1255,9 +1250,6 @@ func RegisteredWhen(when bool, payload any, field string, names []string) (any, 
 // NewChunks is the sink of the partial answers of the model request `id`.
 func NewChunks(id uint64) *ModelChunks { return &ModelChunks{id: id} }
 
-// Named is the one name a request carries (none when it carries none).
-func StringPointer(text string) *string { return &text }
-
 // Dispose is the host-side end of a retained session closed by a notice: it releases the session's handle.
 func (s *Session) Dispose() { s.release() }
 
@@ -1439,20 +1431,6 @@ func SetMember[T any](members map[string]any, key string, value T) {
 	if Set(value) {
 		members[key] = value
 	}
-}
-
-// LayeredMember is the member of the request Rust layered (`agent.request.layer`), when it holds one that is not null.
-func LayeredMember(layered any, key string) (any, bool) {
-	raw, ok := layered.(json.RawMessage)
-	if !ok {
-		return nil, false
-	}
-	var members map[string]any
-	if err := DecodeInto(raw, &members); err != nil {
-		return nil, false
-	}
-	value, present := members[key]
-	return value, present && value != nil
 }
 
 // ---- the members a call adds to its request ------------------------------------------------------------------------
@@ -1683,29 +1661,6 @@ func RouteOr(given bool, route, otherwise Route) Route {
 		return route
 	}
 	return otherwise
-}
-
-// SetOr is value when it is set (see Set), else otherwise.
-func SetOr[T any](value, otherwise T) T {
-	if Set(value) {
-		return value
-	}
-	return otherwise
-}
-
-// DerefOr is the value the pointer holds when it is set, else otherwise.
-func DerefOr[T any](value *T, otherwise T) T {
-	if value == nil {
-		return otherwise
-	}
-	return *value
-}
-
-// CopyLayered copies the member source of the request Rust layered to into[key] when it holds one (see LayeredMember).
-func CopyLayered(into map[string]any, key string, layered any, source string) {
-	if value, ok := LayeredMember(layered, source); ok {
-		into[key] = value
-	}
 }
 
 // Created is the handle id of a creator's answer (its member field); keep, when not nil, is where the full answer is decoded first.

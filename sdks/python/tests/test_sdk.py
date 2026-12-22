@@ -1114,6 +1114,56 @@ def test_a_cancel_notice_runs_the_handlers_on_cancel_callbacks_off_the_notifying
     assert where != [threading.get_ident()], "the on-cancel callback ran on the thread that delivered the notice"
 
 
+def test_a_cancel_notice_right_after_its_request_reaches_the_handler():
+    """The request's Cancellation is registered on the thread that delivers the request, before its handler thread starts: a cancel
+    notice that follows at once finds it."""
+    woke = []
+    done = threading.Event()
+
+    def route(name, args, cancel, rid):
+        woke.append(cancel.wait(10))
+        done.set()
+        raise _kernel._Settled()
+
+    session = _kernel.Session({"work": route}, None, None)
+    session.receive(7, "work", "{}")
+    session.receive(0, "__ish_cancel", json.dumps({"id": 7}))
+    assert done.wait(20), "the handler never finished"
+    assert woke == [True], "the cancel notice that followed the request did not reach its handler"
+
+
+def test_a_cancel_notice_for_a_request_that_ended_leaves_nothing_behind():
+    """A cancel notice can arrive after its request was answered: it names no running handler and is dropped, so a long-lived session
+    does not grow by one entry per late notice."""
+    session = _kernel.Session({}, None, None)
+    for rid in range(100, 110):
+        session.abandon("__ish_cancel", json.dumps({"id": rid}))
+    kept = {name: value for name, value in vars(session).items() if isinstance(value, (set, dict, list)) and value}
+    assert kept == {}, f"the session keeps {kept} for requests that already ended"
+
+
+def test_a_cancellation_whose_constructor_failed_is_collected_quietly():
+    """The finalizer of a Cancellation that never got its Rust token (its constructor raised) has nothing to release and raises nothing."""
+    _kernel.Cancellation.__new__(_kernel.Cancellation).__del__()
+
+
+def test_an_open_answer_that_is_not_an_object_raises_its_decode_error_and_releases_the_session():
+    """`adopt` closes the handle an undecodable answer carries; an answer that is no object carries none, so the session is released
+    and the decode error (not an AttributeError of the cleanup) is what the caller sees."""
+
+    class Released:
+        released = False
+
+        def release(self):
+            self.released = True
+
+    session = Released()
+    with pytest.raises(Exception) as caught:
+        _kernel.adopt(types.AsyncJob, "not an object", session)
+    assert not isinstance(caught.value, AttributeError), caught.value
+    assert session.released
+
+
 def test_a_closed_notice_runs_the_closed_hook_off_the_notifying_thread():
     session = _kernel.Session({}, None, None, ("__ish_closed",))
     session.retain()  # the count the closed notice releases

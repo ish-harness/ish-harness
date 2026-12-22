@@ -26,7 +26,11 @@ class Cancellation:
         native_library().ish_ffi_cancellation_token_release(self._token)
 
     def __del__(self) -> None:
-        self._release()
+        """Releases the Rust token. A Cancellation whose constructor failed has no token, and at interpreter exit the library may be gone:
+        neither has anything to release."""
+        library = native_library() if callable(native_library) else None
+        if library is not None and hasattr(self, "_token"):
+            library.ish_ffi_cancellation_token_release(self._token)
 
     def cancel(self) -> None:
         """Cancels: every registered callback runs once; later calls do nothing."""

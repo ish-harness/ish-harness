@@ -324,11 +324,13 @@ test("cancelling one fleet job wakes only its own handler, which keeps running a
   });
   const fleet = new ish.Fleet([worker]);
   try {
-    const a = fleet.launch("worker", "a").job.job_id;
-    const b = fleet.launch("worker", "b").job.job_id;
+    // Asynchronous handlers are served by asynchronous calls: a blocking launch would serve a job's request on this thread, where its
+    // handler's promise cannot be awaited.
+    const a = (await fleet.launchAsync("worker", "a")).job.job_id;
+    const b = (await fleet.launchAsync("worker", "b")).job.job_id;
     const drained = fleet.drainAsync(); // the pending call keeps the event loop alive while the jobs start
     await Promise.all([began.a, began.b]);
-    fleet.cancel(a);
+    await fleet.cancelAsync(a);
     await drained;
     assert.deepEqual(woke, { a: true, b: false }, "cancelling job a woke the handlers");
     assert.deepEqual([...finished].sort(), ["a", "b"], "Rust did not wait for the cancelled handler's answer");

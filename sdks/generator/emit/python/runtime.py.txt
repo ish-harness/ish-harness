@@ -466,7 +466,6 @@ class Session:
         self.routes, self.fallback, self.loop, self.closed, self.allow_async = routes, fallback, loop, closed, allow_async
         self.parent = 0
         self.pending: dict[int, Cancellation] = {}
-        self.cancelled_ids: set[int] = set()
         self.lock = threading.Lock()
         self.failures: dict[int, BaseException] = {}
         self.done = Envelope()
@@ -488,9 +487,18 @@ class Session:
         return _NOTICES.get(name, Session.other_notice)(self, name, args)
 
     def start_worker(self, rid: int, name: str, args: str) -> None:
+        """Starts the request's handler on a thread of its own. Its Cancellation is registered here, on the notifying thread, before the
+        thread starts: a cancel notice for the request finds it however soon it follows, and a notice for an id that is not registered
+        belongs to a request that already ended and is dropped."""
+        cancel = self.handler_cancellation()
+        with self.lock:
+            self.pending[rid] = cancel
         try:
-            threading.Thread(target=self.serve, args=(rid, name, args), daemon=True).start()
+            threading.Thread(target=self.serve, args=(rid, name, args, cancel), daemon=True).start()
         except RuntimeError as error:
+            with self.lock:
+                self.pending.pop(rid, None)
+            cancel._release()
             self.fail(rid, error)
 
     def abandon(self, _name: str, args: str) -> None:
@@ -499,8 +507,6 @@ class Session:
             return
         with self.lock:
             pending = self.pending.get(rid)
-            if pending is None:
-                self.cancelled_ids.add(rid)
         if pending is not None:
             off_notify(pending.cancel)
 
@@ -525,14 +531,7 @@ class Session:
         cancel._blocking = self.loop is None and not self.allow_async
         return cancel
 
-    def serve(self, rid: int, name: str, args: str) -> None:
-        cancel = self.handler_cancellation()
-        with self.lock:
-            self.pending[rid] = cancel
-            already_cancelled = rid in self.cancelled_ids
-            self.cancelled_ids.discard(rid)
-        if already_cancelled:
-            cancel.cancel()
+    def serve(self, rid: int, name: str, args: str, cancel: Cancellation) -> None:
         try:
             self.complete(rid, self.outcome(rid, name, args, cancel))
         except _Settled:
@@ -542,7 +541,6 @@ class Session:
         finally:
             with self.lock:
                 self.pending.pop(rid, None)
-                self.cancelled_ids.discard(rid)
             cancel._release()
 
     def outcome(self, rid: int, name: str, args: str, cancel: Cancellation) -> Any:
@@ -672,7 +670,7 @@ def adopt(hint: Any, data: Any, session: Session) -> Any:
     try:
         return decode(hint, data)
     except BaseException:
-        handle = data.get("handle")
+        handle = data.get("handle") if isinstance(data, dict) else None
         if handle:
             close_handle(handle)
         else:
