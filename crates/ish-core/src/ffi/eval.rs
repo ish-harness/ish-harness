@@ -1295,13 +1295,14 @@ pub(super) fn dispatch(
                 let handle = state.persistence_handle.clone();
                 let run_id = state.run_id.clone();
                 if status != "completed" {
-                    begin_release(&mut state);
+                    // Its own claim only: another runner may hold one made since.
+                    let (_, _, owner) = begin_release(&mut state);
                     drop(state);
                     let _reopen = Reopen(&state_arc);
-                    let released = match (handle.as_deref(), run_id.as_deref()) {
-                        (Some(handle), Some(run_id)) => store_of(reg, handle)
-                            .and_then(|logger| logger.release_eval_run_claim(run_id)),
-                        (None, None) => Ok(false),
+                    let released = match (handle.as_deref(), run_id.as_deref(), owner.as_deref()) {
+                        (Some(handle), Some(run_id), Some(owner)) => store_of(reg, handle)
+                            .and_then(|logger| logger.release_eval_run_claim_of(run_id, owner)),
+                        (None, None, None) => Ok(false),
                         _ => Err("Invalid evaluation persistence claim state".into()),
                     };
                     end_release(reg, run_handle, &state_arc, released.is_ok());

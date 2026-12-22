@@ -1427,17 +1427,23 @@ mod tests {
 
     /// A connector-backed store in the global registry with one write waiting for its flush.
     fn connector_store(probe: impl Fn() -> Result<(), String> + Send + Sync + 'static) -> String {
+        store_on(probe_connector(probe))
+    }
+
+    fn probe_connector(
+        probe: impl Fn() -> Result<(), String> + Send + Sync + 'static,
+    ) -> Arc<ProbeConnector> {
+        Arc::new(ProbeConnector {
+            inner: Default::default(),
+            probe: Box::new(probe),
+        })
+    }
+
+    fn store_on(connector: Arc<ProbeConnector>) -> String {
         use crate::persistence::{LogOperation, OverflowPolicy, WalMode};
         let handle = format!("wal_{}", uuid::Uuid::new_v4().simple());
-        let logger = SqliteWalLogger::from_connector(
-            Arc::new(ProbeConnector {
-                inner: Default::default(),
-                probe: Box::new(probe),
-            }),
-            WalMode::Tiered,
-            64,
-            OverflowPolicy::Reject,
-        );
+        let logger =
+            SqliteWalLogger::from_connector(connector, WalMode::Tiered, 64, OverflowPolicy::Reject);
         logger
             .push_op(LogOperation::StartTrace {
                 trace_id: "t".into(),
@@ -1876,6 +1882,66 @@ mod tests {
         failing.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(invoke("eval.run.finish", finish)["released"], true);
         global_registry().persistence.remove(&store);
+    }
+
+    /// A failed or cancelled finish releases the claim of its own run only: a claim another runner
+    /// made since (the lease of this one ran out) stays, and its evaluation is saved.
+    #[test]
+    fn a_failed_finish_leaves_the_claim_another_runner_holds() {
+        for kind in ["sqlite", "connector"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("claims.db");
+            let connector = probe_connector(|| Ok(()));
+            let store = match kind {
+                "sqlite" => invoke("persistence.create", serde_json::json!({"path": path}))
+                    ["handle"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned(),
+                _ => store_on(connector.clone()),
+            };
+            let run_id = format!("run_{}", uuid::Uuid::new_v4().simple());
+            let prepare = || {
+                prepare_run(&store, &run_id)["run_handle"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            let first = prepare();
+            if kind == "connector" {
+                use crate::persistence::StorageConnector;
+                let records = &connector.inner;
+                let mut claim = records
+                    .get("evaluation_run_claims", &run_id)
+                    .unwrap()
+                    .unwrap();
+                claim["lease_until"] = serde_json::json!(1.0);
+                records
+                    .put("evaluation_run_claims", &run_id, claim)
+                    .unwrap();
+            } else {
+                rusqlite::Connection::open(&path)
+                    .unwrap()
+                    .execute(
+                        "UPDATE evaluation_run_claim_owners SET lease_until = 1.0",
+                        [],
+                    )
+                    .unwrap();
+            }
+            let second = prepare();
+            let failed = invoke(
+                "eval.run.finish",
+                serde_json::json!({"run_handle": first, "status": "failed"}),
+            );
+            assert_eq!(failed["released"], false, "{kind}: {failed}");
+            invoke(
+                "eval.run.record_case",
+                serde_json::json!({"run_handle": second, "agent_result": {"output": "x"}}),
+            );
+            let done = invoke("eval.run.finish", serde_json::json!({"run_handle": second}));
+            assert_eq!(done["finished"], true, "{kind}: {done}");
+            global_registry().persistence.remove(&store);
+        }
     }
 
     /// The evaluation operations that write a run call its store with no guard of the store map
