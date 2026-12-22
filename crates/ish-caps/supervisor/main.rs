@@ -1877,6 +1877,9 @@ mod win {
         warnings: Vec<String>,
         cmd: String,
         out: Option<File>,
+        /// The reader has seen everything the shell wrote before it ended (the end marker): later output is
+        /// background output.
+        out_closed: bool,
         bg: BgSink,
         ended_all: bool,
     }
@@ -1916,6 +1919,9 @@ mod win {
                         .filter(|((pid, st), _)| *pid == p.parent && *st <= p.start)
                         .max_by_key(|((_, st), _)| *st)
                         .map(|(_, r)| *r)
+                        // A parent that came and went between two looks (the shell's fork helpers do): the
+                        // process belongs to the latest job root started before it, else it is a root itself.
+                        .or_else(|| s.group.values().filter(|r| r.1 <= p.start).max_by_key(|r| r.1).copied())
                         .unwrap_or(key)
                 }
             };
@@ -2010,7 +2016,15 @@ mod win {
         "OK signal=9\nEND\n".into()
     }
 
+    /// Written into the shell's output pipe after the shell ended: the reader sees it after everything the shell
+    /// wrote, so the call's output is complete however long the reader lagged.
+    const END_MARK: &[u8] = b"\x00ish-supervisor-end-of-call\x01\xfe";
+
+    /// When the last control request arrived (milliseconds since the epoch).
+    static LAST_REQUEST_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
     fn handle_request(st: &Arc<Mutex<State>>, line: &str) -> Option<String> {
+        LAST_REQUEST_MS.store(now_ms(), std::sync::atomic::Ordering::SeqCst);
         let (cmd, arg) = line.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((line, ""));
         match cmd {
             "WAIT" => loop {
@@ -2114,6 +2128,7 @@ mod win {
                 warnings: Vec::new(),
                 cmd: a.call_command.clone(),
                 out: File::create(&a.out).ok(),
+                out_closed: false,
                 bg: BgSink::new(a.bglog.clone(), rotate),
                 ended_all: false,
             }));
@@ -2129,18 +2144,38 @@ mod win {
                 std::thread::spawn(move || {
                     let r = r_us as Handle;
                     let mut buf = vec![0u8; 65536];
+                    let mut carry: Vec<u8> = Vec::new();
                     loop {
                         let mut n = 0u32;
                         if ReadFile(r, buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut()) == 0 || n == 0 {
                             break;
                         }
-                        let mut s = st.lock().unwrap();
-                        if !s.call_done {
-                            if let Some(f) = s.out.as_mut() {
-                                let _ = f.write_all(&buf[..n as usize]);
+                        carry.extend_from_slice(&buf[..n as usize]);
+                        loop {
+                            let mut s = st.lock().unwrap();
+                            if s.out_closed {
+                                s.bg.write(&carry);
+                                carry.clear();
+                                break;
                             }
-                        } else {
-                            s.bg.write(&buf[..n as usize]);
+                            if let Some(pos) = carry.windows(END_MARK.len()).position(|w| w == END_MARK) {
+                                let head: Vec<u8> = carry.drain(..pos).collect();
+                                carry.drain(..END_MARK.len());
+                                if let Some(f) = s.out.as_mut() {
+                                    let _ = f.write_all(&head);
+                                }
+                                s.out = None;
+                                s.out_closed = true;
+                                continue;
+                            }
+                            // Hold back only a tail that could be the start of the end marker.
+                            let keep = (1..END_MARK.len().min(carry.len() + 1)).rev().find(|k| carry.ends_with(&END_MARK[..*k])).unwrap_or(0);
+                            let emit = carry.len() - keep;
+                            if let Some(f) = s.out.as_mut() {
+                                let _ = f.write_all(&carry[..emit]);
+                            }
+                            carry.drain(..emit);
+                            break;
                         }
                     }
                 });
@@ -2170,8 +2205,8 @@ mod win {
                 &mut si,
                 &mut pi,
             );
-            CloseHandle(w);
             if ok == 0 {
+                CloseHandle(w);
                 let mut s = state.lock().unwrap();
                 s.spawn_error = Some(format!("could not start the shell: {}", std::io::Error::last_os_error()));
                 s.call_done = true;
@@ -2183,7 +2218,8 @@ mod win {
                 s.bash_pid = pi.pid;
                 drop(s);
                 let st = state.clone();
-                let (proc_h, timeout_ms) = (pi.process as usize, a.timeout_ms);
+                // The write end stays open: the end marker goes through it when the shell has ended.
+                let (proc_h, timeout_ms, w_us) = (pi.process as usize, a.timeout_ms, w as usize);
                 std::thread::spawn(move || {
                     let h = proc_h as Handle;
                     let wait = if timeout_ms == 0 { 0xFFFF_FFFF } else { timeout_ms.min(0xFFFF_FFFE) as u32 };
@@ -2206,10 +2242,17 @@ mod win {
                     GetExitCodeProcess(h, &mut code);
                     s.exit = Some(code as i32);
                     drop(s);
-                    // Let the output pipe reader catch up before the call returns.
-                    std::thread::sleep(Duration::from_millis(50));
+                    // The call's output is what the shell wrote before it ended: the end marker, written now,
+                    // reaches the reader after all of it.
+                    let mut written = 0u32;
+                    WriteFile(w_us as Handle, END_MARK.as_ptr(), END_MARK.len() as u32, &mut written, std::ptr::null_mut());
+                    let limit = std::time::Instant::now() + Duration::from_secs(5);
+                    while std::time::Instant::now() < limit && !st.lock().unwrap().out_closed {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
                     let mut s = st.lock().unwrap();
                     s.out = None;
+                    s.out_closed = true;
                     s.call_done = true;
                     make_jobs(&mut s);
                 });
@@ -2230,6 +2273,32 @@ mod win {
             }
 
             // Serve control connections, one thread each; a fresh pipe instance is made per connection.
+            // The supervisor ends once the call returned, nothing of it is left and ish has not asked
+            // anything for a while. The accept loop below blocks in `ConnectNamedPipe`, so it cannot
+            // notice this by itself: without this watcher a supervisor whose last connection came
+            // before its job ended would stay (holding the handles it inherited) for good.
+            {
+                let st = state.clone();
+                std::thread::spawn(move || {
+                    let mut empty_since: Option<u64> = None;
+                    loop {
+                        std::thread::sleep(Duration::from_millis(100));
+                        let gone = {
+                            let s = st.lock().unwrap();
+                            s.call_done && job_members(s.job as Handle).is_empty()
+                        };
+                        if !gone {
+                            empty_since = None;
+                            continue;
+                        }
+                        let since = *empty_since.get_or_insert_with(now_ms);
+                        let last = since.max(LAST_REQUEST_MS.load(std::sync::atomic::Ordering::SeqCst));
+                        if now_ms().saturating_sub(last) >= 2000 {
+                            std::process::exit(0);
+                        }
+                    }
+                });
+            }
             let mut inst = first;
             loop {
                 let connected = ConnectNamedPipe(inst, std::ptr::null_mut()) != 0 || std::io::Error::last_os_error().raw_os_error() == Some(535);

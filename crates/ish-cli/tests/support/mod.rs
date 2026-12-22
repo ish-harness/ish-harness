@@ -218,7 +218,8 @@ impl Drop for Scratch {
     }
 }
 
-/// `ish` with a clean environment: only PATH, a private HOME, the stub's key variable.
+/// `ish` with a clean environment: only PATH, a private HOME, the stub's key variable (and, on Windows,
+/// `SystemRoot`, without which Winsock cannot initialise and no process can open a socket).
 pub fn ish(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ish"));
     cmd.env_clear()
@@ -228,6 +229,10 @@ pub fn ish(home: &Path) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        cmd.env("SystemRoot", root);
+    }
     cmd
 }
 

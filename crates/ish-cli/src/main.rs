@@ -118,8 +118,26 @@ async fn run(options: Options) -> Result<(), String> {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() {
+/// The agent loop's futures are deep: the program's first thread (1 MB on Windows) overflows on a run with
+/// tools and a subagent, so the runtime and its workers get a stack of their own.
+const STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(STACK_BYTES)
+        .build()
+        .expect("the async runtime starts");
+    let main_task = std::thread::Builder::new()
+        .stack_size(STACK_BYTES)
+        .spawn(move || runtime.block_on(run_cli()))
+        .expect("the main thread starts");
+    if main_task.join().is_err() {
+        std::process::exit(101);
+    }
+}
+
+async fn run_cli() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.first().is_some_and(|arg| arg == "code") {
         std::process::exit(ish_code::cli::main_with_args(args[1..].to_vec()).await);
