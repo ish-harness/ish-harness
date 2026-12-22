@@ -312,6 +312,9 @@ class ClassesMixin:
             out += [self.field_line(m, agent) for m in members]
             wire = ", ".join(f"({json.dumps(ident(m['name']))}, {json.dumps(m['key'])})" for m in members if not m.get("host") and m.get("key"))
             out.append(f"    _WIRE: ClassVar[tuple[tuple[str, str], ...]] = ({wire}{',' if wire else ''})\n")
+            # The type the members are sent as (the request the class builds, or its descriptor): the kernel walks the members by it.
+            shape = (c.get("value") or {}).get("request") or (c.get("value") or {}).get("descriptor")
+            out.append(f"    _SHAPE: ClassVar[str | None] = {shape!r}\n")
             if agent:
                 # Every Agent member and every other option of a run (history, approved_actions, ...: not Agent members) goes to Rust under its wire key.
                 members_by_name = {ident(m["name"]) for m in members if not m.get("host") and m.get("key")}
