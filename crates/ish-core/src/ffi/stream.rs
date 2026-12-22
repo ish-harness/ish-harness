@@ -632,6 +632,8 @@ pub(crate) fn abandon_unattached_in(payload: &str) -> Vec<Arc<AgentStream>> {
         let mut state = stream.state.lock();
         if !state.attached {
             state.attached = true;
+            // The run that failed on its request (if this is one) records its error on the stream.
+            state.owner = RUN_OWNER.with(std::cell::Cell::get);
             state.done = true;
             stream.changed.notify_all();
             drop(state);

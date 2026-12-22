@@ -1502,8 +1502,22 @@ fn pull_returns(stream: &str) -> Value {
     serde_json::from_str(&page).unwrap()
 }
 
+/// `agent.stream.result` of `stream`, on a thread of its own: fails when it does not answer in time.
+fn result_returns(stream: &str) -> Value {
+    let request = json!({"stream": stream}).to_string();
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let _ = done_tx.send(ish_invoke_json("agent.stream.result", &request));
+    });
+    let result = done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the stream's result waits for an outcome no one records");
+    waiter.join().unwrap();
+    serde_json::from_str(&result).unwrap()
+}
+
 /// A run payload that is not UTF-8 still ends the stream it names, refused before it starts (no
-/// notify) or failed on its payload.
+/// notify) or failed on its payload, and the stream's result is the run's error.
 #[test]
 fn a_run_payload_that_is_not_utf8_ends_the_stream_it_names() {
     for notify in [None, Some(answer as super::IshCompletionCallback)] {
@@ -1526,8 +1540,42 @@ fn a_run_payload_that_is_not_utf8_ends_the_stream_it_names() {
         let page = pull_returns(&stream);
         assert_eq!(page["ok"], true, "{page}");
         assert_eq!(page["data"]["event"], Value::Null, "{page}");
+        let result = result_returns(&stream);
+        assert_eq!(result["ok"], false, "{result}");
+        assert_eq!(result["error"], out["error"], "{result}");
         let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
     }
+}
+
+/// A run that fails on its own request (an `extra` member that collides with a declared one) ends
+/// the stream it names, and the stream's result is the run's error.
+#[test]
+fn a_run_that_fails_on_its_request_gives_the_stream_it_names_its_error() {
+    let stream = open_stream();
+    let request = json!({
+        "stream_handle": stream,
+        "user_prompt": "p",
+        "extra": {"user_prompt": "q"},
+    });
+    let payload = CString::new(request.to_string()).unwrap();
+    let out = envelope(unsafe {
+        ish_ffi_agent_run_completion_v2(
+            payload.as_ptr(),
+            Some(answer),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+            0,
+        )
+    });
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(out["error"].as_str().unwrap().contains("collides"), "{out}");
+    let page = pull_returns(&stream);
+    assert_eq!(page["data"]["event"], Value::Null, "{page}");
+    let result = result_returns(&stream);
+    assert_eq!(result["ok"], false, "{result}");
+    assert_eq!(result["error"], out["error"], "{result}");
+    let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
 }
 
 /// What the host of [`a_failing_event_handler_tells_the_model_handler_in_flight_before_the_run_returns`] saw.
