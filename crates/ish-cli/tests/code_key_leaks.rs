@@ -114,6 +114,35 @@ fn files(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+#[cfg(not(windows))]
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    std::fs::read(path)
+}
+
+/// The file's bytes. Windows lets nobody read the bytes another process has locked, as a running ish locks a few
+/// of its store's index: those alone are 0 here, and every other byte is read.
+#[cfg(windows)]
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::os::windows::fs::FileExt;
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    let locked = |error: &std::io::Error| error.raw_os_error() == Some(ERROR_LOCK_VIOLATION);
+    match std::fs::read(path) {
+        Err(error) if locked(&error) => {}
+        done => return done,
+    }
+    let file = std::fs::File::open(path)?;
+    let mut bytes = vec![0; file.metadata()?.len() as usize];
+    let mut unread = 0;
+    for (at, byte) in bytes.iter_mut().enumerate() {
+        match file.seek_read(std::slice::from_mut(byte), at as u64) {
+            Err(error) if locked(&error) => unread += 1,
+            done => drop(done?),
+        }
+    }
+    assert!(unread <= 8, "{unread} locked bytes in {}", path.display());
+    Ok(bytes)
+}
+
 /// Every regular file of the scratch folder but the key file, with what it holds.
 fn contents(dir: &Scratch) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
@@ -123,7 +152,7 @@ fn contents(dir: &Scratch) -> Vec<(PathBuf, Vec<u8>)> {
         .into_iter()
         // reading a pipe would wait
         .filter(|path| *path != stored && path.is_file())
-        .filter_map(|path| match std::fs::read(&path) {
+        .filter_map(|path| match read(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             read => Some((path, read.unwrap())),
         })
@@ -139,11 +168,13 @@ fn assert_files_clean(dir: &Scratch, expected: &[(&str, &str)]) {
         assert_clean(&path.display().to_string(), bytes);
         assert_clean("a file name", path.to_string_lossy().as_bytes());
     }
+    // `expected` is written with `/` on every system
+    let written = |path: &Path| path.to_string_lossy().replace('\\', "/");
     for (name, text) in expected {
         assert!(
             contents
                 .iter()
-                .any(|(path, bytes)| path.to_string_lossy().contains(name) && holds(bytes, text)),
+                .any(|(path, bytes)| written(path).contains(name) && holds(bytes, text)),
             "no file {name} with {text}: {:?}",
             contents.iter().map(|(path, _)| path).collect::<Vec<_>>()
         );
