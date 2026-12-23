@@ -1846,6 +1846,43 @@ async fn a_record_on_a_full_disk_is_partial() {
     assert_eq!(list.checkpoints[0].files, RecordedFiles::Partial);
     assert_eq!(list.checkpoints[0].reason, Some(RecordReason::DiskFull));
     assert_eq!(list.checkpoints[1].files, RecordedFiles::Available);
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    let new = bench.path("b.txt");
+    let new = changes.files.iter().find(|file| file.path == new).unwrap();
+    assert_eq!(new.diff_omitted, Some(DiffOmitted::DiskFull), "{new:?}");
+}
+
+/// Why there is no diff is the real reason: the copy is not what was written, or cannot be read.
+#[tokio::test]
+async fn a_diff_without_its_copy_names_what_is_wrong_with_it() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    turn(&session, "first").await;
+    let mut copies = vec![bench.host.store().copies().unwrap()];
+    let mut copy = None;
+    while let Some(path) = copies.pop() {
+        if path.is_dir() {
+            copies.extend(std::fs::read_dir(path).unwrap().map(|e| e.unwrap().path()));
+        } else if std::fs::read(&path).unwrap() == b"zero\n" {
+            copy = Some(path);
+        }
+    }
+    let copy = copy.expect("the earlier content is copied");
+    let omitted = || async {
+        let changes = session.changes(changes_since(None)).await.unwrap();
+        changes.files[0].diff_omitted
+    };
+    assert_eq!(omitted().await, None);
+    std::fs::remove_file(&copy).unwrap();
+    std::fs::write(&copy, "other\n").unwrap();
+    assert_eq!(omitted().await, Some(DiffOmitted::Damaged));
+    // a folder in its place: it cannot be read, whoever asks
+    std::fs::remove_file(&copy).unwrap();
+    std::fs::create_dir(&copy).unwrap();
+    assert_eq!(omitted().await, Some(DiffOmitted::Unreadable));
+    std::fs::remove_dir(&copy).unwrap();
+    assert_eq!(omitted().await, Some(DiffOmitted::Cleared));
 }
 
 /// What went back is no change of the session any more, and is one again when that is undone.

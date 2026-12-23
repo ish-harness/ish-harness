@@ -1310,9 +1310,14 @@ fn changed(file: changes::ChangedFile, diff: bool) -> ChangedFile {
             Some(DiffOmitted::Binary)
         } else {
             omitted.map(|why| match why.word {
-                RecordReason::TooLarge | RecordReason::TooSlow => DiffOmitted::TooLarge,
+                RecordReason::TooLarge | RecordReason::TooSlow | RecordReason::TooManyFiles => {
+                    DiffOmitted::TooLarge
+                }
                 RecordReason::Secret => DiffOmitted::Secret,
-                _ => DiffOmitted::Cleared,
+                RecordReason::DiskFull => DiffOmitted::DiskFull,
+                RecordReason::Damaged => DiffOmitted::Damaged,
+                RecordReason::Cleared | RecordReason::Forked => DiffOmitted::Cleared,
+                _ => DiffOmitted::Unreadable,
             })
         },
         masked: file.masked,
