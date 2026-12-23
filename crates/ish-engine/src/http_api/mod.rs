@@ -92,6 +92,34 @@ impl std::fmt::Debug for ApiReply {
     }
 }
 
+/// `reply` for a client that may not answer for a project: wherever a permission request is shown, the answer that
+/// keeps a rule for the project is not offered. Answering with it is refused all the same.
+fn without_project_answers(reply: ApiReply) -> ApiReply {
+    fn strip(value: &mut Value) {
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            Value::Object(members) => {
+                if let Some(Value::Array(options)) = members.get_mut("options") {
+                    options.retain(|option| {
+                        option["option_id"]
+                            != ish_data_plane::events::PermissionOption::ALLOW_PROJECT
+                    });
+                }
+                members.values_mut().for_each(strip);
+            }
+            _ => {}
+        }
+    }
+    match reply {
+        ApiReply::Json { status, mut body } => {
+            strip(&mut body);
+            ApiReply::Json { status, body }
+        }
+        ApiReply::Sse(stream) => ApiReply::Sse(stream.editing(strip)),
+        ApiReply::NotMine => ApiReply::NotMine,
+    }
+}
+
 /// What differs between the two servers that mount the API.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ApiPolicy {
@@ -803,6 +831,7 @@ impl SessionApi {
             None => routed.await,
         };
         match routed {
+            Ok(reply) if !self.limits.allow_trust => without_project_answers(reply),
             Ok(reply) => reply,
             Err(error) => error_reply(error),
         }

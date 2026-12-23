@@ -156,6 +156,8 @@ impl Definition {
         factory.options = self.options.clone();
         factory.places = self.places.clone();
         factory.auth_env_names = auth_env_names;
+        // an agent without a name keeps its rules with the other agents without one
+        factory.rules_owner = self.prepared["name"].as_str().map(str::to_string);
         factory.functions = handle;
         factory.tools_root = self.tools_root.clone();
         factory.secret_env_names = self.secret_env_names.clone();

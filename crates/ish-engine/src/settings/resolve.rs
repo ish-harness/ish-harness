@@ -770,7 +770,10 @@ mod tests {
         folders.add(&root.join("extra")).unwrap();
         Setup {
             _dir: dir,
-            store: FolderStore::new(SessionStore::open(&root.join("data/s.db")).unwrap().into()),
+            store: FolderStore::new(
+                SessionStore::open(&root.join("data/s.db")).unwrap().into(),
+                "ish".into(),
+            ),
             root,
             folders,
         }

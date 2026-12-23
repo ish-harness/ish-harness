@@ -812,12 +812,7 @@ async fn permission_allow_once_runs_the_call_and_asks_again_next_time() {
         .collect();
     assert_eq!(
         options,
-        [
-            ("allow_once", "allow_once"),
-            ("allow_session", "allow_always"),
-            ("reject_once", "reject_once"),
-            ("reject_session", "reject_always"),
-        ]
+        [("allow_once", "allow_once"), ("reject_once", "reject_once"),]
     );
     s.client.finish().await;
 }

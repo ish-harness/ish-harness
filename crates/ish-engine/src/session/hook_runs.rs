@@ -9,6 +9,7 @@ use ish_data_plane::events::{
     kind, payload, HookEvent, HookOutcome, HookRun, HookSource, HookState,
 };
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -233,7 +234,8 @@ impl Session {
             () = cancel.cancelled() => {}
             () = begin => {}
         }
-        // What the files just said counts from this turn on.
+        // What the files just said counts from this turn on; a change from here on is told again at its end.
+        self.settings.changed.store(false, Ordering::SeqCst);
         let settings = self.turn_settings();
         let agent = self.build_turn_agent(&settings, origin, cancel);
         (settings, agent)
@@ -256,6 +258,9 @@ impl Session {
 
     /// Before the prompt of a turn that has started.
     pub(super) async fn prompt_hooks(&self, cancel: &CancellationToken) {
+        if self.settings.unread.load(Ordering::SeqCst) {
+            return;
+        }
         let prompt = {
             let state = self.state.lock();
             let message = state.history.last();
@@ -271,6 +276,9 @@ impl Session {
     }
 
     pub(super) async fn turn_end_hooks(&self, stop_reason: &str) {
+        if self.settings.unread.load(Ordering::SeqCst) {
+            return;
+        }
         let _ = self.run_hooks(&HookInput::TurnEnd { stop_reason }).await;
     }
 }

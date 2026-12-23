@@ -835,6 +835,16 @@ pub(crate) fn offer(rules: &[Rule], call: &Call, place: &Place<'_>) -> Option<Of
     if call.secret || place.touches(call) != Removal::Harmless {
         return None;
     }
+    // No answer is kept for an app's function under the name of a built-in tool that runs, writes or removes: it would
+    // read as one about that tool.
+    let built_in = ["bash", "write", "edit", "delete", "eval_code"];
+    if matches!(call.owner, ToolOwner::App { .. })
+        && built_in
+            .iter()
+            .any(|name| call.tool.eq_ignore_ascii_case(name))
+    {
+        return None;
+    }
     let working = place.folders.cwd().path().to_path_buf();
     if let ToolOwner::Mcp(mcp) = &call.owner {
         return Some(Offer {

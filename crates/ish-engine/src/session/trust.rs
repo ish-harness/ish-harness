@@ -40,6 +40,8 @@ pub enum TrustStatus {
 #[derive(Clone)]
 pub struct FolderStore {
     store: Arc<SessionStore>,
+    /// Whose functions the rules about an application's functions are of.
+    agent: String,
 }
 
 fn failed(error: StoreError) -> String {
@@ -47,8 +49,25 @@ fn failed(error: StoreError) -> String {
 }
 
 impl FolderStore {
-    pub fn new(store: Arc<SessionStore>) -> Self {
-        Self { store }
+    pub fn new(store: Arc<SessionStore>, agent: String) -> Self {
+        Self { store, agent }
+    }
+
+    /// Where the rules about this agent's application's functions are kept for `project`: two applications that share
+    /// a store and a folder have functions of the same name that do different things.
+    fn of_functions(&self, project: &str) -> String {
+        format!("{project}\n{}", self.agent)
+    }
+
+    /// Every rule kept for `project` that holds for this agent.
+    fn kept_for(&self, project: &str) -> Result<Vec<events::Rule>, String> {
+        let mut kept = self.store.project_rules(project).map_err(failed)?;
+        let own = self.store.project_rules(&self.of_functions(project));
+        // Under each key, only what is kept there: a folder's name may spell the other key.
+        kept.retain(|rule| rule.kind != events::RuleKind::AppTool);
+        let own = own.map_err(failed)?.into_iter();
+        kept.extend(own.filter(|rule| rule.kind == events::RuleKind::AppTool));
+        Ok(kept)
     }
 
     /// Whether the user trusts this folder with this content.
@@ -105,10 +124,7 @@ impl FolderStore {
         if self.lies_in(folder)? || !folder.in_place() {
             return Ok(Vec::new());
         }
-        let mut kept = self
-            .store
-            .project_rules(&self.project_of(folder)?)
-            .map_err(failed)?;
+        let mut kept = self.kept_for(&self.project_of(folder)?)?;
         kept.retain(|rule| {
             let bound = rule.cwd.iter().chain(&rule.folder);
             bound
@@ -132,7 +148,10 @@ impl FolderStore {
     /// worktree it was kept from. `Err`: why it cannot be kept.
     pub fn as_kept(&self, folder: &Folder, rule: &Rule) -> Result<events::Rule, String> {
         let source = RuleSource::Folder(folder.path().to_path_buf());
-        let project = self.project_to_change(folder)?;
+        let mut project = self.project_to_change(folder)?;
+        if matches!(rule.subject, Subject::AppTool(_)) {
+            project = self.of_functions(&project);
+        }
         let what = serde_json::json!([project, rule.to_json()]).to_string();
         let id = crate::crypto::hash_sha256(what.as_bytes())[..16].to_string();
         let rule = Rule {
@@ -154,7 +173,14 @@ impl FolderStore {
         for rule in rules {
             may_be_kept(folder, rule)?;
         }
-        let project = self.project_to_change(folder)?;
+        let mut project = self.project_to_change(folder)?;
+        // the rules of one answer are of one kind
+        if rules
+            .iter()
+            .any(|rule| rule.kind == events::RuleKind::AppTool)
+        {
+            project = self.of_functions(&project);
+        }
         let kept = self.store.project_rules(&project).map_err(failed)?;
         let known = |rule: &events::Rule| kept.iter().any(|known| known.rule_id == rule.rule_id);
         let new: Vec<events::Rule> = rules.iter().filter(|rule| !known(rule)).cloned().collect();
@@ -175,8 +201,14 @@ impl FolderStore {
 
     /// A kept rule to be taken out.
     pub(crate) fn removing(&self, folder: &Folder, rule_id: &str) -> Result<FolderWrite, String> {
+        let mut project = self.project_to_change(folder)?;
+        let own = self.of_functions(&project);
+        let of_own = self.store.project_rules(&own).map_err(failed)?;
+        if of_own.iter().any(|rule| rule.rule_id == rule_id) {
+            project = own;
+        }
         Ok(FolderWrite::RemoveRule {
-            project: self.project_to_change(folder)?,
+            project,
             rule_id: rule_id.to_string(),
         })
     }
@@ -281,7 +313,10 @@ mod tests {
         }
         /// A new store object each time: everything it knows comes from the disk.
         fn store(&self) -> FolderStore {
-            FolderStore::new(Arc::new(SessionStore::open(&self.file()).unwrap()))
+            FolderStore::new(
+                Arc::new(SessionStore::open(&self.file()).unwrap()),
+                "ish".into(),
+            )
         }
         fn folder(&self, name: &str) -> Folder {
             Folder::open(&self.path(name)).unwrap()
@@ -579,7 +614,10 @@ mod tests {
     fn a_folder_that_holds_the_store_is_not_trusted() {
         let work = work();
         let folder = work.folder("project");
-        let within = |path: &Path| FolderStore::new(Arc::new(SessionStore::open(path).unwrap()));
+        let within = |path: &Path| {
+            let store = Arc::new(SessionStore::open(path).unwrap());
+            FolderStore::new(store, "ish".into())
+        };
         // Through a link, too.
         link_folder(&work.path("project"), &work.path("alias"));
         for path in ["project/new/deep/s.db", "alias/s.db"] {
@@ -704,5 +742,80 @@ mod tests {
                 TrustStatus::Trusted
             );
         }
+        // Two answers about one folder at once: each is stored whole, and one of them holds.
+        let one = &folders[0];
+        for _ in 0..20 {
+            std::thread::scope(|scope| {
+                for trusted in [true, false] {
+                    let work = &work;
+                    scope.spawn(move || work.store().say(one, trusted).unwrap());
+                }
+            });
+            let status = work.store().status(one, &nothing).unwrap();
+            assert!(
+                matches!(status, TrustStatus::Trusted | TrustStatus::Declined),
+                "{status:?}"
+            );
+            // and the next answer holds over both
+            work.store().say(one, true).unwrap();
+            let status = work.store().status(one, &nothing).unwrap();
+            assert_eq!(status, TrustStatus::Trusted);
+        }
+    }
+
+    #[test]
+    fn a_rule_about_an_applications_function_is_found_by_its_application_only() {
+        let work = work();
+        let folder = work.folder("project");
+        let of = |agent: &str| {
+            let store = Arc::new(SessionStore::open(&work.file()).unwrap());
+            FolderStore::new(store, agent.into())
+        };
+        let function = rule(json!({"kind": "app_tool", "tool": "deploy", "effect": "allow"}));
+        let command = rule(json!({"kind": "command_prefix", "words": ["ls"], "effect": "allow"}));
+        of("one").keep(&folder, &function).unwrap();
+        of("one").keep(&folder, &command).unwrap();
+        let kinds = |agent: &str| {
+            let kept = of(agent).stored_rules(&folder).unwrap();
+            let kinds = kept.iter().map(|rule| rule.kind);
+            (kinds.collect::<Vec<_>>(), kept)
+        };
+        assert_eq!(
+            kinds("one").0,
+            [events::RuleKind::CommandPrefix, events::RuleKind::AppTool]
+        );
+        // a command is the same whoever's session asks to run it
+        assert_eq!(kinds("another").0, [events::RuleKind::CommandPrefix]);
+        // the same answer of another application is a rule of its own, and each can be taken out
+        of("another").keep(&folder, &function).unwrap();
+        let (_, theirs) = kinds("another");
+        let (_, ours) = kinds("one");
+        assert_ne!(theirs[1].rule_id, ours[1].rule_id);
+        let gone = of("another").removing(&folder, &theirs[1].rule_id).unwrap();
+        assert!(of("another").write(&gone).unwrap());
+        assert_eq!(kinds("another").0, [events::RuleKind::CommandPrefix]);
+        assert_eq!(kinds("one").0.len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_named_like_an_applications_key_has_its_rules_to_itself() {
+        let work = work();
+        let project = work.folder("project");
+        let key = work.store().project_of(&project).unwrap();
+        // the folder whose own key starts as the key of an agent's functions does
+        let identity = key.rsplit_once('#').unwrap().1;
+        let spelled = format!("project#{identity}\nx");
+        std::fs::create_dir(work.path(&spelled)).unwrap();
+        let other = work.folder(&spelled);
+        let command = rule(json!({"kind": "command_prefix", "words": ["ls"], "effect": "allow"}));
+        work.store().keep(&other, &command).unwrap();
+        let identity = other.identity();
+        let agent = format!("x#{:x}-{:x}", identity.file_id, identity.created_ns);
+        let store = Arc::new(SessionStore::open(&work.file()).unwrap());
+        let kept = FolderStore::new(store, agent).stored_rules(&project);
+        let kept = kept.unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert_eq!(work.store().stored_rules(&other).unwrap().len(), 1);
     }
 }

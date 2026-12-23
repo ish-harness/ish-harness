@@ -60,7 +60,10 @@ A command rule covers a command only when every simple command in it is covered:
 an interpreter given its program) is asked too.
 
 A `tool` rule is about one of ish's own tools, an `app_tool` rule about a function the application registered. The two
-may have one name and are different tools: neither rule says anything about the other.
+may have one name and are different tools: neither rule says anything about the other. A rule about a function that
+was kept for a project by an answer holds for the agent of that name only; agents without a name share theirs, also two
+applications that share a store and a folder. No answer keeps a rule for a function named `bash`, `write`, `edit`, `delete`
+or `eval_code`: where it is asked, it is asked each time, unless a rule written in a settings file allows it.
 
 A permission request offers such a rule in words, for the session or for the project. The client lists the rules and
 removes the ones it kept; a rule of a file is removed in the file. No answer offers to keep a rule for the project when

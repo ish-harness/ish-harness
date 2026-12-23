@@ -29833,9 +29833,7 @@
             "event.data.tool",
             "event.data.kind",
             "event.data.options.0.option_id",
-            "event.data.options.1.option_id",
-            "event.data.options.2.option_id",
-            "event.data.options.3.option_id"
+            "event.data.options.1.option_id"
           ]
         },
         {
@@ -30021,9 +30019,7 @@
             "event.data.tool": "write",
             "event.data.kind": "edit",
             "event.data.options.0.option_id": "allow_once",
-            "event.data.options.1.option_id": "allow_session",
-            "event.data.options.2.option_id": "reject_once",
-            "event.data.options.3.option_id": "reject_session"
+            "event.data.options.1.option_id": "reject_once"
           },
           "second_prompt": {
             "error": "a turn is already running in this session",
@@ -46885,7 +46881,10 @@
               "calls_before": [],
               "options": [
                 "allow_once",
-                "reject_once"
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
               ]
             }
           ],

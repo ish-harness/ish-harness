@@ -77,6 +77,8 @@ enum Source {
 /// stream drops the cursor and nothing else: a running turn is not cancelled.
 pub struct SseStream {
     source: Source,
+    /// Done to each event before it is framed, for what a server's clients are not shown.
+    edit: Option<fn(&mut serde_json::Value)>,
 }
 
 impl SseStream {
@@ -84,6 +86,7 @@ impl SseStream {
     pub fn from_cursor(cursor: EventCursor) -> Self {
         Self {
             source: Source::Cursor(cursor),
+            edit: None,
         }
     }
 
@@ -96,6 +99,7 @@ impl SseStream {
     pub fn from_events(events: Vec<CoreEvent>) -> Self {
         Self {
             source: Source::Stored(events.into()),
+            edit: None,
         }
     }
 
@@ -103,7 +107,14 @@ impl SseStream {
     pub fn from_stored(events: StoredEvents) -> Self {
         Self {
             source: Source::Paged(events),
+            edit: None,
         }
+    }
+
+    /// The stream with `edit` done to every event's payload.
+    pub(crate) fn editing(mut self, edit: fn(&mut serde_json::Value)) -> Self {
+        self.edit = Some(edit);
+        self
     }
 
     /// The next frame, waiting for one; `None` when the stream is complete.
@@ -113,7 +124,12 @@ impl SseStream {
             Source::Stored(events) => events.pop_front(),
             Source::Paged(events) => events.next_event(),
         };
-        event.as_ref().map(SseFrame::from_event)
+        event.map(|mut event| {
+            if let Some(edit) = self.edit {
+                edit(&mut event.payload);
+            }
+            SseFrame::from_event(&event)
+        })
     }
 
     /// Like [`next_frame`](Self::next_frame) but gives up after `keepalive` of silence. Nothing is

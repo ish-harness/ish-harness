@@ -710,3 +710,57 @@ async fn a_restore_that_hides_the_last_sandbox_state_says_it_again() {
     assert!(after.contains(&"sandbox_state"), "{after:?}");
     assert_eq!(announced(&host, &id).last().unwrap(), &state(&host, &id));
 }
+
+/// A folder taken away during a turn is the turn's to its end, and no command's after it, also before the next turn.
+#[tokio::test]
+async fn a_folder_taken_away_during_a_turn_is_let_go_when_it_ends() {
+    if !confined_here("a_folder_taken_away_during_a_turn_is_let_go_when_it_ends") {
+        return;
+    }
+    let world = World::new();
+    let host = world.host(vec![world.touch("ws/in")], SandboxMode::Workspace);
+    let options = SessionOptions {
+        mode: Some("ask".into()),
+        settings: may_run_outside(),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let id = session.id().to_owned();
+    let beside = world.at("beside").to_string_lossy().into_owned();
+    session.add_folder(&beside).await.unwrap();
+    assert_eq!(state(&host, &id).write_roots.len(), 2);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            session.remove_folder(&beside).await.unwrap();
+            assert_eq!(state(&host, &id).write_roots.len(), 2);
+            let request = event.payload["request_id"].as_str().unwrap();
+            session.answer_permission(request, "allow_once").unwrap();
+        }
+    }
+    assert_eq!(state(&host, &id).write_roots.len(), 1);
+}
+
+/// Also where nothing told of the change: a folder that is gone by the end of a turn is no longer one to write in.
+#[tokio::test]
+async fn a_folder_that_is_gone_at_the_end_of_a_turn_is_let_go() {
+    if !confined_here("a_folder_that_is_gone_at_the_end_of_a_turn_is_let_go") {
+        return;
+    }
+    let world = World::new();
+    let host = world.host(vec![world.touch("ws/in")], SandboxMode::Workspace);
+    let options = SessionOptions {
+        mode: Some("ask".into()),
+        settings: may_run_outside(),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let id = session.id().to_owned();
+    let beside = world.at("beside");
+    session.add_folder(&beside.to_string_lossy()).await.unwrap();
+    turn_asked(&session, |_| {
+        std::fs::rename(&beside, world.at("moved")).unwrap();
+    })
+    .await;
+    assert_eq!(state(&host, &id).write_roots.len(), 1);
+}

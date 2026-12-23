@@ -268,6 +268,10 @@ impl Session {
     /// Called after each change of the mode, the folders, the working folder, the settings or `interactive`, with none of
     /// the session's locks held.
     pub(crate) fn sandbox_changed(&self) {
+        // told once more at the end of a running turn, which held on to what it began with
+        self.settings
+            .changed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         #[cfg(test)]
         self.settings.joined.lock().push("sandbox changed".into());
         self.sandbox_look();
@@ -389,6 +393,8 @@ impl Session {
     pub(super) fn sandbox_turn_ended(&self) {
         *self.sandbox.turn_places.lock() = None;
         self.sandbox.commands.turn_ended();
+        // a command of a background agent between the turns goes by what holds now
+        self.sandbox_look();
     }
 }
 

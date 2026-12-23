@@ -22,6 +22,7 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// The options of a session that a settings file has a value for.
@@ -121,7 +122,7 @@ impl InForce {
         secrets.extend(provider_keys.iter().cloned());
         let (mut layers, mut effective) = (None, None);
         if let (true, Ok(folders)) = (state.options.settings_files, &folders) {
-            let trust = FolderStore::new(store.clone());
+            let trust = FolderStore::new(store.clone(), factory.rules_owner());
             let before = earlier.and_then(|earlier| earlier.layers.as_ref());
             let read = match before {
                 None => Layers::begin(&settings, folders, &trust, &secrets),
@@ -171,7 +172,7 @@ impl InForce {
             effective,
             runner,
             shell: resolve_shell(),
-            path: env.get("PATH").cloned().unwrap_or_default(),
+            path: super::user_hooks::path_of(&env, cfg!(windows)).to_string(),
         })
     }
 
@@ -344,10 +345,14 @@ pub(crate) struct Kept {
     reach: Arc<RwLock<ish_caps::session_reach::Reach>>,
     #[cfg(test)]
     pub(super) joined: Mutex<Vec<String>>,
+    /// The sandbox was told of a change since the running turn took its settings.
+    pub(super) changed: AtomicBool,
+    /// The settings could not be read at the start of the turn: none of its hooks runs.
+    pub(super) unread: AtomicBool,
 }
 
 /// One turn of a session, told apart from the next.
-pub(super) struct TurnMark(Option<std::sync::Weak<InForce>>);
+pub(super) struct TurnMark(Option<String>);
 
 impl Session {
     /// What was read when the session was started.
@@ -465,7 +470,9 @@ impl Session {
 
     /// The settings a turn that starts now goes by.
     pub(super) fn settings_of_turn(&self) -> Result<Arc<InForce>, UiError> {
-        let read = self.read_settings()?;
+        let read = self.read_settings();
+        self.settings.unread.store(read.is_err(), Ordering::SeqCst);
+        let read = read?;
         *self.settings.turn.lock() = Some(read.clone());
         let own = read.folders.iter().flat_map(FolderSet::excluded);
         *self.settings.reach.write() = ish_caps::session_reach::Reach {
@@ -478,15 +485,14 @@ impl Session {
 
     /// The running turn.
     pub(super) fn turn_mark(&self) -> TurnMark {
-        TurnMark(self.settings.turn.lock().as_ref().map(Arc::downgrade))
+        TurnMark(self.settings.turn_id.lock().clone())
     }
 
     /// Whether that turn still runs.
     pub(super) fn runs_turn(&self, mark: &TurnMark) -> bool {
-        let turn = self.settings.turn.lock().clone();
-        let started = mark.0.as_ref().and_then(std::sync::Weak::upgrade);
-        self.turn_running()
-            && started.is_some_and(|started| turn.is_some_and(|turn| Arc::ptr_eq(&turn, &started)))
+        // no turn id: the last turn is over and the next has not begun
+        let running = self.settings.turn_id.lock().clone();
+        self.turn_running() && running.is_some() && running == mark.0
     }
 
     /// What the calls of the running turn go by; without one, what was read last.
@@ -523,7 +529,7 @@ impl Session {
     }
 
     pub(crate) fn folder_store(&self) -> FolderStore {
-        FolderStore::new(self.host.store.clone())
+        FolderStore::new(self.host.store.clone(), self.factory().rules_owner())
     }
 
     /// ish's own files in the session's folders, which no command reaches either.
@@ -548,15 +554,13 @@ impl Session {
         ish_caps::session_reach::within(self.settings.reach.clone(), Box::pin(future)).await
     }
 
-    /// The turn is over: what was read last counts again. A receiver that was told of a change while the turn ran has
-    /// read the turn's value, so it is told once more where that differs.
+    /// The turn is over: what was read last counts again. A receiver that was told of a change while the turn ran may
+    /// have read what the turn still went by, so it is told once more.
     pub(super) fn settings_turn_over(&self) {
         *self.settings.turn_id.lock() = None;
-        let sandbox = |read: Option<Arc<InForce>>| read?.effective.as_ref().map(|e| e.sandbox);
-        let turn = sandbox(self.settings.turn.lock().clone());
-        let latest = sandbox(self.settings.latest.lock().clone());
-        if turn.is_some() && turn != latest {
+        if self.settings.changed.load(Ordering::SeqCst) {
             self.sandbox_changed();
+            self.settings.changed.store(false, Ordering::SeqCst);
         }
     }
 
