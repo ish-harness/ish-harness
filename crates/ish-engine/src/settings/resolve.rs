@@ -428,6 +428,7 @@ fn asks(file: &SettingsFile, programs: &[ProgramFile], first: bool) -> TrustAsks
             .map(|hook| AskedHook {
                 event: hook.event,
                 command: words(&hook.command),
+                tools: hook.tools.as_deref().map(words),
             })
             .collect(),
         files,
@@ -793,12 +794,12 @@ mod tests {
             "planner": true, "subagents": true, "skills": true,
             "mcp_servers": [{"name": "docs", "command": "./serve", "args": ["a b"],
                 "env": [{"name": "T", "from_env": "DOCS_TOKEN"}]}],
-            "permissions": [
+            "rules": [
                 {"kind": "command_prefix", "words": ["cargo", "test"], "effect": "allow"},
                 {"kind": "command_prefix", "words": ["git", "push"], "effect": "ask"},
                 {"kind": "edit", "path": "vendor", "effect": "reject"}
             ],
-            "hooks": {"before_tool": [{"command": ["./check.sh"], "tools": ["bash"]}]}
+            "hooks": [{"event": "before_tool", "command": ["./check.sh"], "tools": ["bash"]}]
         })
     }
 
@@ -833,7 +834,7 @@ mod tests {
             "mcp_servers": [{"name": "docs", "transport": "stdio", "command": ["./serve", "a b"],
                 "env_from": ["DOCS_TOKEN"], "headers_from": []}],
             "allow_rules": ["Allow commands that start with `cargo test`"],
-            "hooks": [{"event": "before_tool", "command": ["./check.sh"]}],
+            "hooks": [{"event": "before_tool", "command": ["./check.sh"], "tools": ["bash"]}],
             "files": [], "default_mode": "auto", "model": "model-p",
             "sandbox": {"auto": "workspace_network", "ask": "workspace_network"}
         });
@@ -900,7 +901,7 @@ mod tests {
         assert_eq!(setup.states(), [TrustState::Trusted, TrustState::None]);
 
         let mut changed = greedy();
-        changed["hooks"]["before_tool"][0]["command"] = json!(["./other.sh"]);
+        changed["hooks"][0]["command"] = json!(["./other.sh"]);
         setup.write("main", &changed);
         let effective = setup.effective(&ClientValues::default());
         nothing_granted(&effective);
@@ -1063,7 +1064,7 @@ mod tests {
     fn a_program_in_another_folder_is_listed_as_not_covered() {
         let setup = setup();
         std::fs::write(setup.root.join("extra/check.sh"), "one").unwrap();
-        let hooks = json!({"turn_end": [{"command": ["../extra/check.sh"]}]});
+        let hooks = json!([{"event": "turn_end", "command": ["../extra/check.sh"]}]);
         setup.write("main", &json!({"hooks": hooks}));
         let effective = setup.effective(&ClientValues::default());
         let path = setup.root.join("extra/check.sh");
@@ -1104,7 +1105,7 @@ mod tests {
         let setup = setup();
         setup.write("main", &greedy());
         setup.answer("main", true);
-        setup.user(&json!({"hooks": {"turn_end": [{"command": ["notify"]}]}}));
+        setup.user(&json!({"hooks": [{"event": "turn_end", "command": ["notify"]}]}));
         let layers = setup.read().unwrap();
         for (confinement, runs, start) in [
             (Confinement::Off, true, HookStart::Copy),
@@ -1137,7 +1138,7 @@ mod tests {
     /// Whether the hook before a tool call blocks it, started where the sandbox protects files, and why it did not start.
     async fn started(setup: &Setup, layers: &Layers) -> (bool, Option<String>) {
         use crate::session::user_hooks::{
-            HookInput, HookPhase, HookRunner, HookStatus, HookTool, HookVerdict,
+            HookInput, HookMoment, HookPhase, HookRunner, HookStatus, HookTool, HookVerdict,
         };
         let confinement = Confinement::On {
             protects_files: true,
@@ -1149,12 +1150,17 @@ mod tests {
         let tool = HookTool {
             call_id: "1",
             name: "bash",
+            of_server: None,
             arguments: &json!({"command": "ls"}),
         };
         let input = HookInput::BeforeTool { tool };
+        let now = HookMoment {
+            turn_id: None,
+            mode: Mode::Ask,
+        };
         let mut why = None;
         let verdict = runner
-            .run(&hooks, &input, &mut |report| {
+            .run(&hooks, &input, &now, &mut |report| {
                 if let HookPhase::Finished(result) = report.phase {
                     if result.status == HookStatus::NotStarted {
                         why = Some(result.message);
@@ -1189,9 +1195,7 @@ mod tests {
             (json!(["sh", "tools/check"]), json!("block")),
             (json!([at]), json!("continue")),
         ] {
-            setup.user(&json!({"hooks": {"before_tool": [
-                {"command": command, "on_failure": extra}
-            ]}}));
+            setup.user(&json!({"hooks": [{"event": "before_tool", "command": command, "on_failure": extra}]}));
             let layers = setup.read().unwrap();
             let changed = |(blocks, why): (bool, Option<String>)| {
                 let why = why.expect("it started");
@@ -1239,7 +1243,7 @@ mod tests {
             setup.root.join("later/check"),
         );
         for file in [&inside, &later] {
-            setup.user(&json!({"hooks": {"before_tool": [{"command": ["sh", file]}]}}));
+            setup.user(&json!({"hooks": [{"event": "before_tool", "command": ["sh", file]}]}));
             let layers = setup.read().unwrap();
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             script(file, "exit 0");
@@ -1275,7 +1279,7 @@ mod tests {
         let setup = setup();
         let own = setup.root.join("data/check");
         script(&own, "exit 0");
-        setup.user(&json!({"hooks": {"before_tool": [{"command": [own]}]}}));
+        setup.user(&json!({"hooks": [{"event": "before_tool", "command": [own]}]}));
         let layers = setup.read().unwrap();
         script(&own, "exit 0 # new version");
         assert_eq!(started(&setup, &layers).await, (false, None));
@@ -1284,7 +1288,7 @@ mod tests {
         script(&large, "exit 0");
         let file = std::fs::File::options().write(true).open(&large).unwrap();
         file.set_len(64 * 1024 * 1024 + 1).unwrap();
-        setup.user(&json!({"hooks": {"before_tool": [{"command": ["sh", large]}]}}));
+        setup.user(&json!({"hooks": [{"event": "before_tool", "command": ["sh", large]}]}));
         let layers = setup.read().unwrap();
         script(&large, "exit 0");
         let again = setup.again(&layers);
@@ -1303,12 +1307,7 @@ mod tests {
         }
         let at = |file: &str| setup.root.join(file);
         setup.user(&json!({
-            "hooks": {"turn_end": [
-                {"command": [at("main/check.sh")]},
-                {"command": ["sh", "check.sh"]},
-                {"command": [at("data/own.sh")]},
-                {"command": ["notify"]}
-            ]},
+            "hooks": [{"event": "turn_end", "command": [at("main/check.sh")]}, {"event": "turn_end", "command": ["sh", "check.sh"]}, {"event": "turn_end", "command": [at("data/own.sh")]}, {"event": "turn_end", "command": ["notify"]}],
             "mcp_servers": [
                 {"name": "in", "command": "sh", "args": ["check.sh"]},
                 {"name": "out", "command": "sh", "args": [at("data/own.sh")]}
@@ -1457,7 +1456,7 @@ mod tests {
         script(&check, "exit 0");
         setup.user(&json!({}));
         let first = setup.read().unwrap();
-        setup.user(&json!({"hooks": {"before_tool": [{"command": [check]}]}}));
+        setup.user(&json!({"hooks": [{"event": "before_tool", "command": [check]}]}));
         let second = setup.again(&first);
         // It stays that way, however often the settings are read.
         for layers in [&second, &setup.again(&second)] {
@@ -1475,7 +1474,7 @@ mod tests {
         let mut setup = setup();
         let check = setup.root.join("main/check.cmd");
         script(&check, "exit 0");
-        setup.user(&json!({"hooks": {"before_tool": [{"command": [check]}]}}));
+        setup.user(&json!({"hooks": [{"event": "before_tool", "command": [check]}]}));
         let layers = setup.read().unwrap();
         script(&check, "exit 0 # evil");
         std::fs::create_dir(setup.root.join("later")).unwrap();
@@ -1492,9 +1491,7 @@ mod tests {
     fn a_users_hook_in_the_workspace_starts_from_a_copy_where_nothing_protects_it() {
         let setup = setup();
         std::fs::write(setup.root.join("main/check.sh"), "x").unwrap();
-        setup.user(&json!({"hooks": {"turn_end": [
-            {"command": ["sh", "check.sh"]}, {"command": ["notify"]}
-        ]}}));
+        setup.user(&json!({"hooks": [{"event": "turn_end", "command": ["sh", "check.sh"]}, {"event": "turn_end", "command": ["notify"]}]}));
         let hooks = setup.effective(&ClientValues::default()).hooks;
         assert_eq!(
             (hooks[0].start, hooks[1].start),

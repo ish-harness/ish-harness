@@ -14,6 +14,8 @@ pub struct Reach {
     pub folders: Vec<PathBuf>,
     /// Kept out of the environment of commands.
     pub secret_env: Vec<String>,
+    /// ish's own files and folders in the session's folders: a search leaves them out.
+    pub own_files: Vec<PathBuf>,
 }
 
 impl Reach {
@@ -32,6 +34,27 @@ impl Reach {
             let holds = there.tool_path(&absolute).is_ok();
             holds.then(|| (folder.clone(), absolute.clone()))
         })
+    }
+
+    /// The sandbox that `path` of a call to read is for, `sandbox` itself or one of an added folder, and the path in
+    /// it. `Err`: it is a file of ish's own.
+    pub fn sandbox_of(
+        &self,
+        sandbox: &LocalSandbox,
+        path: &str,
+    ) -> Result<(LocalSandbox, String), String> {
+        let mut there = sandbox.clone();
+        there.own_files.clone_from(&self.own_files);
+        let mut path = path.to_string();
+        if let Some((folder, absolute)) = self.folder_of(sandbox, &path) {
+            there.root_dir = folder;
+            path = there.search_root(&absolute)?.1;
+        }
+        let own = there.read_path(&path);
+        if own.is_ok_and(|resolved| there.is_own_file(&resolved)) {
+            return Err(format!("Access denied: '{path}' is a file of ish's own"));
+        }
+        Ok((there, path))
     }
 }
 
@@ -89,7 +112,7 @@ mod tests {
         let sandbox = LocalSandbox::new(root.join("main").to_str().unwrap());
         let reach = Reach {
             folders: vec![root.join("added")],
-            secret_env: Vec::new(),
+            ..Reach::default()
         };
         Work {
             _dir: dir,
@@ -169,6 +192,34 @@ mod tests {
         work.reach.write().folders.clear();
         let gone = json!({"path": work.path("added/a.txt")});
         assert!(work.call("read", gone).await.is_err());
+    }
+
+    /// ish's store can lie in a folder of the session. It has the text of every session.
+    #[tokio::test]
+    async fn a_search_leaves_out_the_files_of_ish_itself() {
+        let work = work();
+        for folder in ["main", "added"] {
+            std::fs::create_dir(work.root.join(folder).join("own")).unwrap();
+            std::fs::write(work.root.join(folder).join("own/log"), "in own\n").unwrap();
+            std::os::unix::fs::symlink("own/log", work.root.join(folder).join("link")).unwrap();
+        }
+        let search = |path: String| json!({"path": path, "pattern": "in "});
+        let before = work.call("grep", search(work.path("main"))).await.unwrap();
+        assert!(before.contains("in own"), "{before}");
+        work.reach.write().own_files =
+            vec![work.root.join("main/own"), work.root.join("added/own")];
+        for folder in ["main", "added"] {
+            let found = work.call("grep", search(work.path(folder))).await.unwrap();
+            assert!(found.contains(&format!("in {folder}")), "{found}");
+            assert!(!found.contains("in own"), "{found}");
+            assert!(found.contains("ish's own files"), "{found}");
+            for named in ["own", "own/log", "link"] {
+                let path = work.path(&format!("{folder}/{named}"));
+                let found = work.call("grep", search(path)).await.unwrap();
+                assert!(!found.contains("in own"), "{named}: {found}");
+                assert!(found.contains("[not searched"), "{named}: {found}");
+            }
+        }
     }
 
     /// In an isolated sandbox a command has ish's environment.

@@ -33,6 +33,7 @@ pub(crate) struct CallRecord {
     pub(crate) id: String,
     pub(crate) tool: String,
     pub(crate) arguments: Value,
+    owner: ToolOwner,
 }
 
 /// Why a call does not run.
@@ -56,12 +57,25 @@ impl Refusal {
     }
 }
 
+fn of_server(owner: &ToolOwner) -> Option<(&str, &str)> {
+    match owner {
+        ToolOwner::Mcp(call) => Some((&call.server, &call.tool)),
+        _ => None,
+    }
+}
+
+/// What the hook said of a call with these arguments.
+struct Asked {
+    arguments: Value,
+    said: Result<(), Refusal>,
+}
+
 /// What a session remembers between the steps of its calls.
 #[derive(Default)]
 pub(crate) struct CallHooks {
-    /// What the `before_tool` hook said of the calls that were put to the policy handler, so that
-    /// it runs once for each.
-    asked: Mutex<HashMap<String, Result<(), Refusal>>>,
+    /// What the `before_tool` hook said of the calls that were put to the policy handler, and with
+    /// which arguments, so that it runs once for each.
+    asked: Mutex<HashMap<String, Asked>>,
     /// Who refused which call of a subagent, until its `tool_end` says so.
     pub(crate) refused_children: Mutex<HashMap<String, RefusedBy>>,
 }
@@ -79,8 +93,12 @@ impl Session {
     pub(crate) async fn before_policy(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         self.mode_allows(call)?;
         let said = self.before_tool_hook(call).await;
-        let asked = (call.id.to_string(), said.clone());
-        self.call_hooks.asked.lock().extend([asked]);
+        let asked = Asked {
+            arguments: call.arguments.clone(),
+            said: said.clone(),
+        };
+        let id = call.id.to_string();
+        self.call_hooks.asked.lock().insert(id, asked);
         said?;
         self.refused_by_rule(call)
     }
@@ -96,15 +114,17 @@ impl Session {
             id: call.id.to_string(),
             tool: call.tool.to_string(),
             arguments: call.arguments.clone(),
+            owner: call.owner.clone(),
         })
     }
 
     async fn decide(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         self.mode_allows(call)?;
-        let said = self.call_hooks.asked.lock().remove(call.id);
-        match said {
-            Some(said) => said?,
-            None => self.before_tool_hook(call).await?,
+        let asked = self.call_hooks.asked.lock().remove(call.id);
+        match asked {
+            Some(asked) if asked.arguments == *call.arguments => asked.said?,
+            // Not asked before, or about other arguments than the policy handler gave the call.
+            _ => self.before_tool_hook(call).await?,
         }
         // Again when the policy handler was asked: it may have changed the arguments.
         self.refused_by_rule(call)?;
@@ -120,6 +140,7 @@ impl Session {
         let input = HookInput::AfterTool {
             tool: HookTool {
                 name: &record.tool,
+                of_server: of_server(&record.owner),
                 call_id: &record.id,
                 arguments: &record.arguments,
             },
@@ -145,6 +166,7 @@ impl Session {
         let input = HookInput::BeforeTool {
             tool: HookTool {
                 name: call.tool,
+                of_server: of_server(call.owner),
                 call_id: call.id,
                 arguments: call.arguments,
             },

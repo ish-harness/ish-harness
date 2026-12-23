@@ -383,7 +383,7 @@ mod tests {
         let folder = work.folder("project");
         let none = work.content("project");
         let shown = work.settings("{}");
-        work.settings("{\"hooks\": {}}");
+        work.settings("{\"hooks\": []}");
         for shown in [shown, none] {
             let error = work
                 .store()
@@ -414,7 +414,7 @@ mod tests {
     impl Work {
         /// A branch whose settings run the hook `check.sh` with this text.
         fn branch(&self, name: &str, hook: &str) {
-            let settings = json!({"hooks": {"before_tool": [{"command": ["./check.sh"]}]}});
+            let settings = json!({"hooks": [{"event": "before_tool", "command": ["./check.sh"]}]});
             std::fs::create_dir_all(self.path(name).join(".ish")).unwrap();
             std::fs::write(
                 self.path(name).join(".ish/settings.json"),

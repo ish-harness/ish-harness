@@ -12,12 +12,15 @@
 //!     {"name": "web", "url": "https://example.com/mcp",
 //!      "headers": [{"name": "Authorization", "from_env": "WEB_TOKEN", "scheme": "Bearer"}]}
 //!   ],
-//!   "permissions": [
+//!   "rules": [
 //!     {"kind": "command_prefix", "words": ["cargo", "test"], "effect": "allow"},
 //!     {"kind": "edit", "path": "vendor", "effect": "reject"}
 //!   ],
-//!   "hooks": {"before_tool": [{"command": ["check-call", "--strict"], "tools": ["bash"], "timeout": 10,
-//!                              "on_failure": "continue"}]}
+//!   "hooks": [
+//!     {"id": "check-bash", "event": "before_tool", "tools": ["bash"], "command": ["/opt/hooks/check-call", "--strict"],
+//!      "timeout_seconds": 10, "on_failure": "continue"},
+//!     {"event": "turn_end", "command": ["notify-done"]}
+//!   ]
 //! }
 //! ```
 //!
@@ -62,8 +65,7 @@ const MAX_SERVERS: usize = 32;
 /// Entries of a list in a server or a hook.
 const MAX_ENTRIES: usize = 100;
 const MAX_RULES: usize = 500;
-/// Hooks of each event.
-const MAX_HOOKS: usize = 32;
+const MAX_HOOKS: usize = 100;
 /// The most problems reported at once.
 const MAX_PROBLEMS: usize = 50;
 
@@ -569,7 +571,7 @@ impl Check {
                 "env",
                 "url",
                 "headers",
-                "timeout",
+                "timeout_seconds",
             ],
         )?;
         let before = self.problems.len();
@@ -669,8 +671,9 @@ impl Check {
                 }
             }
         }
-        if let Some(value) = map.get("timeout") {
-            entry.timeout = self.seconds(&member(place, "timeout"), value, MCP_MAX_TIMEOUT_SECS);
+        if let Some(value) = map.get("timeout_seconds") {
+            let place = member(place, "timeout_seconds");
+            entry.timeout = self.seconds(&place, value, MCP_MAX_TIMEOUT_SECS);
         }
         if self.problems.len() > before {
             return None;
@@ -741,22 +744,52 @@ impl Check {
         }
     }
 
-    fn hook(
-        &mut self,
-        place: &str,
-        event: HookEvent,
-        value: &Value,
-        origin: &Origin,
-    ) -> Option<HookEntry> {
-        let for_tools = matches!(event, HookEvent::BeforeTool | HookEvent::AfterTool);
-        let known: &[&str] = match event {
-            HookEvent::BeforeTool if *origin == Origin::User => {
-                &["command", "timeout", "tools", "on_failure"]
-            }
-            _ if for_tools => &["command", "timeout", "tools"],
-            _ => &["command", "timeout"],
+    fn hook(&mut self, place: &str, value: &Value, origin: &Origin) -> Option<HookEntry> {
+        let known = [
+            "id",
+            "event",
+            "tools",
+            "command",
+            "timeout_seconds",
+            "on_failure",
+        ];
+        let map = self.object(place, value, &known)?;
+        let named = self.required(place, map, "event")?;
+        let Some((_, event)) = HOOK_EVENTS.into_iter().find(|(key, _)| *key == named) else {
+            let known = HOOK_EVENTS.map(|(key, _)| key).join(", ");
+            self.problem(&member(place, "event"), format!("must be one of {known}"));
+            return None;
         };
-        let map = self.object(place, value, known)?;
+        let id = map
+            .get("id")
+            .and_then(|value| self.text(&member(place, "id"), value));
+        if let Some(id) = &id {
+            let plain = id.len() <= 64
+                && id.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'
+                });
+            if !plain {
+                self.problem(
+                    &member(place, "id"),
+                    "must be at most 64 of the characters a-z, 0-9, _ and -",
+                );
+            }
+        }
+        let for_tools = matches!(event, HookEvent::BeforeTool | HookEvent::AfterTool);
+        if map.contains_key("tools") && !for_tools {
+            self.problem(
+                &member(place, "tools"),
+                "goes only with before_tool and after_tool",
+            );
+        }
+        if map.contains_key("on_failure")
+            && (event != HookEvent::BeforeTool || *origin != Origin::User)
+        {
+            self.problem(
+                &member(place, "on_failure"),
+                "goes only with before_tool, in the user's own file",
+            );
+        }
         let Some(value) = map.get("command") else {
             self.problem(place, "lacks \"command\"");
             return None;
@@ -769,11 +802,14 @@ impl Check {
             }
             _ => self.problem(&at, "must be a list with the program and its arguments"),
         }
-        let timeout = match map.get("timeout") {
+        let timeout = match map.get("timeout_seconds") {
             None => DEFAULT_TIMEOUT,
             Some(value) => {
-                let seconds =
-                    self.seconds(&member(place, "timeout"), value, MAX_TIMEOUT.as_secs_f64())?;
+                let seconds = self.seconds(
+                    &member(place, "timeout_seconds"),
+                    value,
+                    MAX_TIMEOUT.as_secs_f64(),
+                )?;
                 Duration::try_from_secs_f64(seconds)
                     .ok()
                     // A time too small to be told from none.
@@ -786,6 +822,15 @@ impl Check {
             if value.as_array().is_some_and(Vec::is_empty) {
                 self.problem(&place, "is empty; leave it out for every tool");
             }
+            for (n, tool) in tools.iter().enumerate() {
+                let whole = tool.strip_prefix("mcp:").is_none_or(|rest| {
+                    rest.split_once('/')
+                        .is_some_and(|(server, tool)| !server.is_empty() && !tool.is_empty())
+                });
+                if !whole {
+                    self.problem(&format!("{place}[{n}]"), "must be mcp:<server>/<tool>");
+                }
+            }
             tools
         });
         let continues = match map.get("on_failure").map(Value::as_str) {
@@ -797,6 +842,7 @@ impl Check {
             }
         };
         Some(HookEntry {
+            id,
             continues_on_failure: continues,
             event,
             command,
@@ -840,7 +886,7 @@ pub fn parse(bytes: &[u8], origin: &Origin, file: &Path) -> Result<SettingsFile,
         "subagents",
         "skills",
         "mcp_servers",
-        "permissions",
+        "rules",
         "hooks",
     ];
     if let Some(map) = check.object("", &value, &known) {
@@ -901,31 +947,28 @@ pub fn parse(bytes: &[u8], origin: &Origin, file: &Path) -> Result<SettingsFile,
                 }
             }
         }
-        if let Some(value) = map.get("permissions") {
+        if let Some(value) = map.get("rules") {
             let source = match origin {
                 Origin::User => RuleSource::User,
                 Origin::Project(folder) => RuleSource::Project(folder.clone()),
             };
-            let items = check.list("permissions", value, MAX_RULES);
+            let items = check.list("rules", value, MAX_RULES);
             for (n, item) in items.iter().enumerate() {
                 match Rule::from_json(item, source.clone()) {
                     Ok(rule) => settings.rules.push(rule),
-                    Err(what) => check.problem(&format!("permissions[{n}]"), what),
+                    Err(what) => check.problem(&format!("rules[{n}]"), what),
                 }
             }
         }
-        if let Some(hooks) = map
-            .get("hooks")
-            .and_then(|value| check.object("hooks", value, &HOOK_EVENTS.map(|(key, _)| key)))
-        {
-            for (key, event) in HOOK_EVENTS {
-                let Some(value) = hooks.get(key) else {
-                    continue;
-                };
-                let place = format!("hooks.{key}");
-                for (n, item) in check.list(&place, value, MAX_HOOKS).iter().enumerate() {
-                    let hook = check.hook(&format!("{place}[{n}]"), event, item, origin);
-                    settings.hooks.extend(hook);
+        if let Some(value) = map.get("hooks") {
+            for (n, item) in check.list("hooks", value, MAX_HOOKS).iter().enumerate() {
+                let place = format!("hooks[{n}]");
+                if let Some(hook) = check.hook(&place, item, origin) {
+                    let twice = |known: &HookEntry| known.id.is_some() && known.id == hook.id;
+                    if settings.hooks.iter().any(twice) {
+                        check.problem(&place, "has the id of a hook before it");
+                    }
+                    settings.hooks.push(hook);
                 }
             }
         }
@@ -1099,15 +1142,12 @@ mod tests {
             "default_mode": "ask", "sandbox": "off", "planner": true, "subagents": false,
             "mcp_servers": [
                 {"name": "docs", "command": "docs-server", "args": ["--stdio", "", "--max-tokens", "5"],
-                 "env": [{"name": "DOCS_TOKEN"}, {"name": "B", "from_env": "OTHER"}], "timeout": 5},
+                 "env": [{"name": "DOCS_TOKEN"}, {"name": "B", "from_env": "OTHER"}], "timeout_seconds": 5},
                 {"name": "web", "url": "https://example.com/mcp",
                  "headers": [{"name": "Authorization", "from_env": "WEB_TOKEN", "scheme": "Bearer"}]}
             ],
-            "hooks": {
-                "session_start": [{"command": ["start-it"]}],
-                "before_tool": [{"command": ["/opt/check", "a"], "tools": ["bash"], "timeout": 1.5,
+            "hooks": [{"event": "session_start", "command": ["start-it"]}, {"event": "before_tool", "command": ["/opt/check", "a"], "tools": ["bash"], "timeout_seconds": 1.5,
                                  "on_failure": "continue"}]
-            }
         }))
         .unwrap();
         assert_eq!(settings.model.as_deref(), Some("model-a"));
@@ -1153,7 +1193,8 @@ mod tests {
             assert_eq!(read.ok().and_then(|s| s.sandbox), wanted, "{text}");
         }
         let hook = |event: &str, on_failure: &str| {
-            json!({"hooks": {event: [{"command": ["x"], "on_failure": on_failure}]}}).to_string()
+            json!({"hooks": [{"event": event, "command": ["x"], "on_failure": on_failure}]})
+                .to_string()
         };
         assert!(read_as(&hook("before_tool", "continue"), Origin::User).is_ok());
         assert!(read_as(&hook("before_tool", "block"), Origin::User).is_ok());
@@ -1164,7 +1205,7 @@ mod tests {
 
     #[test]
     fn rules_are_read_with_their_effect_and_origin() {
-        let text = json!({"permissions": [
+        let text = json!({"rules": [
             {"kind": "command_prefix", "words": ["cargo", "test"], "effect": "allow"},
             {"kind": "edit", "path": "secret", "effect": "reject"},
         ]})
@@ -1183,10 +1224,10 @@ mod tests {
         );
         let ok = json!({"kind": "tool", "tool": "x", "effect": "ask"});
         let sudo = json!({"kind": "command_prefix", "words": ["sudo"], "effect": "allow"});
-        let bad = problems(json!({"permissions": [ok, sudo, 5]}));
+        let bad = problems(json!({"rules": [ok, sudo, 5]}));
         assert_eq!(bad.len(), 2, "{bad:?}");
-        assert!(bad[0].starts_with("permissions[1]: "), "{bad:?}");
-        assert!(bad[1].starts_with("permissions[2]: "), "{bad:?}");
+        assert!(bad[0].starts_with("rules[1]: "), "{bad:?}");
+        assert!(bad[1].starts_with("rules[2]: "), "{bad:?}");
     }
 
     #[test]
@@ -1194,10 +1235,20 @@ mod tests {
         let bad = problems(json!({
             "modle": "x", "default_mode": "yolo", "effort": "huge", "sandbox": 5, "model": "", "planner": "yes", "models": ["", 5],
             "mcp_servers": [{"name": "a b", "command": "x"}, {"command": "x"}, {"name": "c"}],
-            "permissions": {"allow": []},
-            "hooks": {"before_tool": [{"command": ["x"], "timeout": 0}, {"timeout": 5}, {"command": ["x"], "tools": []}],
-                      "prompt_submit": [{"command": []}, {"command": "x"}],
-                      "turn_end": [{"command": ["x"], "tools": ["bash"]}], "after": []}
+            "rules": {"allow": []},
+            "hooks": [
+                {"event": "before_tool", "command": ["x"], "timeout_seconds": 0},
+                {"event": "before_tool", "timeout_seconds": 5},
+                {"event": "before_tool", "command": ["x"], "tools": []},
+                {"event": "prompt_submit", "command": []},
+                {"event": "prompt_submit", "command": "x"},
+                {"event": "turn_end", "command": ["x"], "tools": ["bash"], "on_failure": "block"},
+                {"event": "after", "command": ["x"]},
+                {"command": ["x"]},
+                {"id": "A b", "event": "turn_end", "command": ["x"], "timeout": 5},
+                {"id": "one", "event": "turn_end", "command": ["x"]},
+                {"id": "one", "event": "after_tool", "command": ["x"], "tools": ["mcp:docs", "mcp:docs/look"]}
+            ]
         }));
         for place in [
             "the file: unknown key \"modle\"; known are model, models, effort, default_mode",
@@ -1211,21 +1262,41 @@ mod tests {
             "mcp_servers[0].name: must be at most 64",
             "mcp_servers[1]: lacks \"name\"",
             "mcp_servers[2]: lacks \"command\"",
-            "permissions: must be a list",
-            "hooks.prompt_submit[0].command: must be a list",
-            "hooks.prompt_submit[1].command: must be a list",
-            "hooks.before_tool[0].timeout: must be a number of seconds",
-            "hooks.before_tool[1]: lacks \"command\"",
-            "hooks.before_tool[2].tools: is empty",
-            "hooks.turn_end[0]: unknown key \"tools\"",
-            "hooks: unknown key \"after\"",
+            "rules: must be a list",
+            "hooks[0].timeout_seconds: must be a number of seconds",
+            "hooks[1]: lacks \"command\"",
+            "hooks[2].tools: is empty",
+            "hooks[3].command: must be a list",
+            "hooks[4].command: must be a list",
+            "hooks[5].tools: goes only with before_tool and after_tool",
+            "hooks[5].on_failure: goes only with before_tool",
+            "hooks[6].event: must be one of session_start, prompt_submit",
+            "hooks[7]: lacks \"event\"",
+            "hooks[8].id: must be at most 64",
+            "hooks[8]: unknown key \"timeout\"",
+            "hooks[10]: has the id of a hook before it",
+            "hooks[10].tools[0]: must be mcp:<server>/<tool>",
         ] {
             assert!(
                 bad.iter().any(|p| p.starts_with(place)),
                 "{place}: {bad:#?}"
             );
         }
-        assert_eq!(bad.len(), 20, "{bad:#?}");
+        assert_eq!(bad.len(), 26, "{bad:#?}");
+    }
+
+    /// There is one form: what an earlier draft of the file had is refused.
+    #[test]
+    fn the_file_has_no_second_form() {
+        for old in [
+            json!({"permissions": []}),
+            json!({"hooks": {"turn_end": [{"command": ["x"]}]}}),
+            json!({"hooks": {}}),
+            json!({"hooks": [{"event": "turn_end", "command": ["x"], "timeout": 5}]}),
+            json!({"mcp_servers": [{"name": "a", "command": "x", "timeout": 5}]}),
+        ] {
+            assert!(user(old.clone()).is_err(), "{old}");
+        }
     }
 
     #[test]
@@ -1246,7 +1317,7 @@ mod tests {
         // The later one would win where the reader of the file sees the first.
         for text in [
             r#"{"default_mode": "readonly", "default_mode": "auto"}"#,
-            r#"{"hooks": {"turn_end": [{"command": ["a"], "command": ["b"]}]}}"#,
+            r#"{"hooks": [{"event": "turn_end", "command": ["a"], "command": ["b"]}]}"#,
             r#"{"default_mode": "readonly", "default_mo\u0064e": "auto"}"#,
         ] {
             let error = read_as(text, Origin::User).unwrap_err();
@@ -1266,14 +1337,16 @@ mod tests {
 
     #[test]
     fn limits_hold() {
-        let many = |n: usize| vec![json!({"command": ["x"]}); n];
-        assert!(user(json!({"hooks": {"turn_end": many(MAX_HOOKS)}})).is_ok());
-        assert!(user(json!({"hooks": {"turn_end": many(MAX_HOOKS + 1)}})).is_err());
+        let many = |n: usize| vec![json!({"event": "turn_end", "command": ["x"]}); n];
+        assert!(user(json!({"hooks": many(MAX_HOOKS)})).is_ok());
+        assert!(user(json!({"hooks": many(MAX_HOOKS + 1)})).is_err());
         assert!(user(json!({"models": ["x".repeat(MAX_TEXT_CHARS)]})).is_ok());
         assert!(user(json!({"models": ["x".repeat(MAX_TEXT_CHARS + 1)]})).is_err());
         assert!(user(json!({"models": vec!["x"; MAX_MODELS + 1]})).is_err());
         let hook = |timeout: Value| {
-            user(json!({"hooks": {"turn_end": [{"command": ["x"], "timeout": timeout}]}}))
+            user(
+                json!({"hooks": [{"event": "turn_end", "command": ["x"], "timeout_seconds": timeout}]}),
+            )
         };
         assert!(hook(json!(600)).is_ok());
         for bad in [json!(601), json!(-1), json!("5"), json!(null)] {
@@ -1292,7 +1365,7 @@ mod tests {
             "a\0b",
             "a\u{a0}b",
         ] {
-            let bad = problems(json!({"hooks": {"turn_end": [{"command": [text]}]}}));
+            let bad = problems(json!({"hooks": [{"event": "turn_end", "command": [text]}]}));
             assert!(bad[0].contains("hidden character"), "{bad:?}");
         }
         // Nor does a key in an error.
@@ -1325,7 +1398,7 @@ mod tests {
             json!({"name": "a", "command": "x", "env": [{"name": "A-B"}]}),
             json!({"name": "a", "command": "x", "env": [{"name": "1A"}]}),
             json!({"name": "a", "command": "x", "env": [{"name": "A"}, {"name": "A"}]}),
-            json!({"name": "a", "command": "x", "timeout": 1e9}),
+            json!({"name": "a", "command": "x", "timeout_seconds": 1e9}),
             json!({"name": "a", "url": "https://h/", "headers": [{"name": "X"}]}),
             json!({"name": "a", "url": "https://h/", "headers": [{"name": "X Y", "from_env": "A"}]}),
             json!({"name": "a", "url": "https://h/", "headers": [{"name": "X", "from_env": "A", "scheme": "Other"}]}),
@@ -1363,12 +1436,13 @@ mod tests {
                 json!({"mode": text}),
                 json!({"mcp_servers": [{"name": "a", "command": text}]}),
                 json!({"mcp_servers": [{"name": "a", "command": "x", "args": [text]}]}),
-                json!({"hooks": {"turn_end": [{"command": [text]}]}}),
-                json!({"permissions": [{"kind": "tool", "tool": text, "effect": "ask"}]}),
-                json!({"permissions": [{"kind": "command_exact", "command": text, "effect": "ask"}]}),
-                json!({"permissions": [{"kind": "command_prefix", "words": ["x", text], "effect": "ask"}]}),
+                json!({"hooks": [{"event": "turn_end", "command": [text]}]}),
+                json!({"rules": [{"kind": "tool", "tool": text, "effect": "ask"}]}),
+                json!({"rules": [{"kind": "command_exact", "command": text, "effect": "ask"}]}),
+                json!({"rules": [{"kind": "command_prefix", "words": ["x", text], "effect": "ask"}]}),
                 json!({text: 1}),
-                json!({"hooks": {text: {"a": "\u{1b}"}}}),
+                json!({"hooks": [{text: {"a": "\u{1b}"}}]}),
+                json!({"hooks": [{"event": text, "id": text, "command": ["x"]}]}),
             ]);
         }
         files.extend([
@@ -1410,7 +1484,7 @@ mod tests {
             "echo token usage",
             "task-sk-something",
         ] {
-            let read = user(json!({"hooks": {"turn_end": [{"command": ["x", command]}]}}));
+            let read = user(json!({"hooks": [{"event": "turn_end", "command": ["x", command]}]}));
             assert!(read.is_ok(), "{command}: {read:?}");
         }
     }
@@ -1419,7 +1493,7 @@ mod tests {
     #[test]
     fn the_users_programs_do_not_depend_on_the_folder() {
         for program in ["./check.sh", "scripts/check", "../x", ".", ""] {
-            let hook = json!({"hooks": {"before_tool": [{"command": [program]}]}});
+            let hook = json!({"hooks": [{"event": "before_tool", "command": [program]}]});
             let server = json!({"mcp_servers": [{"name": "a", "command": program}]});
             for file in [hook, server] {
                 assert!(user(file.clone()).is_err(), "{file}");
@@ -1428,7 +1502,7 @@ mod tests {
             }
         }
         for program in ["check", "/opt/check"] {
-            assert!(user(json!({"hooks": {"turn_end": [{"command": [program]}]}})).is_ok());
+            assert!(user(json!({"hooks": [{"event": "turn_end", "command": [program]}]})).is_ok());
             assert!(user(json!({"mcp_servers": [{"name": "a", "command": program}]})).is_ok());
         }
     }
@@ -1436,7 +1510,7 @@ mod tests {
     #[test]
     fn a_servers_values_come_from_the_environment() {
         let settings = user(json!({"mcp_servers": [
-            {"name": "docs", "command": "x", "args": ["y"], "env": [{"name": "A", "from_env": "B"}], "timeout": 5},
+            {"name": "docs", "command": "x", "args": ["y"], "env": [{"name": "A", "from_env": "B"}], "timeout_seconds": 5},
             {"name": "web", "url": "https://h/mcp", "headers": [
                 {"name": "Authorization", "from_env": "B", "scheme": "Bearer"}, {"name": "X-Key", "from_env": "B"}]}
         ]}))
@@ -1482,7 +1556,7 @@ mod tests {
         std::fs::create_dir(&ish).unwrap();
         assert_eq!(load_project(&p.folder), Ok(None));
         let text =
-            br#"{"default_mode": "readonly", "hooks": {"turn_end": [{"command": ["./x"]}]}}"#;
+            br#"{"default_mode": "readonly", "hooks": [{"event": "turn_end", "command": ["./x"]}]}"#;
         std::fs::write(ish.join("settings.json"), text).unwrap();
         let loaded = load_project(&p.folder).unwrap().unwrap();
         assert_eq!(loaded.content, ContentHash::of(text));

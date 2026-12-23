@@ -1123,6 +1123,7 @@ impl Session {
             stored,
             agent,
         } = started;
+        *self.settings.turn_id.lock() = Some(turn_id.clone());
         Box::pin(self.prompt_hooks(&slot.cancel)).await;
         let mut agent = built(agent);
         if let Err(error) = stored {
@@ -1247,6 +1248,7 @@ impl Session {
     /// Runs the hooks for the end of a turn, then ends it.
     async fn end_with_hooks(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
         Box::pin(self.turn_end_hooks(outcome.reason.as_str())).await;
+        *self.settings.turn_id.lock() = None;
         self.end_turn(turn_id, outcome);
     }
 

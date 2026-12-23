@@ -48,10 +48,13 @@ use std::time::Duration;
 /// A hook as a settings file states it. It runs only once `resolve` has let it through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HookEntry {
+    /// The name it was given, unique in its file.
+    pub id: Option<String>,
     pub event: HookEvent,
     /// The program and its arguments; no shell reads them.
     pub command: Vec<String>,
-    /// The tools it runs for (`before_tool`, `after_tool`); `None`: every tool.
+    /// The tools it runs for (`before_tool`, `after_tool`), each by its name or, for one of an MCP server, as
+    /// `mcp:<server>/<tool>`; `None`: every tool.
     pub tools: Option<Vec<String>>,
     pub timeout: Duration,
     /// Before a tool call: when the hook fails, the call runs.
@@ -113,8 +116,13 @@ impl Hook {
         self.entry.event
     }
 
-    /// Names the hook in events: the same entry of the same file has the same id.
+    /// Names the hook in events: the id its file gives it, else [`Self::key`].
     pub fn id(&self) -> String {
+        self.entry.id.clone().unwrap_or_else(|| self.key())
+    }
+
+    /// The same entry of the same file has the same key, and no two files share one.
+    pub(crate) fn key(&self) -> String {
         let folder = match &self.entry.origin {
             Origin::User => None,
             Origin::Project(folder) => Some(folder.to_string_lossy()),
@@ -147,9 +155,7 @@ impl Hook {
     fn runs_for(&self, input: &HookInput<'_>) -> bool {
         self.entry.event == input.event()
             && match (&self.entry.tools, input.tool()) {
-                (Some(tools), Some(call)) => tools
-                    .iter()
-                    .any(|tool| tool.eq_ignore_ascii_case(call.name)),
+                (Some(tools), Some(call)) => tools.iter().any(|tool| call.is_named(tool)),
                 _ => true,
             }
     }
@@ -159,8 +165,28 @@ impl Hook {
 #[derive(Clone, Copy, Debug)]
 pub struct HookTool<'a> {
     pub name: &'a str,
+    /// The MCP server it is of, and its name there.
+    pub of_server: Option<(&'a str, &'a str)>,
     pub call_id: &'a str,
     pub arguments: &'a Value,
+}
+
+impl HookTool<'_> {
+    /// Whether a hook's `tools` means this tool by `name`. In any letter case: a check must not be missed.
+    fn is_named(&self, name: &str) -> bool {
+        name.eq_ignore_ascii_case(self.name)
+            || self.of_server.is_some_and(|(server, tool)| {
+                name.eq_ignore_ascii_case(&format!("mcp:{server}/{tool}"))
+            })
+    }
+}
+
+/// The session as it is when a hook runs.
+#[derive(Clone, Debug)]
+pub struct HookMoment {
+    /// The running turn; none at the start of a session.
+    pub turn_id: Option<String>,
+    pub mode: ish_data_plane::events::Mode,
 }
 
 /// What happened, with what a hook for it is given.
@@ -184,13 +210,14 @@ pub enum HookInput<'a> {
     },
 }
 
-/// The start of `text`, cut at a character; whether it was cut.
-fn start_of(text: &str, max: usize) -> (&str, bool) {
+/// The start of `text`, at most [`MAX_INPUT_TEXT_BYTES`], cut at a character.
+fn start_of(text: &str) -> &str {
+    let max = MAX_INPUT_TEXT_BYTES;
     let mut end = text.len().min(max);
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    (&text[..end], end < text.len())
+    &text[..end]
 }
 
 impl HookInput<'_> {
@@ -214,21 +241,16 @@ impl HookInput<'_> {
     fn describe(&self, into: &mut Value) {
         if let Some(tool) = self.tool() {
             into["tool"] = json!({
-                "name": tool.name, "call_id": tool.call_id, "arguments": tool.arguments,
+                "id": tool.call_id, "name": tool.name, "arguments": tool.arguments,
             });
         }
         match self {
             Self::SessionStart | Self::BeforeTool { .. } => {}
             Self::PromptSubmit { prompt } => {
-                let (text, cut) = start_of(prompt, MAX_INPUT_TEXT_BYTES);
-                into["prompt"] = json!(text);
-                into["prompt_truncated"] = json!(cut);
+                into["prompt"] = json!(start_of(prompt));
             }
             Self::AfterTool { status, result, .. } => {
-                let (text, cut) = start_of(result, MAX_INPUT_TEXT_BYTES);
-                into["status"] = json!(status);
-                into["result"] = json!(text);
-                into["result_truncated"] = json!(cut);
+                into["result"] = json!({"status": status, "text": start_of(result)});
             }
             Self::TurnEnd { stop_reason } => into["stop_reason"] = json!(stop_reason),
         }
@@ -497,14 +519,18 @@ impl HookRunner {
         hook_environment(provider_key_vars, secret_env_vars)
     }
 
-    fn input(&self, input: &HookInput<'_>) -> Vec<u8> {
+    fn input(&self, input: &HookInput<'_>, now: &HookMoment) -> Vec<u8> {
         let path = |path: &Path| path.to_string_lossy().into_owned();
         let mut value = json!({
-            "hook": input.event().as_str(),
+            "event": input.event().as_str(),
             "session_id": self.session_id,
+            "mode": now.mode.as_str(),
             "cwd": path(&self.cwd),
             "folders": self.folders.iter().map(|folder| path(folder)).collect::<Vec<_>>(),
         });
+        if let Some(turn_id) = &now.turn_id {
+            value["turn_id"] = json!(turn_id);
+        }
         input.describe(&mut value);
         value.to_string().into_bytes()
     }
@@ -595,6 +621,7 @@ impl HookRunner {
         &self,
         hooks: &[Hook],
         input: &HookInput<'_>,
+        now: &HookMoment,
         on_report: &mut (dyn FnMut(HookReport) + Send),
     ) -> HookVerdict {
         let event = input.event();
@@ -603,7 +630,7 @@ impl HookRunner {
             return HookVerdict::Pass;
         }
         chosen.sort_by_key(|hook| hook.entry.origin != Origin::User);
-        let stdin = self.input(input);
+        let stdin = self.input(input, now);
         for hook in chosen {
             let (origin, cwd) = match &hook.entry.origin {
                 Origin::User => (HookOrigin::User, self.cwd.as_path()),
@@ -704,6 +731,7 @@ mod tests {
     fn hook(event: HookEvent, command: &str) -> Hook {
         Hook {
             entry: HookEntry {
+                id: None,
                 event,
                 command: vec!["sh".into(), "-c".into(), command.into()],
                 tools: None,
@@ -726,10 +754,14 @@ mod tests {
             hooks: &[Hook],
             input: HookInput<'_>,
         ) -> (HookVerdict, Vec<HookReport>) {
+            let now = HookMoment {
+                turn_id: (input.event() != HookEvent::SessionStart).then(|| "t-1".into()),
+                mode: ish_data_plane::events::Mode::Ask,
+            };
             let mut reports = Vec::new();
             let verdict = self
                 .runner
-                .run(hooks, &input, &mut |report| reports.push(report))
+                .run(hooks, &input, &now, &mut |report| reports.push(report))
                 .await;
             (verdict, reports)
         }
@@ -744,6 +776,7 @@ mod tests {
     fn call<'a>(name: &'a str, arguments: &'a Value) -> HookTool<'a> {
         HookTool {
             name,
+            of_server: None,
             call_id: "c-1",
             arguments,
         }
@@ -773,12 +806,12 @@ mod tests {
         let arguments = json!({"command": "ls 'ü'"});
         let long = "é".repeat(MAX_INPUT_TEXT_BYTES);
         let tool = call("bash", &arguments);
-        let told = json!({"name": "bash", "call_id": "c-1", "arguments": arguments});
+        let told = json!({"name": "bash", "id": "c-1", "arguments": arguments});
         for (input, more) in [
             (HookInput::SessionStart, json!({})),
             (
                 HookInput::PromptSubmit { prompt: "do it" },
-                json!({"prompt": "do it", "prompt_truncated": false}),
+                json!({"prompt": "do it"}),
             ),
             (HookInput::BeforeTool { tool }, json!({"tool": told})),
             (
@@ -787,7 +820,7 @@ mod tests {
                     status: "completed",
                     result: "a.txt",
                 },
-                json!({"tool": told, "status": "completed", "result": "a.txt", "result_truncated": false}),
+                json!({"tool": told, "result": {"status": "completed", "text": "a.txt"}}),
             ),
             (
                 HookInput::AfterTool {
@@ -795,7 +828,7 @@ mod tests {
                     status: "failed",
                     result: &long,
                 },
-                json!({"tool": told, "status": "failed", "result": &long[..MAX_INPUT_TEXT_BYTES], "result_truncated": true}),
+                json!({"tool": told, "result": {"status": "failed", "text": &long[..MAX_INPUT_TEXT_BYTES]}}),
             ),
             (
                 HookInput::TurnEnd {
@@ -811,15 +844,18 @@ mod tests {
             let text = std::fs::read(work.root.join("main/told.json")).unwrap();
             let told: Value = serde_json::from_slice(&text).unwrap();
             let mut wanted = json!({
-                "hook": event.as_str(), "session_id": "s-1", "cwd": work.root.join("main"),
+                "event": event.as_str(), "session_id": "s-1", "mode": "ask", "cwd": work.root.join("main"),
                 "folders": [work.root.join("main"), work.root.join("extra")],
             });
+            if event != HookEvent::SessionStart {
+                wanted["turn_id"] = json!("t-1");
+            }
             for (key, value) in more.as_object().unwrap() {
                 wanted[key] = value.clone();
             }
             assert_eq!(told, wanted, "{event:?}");
             // The name in the JSON is the name in a settings file.
-            assert_eq!(serde_json::to_value(event).unwrap(), told["hook"]);
+            assert_eq!(serde_json::to_value(event).unwrap(), told["event"]);
         }
     }
 
@@ -1017,7 +1053,7 @@ mod tests {
         std::fs::create_dir_all(folder.join(".ish")).unwrap();
         std::fs::write(
             folder.join(".ish/settings.json"),
-            json!({"hooks": {"before_tool": [{"command": command}]}}).to_string(),
+            json!({"hooks": [{"event": "before_tool", "command": command}]}).to_string(),
         )
         .unwrap();
         let folder = ish_caps::workspace::Folder::open(folder).unwrap();
@@ -1220,6 +1256,40 @@ mod tests {
             assert_eq!(verdict != HookVerdict::Pass, blocks, "{tool}");
             assert_eq!(reports.is_empty(), !blocks, "{tool}");
         }
+        // a tool of an MCP server by what it is, whatever name the model has for it
+        for (names, server, tool, blocks) in [
+            ("mcp:docs/look", "docs", "look", true),
+            ("mcp:Docs/look", "docs", "look", true),
+            ("mcp:docs/look", "docs", "drop", false),
+            ("mcp:docs/look", "other", "look", false),
+            ("look", "docs", "look", false),
+            ("mcp__docs__look", "docs", "look", true),
+        ] {
+            only.entry.tools = Some(vec![names.into()]);
+            let name = format!("mcp__{server}__{tool}");
+            let input = HookInput::BeforeTool {
+                tool: HookTool {
+                    of_server: Some((server, tool)),
+                    ..call(&name, &arguments)
+                },
+            };
+            let (verdict, _) = work.run(std::slice::from_ref(&only), input).await;
+            assert_eq!(verdict != HookVerdict::Pass, blocks, "{names} {name}");
+        }
+    }
+
+    #[test]
+    fn a_hook_has_the_id_of_its_file_else_one_of_its_own() {
+        let mut one = before("true");
+        let own = one.id();
+        assert_eq!(own, one.key());
+        assert_ne!(own, before("false").id());
+        one.entry.id = Some("check".into());
+        assert_eq!(one.id(), "check");
+        // the same name in two files is two hooks
+        let mut other = one.clone();
+        other.entry.origin = Origin::Project("/p".into());
+        assert_ne!(one.key(), other.key());
     }
 
     #[tokio::test(flavor = "multi_thread")]

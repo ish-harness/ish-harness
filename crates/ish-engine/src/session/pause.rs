@@ -384,6 +384,9 @@ pub(crate) struct PauseRequest {
     pub tool_call_id: Option<String>,
     /// The subagent that asks; `None` for the session's own agent.
     pub from: Option<String>,
+    /// The call that runs that subagent; its events belong to it, and so do those of the request.
+    #[serde(skip)]
+    pub parent_call: Option<String>,
     pub ask: Ask,
     /// When it is settled as timed out (an RFC 3339 text).
     pub expires_at: Option<String>,
@@ -401,6 +404,7 @@ impl PauseRequest {
             from: crate::subagents::current_delegation()
                 .filter(|state| state.depth > 1)
                 .and_then(|state| state.chain.last().cloned()),
+            parent_call: crate::subagents::call_of_run(),
             ask,
             expires_at: None,
         }

@@ -40,7 +40,7 @@ impl FolderWrite {
                 content,
                 decision,
             } => {
-                conn.execute(
+                let stored = conn.execute(
                     "INSERT OR REPLACE INTO ui_trusted_folders(project_key, content_hash, decision, decided_ms)
                      VALUES (?1, ?2, ?3, ?4)",
                     params![project, content, decision.as_str(), now],
@@ -53,7 +53,7 @@ impl FolderWrite {
                          ORDER BY decided_ms DESC LIMIT ?3)",
                     params![project, content, MAX_ANSWERS - 1],
                 )?;
-                Ok(true)
+                Ok(stored > 0)
             }
             Self::AddRules {
                 project,

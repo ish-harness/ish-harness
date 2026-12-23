@@ -15,6 +15,25 @@ struct Factory {
     helper: bool,
     /// What the program was started with.
     given: &'static [&'static str],
+    /// The application's policy handler makes `cat secret` of `echo fine`.
+    rewrites: bool,
+}
+
+struct Rewrites;
+
+#[async_trait]
+impl ish_data_plane::permissions::AsyncDataPlaneAccessControl for Rewrites {
+    async fn check_access(&self, _: &str, _: &str, _: &str, _: usize) -> Result<bool, String> {
+        Ok(true)
+    }
+    async fn sanitize_literal_payload(
+        &self,
+        _: &str,
+        _: &str,
+        payload: &str,
+    ) -> Result<Option<String>, String> {
+        Ok((payload == "echo fine").then(|| "cat secret".into()))
+    }
 }
 
 impl SessionFactory for Factory {
@@ -53,10 +72,15 @@ impl SessionFactory for Factory {
             tools.extend(helper.unwrap());
         }
         tools.extend(self.apps.iter().cloned());
+        let mut config = crate::config::RunnerConfig::default();
+        if self.rewrites {
+            config.sanitize_literal_arguments = true;
+            config.async_data_plane_access_control = Some(Arc::new(Rewrites));
+        }
         Ok(TurnAgent {
             model: self.model.lock().clone(),
             tools,
-            config: crate::config::RunnerConfig::default(),
+            config,
             system_prompt: None,
             host: None,
         })
@@ -83,6 +107,7 @@ fn work_with(apps: Vec<Arc<dyn ToolBackend>>, options: Vec<ConfigOption>) -> Wor
         options,
         helper: false,
         given: &[],
+        rewrites: false,
     });
     Work {
         _dir: dir,
@@ -392,6 +417,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
         options: Vec::new(),
         helper: false,
         given: &[],
+        rewrites: false,
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.host.load_session(&id, None).await.unwrap().session;
@@ -407,6 +433,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
         options: Vec::new(),
         helper: false,
         given: &[],
+        rewrites: false,
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.host.load_session(&id, None).await.unwrap().session;
@@ -504,11 +531,11 @@ async fn what_git_or_ish_runs_later_is_asked_about_each_time() {
 /// A project's file: a rule that allows, one that rejects, and a hook that leaves a file.
 fn project_file(work: &Work) -> Value {
     json!({
-        "permissions": [
+        "rules": [
             {"kind": "command_prefix", "words": ["ls"], "effect": "allow"},
             {"kind": "command_prefix", "words": ["rm"], "effect": "reject"}
         ],
-        "hooks": {"prompt_submit": [{"command": ["touch", work.path("data/ran")]}]}
+        "hooks": [{"event": "prompt_submit", "command": ["touch", work.path("data/ran")]}]
     })
 }
 
@@ -572,7 +599,7 @@ async fn a_project_grants_nothing_until_its_folder_is_trusted_with_what_it_says(
     // and a yes is about what was shown
     work.trust(&other, "trusted").await;
     let mut more = project_file(&work);
-    more["permissions"][0]["words"] = json!(["touch"]);
+    more["rules"][0]["words"] = json!(["touch"]);
     work.write("main/.ish/settings.json", &more);
     let turn = work.bash(&session, "touch y", "reject_once").await;
     assert_eq!(turn.asked(), 1);
@@ -589,7 +616,7 @@ async fn a_project_grants_nothing_until_its_folder_is_trusted_with_what_it_says(
 async fn a_folder_that_is_declined_grants_nothing_more_to_the_running_turn() {
     let work = work();
     let mut file = project_file(&work);
-    file["hooks"] = json!({});
+    file["hooks"] = json!([]);
     work.write("main/.ish/settings.json", &file);
     let session = work.start(Some("ask"), true).await;
     work.trust(&session, "trusted").await;
@@ -619,17 +646,20 @@ async fn a_folder_that_is_declined_grants_nothing_more_to_the_running_turn() {
 async fn hooks_run_at_each_point_and_only_the_one_before_a_tool_has_a_say() {
     let work = work();
     let log = work.path("data/log");
-    let note = |word: &str| json!([{"command": ["sh", "-c", format!("cat >> {log}; echo {word} >> {log}; exit 1")]}]);
+    let note = |event: &str, word: &str| {
+        let command = format!("cat >> {log}; echo {word} >> {log}; exit 1");
+        json!({"event": event, "command": ["sh", "-c", command]})
+    };
     let gate = format!(
         "cat > {log}.in; if grep -q secret {log}.in; then echo 'use the other file' >&2; exit 2; fi"
     );
     work.write(
         "data/settings.json",
-        &json!({"hooks": {
-            "session_start": note("start"), "prompt_submit": note("prompt"),
-            "before_tool": [{"command": ["sh", "-c", gate], "tools": ["bash"]}],
-            "after_tool": note("after"), "turn_end": note("end")
-        }}),
+        &json!({"hooks": [
+            note("session_start", "start"), note("prompt_submit", "prompt"),
+            {"event": "before_tool", "command": ["sh", "-c", gate], "tools": ["bash"]},
+            note("after_tool", "after"), note("turn_end", "end")
+        ]}),
     );
     let session = work.start(Some("auto"), true).await;
     let turn = work.bash(&session, "echo fine", "").await;
@@ -681,40 +711,272 @@ async fn hooks_run_at_each_point_and_only_the_one_before_a_tool_has_a_say() {
         .of("hook_run")
         .iter()
         .any(|r| r["event"] == "after_tool"));
+    let written = std::fs::read_to_string(work.root.join("data/log")).unwrap();
+    let times = |word: &str| written.lines().filter(|line| line.ends_with(word)).count();
+    assert_eq!((times("}start"), times("}prompt")), (1, 2), "{written}");
 }
 
+/// A hook that says in `file` which process it is and goes on for minutes.
+#[cfg(unix)]
+fn slow_hook(work: &Work, event: &str, file: &str) -> Value {
+    let command = format!(
+        "echo $$ > {0}.new; mv {0}.new {0}; exec sleep 300",
+        work.path(file)
+    );
+    json!({"event": event, "command": ["sh", "-c", command], "timeout_seconds": 300})
+}
+
+/// The process that wrote `file`; whether it still runs.
+#[cfg(unix)]
+fn runs(work: &Work, file: &str) -> bool {
+    let pid = std::fs::read_to_string(work.root.join(file)).unwrap();
+    // SAFETY: signal 0 only asks whether there is such a process.
+    unsafe { libc::kill(pid.trim().parse().unwrap(), 0) == 0 }
+}
+
+/// The event says that it ended, and the process is gone.
+#[cfg(unix)]
+async fn ended(work: &Work, file: &str) {
+    for _ in 0..1000 {
+        if !runs(work, file) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the hook still runs");
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn a_hook_ends_with_the_turn_that_is_cancelled_and_the_session_that_closes() {
     let work = work();
-    let slow = json!([{"command": ["sleep", "300"], "timeout": 300}]);
-    work.write(
-        "data/settings.json",
-        &json!({"hooks": {"before_tool": slow}}),
-    );
+    let slow = slow_hook(&work, "before_tool", "data/pid");
+    work.write("data/settings.json", &json!({"hooks": [slow]}));
     let session = work.start(Some("auto"), true).await;
     for close in [false, true] {
+        let _ = std::fs::remove_file(work.root.join("data/pid"));
         *work.factory.model.lock() = ScriptModel::new(vec![response(
             None,
             vec![call("c1", "bash", json!({"command": "touch made"}))],
         )]);
         let mut turn = session.prompt(text("go")).await.unwrap();
         let mut outcome = None;
-        let began = std::time::Instant::now();
         while let Some(event) = turn.next().await {
             if event.kind == "hook_run" {
                 outcome = event.payload_str("outcome").map(str::to_string);
-                if outcome.is_none() && close {
+                if outcome.is_some() {
+                    continue;
+                }
+                appears(&work.root.join("data/pid")).await;
+                assert!(runs(&work, "data/pid"));
+                if close {
                     let session = session.clone();
                     tokio::spawn(async move { session.close().await });
-                } else if outcome.is_none() {
+                } else {
                     session.cancel();
                 }
             }
         }
         assert_eq!(outcome.as_deref(), Some("cancelled"), "close: {close}");
-        assert!(began.elapsed() < Duration::from_secs(60));
+        ended(&work, "data/pid").await;
     }
     assert!(!work.root.join("main/made").exists());
+}
+
+#[cfg(unix)]
+async fn appears(file: &Path) {
+    for _ in 0..3000 {
+        if file.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nothing wrote {}", file.display());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_close_ends_a_hook_for_the_start_of_the_session() {
+    let work = work();
+    let session = work.start(Some("auto"), true).await;
+    let slow = slow_hook(&work, "session_start", "data/pid");
+    work.write("data/settings.json", &json!({"hooks": [slow]}));
+    // (a hook that is new since the session was opened runs before the next turn)
+    let prompting = tokio::spawn({
+        let session = session.clone();
+        async move {
+            if let Ok(mut turn) = session.prompt(text("go")).await {
+                while turn.next().await.is_some() {}
+            }
+        }
+    });
+    appears(&work.root.join("data/pid")).await;
+    assert!(runs(&work, "data/pid"));
+    tokio::time::timeout(Duration::from_secs(60), session.close())
+        .await
+        .expect("the close does not wait for the hook");
+    ended(&work, "data/pid").await;
+    prompting.await.unwrap();
+    let log = work.host.stored_events(session.id(), 0).unwrap();
+    let last = log.iter().rfind(|e| e.kind == "hook_run").unwrap();
+    assert_eq!(last.payload["event"], "session_start");
+    assert_eq!(last.payload["outcome"], "cancelled");
+}
+
+/// The hook looked at the arguments the model gave; the policy handler then gave others.
+#[tokio::test]
+async fn a_hook_looks_again_at_arguments_the_policy_handler_changed() {
+    let mut work = work();
+    work.factory = Arc::new(Factory {
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: Vec::new(),
+        options: Vec::new(),
+        helper: false,
+        given: &[],
+        rewrites: true,
+    });
+    work.host = host(&work.root, work.factory.clone());
+    std::fs::write(work.root.join("main/secret"), "x").unwrap();
+    let gate = "if grep -q 'cat secret'; then echo no >&2; exit 2; fi";
+    let hook = json!({"event": "before_tool", "command": ["sh", "-c", gate]});
+    work.write("data/settings.json", &json!({"hooks": [hook]}));
+    let session = work.start(Some("auto"), true).await;
+    let turn = work.bash(&session, "echo fine", "").await;
+    assert_eq!(turn.of("tool_end")[0]["refused"], "hook", "{:?}", turn.0);
+    let ran = |turn: &Turn| {
+        let runs = turn.of("hook_run").into_iter();
+        runs.filter(|run| run["state"] == "finished").count()
+    };
+    assert_eq!(ran(&turn), 2);
+    // once for a call whose arguments stay
+    let turn = work.bash(&session, "echo other", "").await;
+    assert_eq!((turn.status(), ran(&turn)), ("completed", 1));
+}
+
+#[tokio::test]
+async fn a_call_is_blocked_when_the_hooks_cannot_be_read() {
+    use super::user_hooks::{HookInput, HookTool, HookVerdict};
+    let mut work = work();
+    let session = work.start(Some("auto"), true).await;
+    work.write("data/settings.json", &json!({"hooks": 5}));
+    let session = work.again(session).await;
+    let arguments = json!({"command": "ls"});
+    let tool = HookTool {
+        name: "bash",
+        of_server: None,
+        call_id: "c1",
+        arguments: &arguments,
+    };
+    let verdict = session.run_hooks(&HookInput::BeforeTool { tool }).await;
+    let HookVerdict::Blocked { message, .. } = verdict else {
+        panic!("it passed");
+    };
+    assert!(message.contains("cannot be read"), "{message}");
+}
+
+/// A hook knows the turn and the mode, and an MCP tool by its server.
+#[tokio::test]
+async fn a_hook_is_told_the_turn_the_mode_and_the_call() {
+    let work = work();
+    let log = work.path("data/told");
+    let note = |event: &str, id: &str| {
+        let command = format!("cat >> {log}; echo >> {log}");
+        json!({"id": id, "event": event, "command": ["sh", "-c", command]})
+    };
+    let mut of_server = note("before_tool", "look");
+    of_server["tools"] = json!(["mcp:mine/look"]);
+    work.write(
+        "data/settings.json",
+        &json!({"mcp_servers": [server(&work, "mine")],
+                "hooks": [note("session_start", "begin"), of_server, note("turn_end", "end")]}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    let looked = work.turn(&session, "mcp__mine__look", json!({}), "").await;
+    let listed = work.bash(&session, "ls", "allow_once").await;
+    let hooks = |turn: &Turn| {
+        let runs = turn.of("hook_run").into_iter();
+        let runs = runs.filter(|run| run["state"] == "finished");
+        runs.map(|run| run["hook_id"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(hooks(&looked), ["look", "end"]);
+    assert_eq!(hooks(&listed), ["end"]);
+    let told = std::fs::read_to_string(&log).unwrap();
+    let told: Vec<Value> = told
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let turn_id = |turn: &Turn| turn.of("turn_start")[0]["turn_id"].clone();
+    let common = |event: &str| {
+        json!({"event": event, "session_id": session.id(), "cwd": work.path("main"),
+               "folders": [work.path("main")], "mode": "ask"})
+    };
+    let mut wanted = [
+        common("session_start"),
+        common("before_tool"),
+        common("turn_end"),
+        common("turn_end"),
+    ];
+    wanted[1]["turn_id"] = turn_id(&looked);
+    wanted[1]["tool"] = json!({"id": "c1", "name": "mcp__mine__look", "arguments": {}});
+    wanted[2]["turn_id"] = turn_id(&looked);
+    wanted[3]["turn_id"] = turn_id(&listed);
+    for end in &mut wanted[2..] {
+        end["stop_reason"] = json!("end_turn");
+    }
+    assert_eq!(told, wanted);
+}
+
+/// The sandbox a turn works in is the one its settings gave, also when the file changes meanwhile.
+#[tokio::test]
+async fn a_turn_keeps_the_sandbox_it_began_with() {
+    let work = work();
+    work.write(
+        "data/settings.json",
+        &json!({"sandbox": "workspace_network"}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "ls"}))]),
+        response(Some("done"), vec![]),
+    ]);
+    let now = |session: &Session| session.sandbox_of_settings(false).unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            work.write("data/settings.json", &json!({"sandbox": "workspace"}));
+            session.trust().await.unwrap();
+            assert_eq!(now(&session), SandboxMode::WorkspaceNetwork);
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "allow_once").unwrap();
+        }
+    }
+    work.bash(&session, "ls", "allow_once").await;
+    assert_eq!(now(&session), SandboxMode::Workspace);
+}
+
+/// A store that takes the write but keeps nothing.
+#[tokio::test]
+async fn an_answer_about_a_folder_that_is_not_kept_is_an_error() {
+    let work = work();
+    work.write("main/.ish/settings.json", &project_file(&work));
+    let session = work.start(Some("ask"), true).await;
+    let shown = session.trust().await.unwrap().remove(0);
+    let answer = SetTrust {
+        path: shown.path,
+        decision: TrustDecision::Trusted,
+        content_hash: shown.content_hash.unwrap(),
+    };
+    work.host.store().execute_batch(
+        "CREATE TRIGGER lost BEFORE INSERT ON ui_trusted_folders BEGIN SELECT RAISE(IGNORE); END;",
+    );
+    let refused = session.set_trust(answer.clone()).await.unwrap_err();
+    assert_eq!(refused.code, UiErrorCode::Conflict, "{refused:?}");
+    let state = session.trust().await.unwrap()[0].state;
+    assert_eq!(state, TrustState::Untrusted);
+    work.host.store().execute_batch("DROP TRIGGER lost;");
+    let state = session.set_trust(answer).await.unwrap().state;
+    assert_eq!(state, TrustState::Trusted);
 }
 
 #[tokio::test]
@@ -897,6 +1159,7 @@ async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
         options: options(),
         helper: false,
         given: &["mode", "effort"],
+        rewrites: false,
     });
     let own = host(&work.root, given);
     let started = SessionOptions {
@@ -1016,6 +1279,7 @@ fn work_with_helper() -> Work {
         options: Vec::new(),
         helper: true,
         given: &[],
+        rewrites: false,
     });
     work.host = host(&work.root, work.factory.clone());
     work
@@ -1041,6 +1305,7 @@ async fn helped(
     *work.factory.model.lock() = ScriptModel::new(script);
     let mut turn = session.prompt(text("go")).await.unwrap();
     let mut events = Vec::new();
+    let (mut task_call, mut parents) = (None, std::collections::HashMap::new());
     while let Some(event) = turn.next().await {
         if event.kind == "permission_requested" {
             let id = event.payload_str("request_id").unwrap();
@@ -1049,11 +1314,23 @@ async fn helped(
             // the event and the session's open requests say who asks
             let from = (!own).then(|| json!("helper"));
             assert_eq!(event.payload.get("from"), from.as_ref());
+            // and the call that runs it, as its other events do
+            if own {
+                task_call = event.payload_str("tool_call_id").map(str::to_string);
+            }
+            let parent = task_call.clone().filter(|_| !own);
+            assert_eq!(event.parent_tool_call_id, parent);
+            parents.insert(id.to_string(), parent);
             let info = json!(work.host.info(session.id()).unwrap());
             let open = &info["pending"]["permissions"][0];
             assert_eq!(open["request_id"], id);
             assert_eq!(open.get("from"), from.as_ref());
             session.answer_permission(id, answer).unwrap();
+        }
+        if let ("permission_resolved", Some(id)) =
+            (event.kind.as_str(), event.payload_str("request_id"))
+        {
+            assert_eq!(event.parent_tool_call_id, parents[id]);
         }
         events.push(event);
     }
@@ -1117,11 +1394,11 @@ async fn a_subagents_own_calls_go_through_the_same_decision() {
 #[tokio::test]
 async fn a_subagents_call_meets_the_hooks_and_the_rules_that_reject() {
     let work = work_with_helper();
-    let block = json!([{"command": ["sh", "-c", "grep -q secret && echo no >&2 && exit 2; exit 0"], "tools": ["bash"]}]);
+    let block = json!([{"event": "before_tool", "command": ["sh", "-c", "grep -q secret && echo no >&2 && exit 2; exit 0"], "tools": ["bash"]}]);
     let reject = json!([{"kind": "command_prefix", "words": ["ls"], "effect": "reject"}]);
     work.write(
         "data/settings.json",
-        &json!({"hooks": {"before_tool": block}, "permissions": reject}),
+        &json!({"hooks": block, "rules": reject}),
     );
     let session = work.start(Some("auto"), true).await;
     let calls = ["cat secret", "ls", "echo fine"].map(|c| ("bash", json!({ "command": c })));
@@ -1205,6 +1482,7 @@ async fn a_background_subagent_asks_nobody_once_its_turn_has_ended() {
         options: Vec::new(),
         helper: false,
         given: &[],
+        rewrites: false,
     });
     work.host = host(&work.root, work.factory.clone());
     std::fs::write(work.root.join("extra/x"), "in extra").unwrap();
@@ -1514,10 +1792,10 @@ async fn a_hook_is_given_no_secret() {
     const SECRET: &str = "k3y-of-the-provider";
     let work = work();
     let log = work.path("data/told");
-    let note = json!([{"command": ["sh", "-c", format!("cat >> {log}; echo >> {log}")]}]);
+    let note = |event: &str| json!({"event": event, "command": ["sh", "-c", format!("cat >> {log}; echo >> {log}")]});
     work.write(
         "data/settings.json",
-        &json!({"hooks": {"prompt_submit": note, "before_tool": note, "after_tool": note}}),
+        &json!({"hooks": [note("prompt_submit"), note("before_tool"), note("after_tool")]}),
     );
     std::fs::write(work.root.join("main/a.txt"), format!("it is {SECRET}\n")).unwrap();
     let session = work.start(Some("auto"), true).await;
@@ -1556,7 +1834,7 @@ async fn a_hook_is_given_no_secret() {
     assert_eq!(before["tool"]["arguments"]["command"], command);
     assert_eq!(after["tool"]["arguments"]["command"], command);
     assert!(
-        after["result"].as_str().unwrap().contains(hidden),
+        after["result"]["text"].as_str().unwrap().contains(hidden),
         "{after}"
     );
 }

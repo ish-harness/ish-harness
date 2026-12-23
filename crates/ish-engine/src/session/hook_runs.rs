@@ -2,10 +2,12 @@
 
 use super::turn::Built;
 use super::user_hooks::{
-    HookInput, HookOrigin, HookPhase, HookReport, HookStatus, HookTool, HookVerdict,
+    HookInput, HookMoment, HookOrigin, HookPhase, HookReport, HookStatus, HookTool, HookVerdict,
 };
 use super::Session;
-use ish_data_plane::events::{kind, payload, HookOutcome, HookRun, HookSource, HookState};
+use ish_data_plane::events::{
+    kind, payload, HookEvent, HookOutcome, HookRun, HookSource, HookState,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -75,8 +77,19 @@ impl Drop for Reports<'_> {
 impl Session {
     /// Runs the hooks for `input`. A close of the session ends them.
     pub(super) async fn run_hooks(&self, input: &HookInput<'_>) -> HookVerdict {
-        let Ok(read) = self.in_force() else {
-            return HookVerdict::Pass;
+        let read = match self.in_force() {
+            Ok(read) => read,
+            // What would have looked at the call is not known.
+            Err(error) if input.event() == HookEvent::BeforeTool => {
+                return HookVerdict::Blocked {
+                    hook_id: String::new(),
+                    message: format!(
+                        "Blocked: the hooks that check this call cannot be read: {}",
+                        error.message
+                    ),
+                }
+            }
+            Err(_) => return HookVerdict::Pass,
         };
         let Some(runner) = &read.runner else {
             return HookVerdict::Pass;
@@ -96,6 +109,10 @@ impl Session {
             open: None,
         };
         let mut tell = |report| reports.tell(report);
+        let now = HookMoment {
+            turn_id: self.settings.turn_id.lock().clone(),
+            mode: self.mode(),
+        };
         // A hook is another program: it gets what a client gets.
         let (mut text, mut arguments) = (String::new(), Value::Null);
         let input = match *input {
@@ -134,7 +151,7 @@ impl Session {
                 hook_id: String::new(),
                 message: "The session is closing.".into(),
             },
-            verdict = runner.run(hooks, &input, &mut tell) => verdict,
+            verdict = runner.run(hooks, &input, &now, &mut tell) => verdict,
         }
     }
 
@@ -152,7 +169,7 @@ impl Session {
             let mut began = self.settings.began.lock();
             hooks.retain(|hook| {
                 let input = HookInput::SessionStart;
-                hook.event() == input.event() && began.insert(hook.id())
+                hook.event() == input.event() && began.insert(hook.key())
             });
         }
         let give_up = self.starts.lock().clone();

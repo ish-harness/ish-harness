@@ -413,6 +413,9 @@ pub struct AskedMcpServer {
 pub struct AskedHook {
     pub event: HookEvent,
     pub command: Vec<String>,
+    /// The tools it runs for; absent: every tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
 }
 
 /// A program or script of a workspace folder that a project's settings start.

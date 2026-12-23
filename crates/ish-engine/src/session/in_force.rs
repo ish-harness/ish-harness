@@ -303,6 +303,8 @@ pub(crate) struct Kept {
     latest: Mutex<Option<Arc<InForce>>>,
     /// What the running turn began with; between turns that of the last one.
     turn: Mutex<Option<Arc<InForce>>>,
+    /// The id of the running turn.
+    pub(super) turn_id: Mutex<Option<String>>,
     /// Held while the files are read, so that each reading starts from the one before.
     reading: Mutex<()>,
     /// What the client was last told of each folder's trust, and that programs are not started.
@@ -416,7 +418,11 @@ impl Session {
     ) -> Result<(), UiError> {
         let mut told = self.settings.told.lock();
         let event = (kind::TRUST_CHANGED.to_string(), payload(&view));
-        self.commit_folder(write, vec![event])?;
+        if !self.commit_folder(write, vec![event])? {
+            return Err(UiError::conflict(
+                "the answer about the folder was not stored; give it again",
+            ));
+        }
         told.0.insert(view.path.clone(), view);
         Ok(())
     }
@@ -425,9 +431,11 @@ impl Session {
     pub(super) fn settings_of_turn(&self) -> Result<Arc<InForce>, UiError> {
         let read = self.read_settings()?;
         *self.settings.turn.lock() = Some(read.clone());
+        let own = read.folders.iter().flat_map(FolderSet::excluded);
         *self.settings.reach.write() = ish_caps::session_reach::Reach {
             folders: read.more_folders(),
             secret_env: read.secret_env_names(),
+            own_files: own.map(std::path::Path::to_path_buf).collect(),
         };
         Ok(read)
     }
@@ -488,9 +496,10 @@ impl Session {
         ish_caps::session_reach::within(self.settings.reach.clone(), Box::pin(future)).await
     }
 
-    /// The sandbox the settings files want; `None`: they are not read.
+    /// The sandbox that the settings files of the running turn want; `None`: they are not read.
     pub(crate) fn sandbox_of_settings(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
-        let read = self.settings.latest.lock().clone()?;
+        let turn = self.settings.turn.lock().clone();
+        let read = turn.or_else(|| self.settings_read())?;
         Some(match read.effective.as_ref()?.sandbox {
             Sandbox::Off if unconfined_allowed => SandboxMode::Off,
             Sandbox::WorkspaceNetwork => SandboxMode::WorkspaceNetwork,

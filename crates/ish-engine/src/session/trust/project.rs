@@ -336,8 +336,7 @@ mod tests {
         let work = work();
         let settings = json!({
             "mcp_servers": [{"name": "a", "command": "node", "args": ["server.js", "--config=conf/a.json", "later.js", "-cconf/b.json"]}],
-            "hooks": {"before_tool": [{"command": ["./check.sh", "x"]}],
-                      "turn_end": [{"command": ["python3", "tools/end.py", "/usr/bin/env"]}]}
+            "hooks": [{"event": "before_tool", "command": ["./check.sh", "x"]}, {"event": "turn_end", "command": ["python3", "tools/end.py", "/usr/bin/env"]}]
         });
         work.write("p/.ish/settings.json", &settings.to_string());
         let files = [
@@ -396,7 +395,7 @@ mod tests {
     fn every_link_on_the_way_to_a_program_is_protected_and_checked() {
         use std::os::unix::fs::symlink;
         let work = work();
-        let settings = json!({"hooks": {"turn_end": [{"command": ["./check"]}]}});
+        let settings = json!({"hooks": [{"event": "turn_end", "command": ["./check"]}]});
         work.write("p/.ish/settings.json", &settings.to_string());
         work.write("p/real/one.sh", "x");
         work.write("p/two/one.sh", "x");

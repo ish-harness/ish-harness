@@ -45099,6 +45099,13 @@
                               "type": "string"
                             },
                             "description": "The program and its arguments."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                           }
                         },
                         "additionalProperties": false,
@@ -45365,6 +45372,13 @@
                         "type": "string"
                       },
                       "description": "The program and its arguments."
+                    },
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                     }
                   },
                   "additionalProperties": false,
@@ -47580,6 +47594,13 @@
                               "type": "string"
                             },
                             "description": "The program and its arguments."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                           }
                         },
                         "additionalProperties": false,
@@ -50611,6 +50632,13 @@
                       "type": "string"
                     },
                     "description": "The program and its arguments."
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                   }
                 },
                 "additionalProperties": false,

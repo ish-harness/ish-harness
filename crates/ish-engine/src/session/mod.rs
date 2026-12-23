@@ -1604,13 +1604,15 @@ impl pause::PauseObserver for RequestLog {
         let Some(session) = self.0.upgrade() else {
             return false;
         };
-        let event = session.emit(request.kinds().0, request.payload());
+        let parent = request.parent_call.clone();
+        let event = session.emit_with(request.kinds().0, request.payload(), parent, None);
         !event.event_id.is_empty()
     }
 
     fn settled(&self, request: &PauseRequest, how: &Settled) {
         if let Some(session) = self.0.upgrade() {
-            session.emit(request.kinds().1, request.resolution(how));
+            let parent = request.parent_call.clone();
+            session.emit_with(request.kinds().1, request.resolution(how), parent, None);
         }
     }
 }
@@ -3021,7 +3023,7 @@ impl Session {
         }
         for request in &pending {
             if let Some((kind, resolved)) = PauseRequest::interrupted(request) {
-                self.emit(kind, resolved);
+                self.emit_with(kind, resolved, request.parent_tool_call_id.clone(), None);
             }
         }
         for call in calls {

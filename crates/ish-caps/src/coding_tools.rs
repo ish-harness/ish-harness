@@ -510,6 +510,7 @@ impl CodingTool {
         sandbox
             .secret_env_vars
             .extend(reach.secret_env.iter().cloned());
+        sandbox.own_files.clone_from(&reach.own_files);
         let given = names.iter().find(|name| arguments.get(**name).is_some());
         if let Some(Value::String(path)) = given.and_then(|name| arguments.get_mut(*name)) {
             if let Some((folder, absolute)) = reach.folder_of(&self.sandbox, path) {

@@ -64557,6 +64557,21 @@
      "doc": "The program and its arguments.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "tools",
+     "name": "tools",
+     "type": {
+      "k": "list",
+      "of": {
+       "k": "string"
+      }
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,

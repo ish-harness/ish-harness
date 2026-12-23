@@ -33828,7 +33828,7 @@
           "payload": {
             "handle": "$ref:project.handle",
             "path": ".ish/settings.json",
-            "content": "{\"permissions\": [{\"kind\": \"command_prefix\", \"words\": [\"ls\"], \"effect\": \"allow\"}, {\"kind\": \"command_prefix\", \"words\": [\"rm\"], \"effect\": \"reject\"}]}"
+            "content": "{\"rules\": [{\"kind\": \"command_prefix\", \"words\": [\"ls\"], \"effect\": \"allow\"}, {\"kind\": \"command_prefix\", \"words\": [\"rm\"], \"effect\": \"reject\"}], \"hooks\": [{\"id\": \"look\", \"event\": \"before_tool\", \"tools\": [\"mcp:docs/look\"], \"command\": [\"check-call\"], \"timeout_seconds\": 10}]}"
           },
           "record": false
         },
@@ -33892,7 +33892,8 @@
           },
           "fields": [
             "folders.0.state",
-            "folders.0.asks.allow_rules"
+            "folders.0.asks.allow_rules",
+            "folders.0.asks.hooks"
           ]
         },
         {
@@ -33976,6 +33977,17 @@
             "folders.0.state": "untrusted",
             "folders.0.asks.allow_rules": [
               "Allow commands that start with `ls`"
+            ],
+            "folders.0.asks.hooks": [
+              {
+                "event": "before_tool",
+                "command": [
+                  "check-call"
+                ],
+                "tools": [
+                  "mcp:docs/look"
+                ]
+              }
             ]
           },
           "another_content": {

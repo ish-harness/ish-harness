@@ -65,6 +65,7 @@ fn request(id: &str, ask: Ask) -> PauseRequest {
         id: id.into(),
         tool_call_id: None,
         from: None,
+        parent_call: None,
         ask,
         expires_at: None,
     }
