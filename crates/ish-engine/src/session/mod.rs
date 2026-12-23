@@ -635,6 +635,8 @@ pub struct LoadedSession {
     pub last_sequence: u64,
     /// This load made the session live (false: it was already live and was returned as it is).
     pub newly_live: bool,
+    /// Of a load to be deleted: the jobs that could not be read.
+    unread_jobs: Option<String>,
 }
 
 /// A value for a caller, its confirmation, and what the work held for the caller until then.
@@ -1270,6 +1272,7 @@ impl SessionHost {
                     hold,
                     last_sequence: last,
                     newly_live: false,
+                    unread_jobs: None,
                 });
             }
         }
@@ -1284,16 +1287,21 @@ impl SessionHost {
             kept: false,
         };
         let store = &self.inner.store;
-        let (state, unreadable) = match store.load_state(id) {
+        // a part that cannot be read stops no delete
+        let mut unreadable = false;
+        let mut unread_jobs = None;
+        let state = match store.load_state(id) {
             Err(error) if deleting => {
                 report(format_args!("{id}: cannot read its state: {error}"));
-                let state = SessionState {
-                    jobs: store.jobs_of_unreadable(id).map_err(ui_store_error)?,
+                unreadable = true;
+                let jobs;
+                (jobs, unread_jobs) = store.jobs_of_unreadable(id).map_err(ui_store_error)?;
+                Some(SessionState {
+                    jobs,
                     ..SessionState::default()
-                };
-                (Some(state), true)
+                })
             }
-            state => (state.map_err(ui_store_error)?, false),
+            state => state.map_err(ui_store_error)?,
         };
         let Some(state) = state else {
             // deleted elsewhere just now
@@ -1355,6 +1363,7 @@ impl SessionHost {
             // a log that cannot be read can still be deleted
             Err(error) if deleting => {
                 report(format_args!("{id}: cannot read its open turn: {error}"));
+                unreadable = true;
                 None
             }
             Err(error) => return Err(ui_store_error(error)),
@@ -1379,6 +1388,7 @@ impl SessionHost {
             let ended = match self.inner.store.results_of_last_turn(id, false) {
                 Err(error) if deleting => {
                     report(format_args!("{id}: cannot read its last results: {error}"));
+                    unreadable = true;
                     BTreeMap::new()
                 }
                 ended => ended.map_err(ui_store_error)?,
@@ -1397,6 +1407,7 @@ impl SessionHost {
             last,
             claim.keep(),
         );
+        let mut unlisted = Unlisted(deleting.then(|| session.clone()));
         *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
         // held before anyone can find it, and so before a close can give up its servers' start
         let hold = session.hold_for_load(held);
@@ -1433,11 +1444,13 @@ impl SessionHost {
         session.spawn_job_listener();
         session.start_mcp_servers().await;
         let last_sequence = session.last_sequence();
+        unlisted.0 = None;
         Ok(LoadedSession {
             session,
             hold,
             last_sequence,
             newly_live: true,
+            unread_jobs,
         })
     }
 
@@ -1634,18 +1647,20 @@ impl SessionHost {
         }
         let _load_guard = self.inner.lock_session(id).await;
         let live = self.inner.live.lock().get(id).cloned();
-        let session = match live {
-            Some(session) => session,
+        let (session, unread_jobs) = match live {
+            Some(session) => (session, None),
             None => {
                 if !self.inner.store.exists(id).map_err(ui_store_error)? {
                     return Err(UiError::session_not_found(id));
                 }
-                self.load_session_locked(id, Some(Vec::new()).into(), None, false, true)
-                    .await?
-                    .session
+                let loaded = self
+                    .load_session_locked(id, Some(Vec::new()).into(), None, false, true)
+                    .await?;
+                (loaded.session, loaded.unread_jobs)
             }
         };
-        // a session whose stored state could not be read writes nothing
+        let mut unlisted = Unlisted(Some(session.clone()));
+        // a session of which a part could not be read writes nothing
         let writes = !session.state_sealed.load(Ordering::SeqCst);
         let left = session.close_for_delete().await;
         // The session goes here, under the load lock: a load of this id finds it either whole or
@@ -1662,6 +1677,7 @@ impl SessionHost {
         let notes = match removed {
             Ok(notes) => notes,
             Err(error) => {
+                unlisted.0 = None;
                 // closed as any other: a later host must not finish a delete that was said to have failed
                 let state = {
                     let mut state = session.state.lock();
@@ -1693,6 +1709,8 @@ impl SessionHost {
         }
         let files_left = !warnings.is_empty();
         warnings.extend(notes);
+        warnings.extend(unread_jobs);
+        unlisted.0 = None;
         if !left.is_empty() {
             warnings.push(format!("processes could not be ended: {left:?}"));
         }
@@ -1977,6 +1995,23 @@ pub struct SessionHold(Arc<Session>);
 impl Drop for SessionHold {
     fn drop(&mut self) {
         self.0.holds.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A session that is being deleted and that no list of live sessions names. A delete that panics
+/// gives its ownership back, or every other host would be refused for as long as this one runs.
+struct Unlisted(Option<Arc<Session>>);
+
+impl Drop for Unlisted {
+    fn drop(&mut self) {
+        if let Some(session) = self.0.take() {
+            session.closed.store(true, Ordering::SeqCst);
+            session.closing.cancel();
+            drop(CloseFinish {
+                session: &session,
+                release: true,
+            });
+        }
     }
 }
 

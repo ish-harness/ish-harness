@@ -2388,14 +2388,48 @@ async fn a_session_whose_open_turn_cannot_be_read_can_be_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let (store, id) = damaged_turn(&dir.path().join("s.db")).await;
     let host = host_on(&store, quiet_factory());
+    let path = dir.path().join("s.db");
+    assert_refused_delete_changes_nothing(&host, &path, &id).await;
     host.delete_session(&id).await.unwrap();
     assert!(!store.exists(&id).unwrap());
+}
+
+fn refuse_delete(store: &SessionStore) {
+    store.execute_batch(
+        "CREATE TRIGGER refuse_delete BEFORE DELETE ON ui_sessions \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+}
+
+/// The row of the only session of the store at `path`, and how many events there are.
+fn stored_row(path: &std::path::Path) -> (String, Option<String>, i64, i64) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let row = "SELECT state_json, closed_reason, updated_ms, (SELECT count(*) FROM ui_events) FROM ui_sessions";
+    conn.query_row(row, [], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })
+    .unwrap()
+}
+
+/// A delete the store refuses leaves a session as it was, of which a part cannot be read.
+async fn assert_refused_delete_changes_nothing(
+    host: &SessionHost,
+    path: &std::path::Path,
+    id: &str,
+) {
+    let before = stored_row(path);
+    refuse_delete(host.store());
+    assert!(host.delete_session(id).await.is_err());
+    assert_eq!(stored_row(path), before);
+    host.store().execute_batch("DROP TRIGGER refuse_delete;");
 }
 
 /// A call without a result in the conversation, and the end of the one before it damaged in the log.
 #[tokio::test]
 async fn a_session_whose_last_results_cannot_be_read_can_be_deleted() {
-    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
     let host = host_on(&store, quiet_factory());
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
@@ -2419,6 +2453,7 @@ async fn a_session_whose_last_results_cannot_be_read_can_be_deleted() {
 
     let host = host_on(&store, quiet_factory());
     assert!(host.load_session(&id, None).await.is_err());
+    assert_refused_delete_changes_nothing(&host, &path, &id).await;
     host.delete_session(&id).await.unwrap();
     assert!(!store.exists(&id).unwrap());
     assert!(store.all_events(&id).unwrap().is_empty());
@@ -2477,27 +2512,11 @@ async fn a_session_whose_conversation_cannot_be_read_can_be_deleted() {
         factory: quiet_factory(),
         jobs: jobs.clone(),
     });
-    let row = || {
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        let row = "SELECT state_json, closed_reason, updated_ms FROM ui_sessions";
-        conn.query_row(row, [], |row| {
-            let state: String = row.get(0)?;
-            let reason: Option<String> = row.get(1)?;
-            Ok((state, reason, row.get::<_, i64>(2)?))
-        })
-        .unwrap()
-    };
     assert!(host.load_session(&id, None).await.is_err());
-    let before = row();
-    store.execute_batch(
-        "CREATE TRIGGER refuse_delete BEFORE DELETE ON ui_sessions \
-         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
-    );
-    assert!(host.delete_session(&id).await.is_err());
-    assert_eq!(row(), before);
-    store.execute_batch("DROP TRIGGER refuse_delete;");
+    assert_refused_delete_changes_nothing(&host, &path, &id).await;
     jobs.0.lock().clear();
-    host.delete_session(&id).await.unwrap();
+    let deleted = host.delete_session(&id).await.unwrap();
+    assert_eq!(deleted.warnings, Vec::<String>::new());
     assert_eq!(*jobs.0.lock(), ["j1", "end all"]);
     assert!(!store.exists(&id).unwrap());
 }
@@ -2520,4 +2539,102 @@ async fn a_session_opened_to_be_deleted_cannot_be_named() {
     let found = found.lock();
     assert!(!found.is_empty() && !found.contains(&true), "{found:?}");
     assert!(!store.exists(&id).unwrap());
+}
+
+/// The answer says that the processes of a job whose record is damaged may still run.
+#[tokio::test]
+async fn a_delete_says_which_jobs_it_could_not_read() {
+    // the last one is read by the store but by nothing else
+    for (state, said, taken) in [
+        (
+            r#"{"agent_name": null, "jobs": [{"job_id": "j2"}, {"job_id": "j1", "pid": 1, "command": "serve", "started_at": 1, "state": "exited"}]}"#,
+            "1 of its 2 background jobs could",
+            &["j1", "end all"][..],
+        ),
+        (
+            r#"{"jobs": 7}"#,
+            "and its background jobs could",
+            &["end all"],
+        ),
+        ("{jobs: []}", "and its background jobs could", &["end all"]),
+    ] {
+        let store = Arc::new(SessionStore::open_in_memory().unwrap());
+        let first = host_on(&store, quiet_factory());
+        let session = first
+            .start_session(SessionOptions::default())
+            .await
+            .unwrap();
+        let id = session.id().to_string();
+        drop((session, first));
+        store.execute_batch(&format!("UPDATE ui_sessions SET state_json='{state}'"));
+        let jobs = Arc::new(TakenJobs::default());
+        let host = SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: quiet_factory(),
+            jobs: jobs.clone(),
+        });
+        let warnings = host.delete_session(&id).await.unwrap().warnings;
+        assert_eq!(warnings.len(), 1, "{state}: {warnings:?}");
+        assert!(warnings[0].contains(said), "{state}: {warnings:?}");
+        assert_eq!(*jobs.0.lock(), taken, "{state}");
+        assert!(!store.exists(&id).unwrap());
+    }
+}
+
+/// Panics when it is asked to take jobs over.
+struct UntakenJobs;
+
+impl JobHost for UntakenJobs {
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<JobNotice> {
+        NoJobs.subscribe()
+    }
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        NoJobs.list(session_id)
+    }
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        NoJobs.end(session_id, job_id)
+    }
+    fn end_all(&self, session_id: &str) -> JobsEnded {
+        NoJobs.end_all(session_id)
+    }
+    fn cancel_calls(&self, session_id: &str) {
+        NoJobs.cancel_calls(session_id)
+    }
+    fn adopt(&self, _session_id: &str, _recorded: &[store::JobRecord]) -> Vec<store::JobRecord> {
+        panic!("no job is taken over")
+    }
+}
+
+/// Its owner row and its mark go: another host opens the session while the first one lives.
+#[tokio::test]
+async fn a_delete_that_panics_gives_the_session_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    let first = host_on(&store, quiet_factory());
+    let session = first
+        .start_session(SessionOptions::default())
+        .await
+        .unwrap();
+    let id = session.id().to_string();
+    let job = json!({"job_id": "j1", "pid": 1, "command": "serve", "started_at": 1,
+        "state": "exited"});
+    session.state.lock().jobs = vec![serde_json::from_value(job).unwrap()];
+    session.save_state();
+    session.close().await;
+    let host = SessionHost::new(SessionHostConfig {
+        store: store.clone(),
+        factory: quiet_factory(),
+        jobs: Arc::new(UntakenJobs),
+    });
+    let (deleting, of) = (host.clone(), id.clone());
+    let ended = tokio::spawn(async move { deleting.delete_session(&of).await }).await;
+    assert!(ended.unwrap_err().is_panic());
+    assert!(store.holder(&id).unwrap().is_none());
+    let other = Arc::new(SessionStore::open(&path).unwrap());
+    let second = host_on(&other, quiet_factory());
+    second.load_session(&id, None).await.unwrap();
+    second.delete_session(&id).await.unwrap();
+    assert!(!store.exists(&id).unwrap());
+    drop(host);
 }
