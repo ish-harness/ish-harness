@@ -188,7 +188,7 @@ mod other {
                 pid: c_int,
                 flavor: c_int,
                 arg: u64,
-                buffer: *mut c_void,
+                buffer: *mut u8,
                 size: c_int,
             ) -> c_int;
             fn mmap(
@@ -220,7 +220,7 @@ mod other {
         if list as isize == -1 {
             return Err(errno());
         }
-        let filled = proc_pidinfo(getpid(), LIST_FDS, 0, list, size);
+        let filled = proc_pidinfo(getpid(), LIST_FDS, 0, list.cast(), size);
         if filled <= 0 {
             return Err(errno());
         }

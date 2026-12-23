@@ -148,7 +148,7 @@ fn a_session_runs_turns_and_reports_its_log() {
     let opened = data("session.start", json!({"agent": agent}));
     let handle = opened["handle"].as_str().unwrap().to_string();
     assert!(handle.starts_with("agent_session_"));
-    assert_eq!(opened["last_sequence"], 0);
+    assert_eq!(opened["last_sequence"], 1, "what confines its commands");
     let session_id = opened["session_id"].as_str().unwrap().to_string();
 
     // a turn: its stream carries the session events and its result is the run response
@@ -179,7 +179,9 @@ fn a_session_runs_turns_and_reports_its_log() {
     let first = data("session.events.advance", json!({"stream": log}))["event"].clone();
     assert_eq!(first["sequence"], 1);
     assert_eq!(first["session_id"], session_id.as_str());
-    assert_eq!(first["kind"], "turn_start");
+    assert_eq!(first["kind"], "sandbox_state");
+    let second = data("session.events.advance", json!({"stream": log}))["event"].clone();
+    assert_eq!(second["kind"], "turn_start");
 
     // prompt parts are the same turn with typed parts; a reasoning part is not a prompt part
     let turn = data(
@@ -789,7 +791,7 @@ fn an_event_stream_keeps_its_released_session_open_until_it_is_released() {
     data("handle.close", json!({"handle": turn}));
     let log = data(
         "session.events",
-        json!({"handle": handle, "after_sequence": 0}),
+        json!({"handle": handle, "after_sequence": 1}),
     )["stream"]
         .as_str()
         .unwrap()
@@ -915,7 +917,7 @@ fn an_event_stream_of_a_released_idle_session_ends_after_the_logged_events() {
     run_turn(&handle, "hi");
     let log = data(
         "session.events",
-        json!({"handle": handle, "after_sequence": 0}),
+        json!({"handle": handle, "after_sequence": 1}),
     )["stream"]
         .as_str()
         .unwrap()
@@ -2049,7 +2051,10 @@ fn a_waiting_event_stream_looks_at_its_session_only_when_something_changed() {
         .as_str()
         .unwrap()
         .to_string();
-    let log = data("session.events", json!({"handle": handle}))["stream"]
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 1}),
+    )["stream"]
         .as_str()
         .unwrap()
         .to_string();

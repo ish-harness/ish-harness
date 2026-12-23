@@ -345,7 +345,11 @@ impl RunSettings {
             Some(text) => Some(SandboxMode::parse(&text).ok_or_else(|| {
                 format!(
                     "--sandbox must be one of {}, got '{text}'",
-                    SandboxMode::NAMES.join(", ")
+                    SandboxMode::ALL
+                        .iter()
+                        .map(|mode| mode.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             })?),
             None => None,

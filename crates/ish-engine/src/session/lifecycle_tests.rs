@@ -370,7 +370,12 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     }
     assert_eq!(
         kinds,
-        ["session_closed", "mode_changed", "session_closed"],
+        [
+            "sandbox_state",
+            "session_closed",
+            "mode_changed",
+            "session_closed"
+        ],
         "{kinds:?}"
     );
     // a cursor of the earlier open ends with its own close
@@ -379,7 +384,7 @@ async fn the_log_of_a_session_loaded_again_continues_past_the_earlier_close() {
     while let Some(event) = old.next().await {
         old_kinds.push(event.kind);
     }
-    assert_eq!(old_kinds, ["session_closed"]);
+    assert_eq!(old_kinds, ["sandbox_state", "session_closed"]);
 }
 
 /// A waiter on a session's turns is told when one is over, and by then no turn is running.
@@ -434,7 +439,7 @@ async fn a_closed_session_refuses_changes_and_writes_nothing_into_the_log_of_its
         "{events:?}"
     );
     let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["session_closed", "mode_changed"]);
+    assert_eq!(kinds, ["sandbox_state", "session_closed", "mode_changed"]);
     assert_eq!(store.load_state(&id).unwrap().unwrap().mode, "ask");
     loaded.session.close().await;
 }
@@ -515,7 +520,7 @@ async fn the_history_of_a_stored_session_is_the_same_read_a_page_at_a_time() {
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // chunks of a first attempt end right at a page of the store; their retry starts the next
-    let before = STORED_PAGE - 3;
+    let before = STORED_PAGE - 4; // after `sandbox_state`
     for n in 0..before {
         session.emit(kind::WARNING, json!({"message": n}));
     }
@@ -642,7 +647,7 @@ async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
         assert!(store.unfinished_deletes().unwrap().is_empty());
         assert!(gone.iter().all(|folder| !folder.exists()), "{step}");
         assert!(left.iter().all(|folder| folder.exists()), "{step}");
-        assert_eq!(store.all_events(&kept).unwrap().len(), 2);
+        assert_eq!(store.all_events(&kept).unwrap().len(), 3);
         host.load_session(&kept, None).await.unwrap();
         host.delete_session(&kept).await.unwrap();
         assert!(!left[0].exists() && !left[1].exists() && left[2].exists());
@@ -672,7 +677,7 @@ async fn a_delete_that_still_runs_is_not_taken_over() {
     assert_eq!(other.store().unfinished_deletes().unwrap().len(), 2);
     assert!(host.store().exists(&ids[0]).unwrap());
     for id in &ids {
-        assert_eq!(host.store().all_events(id).unwrap().len(), 1);
+        assert_eq!(host.store().all_events(id).unwrap().len(), 2);
         assert_eq!(host.store().holder(id).unwrap().unwrap().host, *owner);
     }
 }

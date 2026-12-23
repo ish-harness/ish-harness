@@ -67,6 +67,12 @@ fn off_runtime_worker<R>(work: impl FnOnce() -> R) -> R {
     }
 }
 
+/// `future`, to be run by another thread or task, for the session the calling task works for: what it starts belongs to
+/// that session, and its commands are confined as the session's are.
+fn for_the_same_owner<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    crate::caps::jobs::with_job_owner(crate::caps::jobs::current_job_owner(), future)
+}
+
 /// Run asynchronous FFI work on a Rust-owned thread. Do not call
 /// `Runtime::block_on` on the foreign caller thread: runtimes such as cgo can
 /// migrate goroutines between OS threads while a synchronous ABI call waits.
@@ -77,6 +83,7 @@ where
 {
     off_runtime_worker(move || {
         std::thread::scope(|scope| {
+            let future = for_the_same_owner(future);
             let task = scope.spawn(move || shared_ffi_runtime().block_on(future));
             task.join()
                 .map_err(|_| "Tokio FFI task panicked".to_string())
@@ -119,7 +126,7 @@ where
     // worker: the worker's queued tasks move to another thread first, so neither the task spawned here
     // (which would otherwise sit in this worker's own next-task slot) nor any other task waits behind it.
     off_runtime_worker(move || {
-        let task = shared_ffi_runtime().spawn(future);
+        let task = shared_ffi_runtime().spawn(for_the_same_owner(future));
         let Some(token) = call_cancellation() else {
             return futures::executor::block_on(task)
                 .map_err(|error| format!("Tokio FFI task failed: {error}"));
@@ -231,6 +238,7 @@ where
 {
     off_runtime_worker(move || {
         std::thread::scope(|scope| {
+            let future = for_the_same_owner(future);
             let task = scope.spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -2988,7 +2996,7 @@ impl ToolBackend for JsonOperationTool {
         &self.description
     }
     fn schema_json(&self) -> Option<Value> {
-        Some(self.schema.clone())
+        Some(self.parameters_now())
     }
 
     fn read_only(&self) -> bool {
@@ -3129,6 +3137,20 @@ fn operation_failure_is_fatal(code: &str) -> bool {
 }
 
 impl JsonOperationTool {
+    /// The tool's parameters: `sandbox.bash` has more where a command of the running session may ask to run outside
+    /// its sandbox.
+    fn parameters_now(&self) -> Value {
+        let mut schema = self.schema.clone();
+        if self.operation == "sandbox.bash" && self.arguments_field.is_none() {
+            let handle = self.base_payload["handle"].as_str().unwrap_or_default();
+            let sandbox = global_registry().sandboxes.get(handle);
+            if sandbox.is_some_and(|sandbox| sandbox.may_ask()) {
+                crate::caps::coding_tools::offer_unconfined(&mut schema);
+            }
+        }
+        schema
+    }
+
     /// Run the operation: its answer text, or the error text with the error's stable code.
     fn invoke(&self, arguments: &Value) -> Result<String, (String, Option<String>)> {
         let data = self.invoke_data(arguments)?;
@@ -3149,7 +3171,7 @@ impl JsonOperationTool {
     fn invoke_data(&self, arguments: &Value) -> Result<Value, (String, Option<String>)> {
         let payload = operation_tool_payload(
             &self.name,
-            &self.schema,
+            &self.parameters_now(),
             &self.base_payload,
             self.arguments_field.as_deref(),
             arguments,
@@ -10207,6 +10229,190 @@ mod host_subagent_run_tests {
             .cloned()
             .collect();
         (handle, tools)
+    }
+
+    /// The results of `commands`, run one after another by the `bash` tool of an agent whose sandbox at `root`
+    /// was created with `options`.
+    fn agent_bash(root: &std::path::Path, options: Value, commands: &[String]) -> Vec<String> {
+        let mut create = json!({"root_dir": root.to_string_lossy()});
+        create
+            .as_object_mut()
+            .unwrap()
+            .extend(options.as_object().unwrap().clone());
+        let data = |operation: &str, payload: &Value| -> Value {
+            let envelope: Value =
+                serde_json::from_str(&ish_invoke_json(operation, &payload.to_string())).unwrap();
+            assert_eq!(envelope["ok"], true, "{envelope}");
+            envelope["data"].clone()
+        };
+        let sandbox = data("sandbox.create", &create);
+        let tools = data(
+            "sandbox.tools",
+            &json!({"handle": sandbox["handle"].clone()}),
+        );
+        let mut script: Vec<Value> = commands
+            .iter()
+            .enumerate()
+            .map(|(i, command)| {
+                json!({"tool_calls": [{"id": format!("c{i}"), "name": "bash",
+                    "arguments": {"command": command}}]})
+            })
+            .collect();
+        script.push(json!({"content": "done"}));
+        let harness = Harness::new(script, Box::new(|_, _| (1, "unused".into())));
+        harness
+            .run(&json!({"user_prompt": "go", "tools": tools["tools"]}))
+            .unwrap();
+        let results = harness.last_tool_messages();
+        assert_eq!(results.len(), commands.len(), "{results:?}");
+        results
+    }
+
+    /// A workspace, and a folder beside it.
+    fn work_and_outside() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let (work, outside) = (dir.path().join("work"), dir.path().join("outside"));
+        std::fs::create_dir(&work).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        (dir, work, outside)
+    }
+
+    /// Whether commands can be confined here; prints that the test is not run where they cannot
+    /// (`ISH_REQUIRE_CONFINEMENT=1` makes that a failure).
+    #[cfg(unix)]
+    fn can_isolate() -> bool {
+        let reason = ish_caps::confine::status().reason;
+        if let Some(reason) = &reason {
+            assert!(
+                std::env::var_os("ISH_REQUIRE_CONFINEMENT").is_none_or(|v| v != "1"),
+                "{reason}"
+            );
+            println!("not run here: {reason}");
+        }
+        reason.is_none()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_bash_of_an_agent_runs_under_its_sandboxs_kernel_isolation() {
+        if !can_isolate() {
+            return;
+        }
+        let (_dir, work, outside) = work_and_outside();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let out = outside.display();
+        let commands = [
+            format!("echo x > {out}/direct; echo x > inside; echo wrote"),
+            format!("(exec 3<>/dev/tcp/127.0.0.1/{port}) && echo connected"),
+            // The job outlives its call.
+            format!(
+                "(sleep 0.5; echo x > {out}/job; echo x > job) > /dev/null 2>&1 & echo started"
+            ),
+            "for i in $(seq 100); do [ -e job ] && break; sleep 0.1; done; ls job".into(),
+            "ulimit -t".into(),
+        ];
+        let isolated =
+            json!({"kernel_isolation": true, "process_sandbox": true, "max_memory_bytes": 0});
+        let results = agent_bash(&work, isolated, &commands);
+        assert!(results[0].contains("wrote"), "{results:?}");
+        assert!(work.join("inside").exists(), "{results:?}");
+        assert!(!outside.join("direct").exists(), "{results:?}");
+        assert!(!results[1].contains("connected"), "{results:?}");
+        assert!(work.join("job").exists(), "{results:?}");
+        assert!(!outside.join("job").exists(), "{results:?}");
+        // The process-sandbox limit, as `sandbox.execute` applies it.
+        assert_eq!(results[4].trim(), "15", "{results:?}");
+
+        // Its network setting is the sandbox's own.
+        let network = json!({"kernel_isolation": true, "network": true});
+        let results = agent_bash(&work, network, &commands[..2]);
+        assert!(!outside.join("direct").exists(), "{results:?}");
+        assert!(results[1].contains("connected"), "{results:?}");
+
+        // Off: as ever.
+        let results = agent_bash(&work, json!({}), &commands[..2]);
+        assert!(outside.join("direct").exists(), "{results:?}");
+        assert!(results[1].contains("connected"), "{results:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kernel_isolated_sandbox_isolates_every_operation_that_runs_a_command() {
+        if !can_isolate() {
+            return;
+        }
+        let (_dir, work, outside) = work_and_outside();
+        let call = |operation: &str, payload: Value| -> Value {
+            serde_json::from_str(&ish_invoke_json(operation, &payload.to_string())).unwrap()
+        };
+        let sandbox = call(
+            "sandbox.create",
+            json!({"root_dir": work.to_string_lossy(), "kernel_isolation": true}),
+        );
+        let (handle, backend) = (
+            &sandbox["data"]["handle"],
+            &sandbox["data"]["kernel_isolation_backend"],
+        );
+        assert!(backend.is_string(), "{sandbox}");
+        let command = format!("echo x > {}/file; echo ran", outside.display());
+        for operation in ["sandbox.bash", "sandbox.execute", "sandbox.process.execute"] {
+            let result = call(operation, json!({"handle": handle, "command": command}));
+            assert!(result.to_string().contains("ran"), "{result}");
+            assert!(!outside.join("file").exists(), "{operation}: {result}");
+        }
+        let request = json!({"handle": handle, "command": "echo ran"});
+        let result = call("sandbox.process.execute", request);
+        assert_eq!(&result["data"]["isolation_backend"], backend, "{result}");
+        // The host may still run one command without it.
+        let free = json!({"handle": handle, "command": command, "kernel_isolation": false});
+        let result = call("sandbox.execute", free);
+        assert!(outside.join("file").exists(), "{result}");
+    }
+
+    /// Nothing runs where nothing can be isolated. What a machine can do is found out once per process, so this
+    /// runs in one of its own, which finds nothing.
+    #[test]
+    fn kernel_isolated_commands_do_not_run_where_there_is_no_backend() {
+        const CHILD: &str = "ISH_TEST_NO_KERNEL_ISOLATION";
+        if std::env::var_os(CHILD).is_none() {
+            let name = std::thread::current().name().unwrap().to_owned();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name.as_str(), "--exact", "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{text}{errors}");
+            assert!(text.contains("1 passed"), "{text}");
+            return;
+        }
+        assert!(ish_caps::confine::find_nothing_for_tests());
+        const REFUSED: &str = "Kernel isolation is unavailable; refusing to run unrestricted.";
+        let (_dir, work, _) = work_and_outside();
+        let commands = ["echo x > ran".to_owned(), "echo x > ran &".to_owned()];
+        let results = agent_bash(&work, json!({"kernel_isolation": true}), &commands);
+        assert!(results.iter().all(|r| r.contains(REFUSED)), "{results:?}");
+        let call = |operation: &str, payload: Value| -> Value {
+            serde_json::from_str(&ish_invoke_json(operation, &payload.to_string())).unwrap()
+        };
+        let create = json!({"root_dir": work.to_string_lossy(), "kernel_isolation": true});
+        let sandbox = call("sandbox.create", create);
+        assert!(
+            sandbox["data"]["kernel_isolation_backend"].is_null(),
+            "{sandbox}"
+        );
+        for operation in ["sandbox.execute", "sandbox.process.execute"] {
+            let request = json!({"handle": sandbox["data"]["handle"], "command": "echo x > ran"});
+            let result = call(operation, request);
+            assert_eq!(result["ok"], false, "{result}");
+            assert!(
+                result["error"].as_str().unwrap().contains(REFUSED),
+                "{result}"
+            );
+        }
+        assert!(!work.join("ran").exists());
     }
 
     fn model_tool_names(request: &Value) -> Vec<String> {

@@ -319,7 +319,7 @@ async fn a_turn_streams_core_events_and_sequence_continues_across_turns() {
     assert!(kinds(&first).contains(&"tool_start") && kinds(&first).contains(&"tool_end"));
     assert_eq!(first.last().unwrap().kind, "turn_end");
     assert_eq!(first.last().unwrap().payload["stop_reason"], "end_turn");
-    assert_gapless(&first, 1);
+    assert_gapless(&first, 2);
     let start = first.iter().find(|e| e.kind == "tool_start").unwrap();
     assert_eq!(start.payload["kind"], "read");
     assert_eq!(start.payload["locations"], json!([{"path": "a.txt"}]));
@@ -355,6 +355,7 @@ async fn events_replay_then_continue_live_without_gap_or_repeat() {
     let before = collect(session.prompt(text("one")).await.unwrap()).await;
     // a cursor opened now replays everything, then follows the next turn on the same stream
     let mut cursor = session.events(None);
+    assert_eq!(cursor.next().await.unwrap().kind, "sandbox_state");
     let mut seen = Vec::new();
     for _ in 0..before.len() {
         seen.push(cursor.next().await.unwrap());
@@ -431,7 +432,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
         .unwrap();
     assert_eq!(resolved.payload["outcome"], "allow_once");
     assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
 }
 
 #[tokio::test]
@@ -1182,7 +1183,7 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
     let loaded = host.load_session(&id, None).await.unwrap();
     let all = host.stored_events(&id, 0).unwrap();
     assert_eq!(loaded.last_sequence, all.last().unwrap().sequence);
-    let tail: Vec<(&str, Option<&str>)> = all[4..]
+    let tail: Vec<(&str, Option<&str>)> = all[5..]
         .iter()
         .map(|e| {
             (
@@ -1444,7 +1445,7 @@ async fn subagent_events_are_forwarded_with_parent_sequence_and_child_sequence()
     let (host, _) = host_with(TestFactory::new(model, vec![Arc::new(SpawnTool)]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let events = collect(session.prompt(text("go")).await.unwrap()).await;
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
     let forwarded: Vec<_> = events
         .iter()
         .filter(|e| e.parent_tool_call_id.is_some())
@@ -1511,8 +1512,8 @@ async fn two_sessions_in_one_process_are_isolated() {
     );
     assert!(ra.iter().all(|e| e.session_id == a.id()));
     assert!(rb.iter().all(|e| e.session_id == b.id()));
-    assert_gapless(&ra, 1);
-    assert_gapless(&rb, 1);
+    assert_gapless(&ra, 2);
+    assert_gapless(&rb, 2);
     assert_eq!(host.list_sessions().unwrap().len(), 2);
 }
 

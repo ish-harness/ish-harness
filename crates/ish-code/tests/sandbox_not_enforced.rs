@@ -21,5 +21,5 @@ async fn a_session_runs_without_a_backend_and_warns() {
     let (_, warning) = bash(&["code", "--sandbox", "off"], &work, "true").await;
     assert_eq!(warning, None);
     // Nor does it say that commands are confined.
-    assert_eq!(confine::SandboxMode::Workspace.notice("x"), None);
+    assert_eq!(confine::notice(confine::SandboxMode::Workspace, "x"), None);
 }

@@ -3,6 +3,7 @@
 use super::ConfinementStatus;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::{apply::Policy, Limit};
+use ish_data_plane::events::SandboxReason;
 use std::sync::OnceLock;
 
 pub(super) struct Machine {
@@ -13,12 +14,27 @@ pub(super) struct Machine {
     pub terminals: bool,
 }
 
+/// Why this machine confines nothing. What a trial says is [`SandboxReason::ProbeFailed`].
+struct Why {
+    word: SandboxReason,
+    text: String,
+}
+
+impl<T: Into<String>> From<T> for Why {
+    fn from(text: T) -> Self {
+        Why {
+            word: SandboxReason::ProbeFailed,
+            text: text.into(),
+        }
+    }
+}
+
 static MACHINE: OnceLock<Machine> = OnceLock::new();
 
 #[cfg(feature = "test-hooks")]
 pub(super) fn find_nothing() -> bool {
     let machine = Machine {
-        status: ConfinementStatus::nothing("a test took it away"),
+        status: ConfinementStatus::nothing(SandboxReason::NoBackend, "a test took it away"),
         mounts: false,
         terminals: false,
     };
@@ -27,8 +43,8 @@ pub(super) fn find_nothing() -> bool {
 
 pub(super) fn machine() -> &'static Machine {
     MACHINE.get_or_init(|| {
-        look().unwrap_or_else(|reason| Machine {
-            status: ConfinementStatus::nothing(reason),
+        look().unwrap_or_else(|why| Machine {
+            status: ConfinementStatus::nothing(why.word, why.text),
             mounts: false,
             terminals: false,
         })
@@ -36,11 +52,17 @@ pub(super) fn machine() -> &'static Machine {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn look() -> Result<Machine, String> {
-    Err(if cfg!(windows) {
-        "ish has no way to confine a command on Windows".into()
-    } else {
-        "ish has no way to confine a command on this system".into()
+fn look() -> Result<Machine, Why> {
+    Err(Why {
+        word: SandboxReason::UnsupportedPlatform,
+        text: format!(
+            "ish has no way to confine a command on {}",
+            if cfg!(windows) {
+                "Windows"
+            } else {
+                "this system"
+            }
+        ),
     })
 }
 
@@ -109,25 +131,32 @@ impl Drop for Ground {
     target_os = "linux",
     not(any(target_arch = "x86_64", target_arch = "aarch64"))
 ))]
-fn look() -> Result<Machine, String> {
-    Err("ish confines commands on x86_64 and aarch64 only".into())
+fn look() -> Result<Machine, Why> {
+    Err(Why {
+        word: SandboxReason::UnsupportedPlatform,
+        text: "ish confines commands on x86_64 and aarch64 only".into(),
+    })
 }
 
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn look() -> Result<Machine, String> {
+fn look() -> Result<Machine, Why> {
     let abi = super::apply::landlock_abi();
     if abi < super::apply::OLDEST_ABI {
-        return Err(format!(
+        let text = format!(
             "no_backend: this kernel offers {} (commands are confined with Linux 5.19 or later with Landlock on; a \
              container's system call filter may hide it)",
             match abi {
                 0 => "no Landlock".to_owned(),
                 old => format!("Landlock version {old}, which allows no rename between folders"),
             }
-        ));
+        );
+        return Err(Why {
+            word: SandboxReason::NoBackend,
+            text,
+        });
     }
     let ground =
         Ground::new().map_err(|e| format!("could not make a folder to test it in: {e}"))?;
@@ -158,6 +187,7 @@ fn look() -> Result<Machine, String> {
             backend: Some("landlock"),
             limits,
             reason: None,
+            reason_word: None,
         },
         mounts,
         terminals,
@@ -338,7 +368,7 @@ impl Drop for Doors {
 }
 
 #[cfg(target_os = "macos")]
-fn look() -> Result<Machine, String> {
+fn look() -> Result<Machine, Why> {
     use std::process::Stdio;
     let ground =
         Ground::new().map_err(|e| format!("could not make a folder to test it in: {e}"))?;
@@ -404,6 +434,7 @@ fn look() -> Result<Machine, String> {
                 backend: Some("seatbelt"),
                 limits: vec![Limit::ProcessPriority],
                 reason: None,
+                reason_word: None,
             },
             mounts: false,
             terminals: false,
@@ -418,6 +449,7 @@ fn look() -> Result<Machine, String> {
         _ => Err(format!(
             "{} could not apply a profile ({status}); it cannot when ish itself runs in a sandbox",
             super::apply::SANDBOX_EXEC
-        )),
+        )
+        .into()),
     }
 }

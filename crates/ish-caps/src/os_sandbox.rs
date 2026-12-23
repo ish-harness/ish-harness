@@ -363,8 +363,8 @@ pub struct LocalSandbox {
     /// Folders of ish's own besides the ones it always has (a chosen config folder, logs): no confined command
     /// and no file tool reads or changes them.
     pub own_folders: Vec<PathBuf>,
-    /// Who decides whether a `bash` call may run without it; `None`: no call may.
-    pub unconfined_gate: Option<std::sync::Arc<dyn crate::confine::UnconfinedGate>>,
+    /// This is the sandbox of the one command a person or a rule let out of its session's confinement.
+    let_out: bool,
     default_launcher:
         std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::jobs::SupervisorLauncher>>>,
     /// Path of the full-output file of the latest `bash` call (for the `tool_end` event).
@@ -746,7 +746,7 @@ impl LocalSandbox {
             shell_launcher: None,
             confinement: None,
             own_folders: Vec::new(),
-            unconfined_gate: None,
+            let_out: false,
             output_owner: Some(std::sync::Arc::new(OutputFolderOwner {
                 name: folder,
                 lock: Default::default(),
@@ -997,21 +997,49 @@ impl LocalSandbox {
         relative.collect()
     }
 
-    /// Offer the `bash` of a confined sandbox the arguments `unconfined` and `reason`, and let `gate` decide each
-    /// call that uses them.
-    pub fn with_unconfined_gate(
-        mut self,
-        gate: std::sync::Arc<dyn crate::confine::UnconfinedGate>,
-    ) -> Self {
-        self.unconfined_gate = Some(gate);
-        self
+    /// What confines the next command: this sandbox's own confinement, else that of the session it is run for. Of two
+    /// the sandbox's own holds, without the network when either refuses it.
+    pub(crate) fn confinement_now(
+        &self,
+    ) -> Option<std::sync::Arc<crate::confine::ConfinementSettings>> {
+        if self.let_out {
+            return None;
+        }
+        let session = crate::jobs::current_job_owner()
+            .and_then(|owner| owner.sandbox)
+            .and_then(|sandbox| sandbox.confinement());
+        match (self.confinement.clone(), session) {
+            (Some(own), Some(session)) if session.network == SandboxNetworkPolicy::Deny => {
+                let mut settings = (*own).clone();
+                settings.network = SandboxNetworkPolicy::Deny;
+                Some(std::sync::Arc::new(settings))
+            }
+            (own, session) => own.or(session),
+        }
     }
 
-    /// The same sandbox (workspace, output folder, jobs) without confinement: the one blocked command a person
-    /// allowed is run again on this copy, and the next one is confined as before.
+    /// Whether a command of this sandbox may ask to run outside its session's confinement now. Confinement of the
+    /// sandbox's own has no way out.
+    pub fn may_ask(&self) -> bool {
+        self.confinement.is_none()
+            && crate::jobs::current_job_owner()
+                .and_then(|owner| owner.sandbox)
+                .is_some_and(|sandbox| sandbox.may_ask())
+    }
+
+    /// The same sandbox (workspace, output folder, jobs) without confinement of its own. That of the session a command
+    /// runs for still holds.
     pub fn unconfined(&self) -> Self {
         LocalSandbox {
             confinement: None,
+            ..self.clone()
+        }
+    }
+
+    /// The same sandbox for the one command that was let out of its session's confinement.
+    pub(crate) fn let_out(&self) -> Self {
+        LocalSandbox {
+            let_out: true,
             ..self.clone()
         }
     }
@@ -1044,16 +1072,12 @@ impl LocalSandbox {
     }
 
     /// The default supervisor's job controller (`jobs()`, `end_job`, `close_session`, events);
-    /// `None` when a custom launcher was set.
+    /// with a custom launcher, which `bash` then uses, `None` until `execute` ran a command under it.
     pub fn job_controller(&self) -> Option<crate::jobs::JobController> {
-        match &self.shell_launcher {
-            Some(_) => None,
-            None => {
-                let launcher = self.launcher();
-                drop(launcher);
-                self.default_launcher.get().map(|l| l.controller())
-            }
+        if self.shell_launcher.is_none() {
+            self.default_launcher();
         }
+        self.default_launcher.get().map(|l| l.controller())
     }
 
     /// A sandbox whose commands use `defaults` when a call gives no timeout or limits.
@@ -1197,7 +1221,7 @@ impl LocalSandbox {
         let mut env: BTreeMap<std::ffi::OsString, std::ffi::OsString> =
             command_environment().collect();
         let mut confinement = None;
-        if let Some(settings) = self.confinement.clone() {
+        if let Some(settings) = self.confinement_now() {
             let (root, folder) = (self.root_dir.clone(), self.output_dir.clone());
             let own = self.own_folders.clone();
             // Reads folders, and tries the OS the first time.
@@ -1216,10 +1240,10 @@ impl LocalSandbox {
             .and_then(|planned| planned.status().backend)
             .map(str::to_owned);
         let call = format!("execute-{}", uuid::Uuid::new_v4().simple());
-        let kept = CallOutput([
+        let kept = std::sync::Arc::new(CallOutput([
             output.join(format!("{call}.out")),
             output.join(format!("{call}.err")),
-        ]);
+        ]));
         let (shell, option) = system_shell();
         let request = crate::jobs::CallRequest {
             run_id: None,
@@ -1229,6 +1253,7 @@ impl LocalSandbox {
             env: env.into_iter().collect(),
             timeout: Some(timeout),
             error_path: Some(kept.0[1].clone()),
+            keep: Some(kept.clone()),
             // Nothing of a command that ran out of time is shown: it is not given time to end by itself.
             term_grace: Duration::ZERO,
             cpu_seconds: limits.cpu_time_seconds,
@@ -2460,7 +2485,8 @@ fn virtual_path(path: &Path) -> String {
 }
 
 /// The files a call of [`LocalSandbox::execute_process_async`] writes; they go once the result has been read.
-struct CallOutput([PathBuf; 2]);
+#[derive(Debug)]
+pub(crate) struct CallOutput([PathBuf; 2]);
 
 impl Drop for CallOutput {
     fn drop(&mut self) {
@@ -2709,6 +2735,66 @@ mod profile_tests {
             );
             fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    /// A caller that goes away before its command is even started leaves no output files either.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_execute_nobody_waits_for_leaves_no_files() {
+        let root = temporary_root();
+        let mut cfg = crate::jobs::JobsConfig::new(root.join("out/jobs"), false);
+        cfg.cache_dir = Some(root.join("cache"));
+        let jobs = crate::jobs::JobController::new(cfg);
+        let sandbox = LocalSandbox::new(&root.to_string_lossy()).with_job_controller(jobs.clone());
+        for wait in [1, 30, 300] {
+            let run = sandbox.execute_process_async(
+                "echo here; sleep 60".into(),
+                Duration::from_secs(60),
+                Default::default(),
+            );
+            let gone = tokio::time::timeout(Duration::from_millis(wait), run).await;
+            assert!(gone.is_err(), "the command ended");
+        }
+        assert!(jobs.end_unowned().await.is_empty());
+        jobs.settle_abandoned().await;
+        let kept = fs::read_dir(&sandbox.output_dir).unwrap().flatten();
+        let kept: Vec<_> = kept.map(|e| e.file_name()).collect();
+        assert!(
+            !kept
+                .iter()
+                .any(|name| name.to_string_lossy().starts_with("execute-")),
+            "{kept:?}"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// `execute` does not use a launcher given for `bash`: what it leaves running is found all the same.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_execute_left_is_known_with_a_launcher_of_the_hosts() {
+        let root = temporary_root();
+        let config = |name: &str| {
+            let mut cfg = crate::jobs::JobsConfig::new(root.join(name), false);
+            cfg.cache_dir = Some(root.join("cache"));
+            crate::jobs::JobController::new(cfg)
+        };
+        let sandbox = LocalSandbox::new(&root.to_string_lossy())
+            .with_job_controller(config("own"))
+            .with_shell_launcher(std::sync::Arc::new(
+                crate::jobs::SupervisorLauncher::from_controller(config("hosts")),
+            ));
+        sandbox
+            .execute_process_async(
+                "sleep 300 > /dev/null 2>&1 &".into(),
+                Duration::from_secs(60),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+        let jobs = sandbox.job_controller().expect("its jobs are known");
+        assert_eq!(jobs.jobs().await.len(), 1);
+        assert!(jobs.end_unowned().await.is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

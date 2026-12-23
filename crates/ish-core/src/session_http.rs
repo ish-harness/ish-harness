@@ -1382,7 +1382,12 @@ mod tests {
         for _ in 0..12 {
             let mut watcher = Client::connect(address).await;
             watcher
-                .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+                .open_sse(
+                    "GET",
+                    &format!("/api/sessions/{id}/events?after=1"),
+                    &[],
+                    None,
+                )
                 .await;
             watchers.push(watcher);
         }
@@ -1428,7 +1433,12 @@ mod tests {
         let id = new_session(&mut client, json!({})).await;
         let mut watcher = Client::connect(address).await;
         watcher
-            .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+            .open_sse(
+                "GET",
+                &format!("/api/sessions/{id}/events?after=1"),
+                &[],
+                None,
+            )
             .await;
         tokio::time::timeout(Duration::from_secs(10), server.close())
             .await
@@ -1536,7 +1546,7 @@ mod tests {
         while let Some(event) = client.event().await {
             events.push(event);
         }
-        assert_eq!(ids(&events), range(1, events.len()));
+        assert_eq!(ids(&events), range(2, events.len()));
         let kinds: Vec<&str> = events.iter().map(|e| e.event.as_str()).collect();
         assert_eq!(kinds.first(), Some(&"turn_start"));
         assert_eq!(kinds.last(), Some(&"turn_end"));
@@ -1574,7 +1584,10 @@ mod tests {
         while let Some(event) = client.event().await {
             second.push(event);
         }
-        assert_eq!(ids(&second), range(events.len() as u64 + 1, second.len()));
+        assert_eq!(
+            ids(&second),
+            range(events.last().unwrap().id.unwrap() + 1, second.len())
+        );
         server.close().await;
     }
 
@@ -1604,7 +1617,7 @@ mod tests {
             )
             .await;
         let head = first.events_until("permission_requested").await;
-        assert_eq!(ids(&head), range(1, head.len()));
+        assert_eq!(ids(&head), range(2, head.len()));
         let n = head.last().unwrap().id.unwrap();
         let request_id = head.last().unwrap().data["payload"]["request_id"]
             .as_str()
@@ -1681,7 +1694,12 @@ mod tests {
         let id = new_session(&mut client, json!({})).await;
         let mut watcher = Client::connect(server.address()).await;
         watcher
-            .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+            .open_sse(
+                "GET",
+                &format!("/api/sessions/{id}/events?after=1"),
+                &[],
+                None,
+            )
             .await;
         // read raw chunks: nothing is happening, so comments arrive
         let first = watcher.chunk().await.unwrap();
@@ -1697,7 +1715,7 @@ mod tests {
             )
             .await;
         let event = watcher.event().await.unwrap();
-        assert_eq!((event.id, event.event.as_str()), (Some(1), "mode_changed"));
+        assert_eq!((event.id, event.event.as_str()), (Some(2), "mode_changed"));
         server.close().await;
     }
 
@@ -2590,7 +2608,12 @@ mod tests {
         let id = new_session(&mut client, json!({})).await;
         let mut watcher = Client::connect(server.address()).await;
         watcher
-            .open_sse("GET", &format!("/api/sessions/{id}/events"), &[], None)
+            .open_sse(
+                "GET",
+                &format!("/api/sessions/{id}/events?after=1"),
+                &[],
+                None,
+            )
             .await;
         // the client has nothing more to send
         watcher.stream.shutdown().await.unwrap();

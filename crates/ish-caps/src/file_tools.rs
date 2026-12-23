@@ -872,7 +872,8 @@ impl LocalSandbox {
         env.extend(identity);
         let call_id = short_id();
         let folder = self.output_folder()?;
-        let confinement = match self.confinement.clone() {
+        let settings = self.confinement_now();
+        let confinement = match settings.clone() {
             None => None,
             Some(settings) => {
                 let (root, folder, vars) =
@@ -952,9 +953,12 @@ impl LocalSandbox {
         if took >= 30.0 {
             notes.push(format!("[took {} s]", took.round() as u64));
         }
-        if let (Some(settings), Some(status)) = (&self.confinement, &status) {
+        if let (Some(settings), Some(status)) = (&settings, &status) {
             if outcome.exit_code.is_some_and(|code| code != 0) && !outcome.timed_out {
-                notes.push(crate::confine::failure_note(settings, status, command));
+                let may_ask = self.may_ask();
+                notes.push(crate::confine::failure_note(
+                    settings, status, command, may_ask,
+                ));
             }
         }
         if !notes.is_empty() {

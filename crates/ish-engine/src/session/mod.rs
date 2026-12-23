@@ -27,6 +27,7 @@ mod plan;
 mod pause;
 #[cfg(test)]
 pub(crate) mod process_jobs;
+mod sandbox;
 mod sign_in;
 // Not wired into the session yet: only its tests use it.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -43,6 +44,7 @@ pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
+pub use sandbox::CommandPlaces;
 pub use sign_in::{SignIn, TerminalAuth};
 pub use store::{
     default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
@@ -188,6 +190,10 @@ pub trait SessionFactory: Send + Sync {
         Vec::new()
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError>;
+    /// Where the commands of a session work.
+    fn command_places(&self, _context: &SessionContext) -> CommandPlaces {
+        CommandPlaces::default()
+    }
     /// `available_commands` for a new or loaded session.
     fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
         Vec::new()
@@ -897,6 +903,7 @@ impl SessionHost {
         let keep = origin.as_ref().and_then(|origin| origin.keep.clone());
         tokio::spawn(async move {
             let (_life, _keep) = (life, keep);
+            confinement_known().await;
             // nobody has the id yet: a session that cannot be owned is not stored. The mark comes
             // first, as for a load.
             let created = match open_mark::OpenMark::take(&inner.store, &id) {
@@ -918,6 +925,7 @@ impl SessionHost {
                     let session = Session::new(inner.clone(), factory, id.clone(), state, 0, mark);
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
                     inner.live.lock().insert(id, session.clone());
+                    session.sandbox_changed();
                     session.spawn_job_listener();
                     session.start_mcp_servers().await;
                     Ok(session)
@@ -1024,7 +1032,8 @@ impl SessionHost {
         let chosen = change
             .sandbox
             .or(state.sandbox.filter(|_| state.client_set.sandbox));
-        let switched = state.config_set.contains("sandbox")
+        let switched = change.sandbox.is_none()
+            && state.config_set.contains("sandbox")
             && state.config.get("sandbox").and_then(Value::as_str) == Some(off.as_str());
         let asked = if switched { Some(off) } else { chosen };
         state.unconfined_allowed = may_run_unconfined(origin, asked)?;
@@ -1036,6 +1045,11 @@ impl SessionHost {
         if let Some(sandbox) = change.sandbox {
             state.sandbox = Some(sandbox);
             state.client_set.sandbox = from_client;
+            // it takes the place of what the option was set to
+            state.config_set.remove("sandbox");
+            if let Some(option) = state.config.get_mut("sandbox") {
+                *option = json!(sandbox);
+            }
         }
         Ok(())
     }
@@ -1065,6 +1079,7 @@ impl SessionHost {
             // The load lock is kept until the answer is taken: no other caller gets a session that
             // is then closed for want of this one.
             let _load_guard = host.inner.lock_session(&id).await;
+            confinement_known().await;
             let loaded = host
                 .load_session_locked(&id, options, origin, held, false)
                 .await;
@@ -1122,6 +1137,7 @@ impl SessionHost {
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
                     session.save_state();
+                    session.sandbox_changed();
                 }
                 if let Some(servers) = mcp_servers {
                     session.replace_mcp_servers(servers, origin.as_ref()).await;
@@ -1231,6 +1247,7 @@ impl SessionHost {
                 json!({"key": key, "value": value, "options": options}),
             );
         }
+        session.sandbox_changed();
         session.adopt_jobs().await;
         session.spawn_job_listener();
         session.start_mcp_servers().await;
@@ -1569,6 +1586,11 @@ pub(crate) struct InFlightCall {
     pub unfinished: bool,
 }
 
+/// What this machine can confine is tried out once, by a process: not on a runtime's worker.
+async fn confinement_known() {
+    let _ = tokio::task::spawn_blocking(ish_caps::confine::status).await;
+}
+
 fn unconfined_refusal() -> UiError {
     UiError::forbidden(
         "allow_unconfined",
@@ -1608,6 +1630,7 @@ pub struct Session {
     pub(crate) pauses: Arc<Pauses>,
     pub(crate) in_flight: Mutex<Vec<InFlightCall>>,
     pub(crate) call_hooks: gate::CallHooks,
+    sandbox: sandbox::Sandbox,
     pub(crate) plan_arguments: Mutex<HashMap<String, Value>>,
     pub(crate) usage_streamed: AtomicBool,
     /// The running turn is to be built again at its next safe point ([`Session::rebuild_turn`]).
@@ -1726,6 +1749,7 @@ impl Session {
         let mcp_outputs = Arc::new(open_mark::mcp_outputs(&host.store, &id));
         let meter = meter::SessionMeter::new(state.meter());
         let redactor = Redactor::new(factory.secrets());
+        let sandbox = sandbox::Sandbox::open(&host.store, &*factory, &id, &state);
         redactor.learn(state.mcp_servers.iter().flat_map(mcp::secrets));
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();
@@ -1743,6 +1767,7 @@ impl Session {
             client_forms: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
             call_hooks: gate::CallHooks::default(),
+            sandbox,
             plan_arguments: Mutex::new(HashMap::new()),
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
@@ -2443,6 +2468,10 @@ impl Session {
             }
             self.write_state(&save, &state);
             return Err(self.unstored_error());
+        }
+        drop((state, save));
+        if key == "sandbox" {
+            self.sandbox_changed();
         }
         Ok(options.swap_remove(index))
     }
@@ -3343,6 +3372,8 @@ pub struct FnSessionFactory {
     pub functions: Option<String>,
     /// See [`SessionFactory::default_settings`].
     pub settings: SessionSettings,
+    /// See [`SessionFactory::command_places`].
+    pub places: CommandPlaces,
 }
 
 impl FnSessionFactory {
@@ -3358,6 +3389,7 @@ impl FnSessionFactory {
             end_jobs_on_close: true,
             functions: None,
             settings: SessionSettings::default(),
+            places: CommandPlaces::default(),
         }
     }
 }
@@ -3387,6 +3419,9 @@ impl SessionFactory for FnSessionFactory {
     fn default_settings(&self) -> SessionSettings {
         self.settings.clone()
     }
+    fn command_places(&self, _context: &SessionContext) -> CommandPlaces {
+        self.places.clone()
+    }
 }
 
 #[cfg(test)]
@@ -3399,6 +3434,8 @@ mod pause_tests;
 mod plan_tests;
 #[cfg(test)]
 mod queue_tests;
+#[cfg(test)]
+mod sandbox_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]

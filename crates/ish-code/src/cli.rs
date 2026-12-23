@@ -243,7 +243,7 @@ pub fn agent_options(options: &Options, settings: &RunSettings) -> CodingAgentOp
 
 /// Where the options put ish's own files: its settings and sessions, its logs, and the database with the files
 /// SQLite keeps beside it.
-fn own_folders(options: &Options, settings: &RunSettings) -> Vec<PathBuf> {
+pub(crate) fn own_folders(options: &Options, settings: &RunSettings) -> Vec<PathBuf> {
     let mut own: Vec<PathBuf> = settings.config_dir.iter().cloned().collect();
     own.extend(settings.log_dir.iter().cloned());
     let database = options

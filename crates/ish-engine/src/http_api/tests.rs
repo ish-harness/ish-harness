@@ -255,7 +255,7 @@ async fn a_prompt_streams_the_turn_as_sse_and_the_stream_ends_after_turn_end() {
         kinds(&frames).iter().filter(|k| *k == "turn_end").count(),
         1
     );
-    assert_range(&frames, 1);
+    assert_range(&frames, 2);
     for frame in &frames {
         let event = data(frame);
         assert_eq!(event["sequence"].as_u64(), frame.id);
@@ -272,7 +272,7 @@ async fn a_prompt_streams_the_turn_as_sse_and_the_stream_ends_after_turn_end() {
     // wire form
     let wire = frames[0].to_wire();
     assert!(
-        wire.starts_with("id: 1\nevent: turn_start\ndata: {"),
+        wire.starts_with("id: 2\nevent: turn_start\ndata: {"),
         "{wire}"
     );
     assert!(wire.ends_with("}\n\n"));
@@ -285,7 +285,7 @@ async fn the_sequence_is_session_scoped_and_equals_the_sse_ids_across_two_prompt
     let id = create(&api, json!({})).await;
     let first = prompt_frames(&api, &id, "one").await;
     let second = prompt_frames(&api, &id, "two").await;
-    assert_range(&first, 1);
+    assert_range(&first, 2);
     let continued = first.last().unwrap().id.unwrap() + 1;
     assert_range(&second, continued);
     assert_eq!(second[0].event.as_deref(), Some("turn_start"));
@@ -297,6 +297,8 @@ async fn the_sequence_is_session_scoped_and_equals_the_sse_ids_across_two_prompt
         request("GET", &format!("/api/sessions/{id}/events"), None),
     )
     .await;
+    let created = next(&mut stream).await;
+    assert_eq!(created.event.as_deref(), Some("sandbox_state"));
     let mut got = Vec::new();
     for _ in 0..want.len() {
         got.push(next(&mut stream).await);
@@ -1017,7 +1019,7 @@ async fn permissions_are_answered_through_the_route_inside_the_open_stream() {
     .await;
     assert_eq!((status, body), (200, json!({})));
     frames.extend(drain(stream).await);
-    assert_range(&frames, 1);
+    assert_range(&frames, 2);
     let resolved = frames
         .iter()
         .find(|f| f.event.as_deref() == Some("permission_resolved"))
@@ -1101,8 +1103,8 @@ async fn two_sessions_in_one_server_are_isolated() {
     let a = create(&api, json!({"mode": "ask", "interactive": true})).await;
     let b = create(&api, json!({})).await;
     let (fa, fb) = tokio::join!(prompt_frames(&api, &a, "a"), prompt_frames(&api, &b, "b"));
-    assert_range(&fa, 1);
-    assert_range(&fb, 1);
+    assert_range(&fa, 2);
+    assert_range(&fb, 2);
     assert!(fa.iter().all(|f| data(f)["session_id"] == a.as_str()));
     assert!(fb.iter().all(|f| data(f)["session_id"] == b.as_str()));
     let (_, config_a) = json(
@@ -1154,7 +1156,7 @@ async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
         .unwrap()
         .to_string();
     drop(first);
-    assert_range(&head, 1);
+    assert_range(&head, 2);
 
     // reconnect: Last-Event-ID n - 1 delivers the request itself once, then the rest
     let mut again = sse(
@@ -1184,9 +1186,10 @@ async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
     let mut got = vec![replayed];
     got.append(&mut rest);
     assert_range(&got, n);
-    // the whole log, once: head (1..=n) plus what resume delivered
+    // the whole log, once: `sandbox_state`, head (2..=n) plus what resume delivered
     let log = api.host().stored_events(&id, 0).unwrap();
-    let mut all: Vec<u64> = ids(&head);
+    let mut all: Vec<u64> = vec![1];
+    all.extend(ids(&head));
     all.extend(ids(&got).into_iter().filter(|seq| *seq > n));
     assert_eq!(all, log.iter().map(|e| e.sequence).collect::<Vec<_>>());
 

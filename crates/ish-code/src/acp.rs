@@ -6,11 +6,12 @@ use crate::agent::{create_coding_agent, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
+use ish_caps::confine::SandboxMode;
 use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
-    SessionContext, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn,
-    SupervisedJobs, TurnAgent, TurnBuild,
+    CommandPlaces, SessionContext, SessionFactory, SessionHost, SessionHostConfig, SessionStore,
+    SignIn, SupervisedJobs, TurnAgent, TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -133,7 +134,31 @@ impl CodingSessionFactory {
     }
 }
 
+/// The option that says what confines the session's commands.
+fn sandbox_option(current: SandboxMode) -> ConfigOption {
+    ConfigOption {
+        key: "sandbox".into(),
+        name: "Sandbox".into(),
+        description:
+            "workspace: commands write only in the workspace folders and have no network; \
+                      workspace_network: the same with the network; off: they are not confined."
+                .into(),
+        value_type: "enum".into(),
+        value: json!(current),
+        allowed_values: SandboxMode::ALL.iter().map(|mode| json!(mode)).collect(),
+        category: None,
+    }
+}
+
 impl CodingSessionFactory {
+    /// What `--sandbox` or `ISH_SANDBOX` says for a session that chose nothing. Where the settings cannot be read no
+    /// turn runs.
+    fn sandbox(&self, settings: Option<&RunSettings>) -> SandboxMode {
+        settings.map_or(SandboxMode::Workspace, |settings| {
+            crate::cli::sandbox_mode(&self.options, settings)
+        })
+    }
+
     fn named_folder(&self, cwd: Option<&str>) -> PathBuf {
         cwd.map_or_else(|| self.options.workspace.clone(), PathBuf::from)
     }
@@ -178,12 +203,16 @@ impl SessionFactory for CodingSessionFactory {
         }))
     }
 
-    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
         let current = self.started();
+        let sandbox = context
+            .sandbox
+            .unwrap_or_else(|| self.sandbox(current.as_ref()));
         let mut options: Vec<ConfigOption> =
             self.model_option(current.as_ref()).into_iter().collect();
         let effort = current.and_then(|s| s.effort);
         options.push(ConfigOption::effort(effort.as_deref().unwrap_or("default")));
+        options.push(sandbox_option(sandbox));
         options
     }
 
@@ -204,6 +233,9 @@ impl SessionFactory for CodingSessionFactory {
         .into();
         options.session_id = Some(build.session_id.to_string());
         options.job_controller = self.jobs.clone();
+        // The session confines its commands itself, as it says at each of them.
+        options.sandbox = SandboxMode::Off;
+        options.confined_by_session = true;
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
         let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
         let runner = agent.runner();
@@ -216,6 +248,22 @@ impl SessionFactory for CodingSessionFactory {
             system_prompt: Some(agent.system_prompt().to_string()),
             host: None,
         })
+    }
+
+    fn command_places(&self, context: &SessionContext) -> CommandPlaces {
+        let settings = self.started();
+        let folders = match context.cwd {
+            Some(_) => Vec::new(),
+            None => vec![self.options.workspace.clone()],
+        };
+        CommandPlaces {
+            folders,
+            own: settings
+                .as_ref()
+                .map(|settings| crate::cli::own_folders(&self.options, settings))
+                .unwrap_or_default(),
+            sandbox: self.sandbox(settings.as_ref()),
+        }
     }
 
     fn auth_env_names(&self) -> Vec<String> {
@@ -333,10 +381,10 @@ fn say_sandbox(options: &Options, env: &EnvFn) {
     let root = std::path::Path::new("/");
     if let Ok(settings) = RunSettings::resolve(&options.flags, &|name| env(name), root, false) {
         let mode = crate::cli::sandbox_mode(options, &settings);
-        if let (_, Some(warning)) = mode.for_session("") {
+        if let (_, Some(warning)) = ish_caps::confine::for_mode(mode, "") {
             eprintln!("ish code: warning: {warning}");
         }
-        if let Some(notice) = mode.notice(crate::agent::SANDBOX_SETTING) {
+        if let Some(notice) = ish_caps::confine::notice(mode, crate::agent::SANDBOX_SETTING) {
             eprintln!("ish code: {notice}");
         }
     }

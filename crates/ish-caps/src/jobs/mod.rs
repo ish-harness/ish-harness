@@ -244,6 +244,8 @@ pub struct CallRequest {
     pub output_path: PathBuf,
     /// The file stderr goes to instead, when it is kept apart.
     pub error_path: Option<PathBuf>,
+    /// Kept until the call has returned, which one whose caller went away does later: files that are removed then.
+    pub(crate) keep: Option<Arc<crate::os_sandbox::CallOutput>>,
     /// SIGTERM-to-SIGKILL delay on timeout (5 s).
     pub term_grace: Duration,
     /// Resource limits applied to the shell and everything it starts (Unix `setrlimit`).
@@ -270,7 +272,7 @@ impl CallRequest {
         CallRequest {
             call_id: call_id.into(),
             run_id: current_job_run(),
-            owner: current_job_owner(),
+            owner: current_job_owner().map(|owner| owner.id),
             shell_args: vec!["-c".into(), command.clone().into()],
             verbatim: false,
             command,
@@ -280,6 +282,7 @@ impl CallRequest {
             timeout: Some(Duration::from_secs(300)),
             output_path: output_path.into(),
             error_path: None,
+            keep: None,
             term_grace: Duration::from_secs(5),
             cpu_seconds: None,
             memory_bytes: None,
@@ -339,14 +342,34 @@ pub struct PersistedCall {
 
 // ─────────────────────────────── owner ───────────────────────────────
 
-tokio::task_local! {
-    static JOB_OWNER: String;
+/// Who the shell calls of some work belong to: a session.
+#[derive(Clone, Debug)]
+pub struct JobOwner {
+    pub id: String,
+    /// How its commands are confined. It goes wherever the owner goes, so no command of a session runs without it.
+    pub sandbox: Option<Arc<crate::confine::SessionSandbox>>,
 }
 
-/// Runs `future` with `owner` (a session id) as the owner of the jobs its shell calls start: a
+impl From<&str> for JobOwner {
+    fn from(id: &str) -> Self {
+        JobOwner {
+            id: id.to_owned(),
+            sandbox: None,
+        }
+    }
+}
+
+tokio::task_local! {
+    static JOB_OWNER: JobOwner;
+}
+
+/// Runs `future` with `owner` (a session) as the owner of the jobs its shell calls start, confined as it says: a
 /// [`CallRequest`] made inside takes it, so the session's job host finds them, lists them and can find them
 /// again after a restart. `None` runs `future` as it is.
-pub async fn with_job_owner<F: std::future::Future>(owner: Option<String>, future: F) -> F::Output {
+pub async fn with_job_owner<F: std::future::Future>(
+    owner: Option<JobOwner>,
+    future: F,
+) -> F::Output {
     match owner {
         Some(owner) => JOB_OWNER.scope(owner, future).await,
         None => future.await,
@@ -355,8 +378,8 @@ pub async fn with_job_owner<F: std::future::Future>(owner: Option<String>, futur
 
 /// The owner [`with_job_owner`] set for the running task, if any. Code that moves work to another task or
 /// thread reads it first and sets it again there.
-pub fn current_job_owner() -> Option<String> {
-    JOB_OWNER.try_with(|owner| owner.clone()).ok()
+pub fn current_job_owner() -> Option<JobOwner> {
+    JOB_OWNER.try_with(JobOwner::clone).ok()
 }
 
 tokio::task_local! {
@@ -679,6 +702,7 @@ impl JobController {
         key: &str,
         log_path: PathBuf,
     ) -> Result<CallOutcome, JobError> {
+        let _kept = req.keep.clone();
         if let Some(d) = log_path.parent() {
             // A folder in ish's per-user temp folder is used only when that folder is this user's.
             crate::os_sandbox::ensure_user_temp_root(d).map_err(|e| {
@@ -1089,16 +1113,12 @@ impl JobController {
         if keys.is_empty() {
             return Vec::new();
         }
-        let replies = tokio::task::spawn_blocking(move || {
-            servers
-                .iter()
-                .map(|server| send_stop(server, how))
-                .collect::<Vec<_>>()
+        let replies = at_once(servers.into_iter().map(Some), move |server| {
+            send_stop(server, how)
         })
-        .await
-        .unwrap_or_default();
+        .await;
         let mut all_left = Vec::new();
-        for lines in replies {
+        for lines in replies.into_iter().flatten() {
             let left = warn_pids(&lines);
             if !left.is_empty() {
                 all_left.extend(left.iter().copied());
@@ -1444,16 +1464,14 @@ impl JobController {
         };
         let mut finished: Vec<String> = Vec::new();
         let mut poll = false;
-        for (key, server) in targets {
+        let replies = at_once(targets.iter().map(|(_, server)| server.clone()), |server| {
+            client::request(server, "LIST", Some(Duration::from_secs(5)))
+        })
+        .await;
+        for ((key, server), reply) in targets.into_iter().zip(replies) {
             let fresh: Option<Vec<JobInfo>> = match server {
                 Some(server) => {
-                    let asked = server.clone();
-                    let r = tokio::task::spawn_blocking(move || {
-                        client::request(&asked, "LIST", Some(Duration::from_secs(5)))
-                    })
-                    .await
-                    .ok();
-                    match r {
+                    match reply {
                         Some(Ok(reply)) => Some(self.parse_reply(&key, &reply)),
                         // A timeout on an established connection to a supervisor that is still there (busy):
                         // nothing is known, nothing changes. A supervisor that cannot be reached (the connection
@@ -1810,22 +1828,15 @@ impl JobController {
         };
         let mut all_left = Vec::new();
         let mut signalled: Vec<(String, Vec<String>)> = Vec::new();
-        for (key, ep, procs, ids) in calls {
+        let replies = at_once(calls.iter().map(|call| call.1.clone()), |server| {
+            client::request(server, "ENDALL", Some(Duration::from_secs(15)))
+        })
+        .await;
+        for ((key, _, procs, ids), reply) in calls.into_iter().zip(replies) {
             let mut left: Vec<u32> = Vec::new();
-            match ep {
-                Some(server) => {
-                    let r = tokio::task::spawn_blocking(move || {
-                        client::request(&server, "ENDALL", Some(Duration::from_secs(15)))
-                    })
-                    .await
-                    .ok()
-                    .and_then(|r| r.ok());
-                    match r {
-                        Some(lines) => left = warn_pids(&lines),
-                        None => kill_identity(&procs, &mut left),
-                    }
-                }
-                None => kill_identity(&procs, &mut left),
+            match reply {
+                Some(Ok(lines)) => left = warn_pids(&lines),
+                _ => kill_identity(&procs, &mut left),
             }
             if !left.is_empty() {
                 all_left.extend(left.iter().copied());
@@ -2030,6 +2041,28 @@ impl Stop {
 
 /// Sends `how` to a running call's supervisor and returns its reply. A supervisor that runs but leaves two of them
 /// unanswered (stopped, or stuck) is stopped: its call then ends as one whose supervisor is lost ([`lost`]).
+/// Asks every one of `servers` at the same time, so that many take no longer than the slowest. Answers in their order;
+/// `None` for a call without a supervisor.
+async fn at_once<T: Send + 'static>(
+    servers: impl Iterator<Item = Option<client::Server>>,
+    ask: impl Fn(&client::Server) -> T + Clone + Send + 'static,
+) -> Vec<Option<T>> {
+    let asked: Vec<_> = servers
+        .map(|server| {
+            let ask = ask.clone();
+            server.map(|server| tokio::task::spawn_blocking(move || ask(&server)))
+        })
+        .collect();
+    let mut answers = Vec::with_capacity(asked.len());
+    for asked in asked {
+        answers.push(match asked {
+            Some(asked) => asked.await.ok(),
+            None => None,
+        });
+    }
+    answers
+}
+
 fn send_stop(server: &client::Server, how: Stop) -> Vec<String> {
     for _ in 0..2 {
         match client::request(server, how.line(), Some(how.timeout())) {

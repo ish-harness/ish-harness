@@ -634,11 +634,11 @@ async fn a_process_killed_right_after_a_turn_started_keeps_the_prompt() {
         events.into_iter().map(|event| event.kind).collect()
     };
     let before = after.stored_events(session.id(), 0).unwrap();
-    assert_eq!(kinds(before), ["turn_start"]);
+    assert_eq!(kinds(before), ["sandbox_state", "turn_start"]);
     let loaded = after.load_session(session.id(), None).await.unwrap();
     assert_eq!(shape(&loaded.session.history()), ["user:go"]);
     let stored = after.stored_events(session.id(), 0).unwrap();
-    assert_eq!(kinds(stored), ["turn_start", "turn_end"]);
+    assert_eq!(kinds(stored), ["sandbox_state", "turn_start", "turn_end"]);
 }
 
 #[tokio::test]
@@ -1070,7 +1070,7 @@ async fn a_usage_event_says_where_the_session_stands() {
     for member in ["context_window", "session_cost_usd"] {
         assert!(usage.get(member).is_some(), "{member}: {usage}");
     }
-    assert_eq!(events[0].payload["source"], "prompt");
+    assert_eq!(events[1].payload["source"], "prompt");
 }
 
 #[tokio::test]

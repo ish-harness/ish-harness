@@ -14,8 +14,8 @@ use super::{
     agent_definition, coded_error, coded_error_with_details, completion, invalid_argument, stream,
 };
 use crate::engine::session::{
-    EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionHost, SessionHostConfig,
-    SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
+    CommandPlaces, EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionHost,
+    SessionHostConfig, SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
 };
 use dashmap::DashMap;
 use ish_data_plane::events::{
@@ -115,6 +115,7 @@ struct Definition {
     prepared: Arc<Value>,
     options: Vec<ConfigOption>,
     auth_env_names: Vec<String>,
+    places: CommandPlaces,
 }
 
 impl Definition {
@@ -136,6 +137,7 @@ impl Definition {
             )
         });
         factory.options = self.options.clone();
+        factory.places = self.places.clone();
         factory.auth_env_names = auth_env_names;
         factory.functions = handle;
         factory
@@ -322,7 +324,12 @@ pub(super) fn host_of(
         .map(|name| name.to_string())
         .collect();
     let registry: &'static UniversalHandleRegistry = super::global_registry();
-    let job_controllers = sandbox_job_controllers(&prepared, registry);
+    let sandboxes = sandboxes_of(&prepared, registry);
+    let folders = sandboxes.iter().map(|sandbox| sandbox.root_dir.clone());
+    let places = CommandPlaces {
+        folders: folders.collect(),
+        ..CommandPlaces::default()
+    };
     let options = vec![
         ConfigOption::model("The model the session's turns call.", &model_name, vec![]),
         ConfigOption::effort("default"),
@@ -331,13 +338,14 @@ pub(super) fn host_of(
         prepared: Arc::new(prepared),
         options,
         auth_env_names,
+        places,
     };
     // The session's background jobs are the ones its turns' `bash` calls start under the agent's sandboxes'
     // job supervisors: listed, ended and, after a restart, taken over through them.
     let jobs: Arc<dyn crate::engine::session::JobHost> = if cfg!(any(unix, windows)) {
         let supervised = SupervisedJobs::new();
-        for controller in &job_controllers {
-            supervised.attach(controller);
+        for controller in sandboxes.iter().filter_map(|s| s.job_controller()) {
+            supervised.attach(&controller);
         }
         supervised
     } else {
@@ -360,11 +368,11 @@ pub(super) fn host_of(
     Ok(entry)
 }
 
-/// The job controllers of the sandboxes the agent's tools use (each sandbox handle named in the definition).
-fn sandbox_job_controllers(
+/// The sandboxes the agent's tools use (each sandbox handle named in the definition).
+fn sandboxes_of(
     prepared: &Value,
     reg: &UniversalHandleRegistry,
-) -> Vec<ish_caps::jobs::JobController> {
+) -> Vec<crate::sandbox::LocalSandbox> {
     fn walk(value: &Value, handles: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
@@ -387,7 +395,7 @@ fn sandbox_job_controllers(
     handles.dedup();
     handles
         .iter()
-        .filter_map(|handle| reg.sandboxes.get(handle).and_then(|s| s.job_controller()))
+        .filter_map(|handle| reg.sandboxes.get(handle).map(|sandbox| sandbox.clone()))
         .collect()
 }
 

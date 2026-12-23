@@ -22256,7 +22256,7 @@
               "additionalProperties": false,
               "title": "Warning"
             },
-            "description": "Closing a sandbox: one `cleanup_incomplete` warning naming the processes its commands left running that could not be ended. Absent when there are none."
+            "description": "Closing a sandbox: one `cleanup_incomplete` warning naming the processes its commands left running that could not be ended. Absent when there are none. On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close."
           }
         },
         "required": [
@@ -31493,12 +31493,12 @@
           },
           "kernel_isolation": {
             "type": "boolean",
-            "description": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create.",
+            "description": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true.",
             "default": false
           }
         },
         "additionalProperties": false,
-        "description": "Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message."
+        "description": "Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message. What the command leaves running in the background ends when the sandbox is closed. On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

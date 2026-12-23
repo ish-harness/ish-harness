@@ -230,14 +230,7 @@ impl LocalSandbox {
         }
         mounted.tools = coding_tool_catalog(selection)
             .into_iter()
-            .map(|mut descriptor| {
-                if descriptor["name"] == "bash"
-                    && self.confinement.is_some()
-                    && self.unconfined_gate.is_some()
-                {
-                    descriptor["parameters"]["properties"]["unconfined"] = json!({"type":"boolean","description":"Ask to run this one command outside the sandbox, when it needs what the sandbox refuses. A person may be asked."});
-                    descriptor["parameters"]["properties"]["reason"] = json!({"type":"string","description":"With `unconfined`: why the command needs it."});
-                }
+            .map(|descriptor| {
                 Arc::new(CodingTool {
                     sandbox: shared.clone(),
                     descriptor,
@@ -438,6 +431,13 @@ fn edits_from(arguments: &Value) -> Result<Vec<EditSpec>, String> {
     }
 }
 
+/// Adds to the parameters of `bash` the two with which a command asks to run outside its session's confinement.
+pub fn offer_unconfined(parameters: &mut Value) {
+    parameters["properties"]["unconfined"] = json!({"type":"boolean","description":"Ask to run this one command outside the sandbox, when it needs what the sandbox refuses. A person may be asked."});
+    parameters["properties"]["reason"] =
+        json!({"type":"string","description":"With `unconfined`: why the command needs it."});
+}
+
 // ---- the tool backend ------------------------------------------------------------------
 
 struct CodingTool {
@@ -464,8 +464,7 @@ impl CodingTool {
 
     /// Runs the tool: the result text and the record of its full-output file, when it has one.
     async fn run(&self, arguments: Value) -> Result<(String, Option<ToolOutputRecord>), String> {
-        let arguments =
-            own_tool_arguments(self.name_str(), &self.descriptor["parameters"], arguments)?;
+        let arguments = own_tool_arguments(self.name_str(), &self.parameters(), arguments)?;
         if self.name_str() == "bash" {
             let (command, cwd) = match mutating_call("bash", &arguments) {
                 Ok(MutatingCall::Bash { command, cwd }) => (command, cwd),
@@ -473,8 +472,9 @@ impl CodingTool {
                 Err(error) => return Err(self.bad(&error)),
             };
             let timeout = pick_number(&arguments, TIMEOUT_NAMES);
-            let sandbox = if arguments["unconfined"] == true && self.sandbox.confinement.is_some() {
-                self.allowed_unconfined(&command, &arguments).await?
+            // Accepted only where `parameters` offers it.
+            let sandbox = if arguments["unconfined"] == true {
+                self.outside(&command, &arguments)?
             } else {
                 self.sandbox.clone()
             };
@@ -507,28 +507,32 @@ impl CodingTool {
         .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
     }
 
-    /// The sandbox without its confinement, for one command its gate allows.
-    async fn allowed_unconfined(
-        &self,
-        command: &str,
-        arguments: &Value,
-    ) -> Result<Arc<LocalSandbox>, String> {
-        let Some(gate) = &self.sandbox.unconfined_gate else {
-            return Err(
-                "bash: no one can be asked to let a command run unconfined here; it was not run."
-                    .into(),
-            );
-        };
-        let reason = arguments["reason"].as_str().unwrap_or_default().trim();
-        if reason.is_empty() {
+    /// The tool's parameters as they are now: `bash` has two more where a command may ask to run outside its session's
+    /// confinement.
+    fn parameters(&self) -> Value {
+        let mut parameters = self.descriptor["parameters"].clone();
+        if self.name_str() == "bash" && self.sandbox.may_ask() {
+            offer_unconfined(&mut parameters);
+        }
+        parameters
+    }
+
+    /// The sandbox for one command that asks to run outside its session's confinement, if it was let out.
+    fn outside(&self, command: &str, arguments: &Value) -> Result<Arc<LocalSandbox>, String> {
+        let reason = arguments["reason"].as_str().unwrap_or_default();
+        if reason.trim().is_empty() {
             return Err(self.bad("`unconfined` needs a `reason`"));
         }
-        let request = crate::confine::UnconfinedRequest {
-            command: command.to_owned(),
-            reason: reason.to_owned(),
-        };
-        gate.allow(&request).await?;
-        Ok(Arc::new(self.sandbox.unconfined()))
+        let let_out = crate::jobs::current_job_owner()
+            .and_then(|owner| owner.sandbox)
+            .is_some_and(|sandbox| sandbox.take_let_out(command));
+        if !let_out {
+            return Err(
+                "bash: nobody allowed this command to run outside the sandbox; it was not run."
+                    .into(),
+            );
+        }
+        Ok(Arc::new(self.sandbox.let_out()))
     }
 
     /// A copy of the sandbox with a fresh interrupt flag for one call, and a guard that raises
@@ -651,7 +655,7 @@ impl ToolBackend for CodingTool {
     }
 
     fn schema_json(&self) -> Option<Value> {
-        self.descriptor.get("parameters").cloned()
+        Some(self.parameters())
     }
 
     fn read_only(&self) -> bool {
@@ -709,7 +713,7 @@ impl ToolBackend for CodingTool {
     /// sandbox sets one). A confined command is not handed over: nothing would confine it there.
     fn delegated_command_timeout(&self, requested: Option<f64>) -> Option<Result<f64, String>> {
         (self.descriptor["operation"].as_str() == Some("sandbox.bash")
-            && self.sandbox.confinement.is_none())
+            && self.sandbox.confinement_now().is_none())
         .then(|| self.sandbox.bash_timeout(requested))
     }
 
@@ -726,9 +730,8 @@ impl ToolBackend for CodingTool {
 impl CodingTool {
     async fn call_parts_uncancelled(&self, arguments: Value) -> Result<ToolOutput, ToolCallError> {
         use ish_data_plane::types::MessagePart;
-        let arguments =
-            own_tool_arguments(self.name_str(), &self.descriptor["parameters"], arguments)
-                .map_err(ToolCallError::from_legacy)?;
+        let arguments = own_tool_arguments(self.name_str(), &self.parameters(), arguments)
+            .map_err(ToolCallError::from_legacy)?;
         if self.descriptor["operation"].as_str() == Some("sandbox.read") {
             if let Some(path) = argument_path(&arguments) {
                 let (sandbox, _raise_on_drop) = self.call_sandbox();

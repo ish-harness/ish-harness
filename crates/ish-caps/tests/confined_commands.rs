@@ -447,6 +447,20 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         drop(other);
     }
 
+    /// A folder that is there is made again without an error, the writable ones themselves included.
+    #[tokio::test]
+    async fn making_a_writable_folder_again_is_no_error() {
+        if !confines() {
+            return;
+        }
+        let place = Place::new();
+        let script = "mkdir -p \"$TMPDIR\" \"$PWD\" && echo ok";
+        for (way, sandbox) in launched(place.sandbox(Default::default())) {
+            let text = sandbox.tool_bash(script, None, None).await.unwrap();
+            assert!(text.starts_with("ok"), "{way}: {text}");
+        }
+    }
+
     /// Shared memory and named semaphores, which lie in `/dev/shm`: a folder of the commands' own there, which one
     /// call leaves to the next, and nothing of it in the real one.
     #[cfg(target_os = "linux")]
@@ -846,74 +860,136 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         assert!(error.unwrap_err().contains("5.19"));
     }
 
-    #[derive(Debug, Default)]
-    struct Gate {
-        allows: bool,
-        asked: std::sync::Mutex<Vec<confine::UnconfinedRequest>>,
+    fn bash(sandbox: &LocalSandbox) -> Arc<dyn ish_data_plane::tool_backend::ToolBackend> {
+        let mounted = sandbox.coding_tools(&Default::default());
+        let mut tools = mounted.tools.into_iter();
+        tools.find(|t| t.name() == "bash").unwrap()
     }
 
-    #[async_trait::async_trait]
-    impl confine::UnconfinedGate for Gate {
-        async fn allow(&self, request: &confine::UnconfinedRequest) -> Result<(), String> {
-            self.asked.lock().unwrap().push(request.clone());
-            self.allows.then_some(()).ok_or_else(|| "denied".into())
-        }
+    fn session(sandbox: &Arc<confine::SessionSandbox>) -> Option<ish_caps::jobs::JobOwner> {
+        Some(ish_caps::jobs::JobOwner {
+            id: "a-session".into(),
+            sandbox: Some(sandbox.clone()),
+        })
     }
 
-    /// `unconfined` runs a command without confinement only when the gate allows that one call.
+    /// A session's commands are confined as it says when each starts, those of a sandbox that has its own confinement
+    /// as that says.
     #[tokio::test]
-    async fn a_command_runs_unconfined_only_when_it_is_allowed() {
+    async fn a_sessions_commands_are_confined_as_it_says_when_they_start() {
+        if !confines() {
+            return;
+        }
+        let place = Place::new();
+        let sandbox = LocalSandbox::new(place.work.to_str().unwrap());
+        let more = place.work.parent().unwrap().join("more");
+        std::fs::create_dir(&more).unwrap();
+        let now = Arc::new(confine::SessionSandbox::new(
+            confine::SandboxMode::Off,
+            vec![],
+            false,
+        ));
+        let run = |sandbox: LocalSandbox, name: &'static str| {
+            let owner = session(&now);
+            async move {
+                let command = format!("echo x > ../more/{name}; echo x > ../outside/{name}; true");
+                let tool = bash(&sandbox);
+                let call = tool.call(serde_json::json!({"command": command}));
+                ish_caps::jobs::with_job_owner(owner, call).await.unwrap();
+            }
+        };
+        let wrote = |name: &str| (more.join(name).exists(), place.outside.join(name).exists());
+        now.set(confine::SandboxMode::Workspace, vec![more.clone()], false);
+        run(sandbox.clone(), "confined").await;
+        assert_eq!(wrote("confined"), (true, false));
+        now.set(confine::SandboxMode::Off, vec![], false);
+        run(sandbox.clone(), "off").await;
+        assert_eq!(wrote("off"), (true, true));
+        run(place.sandbox(Default::default()), "own").await;
+        assert_eq!(wrote("own"), (false, false));
+        // The other way a command starts.
+        now.set(confine::SandboxMode::Workspace, vec![], false);
+        let execute = sandbox.execute_process_async(
+            "echo x > ../outside/executed".into(),
+            std::time::Duration::from_secs(20),
+            Default::default(),
+        );
+        let ran = ish_caps::jobs::with_job_owner(session(&now), execute).await;
+        assert!(ran.unwrap().isolation_backend.is_some());
+        assert!(!place.outside.join("executed").exists());
+        // A folder that is gone holds up no command; a link in the place of one does.
+        now.set(confine::SandboxMode::Workspace, vec![more.clone()], false);
+        std::fs::remove_dir_all(&more).unwrap();
+        run(sandbox.clone(), "gone").await;
+        std::os::unix::fs::symlink(&place.outside, &more).unwrap();
+        let tool = bash(&sandbox);
+        let call = tool.call(serde_json::json!({"command": "true"}));
+        let refused = ish_caps::jobs::with_job_owner(session(&now), call).await;
+        assert!(refused.unwrap_err().contains("no longer the folder"));
+    }
+
+    /// `unconfined` runs one command outside its session's confinement, only when that command was let out.
+    #[tokio::test]
+    async fn a_command_runs_unconfined_only_when_it_is_let_out() {
         if !confines() {
             return;
         }
         let place = Place::new();
         let kept = || std::fs::read_to_string(place.outside.join("kept")).unwrap();
-        let bash = |sandbox: &LocalSandbox| {
-            let mounted = sandbox.coding_tools(&Default::default());
-            mounted
-                .tools
-                .into_iter()
-                .find(|t| t.name() == "bash")
-                .unwrap()
+        let sandbox = LocalSandbox::new(place.work.to_str().unwrap());
+        let command = "echo changed > ../outside/kept";
+        let ask = |reason: &str| serde_json::json!({"command": command, "unconfined": true, "reason": reason});
+        let now = Arc::new(confine::SessionSandbox::new(
+            confine::SandboxMode::Off,
+            vec![],
+            false,
+        ));
+        let call = |sandbox: &LocalSandbox, arguments: serde_json::Value| {
+            let tool = bash(sandbox);
+            ish_caps::jobs::with_job_owner(session(&now), async move {
+                let schema = tool.schema_json().unwrap().to_string();
+                (schema.contains("unconfined"), tool.call(arguments).await)
+            })
         };
-        let schema = |tool: &Arc<dyn ish_data_plane::tool_backend::ToolBackend>| {
-            format!("{:?}", tool.schema_json())
-        };
-        let call = |reason: &str| {
-            serde_json::json!({"command": "echo changed > ../outside/kept",
-                "unconfined": true, "reason": reason})
-        };
-        // No one to ask: not offered, and refused.
-        let alone = bash(&place.sandbox(Default::default()));
-        assert!(!schema(&alone).contains("unconfined"));
-        let error = alone.call(call("needed")).await.unwrap_err();
-        assert!(error.contains("unconfined"), "{error}");
+        let workspace = confine::SandboxMode::Workspace;
+        // Not offered and refused: where the session does not allow it, where nothing is confined, and where the
+        // sandbox has confinement of its own.
+        for (mode, may_ask, own) in [
+            (workspace, false, false),
+            (confine::SandboxMode::Off, true, false),
+            (workspace, true, true),
+        ] {
+            now.set(mode, vec![], may_ask);
+            now.let_out(command);
+            let sandbox = if own {
+                place.sandbox(Default::default())
+            } else {
+                sandbox.clone()
+            };
+            let (offered, result) = call(&sandbox, ask("needed")).await;
+            assert!(!offered);
+            assert!(result.unwrap_err().contains("unknown parameter"));
+        }
+        // Offered: refused when nobody let it out, or without a reason.
+        now.set(workspace, vec![], true);
+        let (offered, result) = call(&sandbox, ask("needed")).await;
+        assert!(offered && result.unwrap_err().contains("nobody allowed"));
+        now.let_out("true");
+        assert!(call(&sandbox, ask("needed")).await.1.is_err());
+        now.let_out(command);
+        now.end_let_out();
+        assert!(call(&sandbox, ask("needed")).await.1.is_err());
+        now.let_out(command);
+        assert!(call(&sandbox, ask(" ")).await.1.is_err());
         assert_eq!(kept(), "kept\n");
-        // Asked and denied; asked without a reason.
-        let gate = Arc::new(Gate::default());
-        let denied = bash(
-            &place
-                .sandbox(Default::default())
-                .with_unconfined_gate(gate.clone()),
-        );
-        assert!(schema(&denied).contains("unconfined"));
-        assert_eq!(denied.call(call("needed")).await.unwrap_err(), "denied");
-        assert!(denied.call(call(" ")).await.is_err());
-        let asked = gate.asked.lock().unwrap().clone();
-        assert_eq!(asked.len(), 1);
-        assert_eq!(asked[0].reason, "needed");
+        // Let out, once; what does not ask stays confined.
+        let plain = serde_json::json!({"command": command});
+        let (_, text) = call(&sandbox, plain).await;
+        assert!(text.unwrap().contains("`unconfined`"), "it says how to ask");
         assert_eq!(kept(), "kept\n");
-        // Allowed, for this one call.
-        let gate = Arc::new(Gate {
-            allows: true,
-            ..Default::default()
-        });
-        let allowed = bash(&place.sandbox(Default::default()).with_unconfined_gate(gate));
-        allowed.call(call("needed")).await.unwrap();
+        call(&sandbox, ask("needed")).await.1.unwrap();
         assert_eq!(kept(), "changed\n");
-        let plain = serde_json::json!({"command": "echo again > ../outside/kept"});
-        allowed.call(plain).await.unwrap();
-        assert_eq!(kept(), "changed\n");
+        assert!(call(&sandbox, ask("needed")).await.1.is_err());
     }
 
     /// Apple events reach no other application.

@@ -161,7 +161,7 @@ fn a_failed_commands_note_names_the_setting_and_says_what_held_it() {
         network: true,
         ..Default::default()
     };
-    let note = failure_note(&settings, &status, "npm install");
+    let note = failure_note(&settings, &status, "npm install", false);
     for part in [
         "no network",
         "localhost",
@@ -172,14 +172,16 @@ fn a_failed_commands_note_names_the_setting_and_says_what_held_it() {
     }
     assert!(!note.contains("git") && !note.contains("job"));
     for command in ["kill $(cat pid)", "pkill -f vite", "npm stop; killall node"] {
-        let note = failure_note(&settings, &status, command);
+        let note = failure_note(&settings, &status, command, false);
         assert!(note.contains("ask the user to end the job"), "{note}");
     }
-    assert!(!failure_note(&settings, &status, "cat skills").contains("job"));
+    assert!(!failure_note(&settings, &status, "cat skills", false).contains("job"));
     assert_eq!(note.contains("/usr/bin/mktemp"), cfg!(target_os = "macos"));
-    assert!(failure_note(&settings, &status, " git config a.b c").contains("git's settings"));
+    assert!(failure_note(&settings, &status, " git config a.b c", false).contains("git's settings"));
+    assert!(!note.contains("unconfined"));
+    assert!(failure_note(&settings, &status, "true", true).contains("`unconfined`"));
     status.network = false;
-    assert!(!failure_note(&settings, &status, "true").contains("network"));
+    assert!(!failure_note(&settings, &status, "true", false).contains("network"));
 }
 
 #[test]
@@ -279,7 +281,7 @@ fn a_seatbelt_profile_lets_no_apple_event_out() {
 /// The marks that are nothing special in an expression stand in a class, with no backslash before them.
 #[test]
 fn an_expression_escapes_only_what_needs_it() {
-    let text = seatbelt::any_case(Path::new("/a~b,c@d'e=f (1)"));
+    let text = any_case(Path::new("/a~b,c@d'e=f (1)"));
     let expected = r"^/[aA][~][bB][,][cC][@][dD]['][eE][=][fF] \(1\)(/|$)";
     assert_eq!(text, expected);
 }
@@ -359,7 +361,7 @@ fn where_a_folder_lies_is_settled_with_the_sandbox() {
 #[test]
 fn a_protected_path_in_any_case_is_that_path_alone() {
     let matches = |path: &str, tried: &str| {
-        let expression = seatbelt::any_case(Path::new(path));
+        let expression = any_case(Path::new(path));
         regex::bytes::Regex::new(&format!("(?-u){expression}"))
             .unwrap()
             .is_match(tried.as_bytes())
@@ -655,4 +657,31 @@ mod starting_programs {
             .contains("workspace folder"));
         assert!(!at.copies.exists());
     }
+}
+
+/// Where the machine allows no mount namespace a command has no pseudo-terminals, and all else works.
+#[cfg(all(target_os = "linux", feature = "test-hooks"))]
+#[test]
+fn without_a_mount_view_there_are_no_terminals() {
+    if let Some(reason) = status().reason {
+        assert!(
+            std::env::var_os("ISH_REQUIRE_CONFINEMENT").is_none_or(|v| v != "1"),
+            "{reason}"
+        );
+        println!("not run here: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().canonicalize().unwrap();
+    let env = std::env::vars().collect();
+    let (planned, _) = for_call(&Default::default(), &[], &work, &work, &env).unwrap();
+    let script = "(exec 3<>/dev/ptmx) 2>/dev/null && echo terminal; echo x > made; cat made";
+    let output = planned
+        .limited_to(u32::MAX, false)
+        .command("/bin/sh".as_ref(), &["-c".into(), script.into()], &work)
+        .unwrap()
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(said, "x\n", "{output:?}");
 }

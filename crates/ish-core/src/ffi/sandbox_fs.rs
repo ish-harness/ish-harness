@@ -116,8 +116,7 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
         .into_iter()
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
-    // The call runs on the shared runtime: it keeps the owner (a session) and the run of the jobs it starts.
-    let owner = crate::caps::jobs::current_job_owner();
+    // The call runs on the shared runtime: it keeps the run of the jobs it starts.
     let run = crate::caps::jobs::current_job_run();
     if tool == "read" {
         let output = super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -153,9 +152,9 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
             json!({"output": text})
         });
     }
-    let output = super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(
-        owner,
-        crate::caps::jobs::with_job_run(run, async move { backend.call(arguments).await }),
+    let output = super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_run(
+        run,
+        async move { backend.call(arguments).await },
     ))??;
     Ok(json!({"output": output}))
 }

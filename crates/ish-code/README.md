@@ -165,7 +165,7 @@ exit statuses.
 | `--subagents`, `--planner`, `--skills`, `--context-tools` | off |
 | `--max-turns` | none |
 | `--model`, `--base-url`, `--api-key-env`, `--provider-api`, `--effort`, `--context-window`, `--max-output-tokens`, `--images`, `--config-dir`, `--trajectory`, `--log-dir`, `--isolated` | see the headless guide |
-| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network` |
+| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network`. What a command left running ends with its session; on macOS a program that makes itself a session of its own and whose parent has ended can outlive it |
 | `--db` | none; selects the SQLite persistence file |
 
 ### Permission modes

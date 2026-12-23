@@ -9,7 +9,8 @@ use crate::session::{LoadOptions, ProcessJobs, SessionHost, SessionHostConfig, S
 use crate::types::ModelResponse;
 use ish_data_plane::acp::mapping::{self, Mapper, Outbound};
 use ish_data_plane::events::{
-    kind, ContentPart, JobInfo, McpServerSpec, NameValue, StopReason, UiError, UiErrorCode,
+    kind, ContentPart, JobInfo, McpServerSpec, NameValue, SandboxMode, StopReason, UiError,
+    UiErrorCode,
 };
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::{json, Value};
@@ -32,6 +33,14 @@ fn all_caps() -> Value {
 
 fn defaults() -> Options {
     Options::default()
+}
+
+/// Sessions whose commands nothing confines: only those go to the client's terminal.
+fn unconfined() -> Options {
+    Options {
+        sandbox: SandboxMode::Off,
+        ..Options::default()
+    }
 }
 
 fn error_code(error: &Value) -> (i64, String) {
@@ -2374,7 +2383,7 @@ async fn a_delegated_command_has_the_local_tools_default_timeout_and_output_cap(
         response(None, vec![call("hang", "bash", json!({"command": "hang"}))]),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, Some(0.3)), defaults());
+    let s = setup(script, coding_tools(&dir, Some(0.3)), unconfined());
     let recorded: Recorded = Default::default();
     let output = long.clone();
     s.client.set_handler(recording_handler(
@@ -2458,7 +2467,7 @@ async fn a_command_the_client_cannot_start_runs_with_the_local_tool() {
         ),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, None), defaults());
+    let s = setup(script, coding_tools(&dir, None), unconfined());
     let recorded: Recorded = Default::default();
     s.client.set_handler(recording_handler(
         recorded.clone(),
@@ -3408,7 +3417,7 @@ async fn a_delegated_command_ended_by_a_signal_says_so_to_the_model_and_in_its_e
             response(None, vec![call("sig", "bash", json!({"command": "build"}))]),
             response(Some("done"), vec![]),
         ];
-        let s = setup(script, coding_tools(&dir, None), defaults());
+        let s = setup(script, coding_tools(&dir, None), unconfined());
         let recorded: Recorded = Default::default();
         s.client
             .set_handler(ended_terminal(recorded.clone(), "half way\n", exit, status));
@@ -3444,7 +3453,7 @@ async fn a_delegated_command_with_no_exit_status_says_so() {
         response(None, vec![call("gone", "bash", json!({"command": "x"}))]),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, None), defaults());
+    let s = setup(script, coding_tools(&dir, None), unconfined());
     let recorded: Recorded = Default::default();
     s.client.set_handler(ended_terminal(
         recorded.clone(),
@@ -3489,7 +3498,7 @@ async fn only_the_running_call_names_its_terminal_its_end_and_a_replay_show_the_
         response(None, vec![call("b1", "bash", json!({"command": "make"}))]),
         response(Some("done"), vec![]),
     ];
-    let s = setup(script, coding_tools(&dir, None), defaults());
+    let s = setup(script, coding_tools(&dir, None), unconfined());
     let recorded: Recorded = Default::default();
     s.client.set_handler(ended_terminal(
         recorded.clone(),

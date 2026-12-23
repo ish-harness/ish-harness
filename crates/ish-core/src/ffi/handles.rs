@@ -1087,71 +1087,114 @@ mod tests {
         }
     }
 
-    /// A command that leaves a process running, says `started`, and keeps `held` open in it.
+    /// Commands that leave processes running and say `started`, and how many of them the supervisor knows then. One
+    /// names in `apart` the process that has a session of its own.
     #[cfg(windows)]
-    const LEAVES_ONE: &str = "start /b ping -n 300 127.0.0.1 > held & echo started";
-    /// One that leaves two: one of them in a session of its own.
+    const LEAVE_SOME: [(&str, usize); 1] =
+        [("start /b ping -n 300 127.0.0.1 > held & echo started", 1)];
     #[cfg(unix)]
-    const LEAVES_ONE: &str = "sleep 300 > /dev/null 2>&1 &
-        perl -e 'use POSIX; setsid(); open F, \">up\"; print F 1; close F; exec \"sleep\", \"300\"' > /dev/null 2>&1 &
-        until test -s up; do sleep 0.05; done; echo started";
+    const LEAVE_SOME: [(&str, usize); 2] = [
+        // Its parent, the shell, ends with the command: macOS then knows only the one in the shell's session.
+        (
+            "sleep 300 > /dev/null 2>&1 &
+            perl -e 'use POSIX; setsid(); open F, \">apart\"; print F $$; close F; exec \"sleep\", \"300\"' > /dev/null 2>&1 &
+            until test -s apart; do sleep 0.05; done; echo started",
+            if cfg!(target_os = "macos") { 1 } else { 2 },
+        ),
+        // Its parent lives on in the shell's session, so every system knows it.
+        (
+            "sleep 300 > /dev/null 2>&1 &
+            perl -e 'use POSIX; if (fork) { wait; exit } setsid(); open F, \">apart\"; print F $$; close F; exec \"sleep\", \"300\"' > /dev/null 2>&1 &
+            until test -s apart; do sleep 0.05; done; echo started",
+            3,
+        ),
+    ];
+
+    /// Ends what the commands of a test left running, however the test ends.
+    struct EndsAll {
+        jobs: crate::caps::jobs::JobController,
+        apart: std::path::PathBuf,
+        known: Vec<(u32, u64)>,
+    }
+
+    impl Drop for EndsAll {
+        fn drop(&mut self) {
+            use crate::caps::jobs::procid;
+            let mut all = std::mem::take(&mut self.known);
+            all.extend(self.jobs.jobs_now().into_iter().flat_map(|job| job.procs));
+            let apart = std::fs::read_to_string(&self.apart).unwrap_or_default();
+            let apart = apart.trim().parse().ok();
+            all.extend(apart.and_then(|pid| Some((pid, procid::start_time(pid)?))));
+            for (pid, start) in all {
+                #[cfg(unix)]
+                let _ = procid::signal_if_same(pid, start, 9);
+                #[cfg(windows)]
+                let _ = procid::terminate_if_same(pid, start);
+            }
+        }
+    }
 
     /// `Sandbox.execute` leaves its background processes to the sandbox, as `Sandbox.bash` does: the close ends
     /// them, one that left the command's session included, and names those it could not end.
     #[test]
     fn closing_a_sandbox_ends_what_execute_left_running() {
-        for refused in [true, false] {
-            let dir = tempfile::tempdir().unwrap();
-            let mut cfg = crate::caps::jobs::JobsConfig::new(dir.path().join("jobs"), false);
-            cfg.cache_dir = Some(dir.path().join("cache"));
-            if refused {
-                cfg.test_hooks
-                    .supervisor_env
-                    .push(("ISH_SUPERVISOR_TEST_END_REFUSED".into(), "1".into()));
+        for (command, known) in LEAVE_SOME {
+            for refused in [true, false] {
+                closes_what_execute_left(command, known, refused);
             }
-            let jobs = crate::caps::jobs::JobController::new(cfg);
-            let sandbox =
-                LocalSandbox::new(&dir.path().to_string_lossy()).with_job_controller(jobs.clone());
-            let registry = UniversalHandleRegistry::default();
-            registry.sandboxes.insert("sb_execute".into(), sandbox);
-            let payload = serde_json::json!({"handle": "sb_execute", "command": LEAVES_ONE});
-            let said = super::super::sandbox_fs::dispatch("sandbox.execute", &payload, &registry)
-                .unwrap()
-                .unwrap();
-            assert_eq!(said["output"], "started\n[exit_code: 0]", "{said}");
-            let procs: Vec<(u32, u64)> = super::super::run_on_shared_ffi_runtime(async {
-                jobs.jobs()
-                    .await
-                    .into_iter()
-                    .flat_map(|j| j.procs)
-                    .collect()
-            })
+        }
+    }
+
+    fn closes_what_execute_left(command: &str, known: usize, refused: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::caps::jobs::JobsConfig::new(dir.path().join("jobs"), false);
+        cfg.cache_dir = Some(dir.path().join("cache"));
+        if refused {
+            cfg.test_hooks
+                .supervisor_env
+                .push(("ISH_SUPERVISOR_TEST_END_REFUSED".into(), "1".into()));
+        }
+        let jobs = crate::caps::jobs::JobController::new(cfg);
+        let mut left = EndsAll {
+            jobs: jobs.clone(),
+            apart: dir.path().join("apart"),
+            known: Vec::new(),
+        };
+        let sandbox =
+            LocalSandbox::new(&dir.path().to_string_lossy()).with_job_controller(jobs.clone());
+        let registry = UniversalHandleRegistry::default();
+        registry.sandboxes.insert("sb_execute".into(), sandbox);
+        let payload = serde_json::json!({"handle": "sb_execute", "command": command});
+        let said = super::super::sandbox_fs::dispatch("sandbox.execute", &payload, &registry)
+            .unwrap()
             .unwrap();
-            assert!(procs.len() >= if cfg!(unix) { 2 } else { 1 }, "{procs:?}");
-            let response = close_handle_now(&registry, "sb_execute");
-            let alive: Vec<u32> = procs
-                .iter()
-                .filter(|(pid, start)| crate::caps::jobs::procid::may_be_alive(*pid, *start))
-                .map(|(pid, _)| *pid)
-                .collect();
-            for (pid, start) in &procs {
-                #[cfg(unix)]
-                let _ = crate::caps::jobs::procid::signal_if_same(*pid, *start, 9);
-                #[cfg(windows)]
-                let _ = crate::caps::jobs::procid::terminate_if_same(*pid, *start);
+        assert_eq!(said["output"], "started\n[exit_code: 0]", "{said}");
+        left.known = super::super::run_on_shared_ffi_runtime(async {
+            jobs.jobs()
+                .await
+                .into_iter()
+                .flat_map(|j| j.procs)
+                .collect()
+        })
+        .unwrap();
+        assert!(left.known.len() >= known, "{:?}: {command}", left.known);
+        let response = close_handle_now(&registry, "sb_execute").unwrap();
+        let alive: Vec<u32> = left
+            .known
+            .iter()
+            .filter(|(pid, start)| crate::caps::jobs::procid::may_be_alive(*pid, *start))
+            .map(|(pid, _)| *pid)
+            .collect();
+        if refused {
+            assert_eq!(alive.len(), left.known.len());
+            assert_eq!(response["warnings"][0]["code"], "cleanup_incomplete");
+            let message = response["warnings"][0]["message"].as_str().unwrap();
+            for pid in alive {
+                assert!(message.contains(&pid.to_string()), "{message} names {pid}");
             }
-            let response = response.unwrap();
-            if refused {
-                assert_eq!(alive.len(), procs.len());
-                assert_eq!(response["warnings"][0]["code"], "cleanup_incomplete");
-                let message = response["warnings"][0]["message"].as_str().unwrap();
-                for pid in alive {
-                    assert!(message.contains(&pid.to_string()), "{message} names {pid}");
-                }
-            } else {
-                assert!(alive.is_empty(), "{alive:?} outlived the close");
-                assert_eq!(response, serde_json::json!({"closed": true}));
-            }
+        } else {
+            assert!(alive.is_empty(), "{alive:?} outlived the close");
+            assert_eq!(response, serde_json::json!({"closed": true}));
         }
     }
 

@@ -36,6 +36,8 @@ pub struct CodingAgentOptions {
     /// How `bash` is confined by the OS (`--sandbox`). Where the machine can confine nothing the agent runs without
     /// and [`CodingAgent::sandbox_warning`] says so.
     pub sandbox: ish_caps::confine::SandboxMode,
+    /// The commands run in a session that confines them itself, as it says at each of them: `sandbox` is then `off`.
+    pub confined_by_session: bool,
     /// Folders and files of ish's own besides the usual ones (`--config-dir`, `--log-dir`, the files of `--db`): closed
     /// to commands and file tools.
     pub own_folders: Vec<PathBuf>,
@@ -167,6 +169,7 @@ impl Default for CodingAgentOptions {
             max_output_tokens: None,
             isolated: false,
             sandbox: ish_caps::confine::SandboxMode::Off,
+            confined_by_session: false,
             own_folders: Vec::new(),
             images: None,
             extra_instructions: None,
@@ -222,8 +225,9 @@ pub fn create_coding_agent(
         .with_secret_env_vars(options.secret_env_vars.clone())
         .with_provider_key_vars(options.provider_key_vars.clone())
         .with_own_folders(options.own_folders.clone());
-    let (confinement, sandbox_warning) = options.sandbox.for_session(SANDBOX_SETTING);
-    let sandbox_notice = options.sandbox.notice(SANDBOX_SETTING);
+    let (confinement, sandbox_warning) =
+        ish_caps::confine::for_mode(options.sandbox, SANDBOX_SETTING);
+    let sandbox_notice = ish_caps::confine::notice(options.sandbox, SANDBOX_SETTING);
     if let Some(confinement) = confinement {
         base_sandbox = base_sandbox.with_confinement(confinement);
     }
@@ -269,10 +273,12 @@ pub fn create_coding_agent(
             1024,
             OverflowPolicy::Block,
         )?;
-        // In the workspace a command could else make the files that are not there, for SQLite to read.
+        // In the workspace a command could else make the files that are not there, for SQLite to read. (A session of a
+        // server confines its commands itself.)
         if let Ok(Some(file)) = ish_storage::wal::sqlite_database_file(path) {
             let file = ish_caps::confine::settled(&file);
-            if sandbox.confinement.is_some() && file.starts_with(&workspace) {
+            let confined = sandbox.confinement.is_some() || options.confined_by_session;
+            if confined && file.starts_with(&workspace) {
                 logger
                     .keep_side_files(&file)
                     .map_err(|e| format!("could not close the database to commands: {e}"))?;

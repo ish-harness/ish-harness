@@ -91,7 +91,7 @@ fn a_reader_ends_with_the_reason_when_the_store_refused_the_close_event() {
         (events, session.last_sequence(), stored)
     });
     let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["mode_changed", "error"]);
+    assert_eq!(kinds, ["sandbox_state", "mode_changed", "error"]);
     let failure = events.last().unwrap();
     assert!(
         failure.event_id.is_empty(),
@@ -103,7 +103,7 @@ fn a_reader_ends_with_the_reason_when_the_store_refused_the_close_event() {
         "{message}"
     );
     // the event that was refused took no sequence
-    assert_eq!((last, stored), (1, 1));
+    assert_eq!((last, stored), (2, 2));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -208,6 +208,7 @@ async fn a_session_live_under_one_host_is_refused_to_another_until_it_closed_or_
         .await
         .unwrap();
     let id = session.id().to_string();
+    let before = session.last_sequence();
     let refused = second.load_session(&id, None).await.err().expect("refused");
     assert_eq!(refused.code, UiErrorCode::Conflict);
     assert!(
@@ -218,7 +219,11 @@ async fn a_session_live_under_one_host_is_refused_to_another_until_it_closed_or_
         refused.message
     );
     assert!(second.session(&id).is_err(), "nothing was made live");
-    assert_eq!(session.last_sequence(), 0, "the refused load wrote nothing");
+    assert_eq!(
+        session.last_sequence(),
+        before,
+        "the refused load wrote nothing"
+    );
     // deleting it from the other host is refused the same way
     assert!(second.delete_session(&id).await.is_err());
     // released by its close
@@ -472,7 +477,7 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
         .into_iter()
         .map(|e| e.kind)
         .collect();
-    assert_eq!(kinds, ["mode_changed", "session_closed"]);
+    assert_eq!(kinds, ["sandbox_state", "mode_changed", "session_closed"]);
     assert_eq!(
         host.summary(&id).unwrap().closed_reason.as_deref(),
         Some("closed")
@@ -1153,7 +1158,7 @@ async fn nothing_is_logged_for_an_open_whose_close_panicked() {
     assert!(session.close_finished());
     session.emit(kind::WARNING, json!({"message": "late"}));
     session.save_state();
-    assert_eq!(host.store().last_sequence(&id).unwrap(), 1);
+    assert_eq!(host.store().last_sequence(&id).unwrap(), 2);
 }
 
 /// A close of a session whose load is still starting its servers waits for that load; the load
@@ -1324,7 +1329,7 @@ async fn an_owner_that_was_replaced_writes_nothing_and_closes() {
     tokio::time::timeout(Duration::from_secs(20), session.shutdown.cancelled())
         .await
         .expect("the replaced owner closed");
-    assert_eq!(store.all_events(&id).unwrap().len(), 1);
+    assert_eq!(store.all_events(&id).unwrap().len(), 2);
     assert_eq!(
         serde_json::to_value(store.load_state(&id).unwrap().unwrap()).unwrap(),
         state
@@ -1536,7 +1541,7 @@ async fn a_lock_held_past_one_wait_does_not_close_the_session() {
         session.set_mode(mode).unwrap();
     }
     assert!(!session.is_closed());
-    assert_eq!(store.all_events(session.id()).unwrap().len(), 2);
+    assert_eq!(store.all_events(session.id()).unwrap().len(), 3);
     assert_eq!(
         store.load_state(session.id()).unwrap().unwrap().mode,
         "readonly"
@@ -1813,7 +1818,7 @@ async fn an_event_insert_is_tried_again_while_the_store_is_locked() {
     }));
     let event = session.emit(kind::WARNING, json!({"message": "x"}));
     assert!(!event.event_id.is_empty());
-    assert_eq!(host.store().all_events(session.id()).unwrap().len(), 1);
+    assert_eq!(host.store().all_events(session.id()).unwrap().len(), 2);
     assert!(!session.is_closed());
     *host.store().on_busy.lock() = None;
     session.close().await;
@@ -1924,7 +1929,7 @@ async fn an_owner_that_was_replaced_cannot_delete_the_session() {
     ));
     assert!(host.delete_session(&id).await.is_err());
     assert!(store.exists(&id).unwrap());
-    assert_eq!(store.all_events(&id).unwrap().len(), 1);
+    assert_eq!(store.all_events(&id).unwrap().len(), 2);
 }
 
 /// A mode or option whose change was not logged is not what the session has when loaded again.
@@ -2089,7 +2094,7 @@ async fn a_write_that_waited_for_the_connection_still_waits_for_the_lock() {
     let event = session.emit(kind::WARNING, json!({"message": "x"}));
     holder.join().unwrap();
     assert!(!event.event_id.is_empty());
-    assert_eq!(store.all_events(session.id()).unwrap().len(), 1);
+    assert_eq!(store.all_events(session.id()).unwrap().len(), 2);
     session.close().await;
 }
 

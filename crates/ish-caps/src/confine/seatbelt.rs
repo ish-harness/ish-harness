@@ -1,7 +1,7 @@
 //! The Seatbelt profile of a policy (macOS). Pure text, so it is tested on every system.
 
+use super::any_case;
 use super::apply::Policy;
-use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 /// What every confined command gets. Everything not named is refused, among it: other processes, Mach
@@ -133,32 +133,4 @@ pub(super) fn profile(policy: &Policy) -> Result<String, String> {
         text.push('\n');
     }
     Ok(text)
-}
-
-/// A regular expression for `path` and all in it, in any case, and for nothing else. What cannot be written there (a
-/// letter whose other case is another character's, a quote, which would end the expression) stands for any one
-/// character or a few of the same name: a byte that is no `/`.
-pub(super) fn any_case(path: &Path) -> String {
-    let mut out = String::from("^");
-    for c in path.to_string_lossy().chars() {
-        if c.is_ascii_alphabetic() {
-            let _ = write!(
-                out,
-                "[{}{}]",
-                c.to_ascii_lowercase(),
-                c.to_ascii_uppercase()
-            );
-        } else if c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | ' ') {
-            out.push(c);
-        } else if ".()[]{}*+?^$|\\".contains(c) {
-            let _ = write!(out, "\\{c}");
-        } else if c.is_ascii_punctuation() && c != '"' {
-            // Nothing special anywhere, but a backslash before some of them is.
-            let _ = write!(out, "[{c}]");
-        } else {
-            // One character is several bytes there, and its other case may be of another length.
-            out.push_str(if c.is_ascii() { "[^/]" } else { "[^/]+" });
-        }
-    }
-    out + "(/|$)"
 }

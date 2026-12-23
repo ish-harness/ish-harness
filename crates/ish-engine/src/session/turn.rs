@@ -49,7 +49,7 @@ impl SessionScope {
     }
 
     pub async fn run<F: std::future::Future>(&self, future: F) -> F::Output {
-        let owner = Some(self.0.id.clone());
+        let owner = Some(self.0.job_owner());
         let access = Some(super::plan::access(&self.0));
         CURRENT_SESSION
             .scope(
@@ -713,14 +713,18 @@ impl Session {
                         unfinished: false,
                     });
                 }
-                vec![(
-                    kind::TOOL_START.to_string(),
-                    json!({
-                        "id": id, "name": name, "kind": tool_kind.as_str(),
-                        "title": tool_title(&name, &arguments),
-                        "arguments": arguments, "locations": locations,
-                    }),
-                )]
+                let confinement = track
+                    .then(|| self.call_confinement(&name, &arguments))
+                    .flatten();
+                let mut started = json!({
+                    "id": id, "name": name, "kind": tool_kind.as_str(),
+                    "title": tool_title(&name, &arguments),
+                    "arguments": arguments, "locations": locations,
+                });
+                if let Some(confinement) = confinement {
+                    started["confinement"] = json!(confinement);
+                }
+                vec![(kind::TOOL_START.to_string(), started)]
             }
             "tool_end" => {
                 let name = data
@@ -1253,6 +1257,7 @@ impl Session {
             .filter_map(|value| serde_json::from_value(value).ok())
             .collect();
         let mut tools: Vec<Arc<dyn ToolBackend>> = agent.tools;
+        self.turn_has_tools(&tools);
         // MCP tools get names that are unique and short enough for every provider
         let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
         tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
@@ -1406,6 +1411,7 @@ impl Session {
             partial_text,
             conversation,
         } = outcome;
+        self.end_let_out();
         let had_result = result.is_some();
         let mut result = result.unwrap_or_else(|| {
             json!({"content": partial_text, "stop_reason": reason.as_str(), "tool_calls_count": 0})

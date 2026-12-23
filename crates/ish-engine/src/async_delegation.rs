@@ -1103,7 +1103,7 @@ mod usage_tests {
             Some(json!({"type":"object","properties":{}}))
         }
         async fn call(&self, _arguments: Value) -> Result<String, String> {
-            *self.0.lock() = Some(ish_caps::jobs::current_job_owner());
+            *self.0.lock() = Some(ish_caps::jobs::current_job_owner().map(|owner| owner.id));
             Ok("recorded".into())
         }
     }

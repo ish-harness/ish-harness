@@ -32497,7 +32497,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:sandbox.handle",
-            "command": "sleep 300 > /dev/null 2>&1 & echo $! > held; echo started"
+            "command": "sleep 30091 > /dev/null 2>&1 & echo $! > held; echo started"
           },
           "payload_on": {
             "windows": {
@@ -32510,7 +32510,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:sandbox.handle",
-            "command": "if kill -0 $(cat held); then echo running; else echo ended; fi"
+            "command": "if ps -o args= -p $(cat held) | grep -q 30091; then echo running; else echo ended; fi"
           },
           "payload_on": {
             "windows": {
@@ -32539,7 +32539,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:second.handle",
-            "command": "if kill -0 $(cat held) 2> /dev/null; then echo running; else echo ended; fi"
+            "command": "if ps -o args= -p $(cat held) | grep -q 30091; then echo running; else echo ended; fi"
           },
           "payload_on": {
             "windows": {

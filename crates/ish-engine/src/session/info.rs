@@ -5,8 +5,8 @@ use super::store::{CheckpointFiles, SessionState, SessionSummary};
 use super::{ui_store_error, Session, SessionContext, SessionHost};
 use ish_data_plane::events::{
     rfc3339, CommandRules, FolderPresence, FolderTrust, ListRequest, ListedSession, Mode,
-    OptionsInForce, PendingRequests, SandboxMode, SandboxReason, SandboxState, SessionInfo,
-    SessionPage, SessionUsage, UiError, WorkspaceFolder,
+    OptionsInForce, PendingRequests, SandboxState, SessionInfo, SessionPage, SessionUsage, UiError,
+    WorkspaceFolder,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -73,15 +73,6 @@ fn folder(path: &str) -> WorkspaceFolder {
     }
 }
 
-fn sandbox_mode(state: &SessionState) -> SandboxMode {
-    state.sandbox.unwrap_or(SandboxMode::Workspace)
-}
-
-/// What confines the commands of a session.
-fn sandbox(state: &SessionState) -> SandboxState {
-    SandboxState::without_backend(sandbox_mode(state), SandboxReason::NoBackend)
-}
-
 fn usage(state: &SessionState) -> SessionUsage {
     SessionUsage {
         session_cost_usd: state.meter().cost_usd(),
@@ -120,20 +111,22 @@ impl SessionHost {
     pub fn info(&self, id: &str) -> Result<SessionInfo, UiError> {
         let session = self.session(id).ok();
         let summary = self.summary(id)?;
-        let (state, live, options) = match &session {
+        let (state, live, options, sandbox) = match &session {
             Some(session) => {
                 let state = session.state.lock().clone();
-                (state, session.live(), session.config())
+                let sandbox = session.sandbox_state(&state);
+                (state, session.live(), session.config(), sandbox)
             }
             None => {
                 let stored = self.store().load_state(id).map_err(ui_store_error)?;
                 let state = stored.ok_or_else(|| UiError::session_not_found(id))?;
                 let context = context(Some(id), &state, None);
                 let options = super::with_values(self.factory().config_options(&context), &state);
-                (state, Live::default(), options)
+                let sandbox = super::sandbox::of_stored(&**self.factory(), &context, &state);
+                (state, Live::default(), options, sandbox)
             }
         };
-        Ok(described(summary, &state, live, options))
+        Ok(described(summary, &state, live, options, sandbox))
     }
 
     /// The stored sessions, the most recently used first.
@@ -194,6 +187,7 @@ fn described(
     state: &SessionState,
     live: Live,
     config: Vec<ish_data_plane::events::ConfigOption>,
+    sandbox: SandboxState,
 ) -> SessionInfo {
     SessionInfo {
         title: state.title.clone(),
@@ -214,13 +208,13 @@ fn described(
         files_bytes: files_bytes(state.checkpoint_files),
         outputs_bytes: outputs_bytes(&summary.session_id),
         command_rules: command_rules(),
-        sandbox: sandbox(state),
         trust: trust(state),
         options: OptionsInForce {
             settings: state.options.clone(),
             additional_folders: state.folders.clone(),
-            sandbox: sandbox_mode(state),
+            sandbox: sandbox.mode,
         },
+        sandbox,
         session_id: summary.session_id,
     }
 }
