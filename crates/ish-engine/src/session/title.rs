@@ -262,7 +262,8 @@ impl Session {
 
 impl SessionHost {
     /// Name the session `id`, which need not be open; `conflict` when another host has it open.
-    /// The answer is the title as it was stored.
+    /// The answer is the title as it was stored. Of a session that is not open only the secrets the host
+    /// knows are masked in it: those of the session's own agent are known once it is loaded.
     pub async fn set_title(&self, id: &str, title: &str) -> Result<String, UiError> {
         // A session being opened, closed or deleted is waited for.
         let _guard = self.inner.lock_session(id).await;

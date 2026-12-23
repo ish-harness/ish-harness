@@ -1046,7 +1046,7 @@ impl SessionStore {
     pub(crate) fn exists_for(&self, id: &str, owner: &str) -> Result<bool, StoreError> {
         let conn = self.conn.lock();
         let found = conn.query_row(
-            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND closed_reason IS NOT 'deleted' AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2",
+            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND closed_reason IS NOT 'deleted' AND CASE WHEN json_valid(state_json) THEN COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2 ELSE 0 END",
             [id, owner],
             |_| Ok(()),
         );
@@ -1322,6 +1322,8 @@ impl SessionStore {
         })
     }
 
+    /// Every session of the store, whichever agent made it.
+    #[cfg(test)]
     pub fn list(&self) -> Result<Vec<SessionSummary>, StoreError> {
         let conn = self.conn.lock();
         let mut statement = conn.prepare(

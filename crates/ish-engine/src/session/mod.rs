@@ -1261,8 +1261,12 @@ impl SessionHost {
         replaced
     }
 
+    /// The sessions this host's agent made, the most recently used first.
     pub fn list_sessions(&self) -> Result<Vec<SessionSummary>, UiError> {
-        self.inner.store.list().map_err(ui_store_error)
+        let owner = self.factory().agent_info().0;
+        let listed = self.inner.store.listed(&owner, None, None, u64::MAX);
+        let (rows, _) = listed.map_err(ui_store_error)?;
+        Ok(rows.into_iter().map(|row| row.summary).collect())
     }
 
     pub fn summary(&self, id: &str) -> Result<SessionSummary, UiError> {

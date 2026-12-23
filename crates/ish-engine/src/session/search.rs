@@ -532,6 +532,7 @@ struct Row<'a> {
     created_ms: i64,
     updated_ms: i64,
     title: Option<&'a str>,
+    title_source: Option<&'a str>,
     owner: Option<&'a str>,
     cwd: Option<&'a str>,
     /// The ranges of the log that a restore hides, as JSON.
@@ -558,7 +559,23 @@ fn put_row(conn: &Connection, id: &str, row: &Row<'_>) -> rusqlite::Result<()> {
         "INSERT INTO ui_search_sessions(session_id, created_ms, updated_ms, owner, cwd, folder, undone, sequence, open) VALUES (?1,?2,?3,?4,?5,?6,?8,0,0) ON CONFLICT(session_id) DO UPDATE SET updated_ms=?3, owner=?4, cwd=?5, undone=?8, folder=CASE WHEN ?7 THEN ?6 ELSE folder END",
     )?
     .execute(params![id, row.created_ms, row.updated_ms, row.owner, row.cwd, folder, moved, row.undone])?;
-    set_title(conn, id, row.title, row.updated_ms)
+    let title = match row.title_source {
+        Some("auto") if title_is_hidden(conn, id, row.undone)? => None,
+        _ => row.title,
+    };
+    set_title(conn, id, title, row.updated_ms)
+}
+
+/// Whether a restore hides the event that gave session `id` its title, and with it the prompt an automatic
+/// title comes from: the session keeps the name, but is not found by what was taken back.
+fn title_is_hidden(conn: &Connection, id: &str, undone: &str) -> rusqlite::Result<bool> {
+    if undone == "[]" {
+        return Ok(false);
+    }
+    conn.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM json_each(?2) u WHERE (SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind='session_info_changed') BETWEEN json_extract(u.value, '$[0]') AND json_extract(u.value, '$[1]'))",
+    )?
+    .query_row([id, undone], |r| r.get(0))
 }
 
 /// [`put_row`] of a session as `state`, just stored at `now`, has it.
@@ -570,6 +587,7 @@ fn put_state(conn: &Connection, id: &str, state: &SessionState, now: i64) -> rus
         created_ms,
         updated_ms: now,
         title: state.title.as_deref(),
+        title_source: state.title_source.map(|source| source.as_str()),
         owner: state.agent_name.as_deref(),
         cwd: state.cwd.as_deref(),
         undone: &serde_json::to_string(&state.undone).unwrap_or_else(|_| "[]".into()),
@@ -587,22 +605,24 @@ fn take_row(conn: &Connection, id: &str) -> rusqlite::Result<()> {
         Option<String>,
         Option<String>,
         String,
+        Option<String>,
     );
     let stored: Option<Stored> = conn
         .prepare_cached(
-            "SELECT created_ms, updated_ms, title, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.agent_name') END, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.cwd') END, COALESCE(CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.undone') END, '[]') FROM ui_sessions WHERE id=?1",
+            "SELECT created_ms, updated_ms, title, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.agent_name') END, CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.cwd') END, COALESCE(CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.undone') END, '[]'), CASE WHEN json_valid(state_json) THEN json_extract(state_json, '$.title_source') END FROM ui_sessions WHERE id=?1",
         )?
         .query_row([id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
         })
         .optional()?;
-    let Some((created_ms, updated_ms, title, owner, cwd, undone)) = stored else {
+    let Some((created_ms, updated_ms, title, owner, cwd, undone, title_source)) = stored else {
         return remove(conn, id);
     };
     let row = Row {
         created_ms,
         updated_ms,
         title: title.as_deref(),
+        title_source: title_source.as_deref(),
         owner: owner.as_deref(),
         cwd: cwd.as_deref(),
         undone: &undone,

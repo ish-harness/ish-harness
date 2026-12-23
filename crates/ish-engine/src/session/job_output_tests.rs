@@ -85,6 +85,23 @@ async fn a_running_jobs_output_is_read_from_a_position_as_it_grows() {
     assert_eq!(past.skipped, 0);
 }
 
+/// A client that still holds a session which was deleted meanwhile is told so, whatever job it names.
+#[tokio::test]
+async fn the_output_of_a_deleted_sessions_job_is_not_found_with_its_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    append(&log, b"one\n");
+    let (host, jobs, session) = with_job(Some(&log)).await;
+    settle(|| !session.state.lock().jobs.is_empty()).await;
+    jobs.ended("j1", Some(0), None);
+    ended(&session).await;
+    host.delete_session(session.id()).await.unwrap();
+    for job in ["j1", "nope"] {
+        let gone = session.job_output(job, Default::default()).await;
+        assert_eq!(gone.unwrap_err().code, UiErrorCode::SessionNotFound);
+    }
+}
+
 #[tokio::test]
 async fn an_ended_jobs_output_is_read_to_its_last_byte_and_after_a_restart() {
     let dir = tempfile::tempdir().unwrap();

@@ -999,6 +999,41 @@ fn what_a_restore_hides_is_not_found() {
     }
 }
 
+/// A title that a prompt gave is found no more when a restore hides that prompt, in the session and in its
+/// copy; the session keeps the name. One the user gave is not the prompt's.
+#[test]
+fn the_title_of_a_hidden_prompt_is_not_found() {
+    for (source, times) in [("auto", 0), ("user", 1)] {
+        for indexed in [true, false] {
+            let store = memory();
+            let mut session = state("/w");
+            let mut log = Log::new(&store, "s", &session);
+            let first = log.prompt("needle");
+            log.add("session_info_changed", json!({"title": "needle"}));
+            log.end();
+            session.title = Some("needle".into());
+            session.title_source = serde_json::from_value(json!(source)).unwrap();
+            store.save_state("s", &session, "test").unwrap();
+            assert_eq!(found(&store, "needle").len(), 2);
+            session.undone = vec![(first, first + 2)];
+            store.save_state("s", &session, "test").unwrap();
+            store.fork("s", "copy", ForkPoint::Whole).unwrap();
+            if !indexed {
+                store.execute_batch(DROP);
+            }
+            for id in ["s", "copy"] {
+                let hits = found(&store, "needle").into_iter();
+                let hits = hits.filter(|hit| hit.0 == id).count();
+                // (the title of a copy is an automatic one)
+                let times = if id == "copy" { 0 } else { times };
+                assert_eq!(hits, times, "{id} {source} {indexed}");
+                let title = store.summary(id).unwrap().unwrap().title.unwrap();
+                assert!(title.starts_with("needle"));
+            }
+        }
+    }
+}
+
 /// An event that cannot be read is not found; the others of its log and of other sessions are.
 #[test]
 fn an_unreadable_event_keeps_no_other_text_from_being_found() {

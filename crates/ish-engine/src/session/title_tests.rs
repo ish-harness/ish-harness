@@ -377,6 +377,7 @@ async fn a_title_is_told_as_it_changes() {
     session.prompt(text("Fix it")).await.unwrap().finish().await;
     session.prompt(text("Again")).await.unwrap().finish().await;
     host.set_title(session.id(), "Mine").await.unwrap();
+    let renamed = session.last_sequence();
     session.close().await;
     // one that is only stored
     let id = session.id().to_string();
@@ -399,10 +400,7 @@ async fn a_title_is_told_as_it_changes() {
                 start.sequence + 1,
                 json!({"title": "Fix it", "title_source": "auto"})
             ),
-            (
-                titles[1].0,
-                json!({"title": "Mine", "title_source": "user"})
-            ),
+            (renamed, json!({"title": "Mine", "title_source": "user"})),
             (
                 events.len() as u64,
                 json!({"title": "Its name", "title_source": "user"})
