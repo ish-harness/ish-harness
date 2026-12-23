@@ -40,7 +40,9 @@
 //! ([`SessionStore::history_head`]).
 
 use super::open_mark::OpenMark;
-use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreError};
+use super::store::{
+    sql_integer, ForkedFrom, SessionState, SessionStore, StoreError, StoredHistory,
+};
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
 use ish_caps::output_fork::{ForkedOutputs, Named};
@@ -51,7 +53,7 @@ use ish_data_plane::events::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -105,11 +107,11 @@ fn fork_title(title: &str) -> String {
 
 impl SessionState {
     /// Keep the archives the conversation names, and those their texts name in turn.
-    fn keep_named_archives(&mut self, earlier: &[(i64, Vec<Value>)]) {
+    fn keep_named_archives(&mut self, earlier: &[StoredHistory]) {
         let mut named: Vec<String> = Vec::new();
         let conversations = earlier.iter().map(|(_, held)| held).chain([&self.history]);
-        let mut texts: Vec<String> = conversations
-            .map(|held| Value::from(held.clone()).to_string())
+        let mut texts: Vec<Arc<str>> = conversations
+            .map(|held| json!(held).to_string().into())
             .collect();
         while let Some(text) = texts.pop() {
             for (key, archive) in &self.context_archives {
@@ -123,7 +125,7 @@ impl SessionState {
     }
 
     /// The copy goes on from `history`, an earlier state of the conversation.
-    fn cut_to(&mut self, history: Vec<Value>) {
+    fn cut_to(&mut self, history: Vec<Arc<Value>>) {
         self.history = history;
         self.keep_named_archives(&[]);
         // what the source was told of its last reply, and the plan it presented last, are not of it
@@ -145,7 +147,7 @@ impl SessionState {
                 if old != new {
                     keys.push((old, new.clone()));
                 }
-                (new, text)
+                (new, text.into())
             })
             .collect();
         let renames = Renames { keys };
@@ -176,7 +178,7 @@ impl Renames {
 /// new key.
 fn rename_archive(
     key: &str,
-    archives: &BTreeMap<String, String>,
+    archives: &BTreeMap<String, Arc<str>>,
     outputs: &ForkedOutputs,
     renamed: &mut BTreeMap<String, (String, String)>,
 ) -> String {
@@ -184,7 +186,7 @@ fn rename_archive(
         return new.clone();
     }
     let old = &archives[key];
-    renamed.insert(key.to_string(), (key.to_string(), old.clone()));
+    renamed.insert(key.to_string(), (key.to_string(), old.to_string()));
     let mut text = outputs.rename(old);
     for other in archives.keys() {
         if text.contains(other.as_str()) {
@@ -194,7 +196,7 @@ fn rename_archive(
     }
     let messages = serde_json::from_str::<Vec<ChatMessage>>(&text).ok();
     let bytes = messages.and_then(|messages| serde_json::to_vec(&messages).ok());
-    let new = match bytes.filter(|_| text != *old) {
+    let new = match bytes.filter(|_| *text != **old) {
         Some(bytes) => format!(
             "{CONTEXT_ARCHIVE_KEY_PREFIX}{}",
             crate::crypto::hash_sha256(&bytes)
@@ -324,7 +326,7 @@ struct Plan {
     epoch: i64,
     /// Conversations of the source that restores before `before` can take back, each with its
     /// epoch there. The copy holds them as its epochs from 0, and its own behind them.
-    earlier: Vec<(i64, Vec<Value>)>,
+    earlier: Vec<StoredHistory>,
     jobs: LoggedJobs,
     queue: LoggedQueue,
 }
@@ -370,7 +372,7 @@ impl Looked {
     fn and(
         &self,
         state: &SessionState,
-        earlier: &[(i64, Vec<Value>)],
+        earlier: &[StoredHistory],
         outputs: &ForkedOutputs,
     ) -> Result<Named, StoreError> {
         let mut named = self.named.clone();
@@ -684,7 +686,7 @@ impl SessionStore {
         id: &str,
         epoch: i64,
         messages: usize,
-    ) -> Result<Vec<Value>, StoreError> {
+    ) -> Result<Vec<Arc<Value>>, StoreError> {
         let mut statement = conn.prepare(
             "SELECT message_json FROM ui_history WHERE session_id=?1 AND epoch=?2 AND position>=0 AND position<?3 ORDER BY position",
         )?;
@@ -798,7 +800,7 @@ impl SessionStore {
         id: &str,
         before: u64,
         current: i64,
-    ) -> Result<Vec<(i64, Vec<Value>)>, StoreError> {
+    ) -> Result<Vec<StoredHistory>, StoreError> {
         let mut statement = conn.prepare(
             "SELECT history_epoch, MAX(history_len) FROM ui_checkpoints WHERE session_id=?1 AND restore_json IS NOT NULL AND before_sequence<?2 AND history_epoch>=0 AND history_epoch<>?3 GROUP BY history_epoch ORDER BY history_epoch",
         )?;

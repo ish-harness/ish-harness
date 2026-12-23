@@ -2478,7 +2478,8 @@ impl Session {
     }
 
     pub fn history(&self) -> Vec<Value> {
-        self.state.lock().history.clone()
+        let history = self.state.lock().history.clone();
+        history.into_iter().map(Arc::unwrap_or_clone).collect()
     }
 
     /// The client backend (ACP `fs` / `terminal`), set by the ACP runner after `initialize`.
@@ -4313,6 +4314,8 @@ mod queue_tests;
 mod refused_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod shared_history_tests;
 #[cfg(test)]
 mod store_wait_tests;
 #[cfg(test)]

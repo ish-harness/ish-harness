@@ -998,7 +998,7 @@ impl Session {
     }
 
     /// The conversation a checkpoint stands behind.
-    fn conversation_at(&self, (epoch, length): (i64, usize)) -> Result<Vec<Value>, UiError> {
+    fn conversation_at(&self, (epoch, length): (i64, usize)) -> Result<Vec<Arc<Value>>, UiError> {
         let texts = self.host.store.read(|conn| {
             conn.prepare(
                 "SELECT message_json FROM ui_history WHERE session_id=?1 AND epoch=?2 AND position>=0 AND position<?3 ORDER BY position",
@@ -1010,7 +1010,7 @@ impl Session {
             .collect::<rusqlite::Result<Vec<String>>>()
         });
         let texts = texts.map_err(|error| unreadable(&error))?;
-        let messages: Result<Vec<Value>, _> = texts
+        let messages: Result<Vec<Arc<Value>>, _> = texts
             .iter()
             .map(|text| serde_json::from_str(text))
             .collect();

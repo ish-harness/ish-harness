@@ -6,7 +6,7 @@ use super::commands::{Asked, BuiltIn};
 use super::gate::GatedTool;
 use super::queue::{HoldReason, QueueError, QueueState, QueuedMessage};
 use super::queue_ops::TurnOwner;
-use super::store::SessionState;
+use super::store::{archive_texts, SessionState};
 use super::{ActiveTurn, InFlightCall, Session, TurnAgent, TurnBuild, TurnHooks};
 use crate::steering::{Continue, SafePoint, SafePoints, Steer};
 use crate::types::{AgentResult, ChatMessage, MessagePart, StreamEvent};
@@ -23,6 +23,7 @@ use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::redact::{Redactor, StreamRedactor};
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -369,21 +370,22 @@ impl Opening {
         }
         if let Ok(message) = &self.message {
             let first = state.history.first();
-            let first = first.and_then(|first| serde_json::from_value(first.clone()).ok());
+            let first = first.and_then(|first| ChatMessage::deserialize(&**first).ok());
             let system = self.system_prompt.as_deref();
             // As the run puts it there, so the stored conversation has the positions of the run's.
             if crate::history_shape::lacks_system(first.as_ref(), system) {
                 let system = json!(ChatMessage::system(system.unwrap_or_default()));
                 if state.history.is_empty() {
-                    state.history.push(system);
+                    state.history.push(system.into());
                 } else {
                     let rest = std::mem::take(&mut state.history);
-                    state.rewrite_history(std::iter::once(system).chain(rest).collect());
+                    state.rewrite_history(std::iter::once(system.into()).chain(rest).collect());
                 }
             }
             let restored = std::mem::take(&mut state.restored_files);
             mark_prompt(state, &self.turn_id);
-            state.history.push(json!(told_of(&restored, message)));
+            let told = json!(told_of(&restored, message));
+            state.history.push(told.into());
         }
         events.push(start_event(&self.turn_id, &self.parts, &self.origin));
         if let Some(checkpoint) = checkpoint {
@@ -576,14 +578,14 @@ impl TurnPoints {
         let new = history[from..].iter().map(|message| {
             let mut message = message.clone();
             drop_secret_reasoning(&mut message, &self.masker);
-            json!(message)
+            Arc::new(json!(message))
         });
         if self.kept.lock().rewritten {
             state.rewrite_history(new.collect());
         } else {
             state.history.extend(new);
         }
-        state.context_archives = self.archives.lock().clone();
+        state.set_archives(&self.archives.lock());
     }
 
     fn is_kept(&self, messages: usize) {
@@ -639,7 +641,7 @@ impl SafePoints for TurnPoints {
                         continue;
                     }
                     if let Some((_, checked)) = steer {
-                        state.history.push(json!(checked));
+                        state.history.push(json!(checked).into());
                         given.push(checked.clone());
                     }
                 }
@@ -747,12 +749,12 @@ fn mark_secret(part: &mut MessagePart) {
 }
 
 /// A whole conversation as it is stored.
-pub(super) fn masked_history(history: &[ChatMessage], masker: &Hider) -> Vec<Value> {
+pub(super) fn masked_history(history: &[ChatMessage], masker: &Hider) -> Vec<Arc<Value>> {
     let stored = history.iter().map(|message| {
         let mut message = message.clone();
         mask_message(&mut message, masker);
         drop_secret_reasoning(&mut message, masker);
-        json!(message)
+        Arc::new(json!(message))
     });
     stored.collect()
 }
@@ -1983,8 +1985,8 @@ impl Session {
     /// would go on from something that was never said.
     fn conversation(&self) -> Result<Vec<ChatMessage>, UiError> {
         let stored = self.state.lock().history.clone();
-        let read = stored.into_iter().enumerate().map(|(index, message)| {
-            serde_json::from_value(message).map_err(|error| {
+        let read = stored.iter().enumerate().map(|(index, message)| {
+            ChatMessage::deserialize(&**message).map_err(|error| {
                 super::ui_store_error_text(format!(
                     "message {index} of the stored conversation cannot be read: {error}"
                 ))
@@ -2001,7 +2003,8 @@ impl Session {
             spent,
             cwd,
         } = from;
-        let stored_archives = self.state.lock().context_archives.clone();
+        let archives = self.state.lock().context_archives.clone();
+        let stored_archives = archive_texts(&archives);
         let mut tools: Vec<Arc<dyn ToolBackend>> = agent.tools;
         for asking in super::plan::asking_tools(self) {
             // (A tool the host brought under this name is the one it wants.)

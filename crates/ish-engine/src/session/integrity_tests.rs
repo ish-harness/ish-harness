@@ -2492,7 +2492,7 @@ async fn a_session_whose_last_results_cannot_be_read_can_be_deleted() {
     let call = |id: &str| json!({"id": id, "name": "bash", "arguments": "{}"});
     let calls =
         json!({"role": "assistant", "content": null, "tool_calls": [call("c1"), call("c2")]});
-    session.state.lock().history.push(calls);
+    session.state.lock().history.push(calls.into());
     session.save_state();
     session.emit(kind::TOOL_START, json!({"id": "c1", "name": "bash"}));
     let ended = json!({"id": "c1", "name": "bash", "status": "completed", "result": "done"});
@@ -2556,7 +2556,9 @@ async fn a_session_whose_conversation_cannot_be_read_can_be_deleted() {
     {
         let mut state = session.state.lock();
         state.jobs = vec![serde_json::from_value(job).unwrap()];
-        state.history.push(json!({"role": "user", "content": "go"}));
+        state
+            .history
+            .push(json!({"role": "user", "content": "go"}).into());
     }
     session.save_state();
     drop((session, host));

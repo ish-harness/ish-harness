@@ -663,13 +663,15 @@ async fn a_loaded_history_keeps_a_tool_call_message_with_null_content() {
     let model = ScriptModel::new(vec![]);
     let (host, _) = host_with(TestFactory::new(model.clone(), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.state.lock().history = vec![
+    session.state.lock().history = [
         json!({"role": "user", "content": [{"type": "text", "text": "read it"}]}),
         json!({"role": "assistant", "content": null,
                "tool_calls": [{"id": "c1", "name": "read", "arguments": {}}]}),
         json!({"role": "tool", "name": "read", "tool_call_id": "c1",
                "content": [{"type": "text", "text": "the file"}]}),
-    ];
+    ]
+    .map(Arc::new)
+    .to_vec();
     session.save_state();
     let id = session.id().to_string();
     session.close().await;

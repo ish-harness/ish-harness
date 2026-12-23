@@ -3,9 +3,10 @@ use super::super::{Session, SessionHost, SessionHostConfig, SessionOptions, Turn
 use super::*;
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::models::ModelBackend;
-use crate::session::store::{ClientSet, JobRecord, SessionOwner};
+use crate::session::store::{archive_texts, ClientSet, JobRecord, SessionOwner};
 use ish_data_plane::events::TitleSource;
 use serde_json::json;
+use std::borrow::Borrow;
 use std::sync::Arc;
 
 const HOST: &str = "test";
@@ -82,15 +83,15 @@ fn checkpoint(store: &SessionStore, id: &str, sequence: u64, (epoch, messages): 
     ));
 }
 
-fn messages(history: &[Value]) -> Vec<ChatMessage> {
+fn messages<M: Borrow<Value>>(history: &[M]) -> Vec<ChatMessage> {
     history
         .iter()
-        .map(|message| serde_json::from_value(message.clone()).unwrap())
+        .map(|message| serde_json::from_value(message.borrow().clone()).unwrap())
         .collect()
 }
 
 /// `role: text` of each message, with the ids of its calls or of the call it answers.
-fn told(history: &[Value]) -> Vec<String> {
+fn told<M: Borrow<Value>>(history: &[M]) -> Vec<String> {
     messages(history)
         .iter()
         .map(|m| {
@@ -106,12 +107,12 @@ fn told(history: &[Value]) -> Vec<String> {
         .collect()
 }
 
-fn values(texts: &[&str]) -> Vec<Value> {
+fn values(texts: &[&str]) -> Vec<Arc<Value>> {
     texts
         .iter()
         .map(|text| match text.split_once(':') {
             Some((role, text)) => {
-                json!({"role": role, "content": [{"type": "text", "text": text}]})
+                Arc::new(json!({"role": role, "content": [{"type": "text", "text": text}]}))
             }
             None => unreachable!(),
         })
@@ -159,7 +160,7 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
     });
     // the history names a, a names b; c is only named after the prompt
     state.context_archives = [
-        (key("a"), format!("see {}", key("b"))),
+        (key("a"), format!("see {}", key("b")).into()),
         (key("b"), "old".into()),
         (key("c"), "newer".into()),
     ]
@@ -192,7 +193,7 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
         cost: Default::default(),
         history: head,
         context_archives: [
-            (key("a"), format!("see {}", key("b"))),
+            (key("a"), format!("see {}", key("b")).into()),
             (key("b"), "old".into()),
         ]
         .into(),
@@ -1036,7 +1037,7 @@ async fn a_copy_goes_on_from_where_the_source_was() {
     // and it can be copied in turn
     let again = host.fork(&copy.session_id, None).await.unwrap();
     let state = host.store().load_state(&again.session_id).unwrap().unwrap();
-    assert_eq!(state.history, loaded.session.history());
+    assert_eq!(json!(state.history), json!(loaded.session.history()));
     let refused = host.fork(&id, Some("nope")).await.unwrap_err();
     assert_eq!(refused.code.as_str(), "item_not_found");
     assert_eq!(refused.details["kind"], "checkpoint");
@@ -1247,8 +1248,15 @@ fn a_copy_reads_the_outputs_its_history_names_when_the_source_is_deleted() {
         ChatMessage::assistant(format!("both: {output} {result}")),
     ];
     let state = SessionState {
-        history: history.iter().map(|message| json!(message)).collect(),
-        context_archives: [(inner, inner_text), (outer.clone(), outer_text)].into(),
+        history: history
+            .iter()
+            .map(|message| json!(message).into())
+            .collect(),
+        context_archives: [
+            (inner, inner_text.into()),
+            (outer.clone(), outer_text.into()),
+        ]
+        .into(),
         ..Default::default()
     };
     store.create_session(&source.id, &state).unwrap();
@@ -1289,7 +1297,7 @@ fn a_copy_reads_the_outputs_its_history_names_when_the_source_is_deleted() {
     let raw = events[0].payload["raw_output_path"].as_str().unwrap();
     assert_eq!(read(raw.to_string()), "the output");
     // and the archives, one in the other, are read by the keys the copy names
-    let archives = state.context_archives.clone().into_iter().collect();
+    let archives = archive_texts(&state.context_archives).into_iter().collect();
     let mut text = told;
     for _ in 0..2 {
         let at = text.find(CONTEXT_ARCHIVE_KEY_PREFIX).unwrap();
@@ -1666,7 +1674,7 @@ fn a_copy_has_the_archives_of_what_it_can_take_back() {
     let key = format!("{CONTEXT_ARCHIVE_KEY_PREFIX}{}", "a".repeat(64));
     let mut state = SessionState {
         history: values(&["system:s", &format!("user:see {key}")]),
-        context_archives: [(key.clone(), "[]".to_string())].into(),
+        context_archives: [(key.clone(), "[]".into())].into(),
         ..Default::default()
     };
     let mut log = Log::new(&state);

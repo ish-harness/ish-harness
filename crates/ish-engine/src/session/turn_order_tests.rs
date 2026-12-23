@@ -19,6 +19,7 @@ use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
+use std::borrow::Borrow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -315,10 +316,10 @@ fn down() -> Reply {
 
 /// `user:<text>` for a user's message, the role of any other. Without the system prompt every one
 /// of these starts with.
-fn shape(history: &[Value]) -> Vec<String> {
-    let parse = |value: &Value| serde_json::from_value::<ChatMessage>(value.clone()).unwrap();
+fn shape<M: Borrow<Value>>(history: &[M]) -> Vec<String> {
+    let parse = |value: &M| serde_json::from_value::<ChatMessage>(value.borrow().clone()).unwrap();
     if let Some(first) = history.first() {
-        assert_eq!(first["role"], "system");
+        assert_eq!(first.borrow()["role"], "system");
     }
     history
         .iter()
@@ -383,7 +384,8 @@ async fn a_turn_that_fails_keeps_what_it_did_up_to_its_last_safe_point() {
     let expected = ["user:go", "assistant", "tool", "assistant", "tool"];
     assert_eq!(shape(&session.history()), expected);
     let stored = world.host.inner.store.load_state(session.id()).unwrap();
-    assert_eq!(stored.unwrap().history, session.history());
+    let stored = json!(stored.unwrap().history);
+    assert_eq!(stored, json!(session.history()));
 
     prompt(&session, "again").await;
     let last = model.histories().pop().unwrap();
@@ -485,7 +487,7 @@ async fn what_is_new_is_appended_and_a_rewritten_conversation_is_a_new_epoch() {
         rows.map(Result::unwrap).collect()
     };
     assert_eq!(rows(), [(0, 7)]);
-    let short = vec![json!(ChatMessage::user("summary"))];
+    let short = vec![Arc::new(json!(ChatMessage::user("summary")))];
     session.state.lock().rewrite_history(short.clone());
     session.save_state();
     assert_eq!(rows(), [(0, 7), (1, 1)]);
@@ -495,7 +497,7 @@ async fn what_is_new_is_appended_and_a_rewritten_conversation_is_a_new_epoch() {
     // An empty one counts as well.
     session.state.lock().rewrite_history(Vec::new());
     session.save_state();
-    assert_eq!(load(), Vec::<Value>::new());
+    assert!(load().is_empty());
 
     session.state.lock().rewrite_history(short.clone());
     session.save_state();

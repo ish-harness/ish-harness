@@ -929,11 +929,13 @@ async fn turns_an_older_build_added_later_follow_the_stored_conversation() {
     let id = session.id().to_string();
     let said =
         |role: &str, text: &str| json!({"role": role, "content": [{"type": "text", "text": text}]});
-    session.state.lock().history = vec![said("system", "s"), said("user", "first")];
+    session.state.lock().history = [said("system", "s"), said("user", "first")]
+        .map(Arc::new)
+        .to_vec();
     session.close().await;
     let texts = || -> Vec<String> {
         let history = host.store().load_state(&id).unwrap().unwrap().history;
-        let text = |m: &Value| m["content"][0]["text"].as_str().unwrap().to_string();
+        let text = |m: &Arc<Value>| m["content"][0]["text"].as_str().unwrap().to_string();
         history.iter().map(text).collect()
     };
     let older = |history: Value| {
@@ -977,10 +979,12 @@ async fn calls_that_ended_before_a_crash_keep_their_results() {
     let calls: Vec<Value> = ["c1", "c2", "c3"]
         .map(|id| json!({"id": id, "name": "write", "arguments": {}}))
         .to_vec();
-    session.state.lock().history = vec![
+    session.state.lock().history = [
         json!({"role": "user", "content": [{"type": "text", "text": "go"}]}),
         json!({"role": "assistant", "content": null, "tool_calls": calls}),
-    ];
+    ]
+    .map(Arc::new)
+    .to_vec();
     session.save_state();
     let ended = |id: &str, result: &str| {
         session.emit(

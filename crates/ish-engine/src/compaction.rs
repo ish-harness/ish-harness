@@ -309,6 +309,8 @@ pub fn plan_chunks(pieces: &[String], base: i64, capacity: i64, framing: &Framin
     chunks
 }
 
+/// The id of the archive of `messages`: the hash of its text, so an archive with a known key is not
+/// stored again.
 fn archive_id(messages: &[ChatMessage]) -> String {
     let bytes = serde_json::to_vec(messages).unwrap_or_default();
     crate::crypto::hash_sha256(&bytes)

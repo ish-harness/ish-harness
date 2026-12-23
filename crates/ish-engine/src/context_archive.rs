@@ -194,6 +194,7 @@ pub(crate) fn cut_tool_result(
         tool_call_id: None,
     }];
     let archive = serde_json::to_string(&messages).ok()?;
+    // (The key is the hash of the text: an archive with a known key is not stored again.)
     let digest = crate::crypto::hash_sha256(archive.as_bytes());
     let key = format!("{CONTEXT_ARCHIVE_KEY_PREFIX}{digest}");
     let head = limit / 3;

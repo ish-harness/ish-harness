@@ -2654,7 +2654,9 @@ async fn the_conversation_goes_back_across_a_compaction() {
     let whole = session.history();
     // what a compaction stores: a summary in place of the messages
     let compacted = session.commit(|state, _| {
-        state.rewrite_history(vec![json!({"role": "user", "content": "Goal: done."})]);
+        state.rewrite_history(vec![
+            json!({"role": "user", "content": "Goal: done."}).into()
+        ]);
         Ok::<_, UiError>(())
     });
     compacted.unwrap();
@@ -3182,7 +3184,8 @@ async fn a_copy_made_after_a_compaction_goes_on_with_the_numbers() {
     turn(&session, "first").await;
     turn(&session, "second").await;
     let compacted = session.commit(|state, _| {
-        state.rewrite_history(vec![json!({"role": "user", "content": "Goal: done."})]);
+        let summary = json!({"role": "user", "content": "Goal: done."});
+        state.rewrite_history(vec![summary.into()]);
         Ok::<_, UiError>(())
     });
     compacted.unwrap();

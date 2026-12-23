@@ -702,7 +702,8 @@ async fn a_conversation_that_cannot_be_read_is_not_compacted() {
     let session = host.start_session(commands_are(true)).await.unwrap();
     turn(&session, text("one")).await;
     turn(&session, text("two")).await;
-    session.state.lock().history.insert(1, json!({"role": 7}));
+    let unreadable = json!({"role": 7});
+    session.state.lock().history.insert(1, unreadable.into());
     let before = session.history();
     let said = say(&session, "/compact").await;
     assert!(said.starts_with("Not compacted"), "{said}");
@@ -981,13 +982,14 @@ async fn a_cancelled_compact_ends_its_turn_as_cancelled() {
     for prompt in ["first", "next"] {
         turn(&session, text(prompt)).await;
     }
-    let before = session.history();
+    let before = session.state.lock().history.clone();
     let asked = model.asked.notified();
     let running = session.prompt(text("/compact")).await.unwrap();
     asked.await;
     // A copy taken meanwhile has nothing of the command, whatever it has done by then.
     let changed = session.commit::<_, UiError>(|state, _| {
-        state.rewrite_history(vec![json!({"role": "user", "content": "the summary"})]);
+        let summary = json!({"role": "user", "content": "the summary"});
+        state.rewrite_history(vec![summary.into()]);
         Ok(())
     });
     changed.unwrap();
@@ -1007,7 +1009,7 @@ async fn a_cancelled_compact_ends_its_turn_as_cancelled() {
     running.finish().await;
     let log = log(&host, &session);
     assert_eq!(log.last().unwrap().payload["stop_reason"], "cancelled");
-    assert_eq!(session.history(), before);
+    assert_eq!(session.state.lock().history, before);
 }
 
 /// Plays its script, and then never answers.
