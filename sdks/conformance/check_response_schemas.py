@@ -22,6 +22,7 @@ import binascii
 import json
 import re
 import sys
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -149,11 +150,10 @@ def load_catalog(path: Path = SCHEMAS) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))["operations"]
 
 
-def parse_rows(text: str, malformed: list[str] | None = None) -> list[tuple[str, dict]]:
+def read_rows(lines: Iterable[str], malformed: list[str] | None = None) -> Iterator[tuple[str, dict]]:
     """The `operation<TAB>envelope` rows of a trace. Rust writes each line whole under a lock, so a line that is not such a row (no
     operation, no envelope, or an envelope that is not JSON) is a broken trace: it is appended to `malformed`, never dropped quietly."""
-    rows = []
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
         op, tab, body = line.partition("\t")
@@ -162,11 +162,16 @@ def parse_rows(text: str, malformed: list[str] | None = None) -> list[tuple[str,
         try:
             if not op or not tab or not body:
                 raise ValueError("not an operation<TAB>envelope row")
-            rows.append((op, json.loads(body)))
+            row = op, json.loads(body)
         except ValueError as error:
             if malformed is not None:
-                malformed.append(f"line {number}: {error}: {line[:120]!r}")
-    return rows
+                malformed.append(f"line {number}: {error}: {line.rstrip()[:120]!r}")
+            continue
+        yield row
+
+
+def parse_rows(text: str, malformed: list[str] | None = None) -> list[tuple[str, dict]]:
+    return list(read_rows(text.splitlines(), malformed))
 
 
 def audit(rows, catalog) -> tuple[dict[str, list[str]], dict[str, int]]:
@@ -191,21 +196,29 @@ def main() -> int:
     args = parser.parse_args()
     catalog = load_catalog()
     malformed: list[str] = []
-    rows = []
-    for path in args.trace:
-        bad: list[str] = []
-        rows += parse_rows(path.read_text(encoding="utf-8", errors="replace"), bad)
-        malformed += [f"{path}: {line}" for line in bad]
-    if not rows or not catalog:
+    count = 0
+
+    def rows() -> Iterator[tuple[str, dict]]:
+        # One line at a time: the trace of a full run over six SDKs is about a gigabyte.
+        nonlocal count
+        for path in args.trace:
+            bad: list[str] = []
+            with path.open(encoding="utf-8", errors="replace", newline="\n") as lines:
+                for row in read_rows(lines, bad):
+                    count += 1
+                    yield row
+            malformed.extend(f"{path}: {line}" for line in bad)
+
+    violations, checked = audit(rows(), catalog)
+    if not count or not catalog:
         raise ValueError("response schema check requires nonempty traces and catalog")
     for line in malformed:
         print(f"MALFORMED {line}", file=sys.stderr)
-    violations, checked = audit(rows, catalog)
     for op in sorted(violations):
         for message in violations[op]:
             print(f"DRIFT {op}: {message}", file=sys.stderr)
     unchecked = sorted(set(catalog) - set(checked))
-    print(f"{len(rows)} responses, {len(checked)}/{len(catalog)} operations with a successful response, "
+    print(f"{count} responses, {len(checked)}/{len(catalog)} operations with a successful response, "
           f"{len(violations)} operations drifting")
     if unchecked:
         print(f"no successful response recorded for {len(unchecked)} operations: {', '.join(unchecked)}")

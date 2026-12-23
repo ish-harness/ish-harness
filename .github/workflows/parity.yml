@@ -131,13 +131,9 @@ jobs:
         run: python sdks/conformance/run.py --sdk all --require-surface-complete
         env:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
-      - name: Check every operation's responses against its closed response schema
-        # The full suite reaches every operation, so one without a successful response fails here. It runs before the sweeps, whose
-        # failed and poisoned answers are no responses of Rust's.
+      - name: Stop recording responses (the sweeps' failed and poisoned answers are none of Rust's)
         if: matrix.platform == 'linux-x86_64'
-        run: |
-          python sdks/conformance/check_response_schemas.py "$ISH_ABI_RESPONSE_TRACE_FILE" --require-all
-          echo "ISH_ABI_RESPONSE_TRACE_FILE=/dev/null" >> "$GITHUB_ENV"
+        run: echo "ISH_ABI_RESPONSE_TRACE_FILE=/dev/null" >> "$GITHUB_ENV"
       - name: Fail Rust operations and require the SDKs to fail with them (sampled)
         if: github.event_name != 'schedule' && !inputs.full_sweep
         run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40${{ runner.os != 'macOS' && format(' --seed {0}', github.run_id) || '' }}
@@ -170,6 +166,10 @@ jobs:
           retention-days: 30
       - name: Generated Go, C# and Java SDKs are up to date
         run: python sdks/generator/check_generated.py
+      - name: Check every operation's responses in the parity run against its closed response schema
+        # The full suite reaches every operation, so one without a successful response fails here.
+        if: matrix.platform == 'linux-x86_64'
+        run: python sdks/conformance/check_response_schemas.py "$RUNNER_TEMP/abi-responses.txt" --require-all
       - name: Report Rust compiler cache statistics
         run: sccache --show-stats
       - name: Retain cross-SDK conformance report
