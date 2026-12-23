@@ -74,14 +74,17 @@ member, error class or runtime primitive of `sdks/generator/describe/api.json`),
 which the conformance run must have reached in all six SDKs; or rust-specific,
 with an approved reason id from [`rust-public-api-rules.json`](rust-public-api-rules.json)
 that is tied to crates, item kinds and modules. `rust_public_api_inventory.py --check`
-verifies the committed files without rustdoc. The
+verifies the committed files without rustdoc: it compares them with each other, so it does not see a declaration
+added to or removed from the crates since. `parity.yml` (Linux x86-64) does: its run regenerates them and any difference
+from the committed files fails. The output depends on the system (`cfg` items) and on the toolchain, so regenerate them on
+Linux x86-64 with the version of `RUST_TOOLCHAIN` in `parity.yml`. The
 conformance tests also check that every top-level `agent.run` request field in
 the Rust schema has a typed entry point in each SDK, under the same name in the
 language's spelling (`max_total_tokens`, `MaxTotalTokens`, `withMaxTotalTokens`). This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
 families linked below. The SDK inventory (`public-api-surface.json`) is read from the API locks of all six
-SDKs: 61,045 declarations (python 8,237, typescript 6,589, go 8,637, csharp 7,261, java 16,980, rust 13,341). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 342 cases (316 at level `sdk`, 26
-`rust_tests` cases at level `rust`) and 1,922 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
+SDKs: 61,045 declarations (python 8,237, typescript 6,589, go 8,637, csharp 7,261, java 16,980, rust 13,341). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 343 cases (316 at level `sdk`, 27
+`rust_tests` cases at level `rust`) and 1,923 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
 `typescript`, `csharp`, `java` and `go`, each `rust` case in Rust alone); the Rust inventory
 (`rust-public-api-surface.json`) holds 16,243 public declarations of 13 workspace crates. Six cases pin the Rust-owned error, callback, stream and cancellation contract in every SDK: a host tool
 that raises the SDK's ApprovalRequired error ends the run with `approval_required` and Rust's text; one Rust pull stream
@@ -114,7 +117,7 @@ mapped and verified. The suite defines 65 portable contracts. The strict
 matrix, completed ABI validation sweep, `portable_contract_inventory_complete`,
 `host_adapter_contracts_complete`, zero host-specific declarations without a
 linked behavioral contract, and zero unknown host contracts. A passing full
-strict run must complete all 1,922 case-and-SDK pairs with zero execution errors
+strict run must complete all 1,923 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
