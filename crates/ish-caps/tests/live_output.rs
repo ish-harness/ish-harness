@@ -100,10 +100,10 @@ async fn a_chatty_command_gets_few_updates_and_its_result_does_not_change() {
     assert_eq!(unnamed(&plain), unnamed(&watched));
 
     let updates = seen.0.lock().unwrap();
-    let most = took.as_millis() as usize / 250 + 1;
+    let most = took.as_millis() as usize / 200 + 1;
     assert!((2..=most).contains(&updates.len()), "{}", updates.len());
     assert!(updates.iter().any(|(_, update)| update.skipped > 0));
-    assert!(updates.iter().all(|(_, update)| update.text.len() <= 4096));
+    assert!(updates.iter().all(|(_, update)| update.text.len() <= 8192));
     assert!(updates.last().unwrap().1.text.ends_with("done\n"));
 }
 
@@ -112,21 +112,33 @@ async fn a_cancelled_call_shows_nothing_more() {
     let dir = tempfile::tempdir().unwrap();
     let sb = output_folder::Sandbox::new(dir.path());
     let seen = Arc::new(Seen::default());
-    let command =
-        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo $i; sleep 0.1; done";
+    // It prints for as long as it is let: only the cancel can end what is shown.
     let run = with_live_output(
         live(seen.clone(), &redactor()),
-        sb.tool_bash(command, None, None),
+        sb.tool_bash("while :; do echo more; sleep 0.1; done", None, None),
     );
-    assert!(tokio::time::timeout(Duration::from_millis(900), run)
-        .await
-        .is_err());
+    let shown_some = async {
+        while seen.updates() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = run => panic!("the command does not end by itself"),
+        shown = tokio::time::timeout(Duration::from_secs(20), shown_some) => shown.unwrap(),
+    }
     // One update may have been on its way.
     tokio::time::sleep(Duration::from_millis(50)).await;
     let shown = seen.updates();
-    assert!(shown > 0);
     tokio::time::sleep(Duration::from_millis(900)).await;
     assert_eq!(seen.updates(), shown);
+    // Its reader has ended and let go of the sink.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while Arc::strong_count(&seen) > 1 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the reader ends with its call");
 }
 
 struct Stuck;

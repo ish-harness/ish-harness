@@ -291,6 +291,7 @@ async fn engine_turn(api: &SessionApi, options: Value, text: &str) -> Vec<(Strin
         query: None,
         headers: vec![],
         body: body.to_string().into_bytes(),
+        origin: None,
     };
     let ApiReply::Json { body, .. } = api
         .handle(request(
@@ -1704,6 +1705,7 @@ async fn a_session_whose_folder_is_gone_is_loaded_into_another_folder_of_the_wor
             path,
             query: None,
             headers: vec![],
+            origin: None,
             body: body.to_string().into_bytes(),
         };
         async {
@@ -1755,6 +1757,7 @@ async fn a_folder_outside_the_workspace_is_refused_when_the_session_is_created()
         path: "/api/sessions".into(),
         query: None,
         headers: vec![],
+        origin: None,
         body: json!({"options": {"cwd": cwd, "agent": {"provider": "mock"}}})
             .to_string()
             .into_bytes(),

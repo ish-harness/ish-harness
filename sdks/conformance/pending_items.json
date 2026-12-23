@@ -2,24 +2,17 @@
   "schema_version": 1,
   "pending": [
     "session.add_folder",
-    "session.answer_plan",
-    "session.answer_question",
     "session.compact",
-    "session.enqueue",
     "session.fork",
     "session.history",
     "session.job_output",
-    "session.queue",
     "session.remove_folder",
-    "session.remove_queued",
     "session.remove_rule",
-    "session.resume_queue",
     "session.rules",
     "session.search",
     "session.set_title",
     "session.set_trust",
-    "session.trust",
-    "session.update_queued"
+    "session.trust"
   ],
   "cases": [
     "a_permission_given_for_always_does_not_replace_the_policy_handler",

@@ -465,6 +465,8 @@ tokio::task_local! {
 #[derive(Clone)]
 pub(crate) struct CallScope {
     pub(crate) call_id: String,
+    /// The call whose subagent makes this one.
+    pub(crate) parent: Option<String>,
     /// The model made no other call in the same reply.
     pub(crate) alone: bool,
     pub(crate) records: Arc<parking_lot::Mutex<Vec<SubagentRecord>>>,
@@ -474,6 +476,7 @@ impl CallScope {
     pub(crate) fn new(call_id: impl Into<String>) -> Self {
         Self {
             call_id: call_id.into(),
+            parent: CURRENT_CALL.try_with(|scope| scope.call_id.clone()).ok(),
             alone: true,
             records: Arc::default(),
         }

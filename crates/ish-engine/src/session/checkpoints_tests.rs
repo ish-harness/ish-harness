@@ -8,8 +8,8 @@ use crate::changes::{self, hooks, write_rows, ChangeTracker, CheckpointWrite};
 use crate::types::ModelResponse;
 use ish_data_plane::events::{
     Attribution, ChangeStatus, ChangesRequest, CheckpointSource, Checkpoints, ContentPart,
-    DiffOmitted, LeftReason, PreviewRequest, RecordReason, RecordedFiles, RestoreAction,
-    RestoreReadiness, RestoreRequest, RestoreScope,
+    DiffOmitted, EnqueueRequest, EnqueueState, HoldReason, LeftReason, PreviewRequest,
+    RecordReason, RecordedFiles, RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope,
 };
 use std::path::{Path, PathBuf};
 
@@ -1263,7 +1263,8 @@ impl Drop for Stopped {
     }
 }
 
-/// While files go back no turn starts: a prompt is refused, and a message that waits runs after.
+/// While files go back no turn starts: a prompt is refused, and a message that waits is held until
+/// the user lets the queue go on.
 #[tokio::test]
 async fn no_turn_starts_while_files_go_back() {
     let bench = Bench::new([write("a.txt", "one\n")]);
@@ -1293,7 +1294,15 @@ async fn no_turn_starts_while_files_go_back() {
     let mut said = session.events(Some(session.last_sequence()));
     stopped.go_on.send(()).unwrap();
     restoring.await.unwrap().unwrap();
-    // the end of the restore starts the message that waited
+    // the end of the restore starts nothing: the message still waits
+    let queue = session.queue().unwrap();
+    assert_eq!(
+        (queue.held, queue.reason),
+        (true, Some(HoldReason::Restored))
+    );
+    assert_eq!(queue.messages.len(), 1);
+    assert_eq!(count("turn_start"), 1);
+    assert!(session.resume_queue().await.unwrap().turn_id.is_some());
     while let Some(event) = said.next().await {
         if event.kind == "turn_end" {
             break;
@@ -1311,6 +1320,46 @@ async fn no_turn_starts_while_files_go_back() {
     let told = last_message(&session);
     assert!(told[0].ends_with(&format!(": {}]", bench.path("a.txt"))));
     assert_eq!(told[1], "third");
+}
+
+/// A message that ran from the queue is known by its id after the conversation went back past its
+/// turn, and after a load: sent again it adds nothing and starts no turn.
+#[tokio::test]
+async fn a_queued_message_of_a_turn_that_went_back_is_not_run_again() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    let message = || EnqueueRequest {
+        parts: text("second"),
+        delivery: ish_data_plane::events::Delivery::Queue,
+        message_id: Some("m1".into()),
+    };
+    let mut said = session.events(Some(session.last_sequence()));
+    let sent = session.enqueue(message()).await.unwrap();
+    assert!(sent.turn_id.is_some(), "{sent:?}");
+    while let Some(event) = said.next().await {
+        if event.kind == "turn_end" {
+            break;
+        }
+    }
+    session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Both))
+        .await
+        .unwrap();
+    assert_eq!(bench.shown(&id), ["first"]);
+    drop(session);
+    let bench = bench.restart().await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    let again = session.enqueue(message()).await.unwrap();
+    assert_eq!(again.turn_id, sent.turn_id);
+    assert_eq!(again.state, EnqueueState::Started);
+    assert_eq!(session.queue().unwrap().messages, []);
+    assert!(!session.turn_running());
+    let events = bench.events(&id);
+    let turns = events.iter().filter(|event| event.kind == "turn_start");
+    assert_eq!(turns.count(), 2);
+    assert_eq!(bench.shown(&id), ["first"]);
 }
 
 fn wait_in_queue(session: &Arc<Session>, prompt: &str) {
@@ -1687,10 +1736,7 @@ async fn the_size_of_the_copies_left_is_told_after_a_clear() {
     let session = bench.session().await;
     turn(&session, "first").await;
     turn(&session, "second").await;
-    session
-        .clear_checkpoint_files(Some("cp-1"))
-        .await
-        .unwrap();
+    session.clear_checkpoint_files(Some("cp-1")).await.unwrap();
     let left = session.checkpoints().await.unwrap().files_bytes;
     assert!(left > 0);
     let info = bench.host.info(session.id()).unwrap();
@@ -1987,6 +2033,7 @@ impl OverHttp {
             path,
             query,
             headers: vec![],
+            origin: None,
             body: body
                 .map(|body| body.to_string().into_bytes())
                 .unwrap_or_default(),

@@ -70,7 +70,7 @@ pub struct AcpServerConfig {
     /// How long the client has to answer `terminal/kill` and `terminal/output`.
     pub answer_wait: Duration,
     /// When the client left, close the sessions this connection started or loaded (not the ones an
-    /// SDK handle holds) and wait for that at most this long. `None`: they stay open in the host,
+    /// SDK handle holds; one another client follows when the last of them leaves) and wait for that at most this long. `None`: they stay open in the host,
     /// for a caller that closes the host itself.
     pub close_sessions: Option<Duration>,
 }
@@ -868,7 +868,6 @@ impl Server {
 
     /// Give a session what this connection's client can do.
     fn attach(&self, session: &Session) {
-        session.set_client_forms(self.caps.lock().elicitation_form);
         if let Some(backend) = self.client_backend() {
             session.set_client_backend(Some(backend));
         }
@@ -1143,10 +1142,12 @@ impl Server {
         )
     }
 
-    /// The client disconnected: cancel running turns, give them a moment to end, stop the pumps.
+    /// The client disconnected: cancel running turns (not of a session another client follows),
+    /// give them a moment to end, stop the pumps.
     /// Sessions, their MCP servers and jobs are left as they are, unless the connection closes the ones it opened.
     async fn shutdown(&self) {
-        let contexts: Vec<Arc<SessionCtx>> = self.sessions.lock().values().cloned().collect();
+        let mut contexts: Vec<Arc<SessionCtx>> = self.sessions.lock().values().cloned().collect();
+        contexts.retain(|ctx| !ctx.detach());
         for ctx in &contexts {
             ctx.session.cancel();
         }
@@ -1167,13 +1168,32 @@ impl Server {
             let ended = async {
                 let mut requests = std::mem::take(&mut *self.requests.lock());
                 while requests.join_next().await.is_some() {}
-                let opened = std::mem::take(&mut *self.opened.lock());
-                let closes = opened.iter().map(|session| session.close_unless_held());
-                futures::future::join_all(closes).await;
             };
+            let since = tokio::time::Instant::now();
             let _ = tokio::time::timeout(limit, ended).await;
+            for ctx in self.sessions.lock().values() {
+                ctx.detach();
+            }
+            // One another client follows is closed by the last that leaves it.
+            let mut opened = std::mem::take(&mut *self.opened.lock());
+            opened.retain(|session| session.close_after_clients(limit));
+            let closes = opened.iter().map(|session| session.close_unless_held());
+            let closes = futures::future::join_all(closes);
+            let _ = tokio::time::timeout_at(since + limit, closes).await;
         }
         let contexts = std::mem::take(&mut *self.sessions.lock());
+        for ctx in contexts.values() {
+            // (Also one that was still being made when the client left.)
+            ctx.detach();
+        }
+        // Those whose opener left before this client did.
+        let left = contexts.values().filter_map(|ctx| {
+            let limit = ctx.session.left_to_close()?;
+            Some(async move {
+                let _ = tokio::time::timeout(limit, ctx.session.close_unless_held()).await;
+            })
+        });
+        futures::future::join_all(left).await;
         for ctx in contexts.values() {
             ctx.stop();
         }

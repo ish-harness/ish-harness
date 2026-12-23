@@ -307,6 +307,8 @@ impl SessionApi {
                 query: None,
                 headers: Vec::new(),
                 body: Vec::new(),
+                // the caller's is in scope already
+                origin: None,
             };
             let loaded = self.load(id, &load).await?;
             if !matches!(loaded, ApiReply::Json { status: 200, .. }) {
@@ -387,6 +389,7 @@ mod tests {
                 _ => Vec::new(),
             };
             let request = ApiRequest {
+                origin: None,
                 method: route.method.into(),
                 path,
                 query,

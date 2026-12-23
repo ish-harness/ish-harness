@@ -37,6 +37,8 @@ curl -X POST $URL/api/sessions/$ID/checkpoints/cp-3/restore -H 'Content-Type: ap
 
 `restore` is `files`, `conversation` or `both`. A restore runs between turns: while a turn runs it fails with
 `turn_running`, and no turn starts before it is done.
+A restore holds the [queue](session-turns.md) with the reason `restored`: a message that waits starts no turn until
+`resume_queue`.
 
 Files are written one by one, each as a whole or not at all, and only when the file still is as the session left it.
 The answer names every file:

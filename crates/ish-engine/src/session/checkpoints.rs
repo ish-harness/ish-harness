@@ -7,6 +7,7 @@
 //! asks of the session in between is a commit, never the other way round.
 
 use super::gate::GatedCall;
+use super::queue::HoldReason;
 use super::store::SessionState;
 use super::turn::{self, Built};
 use super::{ActiveTurn, HostInner, Session, UiError};
@@ -963,6 +964,8 @@ impl Session {
             not_recorded: Vec::new(),
         };
         let (_, events) = self.commit::<_, UiError>(|state, events| {
+            // no waiting message starts on files and a conversation the user is taking back
+            state.queue.hold(HoldReason::Restored);
             Before::of(state).fill(&mut row);
             push(events, kind::CHECKPOINT_CREATED, &event);
             state
@@ -1120,13 +1123,15 @@ impl Session {
             if scope != RestoreScope::Files {
                 to_tell(&mut state.restored_files, row.row.files.restored.clone());
             }
+            // one sent while the restore ran waits too
+            state.queue.hold(HoldReason::Restored);
             state.checkpoint_files.bytes = bytes;
             state.checkpoint_writes.0.extend(writes);
             say_restored(answer.clone(), events);
             Ok(())
         })?;
         if restores_conversation {
-            self.meter.compacted();
+            self.meter.compacted(0);
         }
         self.tell(tracker.take_notices());
         Ok(answer)

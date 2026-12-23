@@ -143,7 +143,7 @@ async fn call_open(
         }
         "session.resume_queue" => {
             members.end()?;
-            answer(session.resume_queue()?)
+            answer(session.resume_queue().await?)
         }
         "session.answer_question" => {
             let id: String = members.required("request_id")?;

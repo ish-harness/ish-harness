@@ -1597,6 +1597,7 @@ field ish.errors.InterruptedDetails.event: BTreeMap<String, Json>
 field ish.errors.InterruptedDetails.ext: Vec<Json>
 field ish.errors.InterruptedDetails.stop_reason: String
 field ish.errors.InterruptedError.details: InterruptedDetails
+field ish.errors.InvalidArgumentDetails.allowed: BTreeMap<String, Json>
 field ish.errors.InvalidArgumentDetails.event: BTreeMap<String, Json>
 field ish.errors.InvalidArgumentDetails.ext: Vec<Json>
 field ish.errors.InvalidArgumentDetails.index: i64
@@ -1604,6 +1605,7 @@ field ish.errors.InvalidArgumentDetails.kind: String
 field ish.errors.InvalidArgumentDetails.max_characters: i64
 field ish.errors.InvalidArgumentDetails.message: String
 field ish.errors.InvalidArgumentDetails.reason: String
+field ish.errors.InvalidArgumentDetails.request_id: String
 field ish.errors.InvalidArgumentDetails.stop_reason: String
 field ish.errors.InvalidArgumentError.details: InvalidArgumentDetails
 field ish.errors.InvalidDelegationDetails.chain: Vec<Json>

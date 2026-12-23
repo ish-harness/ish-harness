@@ -9,7 +9,7 @@ use ish_data_plane::events::{PermissionAsk, PermissionOption};
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -24,6 +24,8 @@ struct Log {
     refuse: AtomicBool,
     /// Recording an end takes a while.
     slow: AtomicBool,
+    /// Ends are not recorded.
+    loses: AtomicBool,
     opened: tokio::sync::Notify,
     /// Run inside `opened`, before it returns.
     on_open: Mutex<Option<OnOpen>>,
@@ -42,7 +44,10 @@ impl PauseObserver for Log {
         self.opened.notify_one();
         true
     }
-    fn settled(&self, request: &PauseRequest, how: &Settled) {
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+        if self.loses.load(Ordering::SeqCst) {
+            return false;
+        }
         if self.slow.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -52,6 +57,10 @@ impl PauseObserver for Log {
             how["outcome"].as_str().unwrap(),
             request.id
         ));
+        true
+    }
+    fn mask(&self, text: &str) -> String {
+        text.replace("swordfish", "[hidden]")
     }
 }
 
@@ -287,10 +296,10 @@ async fn every_way_to_end_a_request_is_recorded_once_before_the_call_goes_on() {
     let ids: Vec<String> = pauses.pending().into_iter().map(|r| r.id).collect();
     assert_eq!(ids, ["a", "b", "c", "d"]);
     pauses.decline("b").unwrap();
-    pauses.withdraw("c", Withdrawal::Unanswerable).unwrap();
+    let late = c.wait(Some(Duration::ZERO)).await;
+    assert_eq!(late, Settled::TimedOut);
     drop(d);
     assert_eq!(b.wait(None).await, Settled::Declined);
-    assert_eq!(c.wait(None).await, Settled::Unanswerable);
     pauses.withdraw_all(Withdrawal::Cancelled);
     assert_eq!(a.wait(None).await, Settled::Cancelled);
     // What ended stays ended.
@@ -300,7 +309,7 @@ async fn every_way_to_end_a_request_is_recorded_once_before_the_call_goes_on() {
     }
     assert_eq!(
         log.lines.lock()[4..],
-        ["declined b", "unanswerable c", "cancelled d", "cancelled a"]
+        ["declined b", "timed_out c", "cancelled d", "cancelled a"]
     );
     // A cancel leaves the session usable; a close does not.
     let e = open("e");
@@ -323,7 +332,7 @@ async fn open_requests_are_limited() {
 }
 
 #[tokio::test]
-async fn a_request_that_cannot_be_stored_is_refused_and_an_early_answer_is_kept() {
+async fn an_answer_counts_only_when_the_request_and_it_are_stored() {
     let (pauses, log) = pauses();
     log.refuse.store(true, Ordering::SeqCst);
     let refused = pauses.open(request("a", plan())).err();
@@ -331,17 +340,133 @@ async fn a_request_that_cannot_be_stored_is_refused_and_an_early_answer_is_kept(
     assert!(pauses.pending().is_empty());
     assert!(log.lines.lock().is_empty());
 
-    // Answered while it is being announced: taken once, and recorded after the opening.
-    log.refuse.store(false, Ordering::SeqCst);
+    // An answer that comes while the request is stored waits for that: it is told of no success
+    // the store does not have.
+    for stored in [false, true] {
+        let (pauses, log) = self::pauses();
+        log.refuse.store(!stored, Ordering::SeqCst);
+        let (tell, told) = std::sync::mpsc::channel();
+        let (inner, seen) = (Arc::downgrade(&pauses), log.clone());
+        *log.on_open.lock() = Some(Box::new(move |id| {
+            let (pauses, id) = (inner.upgrade().unwrap(), id.to_string());
+            let (tell, seen) = (tell.clone(), seen.clone());
+            std::thread::spawn(move || {
+                let answer = pauses.answer(&id, &json!({"decision": "rejected"}));
+                tell.send((answer, seen.lines.lock().clone())).unwrap();
+            });
+            std::thread::sleep(Duration::from_millis(50));
+        }));
+        let waiter = pauses.open(request("b", plan()));
+        let (answer, lines) = told.recv_timeout(Duration::from_secs(20)).unwrap();
+        if stored {
+            assert_eq!((answer, lines.len()), (Ok(()), 2), "{lines:?}");
+            let how = waiter.unwrap().wait(None).await;
+            assert!(matches!(how, Settled::Answered(_)));
+        } else {
+            assert_eq!(answer, Err(PauseError::Unknown("b".into())));
+        }
+    }
+
+    // One the store does not take is not given.
+    let (pauses, log) = self::pauses();
+    log.loses.store(true, Ordering::SeqCst);
+    let waiter = pauses.open(request("c", plan())).unwrap();
+    let approved = json!({"decision": "approved", "mode": "auto"});
+    assert_eq!(pauses.answer("c", &approved), Err(PauseError::Unstored));
+    assert_eq!(waiter.wait(None).await, Settled::Closed);
+}
+
+#[tokio::test]
+async fn a_request_taken_back_while_it_is_stored_ends_after_it_began() {
+    let (pauses, log) = pauses();
     let inner = Arc::downgrade(&pauses);
-    *log.on_open.lock() = Some(Box::new(move |id| {
-        let pauses = inner.upgrade().unwrap();
-        pauses.answer(id, &json!({"decision": "rejected"})).unwrap();
-        assert_eq!(pauses.decline(id), Err(PauseError::Unknown(id.into())));
+    *log.on_open.lock() = Some(Box::new(move |_| {
+        inner.upgrade().unwrap().withdraw_all(Withdrawal::Cancelled);
     }));
-    let waiter = pauses.open(request("b", plan())).unwrap();
-    assert!(matches!(waiter.wait(None).await, Settled::Answered(_)));
-    assert_eq!(*log.lines.lock(), ["open b", "answered b"]);
+    let waiter = pauses.open(request("a", plan())).unwrap();
+    assert_eq!(waiter.wait(None).await, Settled::Cancelled);
+    assert_eq!(*log.lines.lock(), ["open a", "cancelled a"]);
+}
+
+#[tokio::test]
+async fn no_text_of_a_request_or_an_answer_shows_a_secret() {
+    const SECRET: &str = "swordfish";
+    let (pauses, log) = pauses();
+    let says = |what: &str| format!("{what} {SECRET}");
+    let options = vec![(says("label"), Some(says("description")))];
+    let question = Question::new(&says("question"), options, false, true).unwrap();
+    let ask_plan = Ask::Plan(PlanAsk {
+        revision: 1,
+        text: says("plan"),
+    });
+    let permission = Ask::Permission(Box::new(PermissionAsk {
+        tool: "bash".into(),
+        kind: "execute".into(),
+        title: says("title"),
+        arguments: json!({"command": [says("argument")]}),
+        locations: vec![json!({"path": says("path")})],
+        options: PermissionOption::once_options(),
+        diff: Some(ish_data_plane::events::PermissionDiff {
+            path: says("file"),
+            old_text: Some(says("old")),
+            new_text: says("new"),
+        }),
+        diff_omitted: None,
+        masked: false,
+        unconfined: Some(ish_data_plane::events::UnconfinedAsk {
+            reason: says("reason"),
+        }),
+    }));
+    let answers = [
+        (
+            Ask::Question(question),
+            json!({"selected": ["o1"], "text": says("answer")}),
+        ),
+        (
+            ask_plan.clone(),
+            json!({"decision": "changes_requested", "text": says("changes")}),
+        ),
+        (
+            ask_plan,
+            json!({"decision": "rejected", "text": says("rejection")}),
+        ),
+        (permission, json!({"option_id": "allow_once"})),
+    ];
+    let mut shown = String::new();
+    for (n, (ask, answer)) in answers.into_iter().enumerate() {
+        let id = n.to_string();
+        let waiter = pauses.open(request(&id, ask)).unwrap();
+        shown += &json!(pauses.pending()).to_string();
+        pauses.answer(&id, &answer).unwrap();
+        shown += &json!(waiter.wait(None).await).to_string();
+    }
+    shown += &json!(*log.requests.lock()).to_string();
+    for part in [
+        "label",
+        "description",
+        "question",
+        "plan",
+        "title",
+        "argument",
+        "path",
+        "file",
+        "old",
+        "new",
+        "reason",
+        "answer",
+        "changes",
+        "rejection",
+    ] {
+        assert!(
+            shown.contains(&format!("{part} [hidden]")),
+            "{part}: {shown}"
+        );
+    }
+    assert!(!shown.contains(SECRET), "{shown}");
+    assert!(
+        shown.contains(r#""masked":true"#),
+        "said of the permission: {shown}"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -353,7 +478,9 @@ async fn a_request_waits_without_limit_unless_one_is_set() {
     assert_eq!(how, Ok(Settled::TimedOut));
     assert_eq!(*log.lines.lock(), ["open a", "timed_out a"]);
 
-    let waiter = pauses.open(request("b", plan())).unwrap();
+    let waiter = pauses
+        .open(request("b", question(&[], false, true)))
+        .unwrap();
     let waiting = tokio::spawn(waiter.wait(None));
     tokio::time::sleep(Duration::from_secs(30 * 24 * 3600)).await;
     assert!(!waiting.is_finished());
@@ -381,7 +508,8 @@ async fn an_answer_racing_a_cancel_settles_the_request_once() {
 async fn the_answer_is_recorded_before_the_waiting_call_goes_on() {
     let (pauses, log) = pauses();
     log.slow.store(true, Ordering::SeqCst);
-    let waiter = pauses.open(request("r", plan())).unwrap();
+    let ask = question(&[], false, true);
+    let waiter = pauses.open(request("r", ask)).unwrap();
     let answer = std::thread::spawn(move || pauses.decline("r"));
     assert_eq!(waiter.wait(None).await, Settled::Declined);
     assert_eq!(*log.lines.lock(), ["open r", "declined r"]);
@@ -413,7 +541,11 @@ impl Asked {
     fn tool(&self, limit: Option<Duration>) -> Arc<dyn ToolBackend> {
         let client = self.client.clone();
         let can_ask: CanAsk = Arc::new(move || client.load(Ordering::SeqCst));
-        Arc::new(AskUserTool::new(self.pauses.clone(), can_ask, limit))
+        Arc::new(AskUserTool::new(
+            self.pauses.clone(),
+            can_ask,
+            Arc::new(move || limit),
+        ))
     }
 
     fn start(
@@ -450,6 +582,19 @@ impl Asked {
         }
         self.log.requests.lock().clone()
     }
+}
+
+/// The one who could answer leaves between the check and the question: nothing waits for them.
+#[tokio::test]
+async fn a_question_opened_as_the_last_client_leaves_does_not_wait() {
+    let (pauses, _log) = pauses();
+    let checks = AtomicUsize::new(0);
+    let can_ask: CanAsk = Arc::new(move || checks.fetch_add(1, Ordering::SeqCst) == 0);
+    let tool = AskUserTool::new(pauses.clone(), can_ask, Arc::new(|| None));
+    let asked = tool.call(json!({"question": "Which?"}));
+    let answer = tokio::time::timeout(Duration::from_secs(10), asked).await;
+    assert!(answer.unwrap().unwrap_err().contains("cancelled"));
+    assert!(pauses.pending().is_empty());
 }
 
 fn ask(id: &str, arguments: Value) -> ToolCall {
@@ -497,7 +642,7 @@ async fn two_questions_of_one_reply_wait_together_and_take_answers_in_any_order(
 }
 
 #[tokio::test]
-async fn a_subagents_question_carries_its_name() {
+async fn a_subagent_asks_the_user_nothing() {
     let task = json!({"subagent_name": "scout", "prompt": "look"});
     let asked = Asked::new(vec![
         response(None, vec![call("p1", "task", task)]),
@@ -520,13 +665,17 @@ async fn a_subagents_question_carries_its_name() {
     .unwrap()
     .unwrap();
     let run = asked.start(vec![tool, dispatch]);
-    let open = asked.opened(1).await.remove(0);
-    assert_eq!(open.from.as_deref(), Some("scout"));
-    assert_eq!(open.tool_call_id.as_deref(), Some("s1"));
-    let here = json!({"text": "here"});
-    asked.pauses.answer(&open.id, &here).unwrap();
-    let result = run.await.unwrap().unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(20), run).await;
+    let result = result.expect("nobody is waited for").unwrap().unwrap();
     assert!(results(&result)[0].contains("found"));
+    assert!(asked.log.requests.lock().is_empty());
+    let seen = asked.model.seen.lock();
+    assert!(seen[0].tools.contains(&ASK_USER.into()));
+    assert!(
+        !seen[1].tools.contains(&ASK_USER.into()),
+        "{seen:?}",
+        seen = seen[1].tools
+    );
 }
 
 #[tokio::test]
@@ -583,13 +732,8 @@ async fn the_model_is_told_how_a_question_ended() {
     assert!(late.contains("No answer within ") && late.contains("Go on"));
 
     type End = fn(&Pauses, &str);
-    let ends: [(End, bool, &str); 4] = [
+    let ends: [(End, bool, &str); 3] = [
         (|p, id| p.decline(id).unwrap(), true, "chose not to answer"),
-        (
-            |p, id| p.withdraw(id, Withdrawal::Unanswerable).unwrap(),
-            true,
-            "Nobody can answer",
-        ),
         (
             |p, _| p.withdraw_all(Withdrawal::Cancelled),
             false,
