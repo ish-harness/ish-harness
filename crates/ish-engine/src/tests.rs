@@ -1065,6 +1065,7 @@ mod typed_approval_tests {
             CoreRunnerError::ModelFailure(ModelError::ProviderResponse {
                 status: Some(401),
                 message: "invalid key".into(),
+                retry_after_seconds: None,
             })
         );
         assert_eq!(error.to_string(), "Model API error (401): invalid key");

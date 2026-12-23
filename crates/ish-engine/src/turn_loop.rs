@@ -5918,6 +5918,7 @@ mod usage_accounting_tests {
                 ModelError::ProviderResponse {
                     status: Some(500),
                     message: "down".into(),
+                    retry_after_seconds: None,
                 },
                 "model_failure",
             ),

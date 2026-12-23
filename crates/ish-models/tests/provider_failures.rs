@@ -60,7 +60,9 @@ async fn an_error_body_that_stalls_ends_at_the_idle_limit_with_what_arrived() {
         started.elapsed()
     );
     match error.cause() {
-        ModelError::ProviderResponse { status, message } => {
+        ModelError::ProviderResponse {
+            status, message, ..
+        } => {
             assert_eq!(*status, Some(502));
             assert!(message.starts_with("{\"error\":\"upstream "), "{message}");
             assert!(message.ends_with("[truncated]"), "{message}");
@@ -103,7 +105,10 @@ async fn an_error_body_is_not_read_past_64_kib() {
     let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
-    let ModelError::ProviderResponse { status, message } = error.cause() else {
+    let ModelError::ProviderResponse {
+        status, message, ..
+    } = error.cause()
+    else {
         panic!("{error:?}");
     };
     assert_eq!(*status, Some(500));
@@ -224,7 +229,10 @@ async fn a_retry_after_longer_than_the_backoff_maximum_ends_the_call() {
     let clock = FakeClock::new(0.0);
     let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
     let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
-    let ModelError::ProviderResponse { status, message } = error.cause() else {
+    let ModelError::ProviderResponse {
+        status, message, ..
+    } = error.cause()
+    else {
         panic!("{error:?}");
     };
     assert_eq!(*status, Some(503));
@@ -259,7 +267,10 @@ async fn a_retry_after_is_honoured_up_to_the_deadline_and_refused_past_it() {
         let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock)
             .with_timeout_seconds(timeout);
         let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
-        let ModelError::ProviderResponse { status, message } = error.cause() else {
+        let ModelError::ProviderResponse {
+            status, message, ..
+        } = error.cause()
+        else {
             panic!("{error:?}");
         };
         assert_eq!(*status, Some(429));

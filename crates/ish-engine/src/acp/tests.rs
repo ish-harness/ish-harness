@@ -1435,6 +1435,23 @@ async fn a_turn_without_an_api_key_is_an_auth_required_error() {
 }
 
 #[tokio::test]
+async fn the_wait_a_provider_asked_for_reaches_the_client() {
+    let (client, _host) = serve_model(Arc::new(FailsWith(
+        crate::models::ModelError::ProviderResponse {
+            status: Some(429),
+            message: "HTTP 429".into(),
+            retry_after_seconds: Some(120.5),
+        },
+    )));
+    client.initialize(no_caps()).await;
+    let id = client.new_session(json!([])).await;
+    let error = client.prompt(&id, "x").await.unwrap_err();
+    assert_eq!(error_code(&error), (-32603, "model_failure".to_string()));
+    assert_eq!(error["data"]["details"]["retry_after_seconds"], 120.5);
+    client.finish().await;
+}
+
+#[tokio::test]
 async fn a_context_overflow_is_a_context_overflow_error() {
     let (client, _host) = serve_model(Arc::new(FailsWith(
         crate::models::ModelError::ContextOverflow("too long".into()),

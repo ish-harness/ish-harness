@@ -1098,7 +1098,8 @@ mod tests {
         assert_eq!(
             kind(E::ModelFailure(M::ProviderResponse {
                 status: Some(429),
-                message: "slow down".into()
+                message: "slow down".into(),
+                retry_after_seconds: None,
             })),
             ("provider_error", EXIT_PROVIDER)
         );
@@ -1172,7 +1173,8 @@ mod tests {
         assert_eq!(
             kind(E::ModelFailure(M::ProviderResponse {
                 status: Some(500),
-                message: "context_overflow ContextOverflow ModelConfigurationError".into()
+                message: "context_overflow ContextOverflow ModelConfigurationError".into(),
+                retry_after_seconds: None,
             })),
             ("provider_error", EXIT_PROVIDER)
         );

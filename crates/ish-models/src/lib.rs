@@ -77,6 +77,9 @@ pub enum ModelError {
     ProviderResponse {
         status: Option<u16>,
         message: String,
+        /// The wait the provider's `Retry-After` asked for, in seconds, when the call ended
+        /// because that wait is too long for it.
+        retry_after_seconds: Option<f64>,
     },
     InvalidProviderAccounting(String),
     /// The provider's 400 says input plus output does not fit the window (and the strict-window
@@ -108,6 +111,17 @@ impl ModelError {
         match self {
             Self::AfterBilledAttempts { error, .. } => error.cause(),
             other => other,
+        }
+    }
+
+    /// The wait the provider asked for, in seconds, when the call ended because it is too long.
+    pub fn retry_after_seconds(&self) -> Option<f64> {
+        match self.cause() {
+            Self::ProviderResponse {
+                retry_after_seconds,
+                ..
+            } => *retry_after_seconds,
+            _ => None,
         }
     }
 
@@ -160,6 +174,7 @@ impl ModelError {
                     return Self::ProviderResponse {
                         status: Some(status),
                         message: detail.to_string(),
+                        retry_after_seconds: None,
                     };
                 }
             }
@@ -211,10 +226,12 @@ impl std::fmt::Display for ModelError {
             Self::ProviderResponse {
                 status: Some(status),
                 message,
+                ..
             } => write!(formatter, "Model API error ({status}): {message}"),
             Self::ProviderResponse {
                 status: None,
                 message,
+                ..
             } => write!(formatter, "Model response error: {message}"),
             Self::InvalidProviderAccounting(message) => {
                 write!(formatter, "ProviderReportedCostError: {message}")

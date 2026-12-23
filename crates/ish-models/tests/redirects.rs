@@ -29,6 +29,7 @@ fn assert_refused(error: &ModelError, target: &StubServer, first: &StubServer, w
         ModelError::ProviderResponse {
             status: Some(307),
             message,
+            ..
         } => {
             assert!(message.contains("HTTP 307"), "{what}: {message}");
             assert!(

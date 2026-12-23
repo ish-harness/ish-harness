@@ -444,10 +444,14 @@ impl CoreRunnerError {
                 crate::models::ModelError::MissingCredential { variables, .. } => {
                     (Some("auth_required"), json!({"variables": variables}))
                 }
-                _ => (
-                    Some("model_failure"),
-                    json!({"kind": "model_failure", "message": error.to_string()}),
-                ),
+                cause => {
+                    let mut details =
+                        json!({"kind": "model_failure", "message": error.to_string()});
+                    if let Some(seconds) = cause.retry_after_seconds() {
+                        details["retry_after_seconds"] = json!(seconds);
+                    }
+                    (Some("model_failure"), details)
+                }
             },
             Self::HostHandleAccess(error) => match error {
                 HostHandleAccessError::Cancelled => (

@@ -1151,6 +1151,7 @@ impl ProviderModel {
                         Err(ModelError::ProviderResponse {
                             status: Some(status),
                             message: text,
+                            retry_after_seconds: None,
                         })
                     } else {
                         Ok((format!("HTTP {status}"), Some(status), retry_after))
@@ -1184,6 +1185,7 @@ impl ProviderModel {
                             Err(ModelError::ProviderResponse {
                                 status: None,
                                 message: format!("{message}; {}", kept_text().unwrap_or_default()),
+                                retry_after_seconds: None,
                             })
                         }
                         StreamFailure::Retryable(message)
@@ -1195,6 +1197,7 @@ impl ProviderModel {
                             Err(ModelError::ProviderResponse {
                                 status: None,
                                 message,
+                                retry_after_seconds: None,
                             })
                         }
                     };
@@ -1247,6 +1250,7 @@ impl ProviderModel {
                             "{reason}: the provider asked to wait {asked:.0} s before a retry, longer than retry_backoff_max ({:.0} s)",
                             self.transport.backoff_max()
                         ),
+                        retry_after_seconds: Some(asked),
                     }
                     .after_billed_attempts(failed));
                 }
@@ -1265,6 +1269,7 @@ impl ProviderModel {
                                 "{reason}: the provider asked to wait {asked:.0} s before a retry; the wait of {delay:.1} s with jitter does not fit in the {left:.1} s left of the request deadline ({:.1} s)",
                                 self.timeout.unwrap_or_default().as_secs_f64()
                             ),
+                            retry_after_seconds: Some(asked),
                         },
                         None => self.deadline_error(),
                     };
@@ -1502,15 +1507,21 @@ impl ProviderModel {
             AttemptError::Stream(StreamFailure::Fatal(message), usage) => {
                 AttemptError::Stream(StreamFailure::Fatal(clean(message)), usage)
             }
-            AttemptError::Fatal(ModelError::ProviderResponse { status, message }, usage) => {
-                AttemptError::Fatal(
-                    ModelError::ProviderResponse {
-                        status,
-                        message: clean(message),
-                    },
-                    usage,
-                )
-            }
+            AttemptError::Fatal(
+                ModelError::ProviderResponse {
+                    status,
+                    message,
+                    retry_after_seconds,
+                },
+                usage,
+            ) => AttemptError::Fatal(
+                ModelError::ProviderResponse {
+                    status,
+                    message: clean(message),
+                    retry_after_seconds,
+                },
+                usage,
+            ),
             fatal @ AttemptError::Fatal(..) => fatal,
         }
     }
@@ -1655,6 +1666,7 @@ impl ProviderModel {
                             "the provider answered with one JSON body instead of an event stream (ish streams every call; the endpoint must honour \"stream\": true): {}",
                             error_text(&bytes, true, &self.secrets())
                         ),
+                        retry_after_seconds: None,
                     },
                     usage,
                 ));

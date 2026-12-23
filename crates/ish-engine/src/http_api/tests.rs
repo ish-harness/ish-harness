@@ -762,6 +762,15 @@ async fn failed_turns_are_error_events_in_the_stream_and_the_session_keeps_worki
             422,
         ),
         (
+            ModelError::ProviderResponse {
+                status: Some(429),
+                message: "HTTP 429".into(),
+                retry_after_seconds: Some(120.5),
+            },
+            "model_failure",
+            502,
+        ),
+        (
             ModelError::MissingCredential {
                 message: "no API key".into(),
                 variables: vec!["FIRST_KEY".into()],
@@ -788,6 +797,14 @@ async fn failed_turns_are_error_events_in_the_stream_and_the_session_keeps_worki
             }
             let end = frames.last().unwrap();
             assert_eq!(end.event.as_deref(), Some("turn_end"));
+            // the wait the provider asked for, where the failure ended the call; no member otherwise
+            let asked = json!(message.retry_after_seconds());
+            for details in [
+                &data(error)["payload"]["details"],
+                &data(end)["payload"]["error"]["details"],
+            ] {
+                assert_eq!(details["retry_after_seconds"], asked, "{details}");
+            }
             assert_eq!(
                 data(end)["payload"]["stop_reason"],
                 if code == "context_overflow" {

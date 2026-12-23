@@ -316,7 +316,8 @@ mod tests {
         assert_eq!(
             classify_failure(&ModelError::ProviderResponse {
                 status: Some(400),
-                message: "context length".into()
+                message: "context length".into(),
+                retry_after_seconds: None,
             }),
             FailureKind::Other
         );
