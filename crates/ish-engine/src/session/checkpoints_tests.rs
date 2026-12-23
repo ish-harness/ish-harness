@@ -88,6 +88,9 @@ impl SessionFactory for Keyed {
     }
 }
 
+/// A secret the masking knows by its form only: a copy of it is kept.
+const TOKEN: &str = "ghp_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+
 const KEY: &str = "k-4f1d9a77c2e8b6035d";
 
 /// A workspace, a store, and one host over both.
@@ -1581,7 +1584,7 @@ async fn what_is_not_recorded_is_named_everywhere() {
     let bench = Bench::new([
         write(".env", "TOKEN=x\n"),
         bash("a.txt", "one\n"),
-        write("note.txt", "password: hunter2hunter2\n"),
+        write("note.txt", &format!("{TOKEN}\n")),
     ]);
     std::fs::create_dir(bench.root.join("node_modules")).unwrap();
     let session = bench.session().await;
@@ -1614,9 +1617,8 @@ async fn what_is_not_recorded_is_named_everywhere() {
     assert_eq!(file(".env").diff_omitted, Some(DiffOmitted::Secret));
     assert!(!file("a.txt").masked);
     let note = file("note.txt");
-    if let Some(diff) = &note.diff {
-        assert_eq!(note.masked, !diff.contains("hunter2hunter2"));
-    }
+    assert!(note.masked, "{note:?}");
+    assert!(!note.diff.unwrap().contains(TOKEN));
 }
 
 /// A folder with two reasons, of two commands, is named with both; one that is told twice is
@@ -1675,6 +1677,56 @@ async fn each_reason_of_a_folder_is_named_once() {
         RecordReason::DiskFull,
     ];
     assert_eq!(reasons, named);
+}
+
+/// After some copies went, what is said of their size is what the others take.
+#[tokio::test]
+async fn the_size_of_the_copies_left_is_told_after_a_clear() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "three\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    session
+        .clear_checkpoint_files(Some("cp-1".into()))
+        .await
+        .unwrap();
+    let left = session.checkpoints().await.unwrap().files_bytes;
+    assert!(left > 0);
+    let info = bench.host.info(session.id()).unwrap();
+    assert_eq!(info.files_bytes, left);
+}
+
+/// What a process that is gone left of a command's files goes when the next host opens the store.
+#[tokio::test]
+async fn files_a_dead_process_left_behind_go_at_the_next_start() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "go").await;
+    drop(session);
+    let bench = bench.restart().await;
+    let left = |conn: &rusqlite::Connection| {
+        conn.query_row(
+            "SELECT count(*) FROM ui_file_states WHERE session_id=?1",
+            [&id],
+            |row| row.get::<_, i64>(0),
+        )
+    };
+    let write = |conn: &rusqlite::Connection| {
+        conn.execute(
+            "INSERT INTO ui_file_states VALUES (?1, x'2f', x'61', '{}')",
+            [&id],
+        )?;
+        conn.execute(
+            "INSERT OR REPLACE INTO ui_session_owners(session_id, host, pid, claimed_ms) VALUES (?1,'gone',-1,0)",
+            [&id],
+        )
+    };
+    bench.host.store().write(false, write).unwrap();
+    assert_eq!(bench.host.store().read(left).unwrap(), 1);
+    let bench = bench.restart().await;
+    assert_eq!(bench.host.store().read(left).unwrap(), 0);
 }
 
 /// The record of a session whose row is gone has no beginning, and none is made up.
