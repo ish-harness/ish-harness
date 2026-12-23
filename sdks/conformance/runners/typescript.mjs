@@ -1749,7 +1749,7 @@ async function run_operation_sequence(test_case) {
       const held = await held_connections(port, as_num(at(spec, "held")));
       let answer;
       try {
-        answer = { response: await socket_exchange(port, latin1(str(at(spec, "request")))) };
+        answer = { response: await socket_exchange(port, latin1(joined(at(spec, "request")))) };
       } finally {
         for (const socket of held) socket.destroy();
       }
@@ -2851,6 +2851,11 @@ function latin1(text) {
 }
 
 /** Send raw bytes and read until the server closes the connection (5 s at most). */
+// A string, or a list of strings put together (so that one can name an earlier answer).
+function joined(value) {
+  return Array.isArray(value) ? value.map(str).join("") : str(value);
+}
+
 function socket_exchange(port, raw) {
   return new Promise((resolve) => {
     const chunks = [];

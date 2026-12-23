@@ -47304,7 +47304,7 @@
       "id": "session_http_api_deletes_a_stored_session_only_where_the_host_allows_it",
       "kind": "basic",
       "level": "sdk",
-      "description": "DELETE /api/sessions/{id}?stored=true is refused with 403 forbidden (details.option allow_session_delete) unless serve_http was given allow_session_delete; with it the request reaches the store.",
+      "description": "DELETE /api/sessions/{id}?stored=true is refused with 403 forbidden (details.option allow_session_delete) unless serve_http was given allow_session_delete; with it an unknown id answers 404 and a stored session is deleted (200).",
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
@@ -47314,6 +47314,43 @@
           "operation": "persistence.create",
           "payload": {
             "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "kept",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "kept_info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "fields": [
+            "session_id"
+          ],
+          "record": false
+        },
+        {
+          "key": "kept_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:kept.handle"
           },
           "record": false
         },
@@ -47399,6 +47436,17 @@
           }
         },
         {
+          "key": "on_delete_kept",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": [
+              "DELETE /api/sessions/",
+              "$ref:kept_info.session_id",
+              "?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            ]
+          }
+        },
+        {
           "key": "on_close",
           "operation": "handle.close",
           "payload": {
@@ -47425,6 +47473,9 @@
           },
           "on_delete": {
             "response": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 61\r\nConnection: close\r\n\r\n{\"code\":\"session_not_found\",\"error\":\"unknown session 'nope'\"}"
+          },
+          "on_delete_kept": {
+            "response": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 35\r\nConnection: close\r\n\r\n{\"jobs_not_ended\":[],\"warnings\":[]}"
           }
         }
       }

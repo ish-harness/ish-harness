@@ -823,7 +823,7 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			if err != nil {
 				return nil, err
 			}
-			response, err := socketExchange(port, asString(spec["request"]))
+			response, err := socketExchange(port, joinedString(spec["request"]))
 			socketRelease(held)
 			if err != nil {
 				return nil, err
@@ -2565,4 +2565,17 @@ func numberKinds(value any) any {
 		return "float"
 	}
 	return value
+}
+
+// joinedString is a string, or a list of strings put together (so that one can name an earlier answer).
+func joinedString(value any) string {
+	parts, isList := value.([]any)
+	if !isList {
+		return asString(value)
+	}
+	joined := ""
+	for _, part := range parts {
+		joined += asString(part)
+	}
+	return joined
 }

@@ -141,6 +141,16 @@ public final class Sockets {
   }
 
   /** Send raw bytes and read until the server closes the connection (5 s at most). */
+  /** A string, or a list of strings put together (so that one can name an earlier answer). */
+  static String joined(JsonNode value) {
+    if (!value.isArray()) {
+      return value.asText("");
+    }
+    StringBuilder joined = new StringBuilder();
+    value.forEach(part -> joined.append(part.asText("")));
+    return joined.toString();
+  }
+
   static String socketExchange(long port, byte[] raw) {
     try (Socket socket = new Socket("127.0.0.1", (int) port)) {
       socket.setSoTimeout(5000);
