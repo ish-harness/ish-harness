@@ -27507,6 +27507,148 @@
       }
     },
     {
+      "id": "session_features_are_options",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "D"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "The features an agent was built with (planner, subagents, skills) are options of its sessions, on until one is switched off; one the agent does not have is not listed and cannot be set.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-features",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tool_toggles": {
+                "planner": true
+              },
+              "subagents": [
+                {
+                  "name": "helper",
+                  "description": "Helps",
+                  "instructions": "Help"
+                }
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "features",
+          "operation": "session.config",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "options.2.key",
+            "options.2.value_type",
+            "options.2.value",
+            "options.3.key",
+            "options.3.value_type",
+            "options.3.value"
+          ]
+        },
+        {
+          "key": "planner_off",
+          "operation": "session.set_config",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "key": "planner",
+            "value": false
+          },
+          "fields": [
+            "option.key",
+            "option.value"
+          ]
+        },
+        {
+          "key": "after",
+          "operation": "session.config",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "options.2.key",
+            "options.2.value_type",
+            "options.2.value",
+            "options.3.key",
+            "options.3.value_type",
+            "options.3.value"
+          ]
+        },
+        {
+          "key": "not_served",
+          "operation": "session.set_config",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "key": "skills",
+            "value": true
+          },
+          "expect_error": true
+        },
+        {
+          "key": "close_started",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "features": {
+            "options.2.key": "planner",
+            "options.2.value_type": "bool",
+            "options.2.value": true,
+            "options.3.key": "subagents",
+            "options.3.value_type": "bool",
+            "options.3.value": true
+          },
+          "planner_off": {
+            "option.key": "planner",
+            "option.value": false
+          },
+          "after": {
+            "options.2.key": "planner",
+            "options.2.value_type": "bool",
+            "options.2.value": false,
+            "options.3.key": "subagents",
+            "options.3.value_type": "bool",
+            "options.3.value": true
+          },
+          "not_served": {
+            "error": "unknown option 'skills'",
+            "code": "unknown_option",
+            "error_type": "UnknownOption"
+          }
+        }
+      }
+    },
+    {
       "id": "a_session_says_what_confines_its_commands_and_a_load_can_change_it",
       "kind": "basic",
       "level": "sdk",

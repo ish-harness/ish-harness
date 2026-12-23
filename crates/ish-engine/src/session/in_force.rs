@@ -423,10 +423,9 @@ impl Session {
         let confinement = earlier.is_some_and(|earlier| sandbox(&earlier) != sandbox(&read));
         *self.settings.latest.lock() = Some(read.clone());
         let options = factory.config_options(&self.context_of(&state));
-        if !read
-            .configure(&mut state.clone(), &options, &*factory)
-            .is_empty()
-        {
+        let changes = read.configure(&mut state.clone(), &options, &*factory);
+        let skills = changes.iter().any(|key| key == super::features::SKILLS);
+        if !changes.is_empty() {
             self.commit::<_, UiError>(|state, events| {
                 for key in read.configure(state, &options, &*factory) {
                     let all = self.config_of(state);
@@ -440,6 +439,9 @@ impl Session {
             })?;
         }
         drop(_reading);
+        if skills {
+            self.announce_commands();
+        }
         if confinement {
             self.sandbox_changed();
         }

@@ -22,9 +22,13 @@ use ish_data_plane::events::{ConfigOption, McpServerSpec, UiError, UiErrorCode};
 use ish_data_plane::tool_backend::ToolBackend;
 use ish_data_plane::types::{ChatMessage, ModelResponse, ToolCall};
 use ish_engine::http_api::{ApiReply, ApiRequest};
+use ish_engine::session::commands::{NoWorkspace, SkillInfo, WorkspaceCommands};
+use ish_engine::session::features::{
+    planner_tool, workspace_children, workspace_skills, Features, MAX_ACTIVE_SKILLS,
+};
 use ish_engine::session::{SessionContext, SessionFactory, TurnAgent, TurnBuild};
 use ish_engine::sse::{SseNext, SseStream, KEEPALIVE_COMMENT};
-use ish_engine::{ModelBackend, RunnerConfig};
+use ish_engine::{skill_agent_tools, ModelBackend, PlanState, RunnerConfig};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -124,6 +128,16 @@ fn optional_f64(map: &Map<String, Value>, name: &str) -> Result<Option<f64>, UiE
 }
 
 impl AgentOptions {
+    /// What a session of this agent can switch on: each works on the workspace, so an agent without its tools has none.
+    fn features(&self) -> Features {
+        let served = self.workspace_tools.then_some(false);
+        Features {
+            planner: served,
+            subagents: served,
+            skills: served,
+        }
+    }
+
     /// Check the `agent` member of a session's options (absent or null: all defaults).
     pub(crate) fn parse(agent: Option<&Value>) -> Result<Self, UiError> {
         let empty = Map::new();
@@ -457,6 +471,14 @@ impl ServerSessionFactory {
         self.scripts.lock().len()
     }
 
+    /// The folder a session with this `cwd` works in.
+    fn folder_of(&self, cwd: Option<&str>) -> Result<PathBuf, UiError> {
+        cwd.map_or_else(
+            || Ok(self.workspace.clone()),
+            |cwd| resolve_cwd(&self.workspace, cwd),
+        )
+    }
+
     fn tools_for(
         &self,
         build: &TurnBuild<'_>,
@@ -464,12 +486,9 @@ impl ServerSessionFactory {
     ) -> Result<Vec<Arc<dyn ToolBackend>>, UiError> {
         let mut tools: Vec<Arc<dyn ToolBackend>> = Vec::new();
         if options.workspace_tools {
-            let root = match build.cwd {
-                None => self.workspace.clone(),
-                Some(cwd) => resolve_cwd(&self.workspace, cwd)?,
-            };
+            let root = self.folder_of(build.cwd)?;
             let sandbox = ish_caps::os_sandbox::LocalSandbox::new(&root.to_string_lossy());
-            for name in ["read_file", "list_dir", "grep"] {
+            for name in WORKSPACE_TOOLS {
                 tools.push(Arc::new(crate::WorkspaceTool {
                     name,
                     sandbox: sandbox.clone(),
@@ -481,6 +500,24 @@ impl ServerSessionFactory {
             tools.push(Arc::new(MockTool { spec: spec.clone() }));
         }
         Ok(tools)
+    }
+}
+
+/// The tools of `agent.workspace_tools`, all read-only.
+const WORKSPACE_TOOLS: [&str; 3] = ["read_file", "list_dir", "grep"];
+
+/// The most skills the system prompt lists.
+const LISTED_SKILLS: usize = 40;
+
+/// The skills of a session's folder, for its commands.
+struct FolderSkills(ish_context::SkillCatalog);
+
+impl WorkspaceCommands for FolderSkills {
+    fn skills(&self) -> Vec<SkillInfo> {
+        let skills = self.0.list().into_iter();
+        skills
+            .map(|(name, description)| SkillInfo { name, description })
+            .collect()
     }
 }
 
@@ -580,8 +617,9 @@ impl SessionFactory for ServerSessionFactory {
         self.forget_session(id);
     }
 
-    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
-        vec![
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let agent = AgentOptions::parse(context.agent.as_ref());
+        let mut options = vec![
             ConfigOption::model(
                 format!(
                     "Model name for the next turn. Empty uses the session's agent.model, then {DEFAULT_MODEL}."
@@ -590,7 +628,25 @@ impl SessionFactory for ServerSessionFactory {
                 vec![],
             ),
             ConfigOption::effort("default"),
-        ]
+        ];
+        options.extend(
+            agent
+                .map(|agent| agent.features().options())
+                .unwrap_or_default(),
+        );
+        options
+    }
+
+    /// The skills of the session's folder.
+    fn workspace(&self, context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
+        let agent = AgentOptions::parse(context.agent.as_ref());
+        let folder = self.folder_of(context.cwd.as_deref());
+        match (agent, folder) {
+            (Ok(agent), Ok(folder)) if agent.workspace_tools => {
+                Arc::new(FolderSkills(workspace_skills(&folder)))
+            }
+            _ => Arc::new(NoWorkspace),
+        }
     }
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
@@ -604,7 +660,7 @@ impl SessionFactory for ServerSessionFactory {
             .or_else(|| options.model.clone())
             .unwrap_or_else(|| DEFAULT_MODEL.to_string());
         let model = self.model_for(build, &options, &model_name)?;
-        let tools = self.tools_for(build, &options)?;
+        let mut tools = self.tools_for(build, &options)?;
         // Opening the log waits for the database, and a turn is built on an async worker.
         let wal_logger = ish_engine::blocking::off_the_worker(|| {
             ish_storage::wal::SqliteWalLogger::new(&self.db_path).ok()
@@ -618,15 +674,36 @@ impl SessionFactory for ServerSessionFactory {
             context_max_output_tokens: options.max_output_tokens.map(|n| n as usize),
             ..RunnerConfig::default()
         };
+        let mut instructions = options
+            .instructions
+            .clone()
+            .unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string());
+        let features = options.features().set_by(build.config);
+        // Beside what reads the workspace, which is all a child gets.
+        let children = (features.subagents == Some(true))
+            .then(|| {
+                let own = &tools[..WORKSPACE_TOOLS.len()];
+                workspace_children(&model, own, &config)
+            })
+            .transpose()
+            .map_err(UiError::invalid_request)?;
+        tools.extend(children.flatten());
+        if features.planner == Some(true) {
+            tools.push(planner_tool(PlanState::new()));
+        }
+        if features.skills == Some(true) {
+            let catalog = workspace_skills(&self.folder_of(build.cwd)?);
+            let listed = catalog.get_catalog_prompt(LISTED_SKILLS);
+            if !listed.is_empty() {
+                instructions = format!("{instructions}\n\n{listed}");
+            }
+            tools.extend(skill_agent_tools(catalog, Some(MAX_ACTIVE_SKILLS)));
+        }
         Ok(TurnAgent {
             model,
             tools,
             config,
-            system_prompt: Some(
-                options
-                    .instructions
-                    .unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()),
-            ),
+            system_prompt: Some(instructions),
             host: None,
         })
     }

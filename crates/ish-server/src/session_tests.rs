@@ -1268,6 +1268,76 @@ async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
     }
 }
 
+/// A session that works on the workspace can switch the features of `ish code` on; another one lists none.
+#[tokio::test]
+async fn a_session_with_the_workspace_tools_has_the_features_as_options() {
+    let env = Env::new();
+    let skill = env.root.join(".agents/skills/review");
+    std::fs::create_dir_all(&skill).unwrap();
+    let text = "---\nname: review\ndescription: Review a change\n---\nDo it.\n";
+    std::fs::write(skill.join("SKILL.md"), text).unwrap();
+    let factory = ServerSessionFactory::new(
+        env.root.clone(),
+        env.root.join("x.sqlite3"),
+        ResolvedSettings::default(),
+    );
+    let agent = json!({"provider": "mock", "workspace_tools": true});
+    let built = |config: &BTreeMap<String, Value>| {
+        let turn = factory.build_turn(&TurnBuild {
+            agent: Some(&agent),
+            ..TurnBuild::new("s", ish_data_plane::events::Mode::Auto, config)
+        });
+        let turn = turn.unwrap();
+        let tools = turn.tools.iter().map(|tool| tool.name().to_string());
+        (tools.collect::<Vec<_>>(), turn.system_prompt.unwrap())
+    };
+    let (tools, prompt) = built(&BTreeMap::new());
+    assert_eq!(tools, ["read_file", "list_dir", "grep"]);
+    assert!(!prompt.contains("Review a change"));
+    let on = ["planner", "subagents", "skills"].map(|key| (key.to_string(), json!(true)));
+    let (tools, prompt) = built(&BTreeMap::from(on));
+    for tool in ["task", "update_plan", "activate_skill"] {
+        assert!(tools.iter().any(|name| name == tool), "{tool}: {tools:?}");
+    }
+    assert!(prompt.contains("Review a change"), "{prompt}");
+    drop(factory);
+
+    let features = |body: &Value| -> Vec<(String, Value)> {
+        let options = body["options"].as_array().unwrap().iter();
+        options
+            .filter(|option| option["value_type"] == "bool")
+            .map(|option| {
+                let key = option["key"].as_str().unwrap().to_string();
+                (key, option["value"].clone())
+            })
+            .collect()
+    };
+    let plain = env.create(json!({"agent": {"provider": "mock"}})).await;
+    let path = |id: &str| format!("/api/sessions/{id}/config");
+    let (_, body) = env.json("GET", &path(&plain), None).await;
+    assert_eq!(features(&body), []);
+    let id = env.create(json!({"agent": agent, "commands": true})).await;
+    let set = Some(json!({"key": "skills", "value": true}));
+    let (status, body) = env.json("PATCH", &path(&id), set).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, body) = env.json("GET", &path(&id), None).await;
+    let expected = [("planner", false), ("subagents", false), ("skills", true)];
+    assert_eq!(
+        features(&body),
+        expected.map(|(key, on)| (key.to_string(), json!(on)))
+    );
+    // the skills are offered as commands from then on
+    let history = format!("/api/sessions/{id}/history?limit=50");
+    let (_, body) = env.json("GET", &history, None).await;
+    let events = body["events"].as_array().unwrap().iter();
+    let offers: Vec<bool> = events
+        .filter(|event| event["kind"] == "available_commands")
+        .map(|event| event["payload"].to_string().contains("\"review\""))
+        .collect();
+    assert_eq!(offers, [false, true]);
+    env.stop();
+}
+
 /// The server's read-only tools reach a folder that was added, as the file tools do, and nothing beside it.
 #[tokio::test]
 async fn the_workspace_tools_read_in_an_added_folder_and_no_file_of_the_server() {

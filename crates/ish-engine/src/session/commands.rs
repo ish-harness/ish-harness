@@ -10,7 +10,7 @@
 
 use super::compact::{Compaction, NOTHING_TO_COMPACT};
 use super::title::{one_line, shortened};
-use super::Session;
+use super::{features, Session};
 use crate::CompactReport;
 use ish_data_plane::events::{
     kind, CheckpointRestored, ContentPart, FilesConfinement, Mode, NetworkConfinement,
@@ -420,11 +420,20 @@ fn skills_text(skills: &[SkillInfo]) -> String {
 impl Session {
     /// What the commands of this session work with; `None`: its messages are text only.
     pub fn workspace_commands(&self) -> Option<Arc<dyn WorkspaceCommands>> {
-        let context = {
-            let state = self.state.lock();
-            state.options.commands.then(|| self.context_of(&state))?
-        };
-        Some(self.factory().workspace(&context))
+        let on = self.state.lock().options.commands;
+        on.then(|| self.workspace())
+    }
+
+    /// The factory's, without the skills where the session has them switched off.
+    fn workspace(&self) -> Arc<dyn WorkspaceCommands> {
+        let context = self.context_of(&self.state.lock());
+        let workspace = self.factory().workspace(&context);
+        let config = self.config();
+        let skills = config.iter().find(|option| option.key == features::SKILLS);
+        if skills.is_some_and(|option| option.value == json!(false)) {
+            return Arc::new(features::WithoutSkills(workspace));
+        }
+        workspace
     }
 
     pub(super) fn asked(&self, parts: &[ContentPart]) -> Asked {
@@ -482,8 +491,7 @@ impl Session {
         if command.entry().3.is_none() && !arguments.is_empty() {
             return command.usage();
         }
-        let context = self.context_of(&self.state.lock());
-        let workspace = self.factory().workspace(&context);
+        let workspace = self.workspace();
         match command {
             BuiltIn::Undo => self.undo_turn(cancel).await,
             BuiltIn::Compact => {

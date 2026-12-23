@@ -61,6 +61,7 @@ pub(super) fn context(
 ) -> SessionContext {
     SessionContext {
         session_id: id.map(str::to_string),
+        agent: state.agent.clone(),
         cwd: state.cwd.clone(),
         folders: super::in_force::present_folders(&state.folders),
         mode: ish_data_plane::events::Mode::parse(&state.mode),

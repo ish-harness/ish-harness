@@ -654,5 +654,19 @@ async fn serve_acp_offers_and_runs_the_commands_and_the_skills_of_the_folder() {
         "undo", "compact", "plan", "context", "status", "skills", "review",
     ];
     assert_eq!(names, expected);
+    // The option takes the skill out of what is offered, and puts it back.
+    for (on, count) in [(false, expected.len() - 1), (true, expected.len())] {
+        let before = client.seen.len();
+        let set = json!({"sessionId": session, "configId": "skills", "value": if on { "on" } else { "off" }});
+        let answer = client.request("session/set_config_option", set).await;
+        assert!(answer["error"].is_null(), "{answer}");
+        client.prompt(&session, "/skills").await;
+        let updates = client.seen[before..].iter().map(|m| &m["params"]["update"]);
+        let offers: Vec<usize> = updates
+            .filter(|update| update["sessionUpdate"] == "available_commands_update")
+            .map(|update| update["availableCommands"].as_array().unwrap().len())
+            .collect();
+        assert_eq!(offers, [count]);
+    }
     client.disconnect().await;
 }

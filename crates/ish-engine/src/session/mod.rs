@@ -13,6 +13,7 @@ pub mod commands;
 mod compact;
 mod delegate;
 mod deletes;
+pub mod features;
 mod fork;
 pub mod gate;
 mod history;
@@ -192,6 +193,8 @@ impl From<Option<Vec<McpServerSpec>>> for LoadOptions {
 pub struct SessionContext {
     /// `None` before the session has an id.
     pub session_id: Option<String>,
+    /// The agent options the session was created with, as [`TurnBuild::agent`] has them.
+    pub agent: Option<Value>,
     pub cwd: Option<String>,
     /// The folders added to `cwd`.
     pub folders: Vec<String>,
@@ -3108,6 +3111,9 @@ impl Session {
         })?;
         if key == "sandbox" {
             self.sandbox_changed();
+        }
+        if key == features::SKILLS {
+            self.announce_commands();
         }
         Ok(options.swap_remove(index))
     }

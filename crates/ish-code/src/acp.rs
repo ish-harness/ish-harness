@@ -2,7 +2,7 @@
 //! `coding` preset's agent for each turn. Modes, config options, cancel, `session/load` and permission requests
 //! (`ask` mode) are the session runtime's; this file only says how a turn's agent is made.
 
-use crate::agent::{create_coding_agent, first_context, workspace_skills, CodingAgentOptions};
+use crate::agent::{create_coding_agent, first_context, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::commands::FolderCommands;
 use crate::config::{validate_effort, RawFlags, RunSettings};
@@ -14,6 +14,7 @@ use ish_data_plane::events::{
 };
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::commands::WorkspaceCommands;
+use ish_engine::session::features::{workspace_skills, Features};
 use ish_engine::session::{
     sandbox_option, CommandPlaces, SessionContext, SessionFactory, SessionHost, SessionHostConfig,
     SessionStore, SignIn, SupervisedJobs, TurnAgent, TurnBuild,
@@ -53,19 +54,6 @@ fn start_mode(options: &Options) -> Result<Mode, String> {
             options.mode
         )
     })
-}
-
-/// A feature a session has on or off.
-fn feature(key: &str, name: &str, description: &str, on: bool) -> ConfigOption {
-    ConfigOption {
-        key: key.into(),
-        name: name.into(),
-        description: description.into(),
-        value_type: "bool".into(),
-        value: json!(on),
-        allowed_values: Vec::new(),
-        category: None,
-    }
 }
 
 fn invalid(message: impl Into<String>) -> UiError {
@@ -159,6 +147,15 @@ impl CodingSessionFactory {
 }
 
 impl CodingSessionFactory {
+    /// The features as the flags have them.
+    fn features(&self) -> Features {
+        Features {
+            planner: Some(self.options.planner),
+            subagents: Some(self.options.subagents),
+            skills: Some(self.options.skills),
+        }
+    }
+
     /// What `--sandbox` or `ISH_SANDBOX` says for a session that chose nothing. Where the settings cannot be read no
     /// turn runs.
     fn sandbox(&self, settings: Option<&RunSettings>) -> SandboxMode {
@@ -264,27 +261,8 @@ impl SessionFactory for CodingSessionFactory {
             self.model_option(current.as_ref()).into_iter().collect();
         let effort = current.and_then(|s| s.effort);
         options.push(ConfigOption::effort(effort.as_deref().unwrap_or("default")));
-        let (planner, subagents, skills) = (
-            self.options.planner,
-            self.options.subagents,
-            self.options.skills,
-        );
         options.push(sandbox_option(sandbox));
-        options.extend([
-            feature("planner", "Planner", "The agent keeps a task list", planner),
-            feature(
-                "subagents",
-                "Subagents",
-                "The agent can give work to subagents",
-                subagents,
-            ),
-            feature(
-                "skills",
-                "Skills",
-                "The skills of the workspace are offered",
-                skills,
-            ),
-        ]);
+        options.extend(self.features().options());
         options
     }
 
@@ -331,10 +309,10 @@ impl SessionFactory for CodingSessionFactory {
         // built as `auto`, or `readonly` which mounts only `read`, `grep` and `glob`.
         let mut options: CodingAgentOptions = agent_options(&self.options, &settings);
         options.mode = agent_mode(build.mode).into();
-        let on = |key: &str| build.config.get(key).and_then(Value::as_bool);
-        options.planner = on("planner").unwrap_or(options.planner);
-        options.subagents = on("subagents").unwrap_or(options.subagents);
-        options.skills = on("skills").unwrap_or(options.skills);
+        let features = self.features().set_by(build.config);
+        options.planner = features.planner == Some(true);
+        options.subagents = features.subagents == Some(true);
+        options.skills = features.skills == Some(true);
         options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         // The session confines its commands itself, as it says at each of them.
@@ -379,8 +357,8 @@ impl SessionFactory for CodingSessionFactory {
         let folder = folder.canonicalize().unwrap_or(folder);
         let mode = agent_mode(context.mode.unwrap_or(self.mode));
         // A read-only turn has no tool to activate one with.
-        let skills = self.options.skills && mode != "readonly";
-        let skills = skills.then(|| workspace_skills(&folder));
+        // (The session leaves them out while its option `skills` is off.)
+        let skills = (mode != "readonly").then(|| workspace_skills(&folder));
         Arc::new(FolderCommands {
             context: first_context(&folder.to_string_lossy(), mode),
             skills: skills.unwrap_or_default(),

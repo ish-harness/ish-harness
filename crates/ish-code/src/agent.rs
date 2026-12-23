@@ -9,8 +9,11 @@ use ish_caps::coding_tools::ToolSelection;
 use ish_context::{ContextStore, SkillCatalog};
 use ish_data_plane::tool_backend::{ToolCallContext, ToolCallError, ToolOutput};
 use ish_engine::presets::{
-    assemble_prompt, read_only_toggle_warnings, read_workspace_instructions, tool_groups,
-    workspace_subagents, Preset, ToolToggles, WORKSPACE_SKILL_FOLDERS,
+    assemble_prompt, read_only_toggle_warnings, read_workspace_instructions, tool_groups, Preset,
+    ToolToggles,
+};
+use ish_engine::session::features::{
+    planner_tool, workspace_children, workspace_skills, MAX_ACTIVE_SKILLS,
 };
 use ish_engine::{Agent, AgentBuilder, ModelBackend, PlanState, RunnerConfig, ToolBackend};
 use ish_storage::{OverflowPolicy, SqliteWalLogger, WalMode};
@@ -212,17 +215,6 @@ pub(crate) fn first_context(workspace: &str, mode: &str) -> ContextStore {
     context
 }
 
-pub(crate) fn workspace_skills(workspace: &Path) -> SkillCatalog {
-    let catalog = SkillCatalog::new();
-    for relative in WORKSPACE_SKILL_FOLDERS {
-        let path = workspace.join(relative);
-        if path.exists() {
-            let _ = catalog.add_search_path(&path.to_string_lossy());
-        }
-    }
-    catalog
-}
-
 pub fn create_coding_agent(
     model: Arc<dyn ModelBackend>,
     workspace: impl AsRef<Path>,
@@ -331,28 +323,16 @@ pub fn create_coding_agent(
     let mut tools = workspace_tools(&sandbox, &mode)?;
     let plan = mounted("planner").then(PlanState::new);
     if let Some(state) = plan.clone() {
-        tools.push(Arc::new(CodingPlanTool { state }));
+        tools.push(planner_tool(state));
     }
     if mounted("subagents") {
-        // One `task` tool; each child works read-only with `read`, `grep` and `glob`. The engine reports each
-        // finished child as a `subagent` event, which the trajectory nests under the call.
-        let child_tools = sandbox
-            .coding_tools(&ToolSelection {
-                read_only_mode: true,
-                ..ToolSelection::default()
-            })
-            .tools;
-        let dispatch = ish_engine::subagents::build_dispatch_tool(
-            &workspace_subagents(),
-            &model,
-            &child_tools,
-            &config,
-            0,
-            Vec::new(),
-            3,
-            false,
-            0,
-        )?;
+        // The engine reports each finished child as a `subagent` event, which the trajectory nests under the call.
+        let read_only = ToolSelection {
+            read_only_mode: true,
+            ..ToolSelection::default()
+        };
+        let child_tools = sandbox.coding_tools(&read_only).tools;
+        let dispatch = workspace_children(&model, &child_tools, &config)?;
         if let Some(dispatch) = dispatch {
             tools.push(dispatch);
         }
@@ -377,7 +357,7 @@ pub fn create_coding_agent(
         builder = builder.context(context.clone());
     }
     if mounted("skills") {
-        builder = builder.skills(catalog.clone(), Some(8));
+        builder = builder.skills(catalog.clone(), Some(MAX_ACTIVE_SKILLS));
     }
     let agent = builder.build()?;
     Ok(CodingAgent {
@@ -836,52 +816,6 @@ fn edit_preview(path: &str, edits: &[ish_caps::EditSpec]) -> String {
         lines.extend(replaced_lines(new, old).map(|line| format!("+{line}")));
     }
     lines.join("\n")
-}
-
-struct CodingPlanTool {
-    state: PlanState,
-}
-#[async_trait::async_trait]
-impl ToolBackend for CodingPlanTool {
-    fn name(&self) -> &str {
-        "update_plan"
-    }
-    fn description(&self) -> &str {
-        "Create or update the execution plan"
-    }
-    fn schema_json(&self) -> Option<Value> {
-        Some(ish_engine::update_plan_tool_parameters_schema())
-    }
-    async fn call(&self, args: Value) -> Result<String, String> {
-        let values = args
-            .get("steps")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        self.state.update_steps_from_values(&values);
-        Ok(values
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                format!(
-                    "{}. [{}] {}",
-                    i + 1,
-                    v["status"].as_str().unwrap_or("pending"),
-                    v["title"]
-                        .as_str()
-                        .or_else(|| v["description"].as_str())
-                        .unwrap_or("Step")
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n"))
-    }
-    fn read_only(&self) -> bool {
-        false
-    }
-    fn own_tool(&self) -> bool {
-        true
-    }
 }
 
 #[cfg(test)]

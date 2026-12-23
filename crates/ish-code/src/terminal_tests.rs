@@ -898,7 +898,7 @@ fn a_skill_of_the_folder_is_a_command_unless_a_built_in_has_its_name() {
     }
     let commands = crate::commands::FolderCommands {
         context: Default::default(),
-        skills: crate::agent::workspace_skills(&folder.workspace()),
+        skills: ish_engine::session::features::workspace_skills(&folder.workspace()),
     };
     let offered = advertised(&commands);
     let names: Vec<&str> = offered.iter().map(|c| c.name.as_str()).collect();

@@ -319,6 +319,88 @@ fn modes_config_permissions_and_jobs_answer_through_rust() {
     data("handle.close", json!({"handle": persistence}));
 }
 
+/// The features an agent was built with are options of its sessions, on until one switches them off; the skills
+/// that are offered as commands follow the option. An agent without them lists none.
+#[test]
+fn the_features_of_an_agent_are_options_of_its_sessions() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let plain = agent(&model, &persistence);
+    let skill = dir.path().join("skills/review");
+    std::fs::create_dir_all(&skill).unwrap();
+    let text = "---\nname: review\ndescription: Review a change\n---\nDo it.\n";
+    std::fs::write(skill.join("SKILL.md"), text).unwrap();
+    let mut full = plain.clone();
+    full["name"] = json!("full");
+    full["tool_toggles"] = json!({"planner": true});
+    full["skill_paths"] = json!([dir.path().join("skills")]);
+    full["subagents"] = json!([{"name": "helper", "description": "Helps", "instructions": "Help"}]);
+    let features = |handle: &str| -> Vec<(String, Value)> {
+        let options = data("session.config", json!({ "handle": handle }))["options"].clone();
+        let options = options.as_array().unwrap().iter();
+        options
+            .filter(|option| option["value_type"] == "bool")
+            .map(|option| {
+                let key = option["key"].as_str().unwrap().to_string();
+                (key, option["value"].clone())
+            })
+            .collect()
+    };
+    let tools = || -> Vec<String> {
+        let requests = model.requests.lock().unwrap();
+        let body: Value = serde_json::from_str(requests.last().unwrap()).unwrap();
+        let tools = body["tools"].as_array().cloned().unwrap_or_default();
+        tools
+            .iter()
+            .map(|tool| tool["function"]["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let turn = |handle: &str| {
+        let session = super::sessions::session_of(handle).unwrap();
+        let stream = data("session.prompt", json!({"handle": handle, "text": "go"}));
+        drain(stream["handle"].as_str().unwrap());
+        assert!(!session.turn_running());
+    };
+    let commands = |handle: &str| -> Vec<String> {
+        let session = super::sessions::session_of(handle).unwrap();
+        let skills = session.workspace_commands().unwrap().skills();
+        skills.into_iter().map(|skill| skill.name).collect()
+    };
+    let start = |agent: &Value| {
+        let started = data(
+            "session.start",
+            json!({"agent": agent, "options": {"commands": true}}),
+        );
+        started["handle"].as_str().unwrap().to_string()
+    };
+
+    let without = start(&plain);
+    assert_eq!(features(&without), []);
+    let handle = start(&full);
+    let all = ["planner", "subagents", "skills"];
+    let on = all.map(|key| (key.to_string(), json!(true)));
+    assert_eq!(features(&handle), on);
+    assert_eq!(commands(&handle), ["review"]);
+    turn(&handle);
+    let served = tools();
+    assert!(served.iter().any(|name| name == "task"), "{served:?}");
+    assert!(served.len() > 3, "{served:?}");
+    for key in all {
+        data(
+            "session.set_config",
+            json!({"handle": handle, "key": key, "value": false}),
+        );
+    }
+    assert!(commands(&handle).is_empty());
+    turn(&handle);
+    assert_eq!(tools(), Vec::<String>::new());
+    for handle in [without, handle] {
+        data("handle.close", json!({ "handle": handle }));
+    }
+    data("handle.close", json!({ "handle": persistence }));
+}
+
 /// A session in read-only mode offers a tool only when its descriptor declares it read-only.
 #[test]
 fn a_readonly_session_offers_only_tools_declared_read_only() {
