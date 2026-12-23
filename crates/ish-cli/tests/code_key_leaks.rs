@@ -552,7 +552,7 @@ fn the_bash_tool_gets_no_variable_with_the_key(name: &str, isolated: bool) {
     assert_files_clean(
         &dir,
         &[
-            ("/tmp/", "XDG_PLAIN=xdg-plain-value"),
+            ("config/sessions.db.outputs/", "XDG_PLAIN=xdg-plain-value"),
             ("config/sessions.db", "XDG_PLAIN=xdg-plain-value"),
         ],
     );
