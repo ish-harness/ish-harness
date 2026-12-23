@@ -2433,7 +2433,9 @@ impl CoreRunner {
                             )
                             .await
                         );
-                        tool_call_arguments = sanitized.map_err(CoreRunnerError::DataPlane)?;
+                        tool_call_arguments = sanitized.map_err(|error| {
+                            crate::runner::batch::refused_by_policy(&mut on_event, &tc, error)
+                        })?;
                     } else if let Some(control) = self.config.data_plane_access_control.as_deref() {
                         tool_call_arguments = sanitize_literal_tool_arguments(
                             &tool_call_arguments,
@@ -2441,7 +2443,9 @@ impl CoreRunner {
                             &self.config.agent_name,
                             &canonical_target_tool,
                         )
-                        .map_err(CoreRunnerError::DataPlane)?;
+                        .map_err(|error| {
+                            crate::runner::batch::refused_by_policy(&mut on_event, &tc, error)
+                        })?;
                     }
                 }
                 let handle_resolution_mode = target_tool_instance.handle_resolution_mode();
@@ -2694,7 +2698,13 @@ impl CoreRunner {
                                         )
                                         .await
                                     );
-                                    args = sanitized.map_err(CoreRunnerError::DataPlane)?;
+                                    args = sanitized.map_err(|error| {
+                                        crate::runner::batch::refused_by_policy(
+                                            &mut on_event,
+                                            &tc,
+                                            error,
+                                        )
+                                    })?;
                                 } else if let Some(control) =
                                     self.config.data_plane_access_control.as_deref()
                                 {
@@ -2705,7 +2715,13 @@ impl CoreRunner {
                                         &self.config.agent_name,
                                         &canonical_target_tool,
                                     )
-                                    .map_err(CoreRunnerError::DataPlane)?;
+                                    .map_err(|error| {
+                                        crate::runner::batch::refused_by_policy(
+                                            &mut on_event,
+                                            &tc,
+                                            error,
+                                        )
+                                    })?;
                                 }
                             }
                         }
