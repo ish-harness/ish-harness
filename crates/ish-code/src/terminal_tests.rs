@@ -548,6 +548,29 @@ async fn ctrl_c_at_a_question_cancels_the_turn_and_the_next_line_is_a_prompt() {
     assert_eq!(resolved.unwrap().payload["outcome"], "cancelled");
 }
 
+/// Input that says when it is read.
+struct Told(Typing, std::sync::mpsc::Sender<()>);
+
+impl Read for Told {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        let _ = self.1.send(());
+        self.0.read(to)
+    }
+}
+
+#[tokio::test]
+async fn a_question_nobody_waits_for_any_more_reads_no_line_ahead() {
+    let (keys, input) = channel();
+    let (told, reads) = channel();
+    let mut lines = Lines::of(BufReader::new(Told(Typing(input), told)));
+    let wait = std::time::Duration::from_millis(300);
+    assert!(tokio::time::timeout(wait, lines.next()).await.is_err());
+    keys.send("one\n").unwrap();
+    assert_eq!(lines.next().await, Ok(Some("one\n".into())));
+    reads.recv().unwrap();
+    assert!(reads.recv_timeout(wait).is_err());
+}
+
 #[tokio::test]
 async fn a_failed_or_cancelled_compaction_leaves_the_conversation_as_it_was() {
     let folder = Folder::new("failed-compact");
