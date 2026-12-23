@@ -556,6 +556,78 @@ async fn a_rejecting_rule_about_a_tool_says_nothing_of_the_app_function_of_its_n
     }
 }
 
+/// A command that asks to leave the sandbox is asked about in every mode, says so whatever else it is asked for, and
+/// is let out as the one call it is, only when the user or a rule allowed it.
+#[tokio::test]
+async fn a_command_is_let_out_of_the_sandbox_only_as_it_was_allowed() {
+    let work = work();
+    work.write(
+        "data/settings.json",
+        &json!({"rules": [{"kind": "command_prefix", "words": ["ls"], "effect": "ask"}]}),
+    );
+    let session = work.start(Some("auto"), true).await;
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    let out = |command: &str| json!({"command": command, "unconfined": true});
+    joined();
+    // by the id its events carry
+    let out_of = |turn: &Turn| format!("out {}", turn.of("tool_start")[0]["id"].as_str().unwrap());
+    for (command, answer, lets) in [
+        ("echo a", "reject_once", false),
+        ("echo a", "allow_once", true),
+        ("ls", "allow_once", true),
+        ("echo b", "allow_session", true),
+    ] {
+        let turn = work.turn(&session, "bash", out(command), answer).await;
+        assert_eq!(turn.asked(), 1, "{command} {answer}");
+        let request = turn.of("permission_requested")[0];
+        assert!(request.get("unconfined").is_some(), "{command}");
+        let wanted = if lets { vec![out_of(&turn)] } else { vec![] };
+        assert_eq!(joined(), wanted, "{command} {answer}");
+    }
+    // by the rule that answer left, without asking
+    let turn = work
+        .turn(&session, "bash", out("echo b"), "reject_once")
+        .await;
+    assert_eq!(turn.asked(), 0);
+    assert_eq!(joined(), [out_of(&turn)]);
+    // a command that did not ask for it
+    let turn = work
+        .turn(
+            &session,
+            "bash",
+            json!({"command": "echo b"}),
+            "reject_once",
+        )
+        .await;
+    assert_eq!(turn.status(), "completed");
+    assert!(joined().is_empty());
+    // where the server does not have it, nobody is asked
+    session.state.lock().unconfined_allowed = false;
+    let turn = work
+        .turn(&session, "bash", out("echo b"), "allow_once")
+        .await;
+    assert_eq!((turn.asked(), turn.status()), (0, "failed"));
+    assert_eq!(turn.of("tool_end")[0]["refused"], "policy");
+    assert!(joined().is_empty());
+}
+
+/// The sandbox is told of the folders.
+#[tokio::test]
+async fn a_folder_that_joins_or_leaves_is_told_to_the_sandbox() {
+    let work = work();
+    let session = work.start(Some("auto"), false).await;
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    joined();
+    let added = work.path("added");
+    std::fs::create_dir(&added).unwrap();
+    session.add_folder(&added).await.unwrap();
+    assert_eq!(joined(), ["sandbox changed"]);
+    session.add_folder(&added).await.unwrap();
+    assert!(joined().is_empty(), "it was there already");
+    session.remove_folder(&added).await.unwrap();
+    assert_eq!(joined(), ["sandbox changed"]);
+}
+
 #[tokio::test]
 async fn the_request_for_a_change_shows_the_change_and_writes_nothing() {
     let work = work();

@@ -96,6 +96,10 @@ impl Session {
 
     /// Lets the call through, or asks the user for it when a rule, its tool or the session's mode requires it.
     pub(super) async fn ask_for(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
+        let leaves = self.call_of(call).unconfined;
+        if leaves && !self.state.lock().unconfined_allowed {
+            return Err(Refusal::new(RefusedBy::Policy, NOT_OUTSIDE));
+        }
         let policy = if call.rule.always_ask {
             Policy::Ask
         } else {
@@ -103,7 +107,7 @@ impl Session {
         };
         loop {
             let (reason, answers) = match self.decision(call, &policy).map_err(unreadable)? {
-                Decision::Run { .. } => return Ok(()),
+                Decision::Run { .. } => break,
                 Decision::Refuse { by, message } => return Err(refusal(call, by, message)),
                 Decision::Ask {
                     reason, answers, ..
@@ -114,9 +118,14 @@ impl Session {
             // Another program wrote the file while the user looked at the change: this is another change.
             let still = change.is_none_or(|c| c.preview.is_current(&c.sandbox, &c.path));
             if still {
-                return Ok(());
+                break;
             }
         }
+        // A rule or the user let it out: this one call.
+        if leaves {
+            self.let_command_out(call.id);
+        }
+        Ok(())
     }
 
     /// The change a `write` or an `edit` of ish's would make.
@@ -197,7 +206,8 @@ impl Session {
             diff,
             diff_omitted,
             masked: hidden,
-            unconfined: (reason == Reason::Unconfined).then(|| UnconfinedAsk {
+            // Whatever else it is asked about, the user is told that it runs outside.
+            unconfined: self.call_of(call).unconfined.then(|| UnconfinedAsk {
                 reason: arguments["unconfined"].as_str().unwrap_or("").to_string(),
             }),
         }));
@@ -373,6 +383,10 @@ fn unreadable(why: String) -> Refusal {
         format!("Refused: the permission rules cannot be read: {why}"),
     )
 }
+
+const NOT_OUTSIDE: &str =
+    "Refused: commands do not run outside the sandbox in this session. Run it without \
+     `unconfined`.";
 
 /// The decision where no path can be judged (the session works in no folder of its own, such as the root of the file
 /// system): no rule allows anything, and where a rule asks or rejects, each call that is not read-only is asked about.

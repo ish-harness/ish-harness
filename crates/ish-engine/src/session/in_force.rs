@@ -314,6 +314,8 @@ pub(crate) struct Kept {
     /// The MCP servers of the settings files that were started, or could not be.
     pub(super) servers: tokio::sync::Mutex<(Option<PathBuf>, Vec<Server>)>,
     reach: Arc<RwLock<ish_caps::session_reach::Reach>>,
+    #[cfg(test)]
+    pub(super) joined: Mutex<Vec<String>>,
 }
 
 /// One turn of a session, told apart from the next.
