@@ -75,8 +75,9 @@ which the conformance run must have reached in all six SDKs; or rust-specific,
 with an approved reason id from [`rust-public-api-rules.json`](rust-public-api-rules.json)
 that is tied to crates, item kinds and modules. `rust_public_api_inventory.py --check`
 verifies the committed files without rustdoc: it compares them with each other, so it does not see a declaration
-added to or removed from the crates since. `parity.yml` (Linux x86-64) does: its run regenerates them and any difference
-from the committed files fails. The output depends on the system (`cfg` items) and on the toolchain, so regenerate them on
+added to or removed from the crates since. `parity.yml` (Linux x86-64) does: its run regenerates them, and
+`--compare-committed` fails on any declaration, count or classification that differs from the committed files (not on a moved
+line) and hands out the regenerated files as the artifact `ish-rust-public-api-inventory`. The output depends on the system (`cfg` items) and on the toolchain, so regenerate them on
 Linux x86-64 with the version of `RUST_TOOLCHAIN` in `parity.yml`. The
 conformance tests also check that every top-level `agent.run` request field in
 the Rust schema has a typed entry point in each SDK, under the same name in the

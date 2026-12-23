@@ -127,6 +127,9 @@ jobs:
       - name: Record every response Rust returns in the parity run
         if: matrix.platform == 'linux-x86_64'
         run: echo "ISH_ABI_RESPONSE_TRACE_FILE=$RUNNER_TEMP/abi-responses.txt" >> "$GITHUB_ENV"
+      - name: Note when the parity run starts (the inventory files must be newer)
+        if: matrix.platform == 'linux-x86_64'
+        run: touch "$RUNNER_TEMP/parity-run-started"
       - name: Run all cross-SDK mock-LLM contracts
         run: python sdks/conformance/run.py --sdk all --require-surface-complete
         env:
@@ -173,12 +176,21 @@ jobs:
       - name: The committed Rust public API inventory is the one this tree gives
         # The parity run regenerated the files from rustdoc. rust_public_api_inventory.py --check compares the committed files with each
         # other only, so it cannot see a declaration that was added or removed since they were written.
+        id: rust-inventory
         if: ${{ !cancelled() && matrix.platform == 'linux-x86_64' }}
-        run: |
-          git diff --exit-code --stat -- sdks/conformance/rust-public-api-surface.json sdks/conformance/rust-public-api-map.json sdks/conformance/capabilities.json || {
-            echo "::error::the Rust public API inventory is stale: regenerate it on Linux x86-64 with the toolchain of RUST_TOOLCHAIN (sdks/conformance/README.md)"
-            exit 1
-          }
+        run: python sdks/conformance/rust_public_api_inventory.py --compare-committed "$RUNNER_TEMP/parity-run-started"
+      - name: Hand out the regenerated Rust public API inventory
+        # rustdoc's answer depends on the system: who works on another one commits these files.
+        if: ${{ !cancelled() && steps.rust-inventory.outcome == 'failure' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-rust-public-api-inventory
+          path: |
+            sdks/conformance/rust-public-api-surface.json
+            sdks/conformance/rust-public-api-map.json
+            sdks/conformance/capabilities.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Report Rust compiler cache statistics
         run: sccache --show-stats
       - name: Retain cross-SDK conformance report
