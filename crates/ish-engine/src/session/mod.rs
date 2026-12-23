@@ -27,11 +27,10 @@ mod plan;
 mod pause;
 #[cfg(test)]
 pub(crate) mod process_jobs;
-mod sign_in;
-// Not wired into the session yet: only its tests use it.
-#[cfg_attr(not(test), allow(dead_code))]
 mod queue;
+mod queue_ops;
 pub mod rules;
+mod sign_in;
 pub mod store;
 pub mod supervised_jobs;
 pub mod trust;
@@ -43,6 +42,7 @@ pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
+pub(crate) use queue_ops::with_origin;
 pub use sign_in::{SignIn, TerminalAuth};
 pub use store::{
     default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
@@ -120,6 +120,8 @@ pub struct TurnBuild<'a> {
     pub closing: CancellationToken,
     /// The turn's own token: cancelled with the turn, and cancelling it cancels the turn.
     pub cancel: CancellationToken,
+    /// Who sent the message the turn is for ([`crate::http_api::ApiRequest::origin`]); `None`: the host itself.
+    pub origin: Option<&'a Value>,
 }
 
 impl<'a> TurnBuild<'a> {
@@ -139,6 +141,7 @@ impl<'a> TurnBuild<'a> {
             client: None,
             closing: CancellationToken::new(),
             cancel: CancellationToken::new(),
+            origin: None,
         }
     }
 }
@@ -1191,7 +1194,8 @@ impl SessionHost {
         }
         self.apply_load(&mut state, &settings, origin.as_ref())?;
         let replaced = self.apply_definition(id, &mut state);
-        // What waited when the session ended waits for the user to go on.
+        // What waited when the session ended waits for the user to go on; no turn takes it.
+        state.queue.no_turn();
         state.queue.hold(queue::HoldReason::Reloaded);
         if !state.open_calls().is_empty() {
             let ended = self.inner.store.results_of_last_turn(id);
@@ -1218,6 +1222,9 @@ impl SessionHost {
             .insert(id.to_string(), session.clone());
         session.save_state();
         session.apply_interrupted_rules();
+        if session.state.lock().queue.untold() {
+            session.commit::<_, UiError>(|_, _| Ok(()))?;
+        }
         // a choice of the client that no longer holds: the log and every client are told
         for key in replaced {
             let options = session.config();
@@ -1611,6 +1618,9 @@ pub struct Session {
     /// The secret masker of the last turn built: what is stored of a conversation is masked with
     /// it, as the results of its tools are.
     masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
+    /// An agent was built, so `masker` says what there is.
+    masker_known: AtomicBool,
+    turn_owner: Mutex<queue_ops::TurnOwner>,
     /// Hides secrets in everything the session stores and shows.
     redactor: Redactor,
     meter: Arc<meter::SessionMeter>,
@@ -1742,6 +1752,8 @@ impl Session {
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
+            masker_known: AtomicBool::new(false),
+            turn_owner: Mutex::default(),
             redactor,
             meter,
             mcp: tokio::sync::Mutex::new(Vec::new()),
@@ -1977,6 +1989,7 @@ impl Session {
         let mut next = state.clone();
         let mut events = Vec::new();
         let out = change(&mut next, &mut events)?;
+        self.tell_queue(&mut next.queue, &mut events);
         let events = events
             .into_iter()
             .map(|(kind, payload)| NewEvent {
@@ -2149,6 +2162,7 @@ impl Session {
         cancel: CancellationToken,
         turn_id: String,
     ) -> Result<TurnHandle, UiError> {
+        let origin = queue_ops::origin();
         self.refuse_closed()?;
         if parts.is_empty() {
             return Err(UiError::invalid_request(
@@ -2170,7 +2184,10 @@ impl Session {
         };
         #[cfg(test)]
         self.control_at("preparing");
-        let (message, start) = match self.start_prompt(parts, &slot.cancel, turn_id).await {
+        let (message, start) = match self
+            .start_prompt(parts, &slot.cancel, turn_id, origin)
+            .await
+        {
             Ok(started) => started,
             Err(refused) => {
                 if turn::is_prompt_cancelled(&refused) {

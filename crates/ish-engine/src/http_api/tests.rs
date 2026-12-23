@@ -32,6 +32,7 @@ pub(super) fn request(method: &str, path: &str, body: Option<Value>) -> ApiReque
         query,
         headers: vec![],
         body: body.map(|b| b.to_string().into_bytes()).unwrap_or_default(),
+        origin: None,
     }
 }
 
@@ -42,6 +43,7 @@ fn raw(method: &str, path: &str, body: &str) -> ApiRequest {
         query: None,
         headers: vec![],
         body: body.as_bytes().to_vec(),
+        origin: None,
     }
 }
 

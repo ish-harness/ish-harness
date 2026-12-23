@@ -22,7 +22,7 @@ fn word(parts: &[ContentPart]) -> String {
     parts[0].model_text().unwrap()
 }
 
-fn take_next(queue: &mut QueueState) -> Option<QueuedMessage> {
+fn take_next(queue: &mut QueueState) -> Option<Arc<QueuedMessage>> {
     let next = queue.next().cloned()?;
     assert!(queue.take(&next));
     Some(next)
@@ -92,7 +92,7 @@ fn an_edit_keeps_the_place_and_is_refused_on_an_outdated_text() {
         queue.edit(&a.id, text("a3"), Some(&a.content_hash)),
         Err(QueueError::Changed {
             id: a.id.clone(),
-            content_hash: edited.content_hash
+            content_hash: edited.content_hash.clone()
         })
     );
     assert_eq!(words(&queue), ["a2", "b"]);
@@ -418,18 +418,17 @@ async fn a_message_whose_delivery_is_not_recorded_is_not_given() {
     assert!(!shape(&result.history).contains(&"user:unrecorded".to_string()));
 }
 
-/// After a load, as before it, the id taken first is the first to be forgotten.
 #[test]
-fn a_load_keeps_the_order_in_which_messages_were_taken() {
+fn an_id_is_known_for_as_long_as_the_session_is() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE ui_queue(session_id TEXT, message_id TEXT, position INTEGER, delivery TEXT, \
-         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER);",
+         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER, origin_json TEXT);",
     )
     .unwrap();
     for n in 0..300 {
         conn.execute(
-            "INSERT INTO ui_queue VALUES ('s', ?1, 0, 'queue', '[]', '', 'delivered', ?2)",
+            "INSERT INTO ui_queue VALUES ('s', ?1, 0, 'queue', '[]', '', 'delivered', ?2, NULL)",
             rusqlite::params![format!("m{n}"), n],
         )
         .unwrap();
@@ -438,10 +437,49 @@ fn a_load_keeps_the_order_in_which_messages_were_taken() {
     super::queue::read_rows(&conn, "s", &mut queue).unwrap();
     let known =
         |queue: &mut QueueState, id: &str| matches!(queue.remove(id), Err(QueueError::Taken(_)));
-    assert!(!known(&mut queue, "m43"));
-    assert!(known(&mut queue, "m44") && known(&mut queue, "m299"));
     let next = queue.add(text("next"), Queue).unwrap();
     assert!(queue.take(&next));
-    assert!(!known(&mut queue, "m44"));
-    assert!(known(&mut queue, "m45") && known(&mut queue, "m299"));
+    for n in 0..300 {
+        assert!(known(&mut queue, &format!("m{n}")));
+    }
+    assert!(known(&mut queue, &next.id));
+}
+
+/// The messages may be large, and the state is written at every step of a turn.
+#[test]
+fn only_the_rows_of_what_changed_are_written() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE ui_queue(session_id TEXT, message_id TEXT, position INTEGER, delivery TEXT, \
+         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER, origin_json TEXT, \
+         PRIMARY KEY(session_id, message_id));",
+    )
+    .unwrap();
+    let mut queue = QueueState::default();
+    let [a, b] = ["a", "b"].map(|word| queue.add(text(word), Queue).unwrap());
+    let written = |queue: &QueueState| {
+        let before = conn.total_changes();
+        super::queue::write_rows(&conn, "s", queue).unwrap();
+        let mut stored = QueueState::default();
+        super::queue::read_rows(&conn, "s", &mut stored).unwrap();
+        assert_eq!(stored.messages(), queue.messages());
+        conn.total_changes() - before
+    };
+    assert_eq!((written(&queue), written(&queue)), (2, 0));
+    let shared = queue.clone();
+    assert!(Arc::ptr_eq(&shared.messages()[0], &queue.messages()[0]));
+    queue.edit(&a.id, text("a2"), None).unwrap();
+    assert_eq!((written(&queue), written(&queue)), (1, 0));
+    // The same words of someone else.
+    let edit = Edit {
+        parts: Some(text("a2")),
+        origin: Some(json!("bob")),
+        ..Edit::default()
+    };
+    queue.change(&a.id, edit).unwrap();
+    assert_eq!(written(&queue), 1);
+    queue.set_delivery(&b.id, Steered).unwrap();
+    assert_eq!(written(&queue), 2);
+    queue.remove(&b.id).unwrap();
+    assert_eq!((written(&queue), written(&queue)), (2, 0));
 }

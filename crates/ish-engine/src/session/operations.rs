@@ -14,28 +14,28 @@ use std::sync::Arc;
 impl Session {
     // ----- messages while a turn runs -----
 
-    pub async fn enqueue(self: &Arc<Self>, _request: EnqueueRequest) -> Result<Enqueued, UiError> {
-        Err(UiError::not_built("session.enqueue"))
+    pub async fn enqueue(self: &Arc<Self>, request: EnqueueRequest) -> Result<Enqueued, UiError> {
+        self.enqueue_message(request).await
     }
 
     pub fn queue(&self) -> Result<QueueView, UiError> {
-        Err(UiError::not_built("session.queue"))
+        Ok(self.state.lock().queue.view())
     }
 
     pub async fn update_queued(
         self: &Arc<Self>,
-        _message_id: &str,
-        _change: QueuedChange,
+        message_id: &str,
+        change: QueuedChange,
     ) -> Result<QueuedMessage, UiError> {
-        Err(UiError::not_built("session.update_queued"))
+        self.update_message(message_id, change).await
     }
 
-    pub fn remove_queued(self: &Arc<Self>, _message_id: &str) -> Result<(), UiError> {
-        Err(UiError::not_built("session.remove_queued"))
+    pub fn remove_queued(self: &Arc<Self>, message_id: &str) -> Result<(), UiError> {
+        self.remove_message(message_id)
     }
 
-    pub fn resume_queue(self: &Arc<Self>) -> Result<QueueResumed, UiError> {
-        Err(UiError::not_built("session.resume_queue"))
+    pub async fn resume_queue(self: &Arc<Self>) -> Result<QueueResumed, UiError> {
+        self.resume_messages().await
     }
 
     // ----- questions and plans -----

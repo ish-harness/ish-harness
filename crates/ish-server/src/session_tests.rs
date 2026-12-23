@@ -291,6 +291,7 @@ async fn engine_turn(api: &SessionApi, options: Value, text: &str) -> Vec<(Strin
         query: None,
         headers: vec![],
         body: body.to_string().into_bytes(),
+        origin: None,
     };
     let ApiReply::Json { body, .. } = api
         .handle(request(

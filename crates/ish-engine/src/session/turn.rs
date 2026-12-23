@@ -2,7 +2,8 @@
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
 use super::gate::GatedTool;
-use super::queue::{Delivery, HoldReason, QueueError, QueueState, QueuedMessage};
+use super::queue::{HoldReason, QueueError, QueueState, QueuedMessage};
+use super::queue_ops::TurnOwner;
 use super::store::SessionState;
 use super::{ActiveTurn, InFlightCall, Session, TurnAgent, TurnBuild, TurnHooks};
 use crate::steering::{Continue, SafePoint, SafePoints, Steer};
@@ -304,7 +305,7 @@ struct TurnPoints {
     archives: Arc<Mutex<BTreeMap<String, String>>>,
     kept: Mutex<Kept>,
     /// The steered messages as the loop was given them.
-    seen: Mutex<Vec<QueuedMessage>>,
+    seen: Mutex<Vec<Arc<QueuedMessage>>>,
     rebuild: Mutex<Option<RunSpent>>,
 }
 
@@ -362,7 +363,10 @@ impl TurnPoints {
 
 impl SafePoints for TurnPoints {
     fn waiting(&self) -> Vec<Steer> {
-        let steers = self.session.state.lock().queue.steers().to_vec();
+        // The turn runs with what its owner may use; a message of someone else gets its own.
+        let owner = self.session.turn_owner.lock().origin.clone();
+        let mut steers = self.session.state.lock().queue.steers().to_vec();
+        steers.retain(|message| message.origin == owner);
         let messages = steers.iter().map(|message| Steer {
             id: message.id.clone(),
             parts: message_parts(&message.parts),
@@ -378,8 +382,8 @@ impl SafePoints for TurnPoints {
         let SafePoint {
             history,
             mut steers,
+            refused,
             spent,
-            ..
         } = point;
         self.mask_new(history);
         for (_, message) in &mut steers {
@@ -392,6 +396,10 @@ impl SafePoints for TurnPoints {
             // (A turn that is built again takes them right after.)
             if !rebuild {
                 for message in &seen {
+                    if refused.iter().any(|(id, _)| id == &message.id) {
+                        state.queue.block(message);
+                        continue;
+                    }
                     let steer = steers.iter().find(|(id, _)| id == &message.id);
                     // One that was changed or removed meanwhile is not the one that was checked.
                     if !state.queue.take(message) {
@@ -953,6 +961,9 @@ impl Session {
     pub(crate) fn run_waiting(self: &Arc<Self>) {
         let slot = {
             let mut active = self.active.lock();
+            if active.is_none() {
+                self.no_turn_to_steer();
+            }
             if active.is_some()
                 || self.refuse_closed().is_err()
                 || self.state.lock().queue.next().is_none()
@@ -973,8 +984,12 @@ impl Session {
         parts: Vec<ContentPart>,
         cancel: &CancellationToken,
         turn_id: String,
+        origin: Option<Value>,
     ) -> Result<(Message, u64), UiError> {
-        let agent = self.scoped(async { self.build_agent_caught(cancel) }).await;
+        let agent = self
+            .scoped(async { self.build_agent_caught(origin.as_ref(), cancel) })
+            .await;
+        self.turn_owner.lock().origin = origin;
         if let Some(refused) = input_refusal(&agent, &parts) {
             return Err(refused);
         }
@@ -1006,16 +1021,26 @@ impl Session {
             }
             Message::Waiting => {
                 while let Some(message) = self.next_waiting(slot) {
-                    let agent = self.build_agent_caught(&slot.cancel);
+                    self.turn_owner.lock().origin = message.origin.clone();
+                    let agent = self.build_agent_caught(message.origin.as_ref(), &slot.cancel);
                     let refused = input_refusal(&agent, &message.parts);
                     let masker = self.hider();
-                    let opening = Opening::new(&agent, &message.parts, masker).await;
+                    let mut opening = Opening::new(&agent, &message.parts, masker).await;
+                    opening.origin = TurnOrigin {
+                        source: TurnSource::Queue,
+                        message_id: Some(message.id.clone()),
+                        command: None,
+                    };
                     let start = self.commit::<_, UiError>(|state, events| {
                         // Changed, removed or cancelled meanwhile: look again.
-                        if slot.cancel.is_cancelled() || !state.queue.take(&message) {
+                        if slot.cancel.is_cancelled() {
                             return Ok(false);
                         }
                         if refused.is_some() {
+                            state.queue.block(&message);
+                            return Ok(false);
+                        }
+                        if !state.queue.take(&message) {
                             return Ok(false);
                         }
                         opening.record(state, events);
@@ -1036,7 +1061,7 @@ impl Session {
     }
 
     /// The message to start with. A cancel that came before any started holds the queue.
-    fn next_waiting(&self, slot: &Slot) -> Option<QueuedMessage> {
+    fn next_waiting(&self, slot: &Slot) -> Option<Arc<QueuedMessage>> {
         if slot.cancel.is_cancelled() {
             let _ = self.commit::<_, UiError>(|state, _| {
                 state.queue.hold(HoldReason::Cancelled);
@@ -1044,43 +1069,61 @@ impl Session {
             });
         }
         self.refuse_closed().ok()?;
+        self.no_turn_to_steer();
         self.state.lock().queue.next().cloned()
+    }
+
+    /// No running turn can take a message (any more): the steered ones are queued.
+    fn no_turn_to_steer(&self) {
+        if !self.state.lock().queue.steers().is_empty() {
+            let _ = self.commit::<_, UiError>(|state, _| {
+                state.queue.no_turn();
+                Ok(())
+            });
+        }
     }
 
     // ----- the queue -----
 
-    /// Leave a message for the running turn or for after it. Without a running turn it starts one,
-    /// unless the queue is held.
-    #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
-    pub(crate) async fn send_message(
+    /// `parts` as a message of `origin` is kept: images checked, and masked with what the last
+    /// turn built knows. Before the first one an agent is built to say what there is to hide.
+    pub(super) async fn accepted_parts(
         self: &Arc<Self>,
         parts: Vec<ContentPart>,
-        delivery: Delivery,
-    ) -> Result<QueuedMessage, QueueError> {
-        let parts = masked_parts(decodable_prompt(parts).await?, &self.hider());
-        self.change_queue(|queue| queue.add(parts, delivery))
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
-    pub(crate) async fn edit_message(
-        self: &Arc<Self>,
-        id: &str,
-        parts: Vec<ContentPart>,
-        seen: Option<&str>,
-    ) -> Result<QueuedMessage, QueueError> {
-        let parts = masked_parts(decodable_prompt(parts).await?, &self.hider());
-        self.change_queue(|queue| queue.edit(id, parts, seen))
+        origin: Option<&Value>,
+    ) -> Result<Vec<ContentPart>, UiError> {
+        let parts = decodable_prompt(parts).await?;
+        if !self.masker_known.load(Ordering::SeqCst) {
+            let cancel = CancellationToken::new();
+            built(
+                self.scoped(async { self.build_agent_caught(origin, &cancel) })
+                    .await,
+            )?;
+        }
+        Ok(masked_parts(parts, &self.hider()))
     }
 
     /// Change the queue; the change is stored, or did not happen. Then the next message runs, if
     /// one may.
-    #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
     pub(crate) fn change_queue<T>(
         self: &Arc<Self>,
         change: impl FnOnce(&mut QueueState) -> Result<T, QueueError>,
     ) -> Result<T, QueueError> {
+        self.change_queue_of(|queue, _| change(queue))
+    }
+
+    /// `change` is told whose turn runs, if one does, which stays so until the change is stored.
+    pub(super) fn change_queue_of<T>(
+        self: &Arc<Self>,
+        change: impl FnOnce(&mut QueueState, Option<&TurnOwner>) -> Result<T, QueueError>,
+    ) -> Result<T, QueueError> {
         self.refuse_closed()?;
-        let (out, _) = self.commit(|state, _| change(&mut state.queue))?;
+        let out = {
+            let active = self.active.lock();
+            let owner = active.is_some().then(|| self.turn_owner.lock().clone());
+            self.commit(|state, _| change(&mut state.queue, owner.as_ref()))?
+                .0
+        };
         self.run_waiting();
         Ok(out)
     }
@@ -1102,12 +1145,18 @@ impl Session {
         }
     }
 
-    fn build_agent_caught(&self, cancel: &CancellationToken) -> Built {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.build_agent(cancel)))
+    fn build_agent_caught(&self, origin: Option<&Value>, cancel: &CancellationToken) -> Built {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.build_agent(origin, cancel)
+        }))
     }
 
     /// The agent for a turn that starts, or goes on, now.
-    fn build_agent(&self, cancel: &CancellationToken) -> Result<TurnAgent, UiError> {
+    fn build_agent(
+        &self,
+        origin: Option<&Value>,
+        cancel: &CancellationToken,
+    ) -> Result<TurnAgent, UiError> {
         self.rebuild.store(false, Ordering::SeqCst);
         let (mode, config, cwd, options, folders, settings, sandbox, unconfined_allowed) = {
             let state = self.state.lock();
@@ -1135,6 +1184,7 @@ impl Session {
             client: self.client_backend(),
             closing: self.closing.clone(),
             cancel: cancel.clone(),
+            origin,
         };
         let agent = self.factory().build_turn(&build)?;
         let masker = agent.config.secret_masker.clone();
@@ -1142,6 +1192,7 @@ impl Session {
         self.redactor
             .learn(masker.iter().flat_map(SecretMasker::known_secrets));
         *self.masker.lock() = masker;
+        self.masker_known.store(true, Ordering::SeqCst);
         Ok(agent)
     }
 
@@ -1207,7 +1258,8 @@ impl Session {
                     earlier.push(result);
                     spent = Some(so_far);
                     prompted = false;
-                    agent = self.build_agent(&slot.cancel);
+                    let origin = self.turn_owner.lock().origin.clone();
+                    agent = self.build_agent(origin.as_ref(), &slot.cancel);
                 }
                 (Ok(mut result), None) => {
                     let mut usages = Vec::new();

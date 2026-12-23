@@ -2,7 +2,7 @@
 //! process that ends at any of them leaves behind.
 
 use super::pause::{Ask, PauseRequest};
-use super::queue::{Delivery, HoldReason, QueueError};
+use super::queue::{Delivery, Edit, HoldReason, NewMessage, QueueError};
 use super::tests::{call, response, text, FixedTool, SeenRequest};
 use super::{
     ProcessJobs, Session, SessionFactory, SessionHost, SessionHostConfig, SessionOptions,
@@ -103,6 +103,7 @@ struct Factory {
     model: Arc<Script>,
     config: Mutex<RunnerConfig>,
     built: Mutex<Vec<&'static str>>,
+    origins: Mutex<Vec<Option<Value>>>,
     /// Done when a turn lets go of its tools, right after its end is recorded.
     let_go: Mutex<Option<Step>>,
     /// What a call of the tool `stop` does.
@@ -150,6 +151,7 @@ impl ToolBackend for LetGo {
 impl SessionFactory for Factory {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         self.built.lock().push(build.mode.as_str());
+        self.origins.lock().push(build.origin.cloned());
         let mut tools: Vec<Arc<dyn ToolBackend>> = vec![FixedTool::new("look", true, "seen")];
         if build.mode != ish_data_plane::events::Mode::Readonly {
             tools.push(FixedTool::new("write", false, "written"));
@@ -196,6 +198,7 @@ impl World {
             model: model.clone(),
             config: Mutex::new(config),
             built: Mutex::default(),
+            origins: Mutex::default(),
             let_go: Mutex::default(),
             on_stop: Mutex::default(),
             answer_limit: Mutex::default(),
@@ -303,6 +306,15 @@ async fn prompt(session: &Arc<Session>, word: &str) {
     ended.expect("the turn ends");
 }
 
+fn message(parts: Vec<ContentPart>) -> NewMessage {
+    NewMessage {
+        id: None,
+        parts,
+        delivery: Delivery::Queue,
+        origin: None,
+    }
+}
+
 fn waiting(session: &Session) -> Vec<String> {
     let state = session.state.lock();
     let messages = state.queue.messages().iter();
@@ -366,19 +378,25 @@ async fn a_steer_whose_delivery_is_not_stored_is_not_given_and_waits() {
         )
         .unwrap();
     });
-    let (waits, path) = (session.clone(), world.path.clone());
-    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
-    let found = seen.clone();
-    model.during(1, move || {
-        *found.lock() = waiting(&waits);
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch("DROP TRIGGER full").unwrap();
-    });
     prompt(&session, "go").await;
-    assert_eq!(*seen.lock(), ["left"]);
-    assert!(!model.histories()[1].contains("left"));
-    // It was given at the answer, the next point.
-    assert!(model.histories()[2].contains("left"));
+    assert_eq!(model.histories().len(), 1, "the model got it, or went on");
+    // Its delivery is an event, and a session whose store refuses one ends.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !session.is_closed() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("the session closes");
+    session.close().await;
+    let conn = rusqlite::Connection::open(&world.path).unwrap();
+    conn.execute_batch("DROP TRIGGER full").unwrap();
+    let loaded = world.host.load_session(session.id(), None).await.unwrap();
+    assert_eq!(waiting(&loaded.session), ["left"]);
+    loaded.session.resume_queue().await.unwrap();
+    world.quiet(&loaded.session, 2).await;
+    let given = shape(&loaded.session.history());
+    assert_eq!(given.iter().filter(|m| *m == "user:left").count(), 1);
 }
 
 #[tokio::test]
@@ -751,7 +769,12 @@ async fn a_steer_without_a_running_turn_starts_one_unless_the_queue_is_held() {
     session.state.lock().queue.resume();
     let id = {
         let mut state = session.state.lock();
-        let id = state.queue.add(text("x"), Delivery::Queue).unwrap().id;
+        let id = state
+            .queue
+            .add(text("x"), Delivery::Queue)
+            .unwrap()
+            .id
+            .clone();
         state.queue.hold(HoldReason::Cancelled);
         id
     };
@@ -979,10 +1002,17 @@ async fn the_stored_conversation_and_queue_hold_no_secret() {
         .await
         .unwrap();
     let parts = text(&format!("use {SECRET}"));
-    let sent = session.send_message(parts, Delivery::Queue).await.unwrap();
+    let sent = session.send_message(message(parts)).await.unwrap();
     let parts = text(&format!("use {SECRET} now"));
     session
-        .edit_message(&sent.id, parts, Some(&sent.content_hash))
+        .edit_message(
+            &sent.id,
+            Edit {
+                parts: Some(parts),
+                seen: Some(sent.content_hash.clone()),
+                ..Edit::default()
+            },
+        )
         .await
         .unwrap();
     fail.notify_one();
@@ -1205,3 +1235,6 @@ fn a_prompt_nobody_waits_for_any_more_lets_go_of_the_turn() {
         assert_eq!(prompts(&world.events(&session)), ["behind", "again"]);
     });
 }
+
+#[path = "queue_ops_tests.rs"]
+mod queue_ops;

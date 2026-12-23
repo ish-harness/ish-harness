@@ -857,6 +857,7 @@ async fn serve_connection(
             query,
             headers: head.headers,
             body: bytes,
+            origin: None,
         };
         // a stream takes a stream slot before it starts (a prompt's turn is not run without one)
         let stream_slot = if shared.api.opens_stream(&request) {

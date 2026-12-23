@@ -10,25 +10,36 @@
 //! waits, whatever happens, and can be changed. The one who takes it says which content it saw
 //! (the hash): a message changed or removed meanwhile is not taken.
 //!
-//! **When the queue is held.** A turn that finished, or reached a limit of its own (its turns, the
-//! length of a reply), lets the next message run. After a cancel, a failure or a restart the queue
-//! is held with its messages kept, until the user resumes it or it is empty: the messages were
-//! written for a state that may no longer hold. The hold stops new turns, not the steering of a
-//! running one.
+//! **Every change is told.** The queue notes what happens to its messages; the commit that stores
+//! the change stores the `queue_changed` that tells it ([`QueueState::told`]).
+//!
+//! **When the queue is held.** A turn that ended by itself lets the next message run, also one
+//! that reached its turn limit or its longest answer. After a cancel, an error or a restart the
+//! queue is held with its messages kept, until the user resumes it or it is empty: the messages
+//! were written for a state that may no longer hold. The hold stops new turns, not the steering of
+//! a running one.
+//!
+//! **A message sent twice.** A client may name its message. An id is known for as long as the
+//! session is: the row of a message stays, without its parts, when the message has left.
 
-use ish_data_plane::events::{ContentPart, StopReason, UiError};
+use ish_data_plane::events::{
+    kind, payload, rfc3339, ContentPart, DeliveredAs, QueueChange, QueueChanged, QueueReason,
+    QueueView, QueuedMessage as WaitingMessage, StopReason, UiError,
+};
 pub(crate) use ish_data_plane::events::{Delivery, HoldReason};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The most messages a queue holds.
 pub(crate) const MAX_MESSAGES: usize = 32;
 /// The most bytes (as stored JSON, images included) the messages of a queue take together.
 pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
-/// How many taken ids are remembered, to tell "already taken" from "never known".
-const REMEMBERED: usize = 256;
+/// The most characters of an id a client gives.
+const MAX_ID_CHARS: usize = 128;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct QueuedMessage {
@@ -37,15 +48,74 @@ pub(crate) struct QueuedMessage {
     pub delivery: Delivery,
     /// Of `parts`, as hex. An editor names the one it saw.
     pub content_hash: String,
+    /// Of its content as it was sent: what a message sent again is compared with.
+    pub sent_hash: String,
     pub created_ms: i64,
+    /// Who sent it, in the words of the host that took it in; `None`: the host itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Value>,
+}
+
+/// A message to be added.
+#[derive(Debug, Clone)]
+pub(crate) struct NewMessage {
+    /// The client's own id for it.
+    pub id: Option<String>,
+    pub parts: Vec<ContentPart>,
+    pub delivery: Delivery,
+    pub origin: Option<Value>,
+}
+
+/// What to change of a waiting message; what is `None` stays.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Edit {
+    pub parts: Option<Vec<ContentPart>>,
+    pub delivery: Option<Delivery>,
+    /// Its place among all that wait. The steered ones stay first, so it is moved no further than
+    /// to the first or last place of its own kind.
+    pub position: Option<u64>,
+    /// Who edits: a new content is theirs, and runs as theirs.
+    pub origin: Option<Value>,
+    /// The hash of the content the editor saw.
+    pub seen: Option<String>,
+}
+
+/// What became of a message that does not wait any more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Gone {
+    /// To this turn; `None`: delivered before the session was loaded, its log says to which.
+    Delivered(Option<String>),
+    Removed,
+    /// The input check refused it.
+    Blocked,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Left {
+    sent_hash: String,
+    how: Gone,
+}
+
+/// A change that no event has told yet.
+#[derive(Debug, Clone, PartialEq)]
+struct Change {
+    what: QueueChange,
+    /// As it waits now (added, updated).
+    message: Option<WaitingMessage>,
+    message_id: Option<String>,
+    held: bool,
+    reason: Option<QueueReason>,
 }
 
 /// The queue of a session. Its messages are rows of `ui_queue`, written with the state.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QueueState {
-    messages: Vec<QueuedMessage>,
+    /// (Shared with the copies of the state that every step of a turn makes: they may be large.)
+    messages: Vec<Arc<QueuedMessage>>,
     held: Option<HoldReason>,
-    taken: VecDeque<String>,
+    /// Every message that has left, by its id.
+    left: Arc<HashMap<String, Left>>,
+    changes: Vec<Change>,
 }
 
 /// The part of the queue that the session's state holds: why its messages wait.
@@ -68,18 +138,22 @@ pub(crate) mod held {
 /// Make the rows of session `id` those of `queue`. A row whose message no longer waits stays,
 /// without its content, and says what became of it.
 pub(crate) fn write_rows(conn: &Connection, id: &str, queue: &QueueState) -> rusqlite::Result<()> {
+    type Row = (i64, String, String, Option<String>);
     let mut stored = conn.prepare_cached(
-        "SELECT message_id FROM ui_queue WHERE session_id=?1 AND state='waiting'",
+        "SELECT message_id, position, delivery, content_hash, origin_json FROM ui_queue WHERE session_id=?1 AND state='waiting'",
     )?;
     let stored = stored
-        .query_map([id], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    for gone in &stored {
+        .query_map([id], |row| {
+            let id = row.get::<_, String>(0)?;
+            Ok((id, (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))
+        })?
+        .collect::<Result<HashMap<String, Row>, _>>()?;
+    for gone in stored.keys() {
         if !queue.messages.iter().any(|message| &message.id == gone) {
-            let state = if queue.taken.contains(gone) {
-                "delivered"
-            } else {
-                "removed"
+            let state = match queue.gone(gone) {
+                Some(Gone::Delivered(_)) => "delivered",
+                Some(Gone::Blocked) => "blocked",
+                _ => "removed",
             };
             conn.execute(
                 "UPDATE ui_queue SET state=?3, parts_json='[]' WHERE session_id=?1 AND message_id=?2",
@@ -88,57 +162,79 @@ pub(crate) fn write_rows(conn: &Connection, id: &str, queue: &QueueState) -> rus
         }
     }
     let mut write = conn.prepare_cached(
-        "INSERT INTO ui_queue(session_id, message_id, position, delivery, parts_json, content_hash, state, created_ms) VALUES (?1,?2,?3,?4,?5,?6,'waiting',?7) ON CONFLICT(session_id, message_id) DO UPDATE SET position=?3, delivery=?4, parts_json=?5, content_hash=?6 WHERE position<>?3 OR delivery<>?4 OR content_hash<>?6",
+        "INSERT INTO ui_queue(session_id, message_id, position, delivery, parts_json, content_hash, state, created_ms, origin_json) VALUES (?1,?2,?3,?4,?5,?6,'waiting',?7,?8) ON CONFLICT(session_id, message_id) DO UPDATE SET position=?3, delivery=?4, parts_json=?5, content_hash=?6, origin_json=?8",
     )?;
     for (position, message) in (0_i64..).zip(&queue.messages) {
+        // The hash of what was sent, then that of an edited content.
+        let mut hashes = message.sent_hash.clone();
+        if message.content_hash != hashes {
+            hashes = format!("{hashes} {}", message.content_hash);
+        }
+        let origin = message.origin.as_ref().map(Value::to_string);
+        let row = (
+            position,
+            message.delivery.as_str().to_string(),
+            hashes,
+            origin,
+        );
+        if stored.get(&message.id) == Some(&row) {
+            continue;
+        }
+        let (position, delivery, hashes, origin) = row;
         write.execute(params![
             id,
             message.id,
             position,
-            message.delivery.as_str(),
+            delivery,
             json(&message.parts),
-            message.content_hash,
+            hashes,
             message.created_ms,
+            origin,
         ])?;
     }
     Ok(())
 }
 
-/// Read the messages of session `id` that wait into `queue`, and the ids of those that ran.
+/// Read the messages of session `id` that wait into `queue`, and what became of the others.
 pub(crate) fn read_rows(
     conn: &Connection,
     id: &str,
     queue: &mut QueueState,
 ) -> Result<(), super::store::StoreError> {
     let mut rows = conn.prepare(
-        "SELECT message_id, delivery, parts_json, content_hash, created_ms FROM ui_queue WHERE session_id=?1 AND state='waiting' ORDER BY position",
+        "SELECT message_id, content_hash, state, delivery, parts_json, created_ms, origin_json FROM ui_queue WHERE session_id=?1 ORDER BY position",
     )?;
-    let rows = rows.query_map([id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, i64>(4)?,
-        ))
-    })?;
-    for row in rows {
-        let (id, delivery, parts, content_hash, created_ms) = row?;
-        queue.messages.push(QueuedMessage {
-            id,
-            parts: serde_json::from_str(&parts)?,
-            delivery: Delivery::parse(&delivery).unwrap_or(Delivery::Queue),
-            content_hash,
-            created_ms,
-        });
+    let mut rows = rows.query([id])?;
+    let mut left = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let hashes: String = row.get(1)?;
+        let sent_hash = hashes.split(' ').next().unwrap_or_default().to_string();
+        let how = match row.get::<_, String>(2)?.as_str() {
+            "waiting" => {
+                let origin: Option<String> = row.get(6)?;
+                queue.messages.push(Arc::new(QueuedMessage {
+                    id,
+                    parts: serde_json::from_str(&row.get::<_, String>(4)?)?,
+                    delivery: Delivery::parse(&row.get::<_, String>(3)?).unwrap_or(Delivery::Queue),
+                    content_hash: hashes
+                        .split(' ')
+                        .next_back()
+                        .unwrap_or_default()
+                        .to_string(),
+                    sent_hash,
+                    created_ms: row.get(5)?,
+                    origin: origin.map(|text| serde_json::from_str(&text)).transpose()?,
+                }));
+                continue;
+            }
+            "delivered" => Gone::Delivered(None),
+            "blocked" => Gone::Blocked,
+            _ => Gone::Removed,
+        };
+        left.insert(id, Left { sent_hash, how });
     }
-    let mut taken = conn.prepare(
-        "SELECT message_id FROM ui_queue WHERE session_id=?1 AND state='delivered' ORDER BY created_ms DESC LIMIT ?2",
-    )?;
-    let taken = taken.query_map(params![id, REMEMBERED as i64], |row| row.get(0))?;
-    queue.taken = taken.collect::<Result<_, _>>()?;
-    // the oldest first, as `take` leaves them: that one is forgotten first
-    queue.taken.make_contiguous().reverse();
+    queue.left = Arc::new(left);
     queue.released_if_empty();
     Ok(())
 }
@@ -147,6 +243,13 @@ pub(crate) fn read_rows(
 pub(crate) enum QueueError {
     #[error("a message needs at least one content part")]
     Empty,
+    #[error("a message id has 1 to {MAX_ID_CHARS} characters of A-Z, a-z, 0-9, '.', '_' and '-'")]
+    InvalidId,
+    /// Its id is known with this content: nothing was added.
+    #[error("the message '{0}' was sent already")]
+    Repeated(String),
+    #[error("the message '{0}' was sent already with other content")]
+    Conflict(String),
     #[error("the queue is full ({MAX_MESSAGES} messages)")]
     Full,
     #[error("the queue's messages may take {MAX_BYTES} bytes together, images included")]
@@ -158,13 +261,13 @@ pub(crate) enum QueueError {
     #[error("the message '{id}' was changed meanwhile")]
     Changed { id: String, content_hash: String },
     /// The session refused the request (its content, or it is closed), or could not store it.
-    #[error("{0}")]
-    Session(String),
+    #[error("{}", .0.message)]
+    Session(UiError),
 }
 
 impl From<UiError> for QueueError {
     fn from(error: UiError) -> Self {
-        Self::Session(error.message)
+        Self::Session(error)
     }
 }
 
@@ -176,8 +279,19 @@ fn content_hash(parts: &[ContentPart]) -> String {
     format!("{:x}", Sha256::digest(json(parts)))
 }
 
+/// A message as clients see it.
+pub(crate) fn waiting(at: usize, message: &QueuedMessage) -> WaitingMessage {
+    WaitingMessage {
+        message_id: message.id.clone(),
+        position: at as u64,
+        delivery: message.delivery,
+        parts: message.parts.clone(),
+        created_at: rfc3339(message.created_ms),
+    }
+}
+
 impl QueueState {
-    pub(crate) fn messages(&self) -> &[QueuedMessage] {
+    pub(crate) fn messages(&self) -> &[Arc<QueuedMessage>] {
         &self.messages
     }
 
@@ -188,18 +302,22 @@ impl QueueState {
     /// The first reason stays: a restart after a cancel does not hide the cancel. An empty queue
     /// is not held.
     pub(crate) fn hold(&mut self, reason: HoldReason) {
-        if !self.messages.is_empty() {
-            self.held.get_or_insert(reason);
+        if !self.messages.is_empty() && self.held.is_none() {
+            self.held = Some(reason);
+            self.note(QueueChange::Held, None);
         }
     }
 
     /// The user continues: the next message may run.
     pub(crate) fn resume(&mut self) {
-        self.held = None;
+        if self.held.take().is_some() {
+            self.note(QueueChange::Released, None);
+        }
     }
 
-    /// A turn ended for `reason`.
+    /// A turn ended for `reason`. What it did not take of the steered messages is queued.
     pub(crate) fn turn_ended(&mut self, reason: StopReason) {
+        self.no_turn();
         match reason {
             StopReason::EndTurn
             | StopReason::EmptyFinal
@@ -213,118 +331,284 @@ impl QueueState {
         }
     }
 
+    /// No running turn can take a message: the steered ones wait for a turn of their own.
+    pub(crate) fn no_turn(&mut self) {
+        for at in 0..self.steers().len() {
+            Arc::make_mut(&mut self.messages[at]).delivery = Delivery::Queue;
+            self.note(QueueChange::Updated, Some(at));
+        }
+    }
+
     /// The message that runs next: the first one, unless the queue is held.
-    pub(crate) fn next(&self) -> Option<&QueuedMessage> {
+    pub(crate) fn next(&self) -> Option<&Arc<QueuedMessage>> {
         self.messages.first().filter(|_| self.held.is_none())
     }
 
     /// The messages for the running turn, in order.
-    pub(crate) fn steers(&self) -> &[QueuedMessage] {
+    pub(crate) fn steers(&self) -> &[Arc<QueuedMessage>] {
         let steers = self.messages.iter();
         let count = steers.take_while(|m| m.delivery == Delivery::Steer).count();
         &self.messages[..count]
     }
 
-    /// Take `message` out, if it is still there as it was seen.
+    /// Take `message` out to give it to the agent, if it is still there as it was seen.
     pub(crate) fn take(&mut self, message: &QueuedMessage) -> bool {
-        let Some(at) = self.messages.iter().position(|m| m == message) else {
+        self.leave(message, Gone::Delivered(None))
+    }
+
+    /// Take `message` out because the input check refused it, if it is still there as it was seen.
+    pub(crate) fn block(&mut self, message: &QueuedMessage) -> bool {
+        self.leave(message, Gone::Blocked)
+    }
+
+    fn leave(&mut self, message: &QueuedMessage, how: Gone) -> bool {
+        let Some(at) = self.messages.iter().position(|m| **m == *message) else {
             return false;
         };
         self.messages.remove(at);
-        self.taken.push_back(message.id.clone());
-        if self.taken.len() > REMEMBERED {
-            self.taken.pop_front();
-        }
+        let id = &message.id;
+        let (what, reason) = match how {
+            Gone::Delivered(_) => (QueueChange::Delivered, None),
+            Gone::Removed => (QueueChange::Removed, None),
+            Gone::Blocked => (QueueChange::Removed, Some(QueueReason::Blocked)),
+        };
+        let sent_hash = message.sent_hash.clone();
+        Arc::make_mut(&mut self.left).insert(id.clone(), Left { sent_hash, how });
+        self.changes.push(Change {
+            what,
+            message: None,
+            message_id: Some(id.clone()),
+            held: self.held.is_some(),
+            reason,
+        });
         self.released_if_empty();
         true
     }
 
+    /// What became of the message `id`, when it has left.
+    pub(crate) fn gone(&self, id: &str) -> Option<&Gone> {
+        self.left.get(id).map(|left| &left.how)
+    }
+
+    #[cfg(test)]
     pub(crate) fn add(
         &mut self,
         parts: Vec<ContentPart>,
         delivery: Delivery,
-    ) -> Result<QueuedMessage, QueueError> {
+    ) -> Result<Arc<QueuedMessage>, QueueError> {
+        self.send(NewMessage {
+            id: None,
+            parts,
+            delivery,
+            origin: None,
+        })
+    }
+
+    /// Add a message. One whose id is known changes nothing and is an error, which says whether it
+    /// is the same message.
+    pub(crate) fn send(&mut self, new: NewMessage) -> Result<Arc<QueuedMessage>, QueueError> {
+        let NewMessage {
+            id,
+            parts,
+            delivery,
+            origin,
+        } = new;
         if parts.is_empty() {
             return Err(QueueError::Empty);
         }
+        let hash = content_hash(&parts);
+        let id = match id {
+            None => uuid::Uuid::new_v4().to_string(),
+            Some(id) => {
+                let allowed = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+                if !(1..=MAX_ID_CHARS).contains(&id.len()) || !id.chars().all(allowed) {
+                    return Err(QueueError::InvalidId);
+                }
+                let waits = self.messages.iter().find(|m| m.id == id);
+                let known = waits.map(|m| &m.sent_hash);
+                let known = known.or(self.left.get(&id).map(|left| &left.sent_hash));
+                match known {
+                    None => id,
+                    Some(known) if *known == hash => return Err(QueueError::Repeated(id)),
+                    Some(_) => return Err(QueueError::Conflict(id)),
+                }
+            }
+        };
         if self.messages.len() >= MAX_MESSAGES {
             return Err(QueueError::Full);
         }
         self.fits(0, &parts)?;
-        let message = QueuedMessage {
-            id: uuid::Uuid::new_v4().to_string(),
-            content_hash: content_hash(&parts),
+        let message = Arc::new(QueuedMessage {
+            id,
+            content_hash: hash.clone(),
+            sent_hash: hash,
             parts,
             delivery,
             created_ms: super::store::SessionStore::now_ms(),
+            origin,
+        });
+        let at = match delivery {
+            Delivery::Steer => self.steers().len(),
+            Delivery::Queue => self.messages.len(),
         };
-        self.insert(message.clone());
+        self.messages.insert(at, message.clone());
+        self.note(QueueChange::Added, Some(at));
         Ok(message)
     }
 
-    /// Replace a waiting message's content; it keeps its place. `seen`: the hash the editor saw,
-    /// so an edit of an outdated text is refused instead of overwriting the newer one.
+    /// Change a waiting message. Without a new position it keeps its place, except that one whose
+    /// delivery changes becomes the last of the steered messages, or the first of the queued ones.
+    pub(crate) fn change(
+        &mut self,
+        id: &str,
+        edit: Edit,
+    ) -> Result<Arc<QueuedMessage>, QueueError> {
+        let at = self.find(id)?;
+        let mut message = self.messages[at].clone();
+        if edit.seen.is_some_and(|seen| seen != message.content_hash) {
+            return Err(QueueError::Changed {
+                id: id.to_string(),
+                content_hash: message.content_hash.clone(),
+            });
+        }
+        if let Some(parts) = edit.parts {
+            if parts.is_empty() {
+                return Err(QueueError::Empty);
+            }
+            self.fits(json(&message.parts).len(), &parts)?;
+            let changed = Arc::make_mut(&mut message);
+            changed.content_hash = content_hash(&parts);
+            changed.parts = parts;
+            changed.origin = edit.origin;
+        }
+        let before = self.messages.remove(at);
+        let moved = edit.delivery.is_some_and(|new| new != before.delivery);
+        if moved {
+            Arc::make_mut(&mut message).delivery = edit.delivery.unwrap_or(before.delivery);
+        }
+        let steers = self.steers().len();
+        let places = match message.delivery {
+            Delivery::Steer => 0..=steers,
+            Delivery::Queue => steers..=self.messages.len(),
+        };
+        let to = match edit.position {
+            Some(to) => usize::try_from(to).unwrap_or(usize::MAX),
+            None if moved => steers,
+            None => at,
+        };
+        let to = to.clamp(*places.start(), *places.end());
+        self.messages.insert(to, message.clone());
+        if to != at || message != before {
+            self.note(QueueChange::Updated, Some(to));
+        }
+        Ok(message)
+    }
+
+    #[cfg(test)]
     pub(crate) fn edit(
         &mut self,
         id: &str,
         parts: Vec<ContentPart>,
         seen: Option<&str>,
-    ) -> Result<QueuedMessage, QueueError> {
-        if parts.is_empty() {
-            return Err(QueueError::Empty);
-        }
-        let at = self.find(id)?;
-        let now = &self.messages[at];
-        if seen.is_some_and(|seen| seen != now.content_hash) {
-            return Err(QueueError::Changed {
-                id: id.to_string(),
-                content_hash: now.content_hash.clone(),
-            });
-        }
-        self.fits(json(&now.parts).len(), &parts)?;
-        let message = &mut self.messages[at];
-        message.content_hash = content_hash(&parts);
-        message.parts = parts;
-        Ok(message.clone())
+    ) -> Result<Arc<QueuedMessage>, QueueError> {
+        let edit = Edit {
+            parts: Some(parts),
+            seen: seen.map(str::to_string),
+            ..Edit::default()
+        };
+        self.change(id, edit)
     }
 
-    /// Change how a waiting message is delivered. It becomes the last of the steered messages, or
-    /// the first of the queued ones.
+    #[cfg(test)]
     pub(crate) fn set_delivery(
         &mut self,
         id: &str,
         delivery: Delivery,
-    ) -> Result<QueuedMessage, QueueError> {
-        let at = self.find(id)?;
-        if self.messages[at].delivery != delivery {
-            let mut message = self.messages.remove(at);
-            message.delivery = delivery;
-            let at = self.steers().len();
-            self.messages.insert(at, message.clone());
-            return Ok(message);
-        }
-        Ok(self.messages[at].clone())
+    ) -> Result<Arc<QueuedMessage>, QueueError> {
+        let edit = Edit {
+            delivery: Some(delivery),
+            ..Edit::default()
+        };
+        self.change(id, edit)
     }
 
-    pub(crate) fn remove(&mut self, id: &str) -> Result<QueuedMessage, QueueError> {
-        let at = self.find(id)?;
-        let message = self.messages.remove(at);
-        self.released_if_empty();
+    pub(crate) fn remove(&mut self, id: &str) -> Result<Arc<QueuedMessage>, QueueError> {
+        let message = self.messages[self.find(id)?].clone();
+        self.leave(&message, Gone::Removed);
         Ok(message)
+    }
+
+    // ----- what is told -----
+
+    fn note(&mut self, what: QueueChange, at: Option<usize>) {
+        self.changes.push(Change {
+            what,
+            message: at.map(|at| waiting(at, &self.messages[at])),
+            message_id: at.map(|at| self.messages[at].id.clone()),
+            held: self.held.is_some(),
+            reason: self
+                .held
+                .filter(|_| what == QueueChange::Held)
+                .map(QueueReason::from),
+        });
+    }
+
+    /// The events of the changes since the last call. A message delivered in them began `starts`,
+    /// the turn that starts in the same commit; without one it was given to `running`.
+    pub(crate) fn told(
+        &mut self,
+        starts: Option<&str>,
+        running: Option<&str>,
+    ) -> Vec<(String, Value)> {
+        let turn = starts.or(running);
+        let changes = std::mem::take(&mut self.changes);
+        changes
+            .into_iter()
+            .map(|change| {
+                let delivered = change.what == QueueChange::Delivered;
+                let id = change.message_id.as_deref().filter(|_| delivered);
+                if let Some(left) = id.and_then(|id| Arc::make_mut(&mut self.left).get_mut(id)) {
+                    left.how = Gone::Delivered(turn.map(str::to_string));
+                }
+                let event = QueueChanged {
+                    change: change.what,
+                    message: change.message,
+                    message_id: change.message_id,
+                    delivered_as: delivered.then_some(match starts {
+                        Some(_) => DeliveredAs::Prompt,
+                        None => DeliveredAs::Steer,
+                    }),
+                    turn_id: turn.filter(|_| delivered).map(str::to_string),
+                    held: change.held,
+                    reason: change.reason,
+                };
+                (kind::QUEUE_CHANGED.to_string(), payload(&event))
+            })
+            .collect()
+    }
+
+    pub(crate) fn untold(&self) -> bool {
+        !self.changes.is_empty()
+    }
+
+    pub(crate) fn view(&self) -> QueueView {
+        let messages = self.messages.iter().enumerate();
+        QueueView {
+            held: self.held.is_some(),
+            reason: self.held,
+            messages: messages.map(|(at, m)| waiting(at, m)).collect(),
+        }
+    }
+
+    pub(crate) fn position(&self, id: &str) -> Option<u64> {
+        let at = self.messages.iter().position(|message| message.id == id)?;
+        Some(at as u64)
     }
 
     fn released_if_empty(&mut self) {
         if self.messages.is_empty() {
-            self.held = None;
+            self.resume();
         }
-    }
-
-    fn insert(&mut self, message: QueuedMessage) {
-        let at = match message.delivery {
-            Delivery::Steer => self.steers().len(),
-            Delivery::Queue => self.messages.len(),
-        };
-        self.messages.insert(at, message);
     }
 
     /// Whether `parts` fit in place of `replaced` bytes.
@@ -338,12 +622,9 @@ impl QueueState {
 
     fn find(&self, id: &str) -> Result<usize, QueueError> {
         let at = self.messages.iter().position(|m| m.id == id);
-        at.ok_or_else(|| {
-            if self.taken.iter().any(|known| known == id) {
-                QueueError::Taken(id.to_string())
-            } else {
-                QueueError::Unknown(id.to_string())
-            }
+        at.ok_or_else(|| match self.gone(id) {
+            Some(Gone::Delivered(_)) => QueueError::Taken(id.to_string()),
+            _ => QueueError::Unknown(id.to_string()),
         })
     }
 }

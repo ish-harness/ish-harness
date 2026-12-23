@@ -27,7 +27,7 @@ use ish_engine::sse::{SseNext, SseStream, KEEPALIVE_COMMENT};
 use ish_engine::{ModelBackend, RunnerConfig};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -358,9 +358,6 @@ pub struct ServerSessionFactory {
     settings: ResolvedSettings,
     /// Scripted models of `mock` sessions, so a script continues across the session's turns.
     scripts: Mutex<HashMap<String, Arc<ScriptedModel>>>,
-    /// The sessions whose latest prompt came from a caller that may use the server's provider
-    /// key ([`crate::may_use_server_key`]); a turn of any other session is refused that key.
-    server_key_sessions: Mutex<HashSet<String>>,
 }
 
 impl ServerSessionFactory {
@@ -370,18 +367,6 @@ impl ServerSessionFactory {
             db_path,
             settings,
             scripts: Mutex::new(HashMap::new()),
-            server_key_sessions: Mutex::new(HashSet::new()),
-        }
-    }
-
-    /// Record, for the turn a prompt to session `id` starts, whether the prompt's caller may use
-    /// the server's provider key.
-    pub(crate) fn note_prompt_caller(&self, id: &str, may_use_server_key: bool) {
-        let mut sessions = self.server_key_sessions.lock();
-        if may_use_server_key {
-            sessions.insert(id.to_string());
-        } else {
-            sessions.remove(id);
         }
     }
 
@@ -404,8 +389,11 @@ impl ServerSessionFactory {
             return Ok(model);
         }
         // a session's agent carries no key member (`admit` refuses one): its key is the server's,
-        // for a turn whose prompt came from a caller that may use it
-        let may_use_server_key = self.server_key_sessions.lock().contains(build.session_id);
+        // for a turn whose message came from a caller that may use it
+        let may_use_server_key = build
+            .origin
+            .and_then(crate::AuthIdentity::from_origin)
+            .is_some_and(|sender| crate::may_use_server_key(&sender));
         let key = match self.settings.model_key(
             &options.provider,
             None,
@@ -458,19 +446,15 @@ impl ServerSessionFactory {
             .map_err(|error| invalid(format!("model configuration: {error}")))
     }
 
-    /// Drop what the factory keeps for session `id` (its mock script, its prompt caller's
-    /// permission) once it is closed.
+    /// Drop what the factory keeps for session `id` (its mock script) once it is closed.
     pub(crate) fn forget_session(&self, id: &str) {
         self.scripts.lock().remove(id);
-        self.server_key_sessions.lock().remove(id);
     }
 
     /// How many sessions the factory keeps something for.
     #[cfg(test)]
     pub(crate) fn kept_sessions(&self) -> usize {
-        let mut ids: HashSet<String> = self.scripts.lock().keys().cloned().collect();
-        ids.extend(self.server_key_sessions.lock().iter().cloned());
-        ids.len()
+        self.scripts.lock().len()
     }
 
     fn tools_for(
@@ -708,6 +692,8 @@ pub(crate) async fn handle(
             })
             .collect(),
         body,
+        // A turn is built for who sent its message (the server's provider key).
+        origin: Some(auth.origin()),
     };
     // An event stream takes a slot before its request runs (a prompt's turn is not run without
     // one): streams are long-lived, and some connections stay for the short requests that
@@ -723,14 +709,6 @@ pub(crate) async fn handle(
     } else {
         None
     };
-    // A turn uses the server's provider key only when the caller of its prompt may use it.
-    if is_prompt(&state.sessions, method, path) {
-        if let Some(id) = session_segments(path).first() {
-            state
-                .session_factory
-                .note_prompt_caller(id, crate::may_use_server_key(auth));
-        }
-    }
     let audited = audit_event(method, path, request.query.as_deref(), &Value::Null).is_some();
     let call = SessionCall {
         state: Arc::clone(state),
@@ -790,12 +768,6 @@ impl SessionCall {
                 status,
                 body: reply,
             } => {
-                // A prompt to a session that does not exist leaves nothing behind.
-                if status == 404 && is_prompt(&state.sessions, method, path) {
-                    if let Some(id) = session_segments(path).first() {
-                        state.session_factory.forget_session(id);
-                    }
-                }
                 if status == 200 {
                     if let ("DELETE", [id]) = (method.as_str(), session_segments(path).as_slice()) {
                         state.session_factory.forget_session(id);

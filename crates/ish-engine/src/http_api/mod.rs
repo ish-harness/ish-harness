@@ -51,6 +51,9 @@ pub struct ApiRequest {
     /// Header names lowercased.
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// Who asks, in the words of the server that took the request in: a message it sends keeps
+    /// that, and its turn is built for it ([`crate::session::TurnBuild::origin`]).
+    pub origin: Option<serde_json::Value>,
 }
 
 impl ApiRequest {
@@ -741,7 +744,12 @@ impl SessionApi {
         if !rest.is_empty() && !rest.starts_with('/') {
             return ApiReply::NotMine;
         }
-        match self.route(&request, rest).await {
+        let routed = self.route(&request, rest);
+        let routed = match request.origin.clone() {
+            Some(origin) => crate::session::with_origin(origin, routed).await,
+            None => routed.await,
+        };
+        match routed {
             Ok(reply) => reply,
             Err(error) => error_reply(error),
         }
