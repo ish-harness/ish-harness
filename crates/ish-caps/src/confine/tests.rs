@@ -688,6 +688,23 @@ fn without_a_mount_view_there_are_no_terminals() {
     assert_eq!(said, "x\n", "{output:?}");
 }
 
+/// A second reading of the same limits, such as for a client that loads the session while a call waits to run, takes
+/// nothing back; other limits do.
+#[test]
+fn a_release_stays_while_the_limits_are_the_same() {
+    let sandbox = SessionSandbox::new(SandboxMode::Workspace, vec![], true);
+    if !status().files {
+        eprintln!("not run here: a_release_stays_while_the_limits_are_the_same");
+        return;
+    }
+    let call = vec!["c1".to_string()];
+    sandbox.let_out(call.clone(), "run");
+    sandbox.set(SandboxMode::Workspace, vec![], vec![], true);
+    assert!(sandbox.lets_out(&call, "run"));
+    sandbox.set(SandboxMode::WorkspaceNetwork, vec![], vec![], true);
+    assert!(!sandbox.lets_out(&call, "run"));
+}
+
 /// A permission to run outside holds once, for the call it was given for: ids of the model are unique within a run
 /// only, so a subagent's call may carry its parent's, and one of a later turn an earlier one's.
 #[tokio::test]

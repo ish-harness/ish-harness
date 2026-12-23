@@ -146,7 +146,11 @@ impl SessionHost {
                 let state = stored.ok_or_else(|| UiError::session_not_found(id))?;
                 let context = context(Some(id), &state, None);
                 let options = super::with_values(self.factory().config_options(&context), &state);
-                let of_settings = self.sandbox_of_stored(id, &state);
+                // what this machine can confine may be tried out here for the first time, by a process
+                let of_settings = off_the_worker(|| {
+                    ish_caps::confine::status();
+                    self.sandbox_of_stored(id, &state)
+                });
                 let sandbox =
                     super::sandbox::of_stored(&**self.factory(), &context, &state, of_settings);
                 (state, Live::default(), options, sandbox)
@@ -247,5 +251,30 @@ fn described(
         },
         sandbox,
         session_id: summary.session_id,
+    }
+}
+
+/// Runs `work`, which blocks, without holding up a runtime's worker: the other tasks move to another one. A runtime
+/// of one thread has none to move them to.
+fn off_the_worker<T>(work: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current() {
+        Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(work)
+        }
+        _ => work(),
+    }
+}
+
+#[cfg(test)]
+mod off_the_worker_tests {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn the_only_worker_goes_on_while_the_work_blocks() {
+        let on_the_worker = tokio::spawn(async {
+            let (ran, seen) = std::sync::mpsc::channel();
+            tokio::spawn(async move { ran.send(()) });
+            super::off_the_worker(|| seen.recv_timeout(std::time::Duration::from_secs(5)))
+        });
+        assert_eq!(on_the_worker.await.unwrap(), Ok(()));
     }
 }

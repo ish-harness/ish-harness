@@ -390,7 +390,8 @@ pub struct ToolStartExtras {
     /// The rule that allowed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_by: Option<String>,
-    /// What confines this one `bash` call.
+    /// What confines this one `bash` call. A call that asks to run outside and may ask shows `off`, also when it is
+    /// then refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confinement: Option<ToolConfinement>,
 }

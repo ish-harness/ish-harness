@@ -93,7 +93,13 @@ impl SessionSandbox {
         protect: Vec<PathBuf>,
         may_ask: bool,
     ) {
-        *self.now.lock() = Now::of(mode, folders, protect, may_ask);
+        let mut next = Now::of(mode, folders, protect, may_ask);
+        let mut now = self.now.lock();
+        // What was allowed to run outside stays allowed while the limits are the ones it was asked under.
+        if next.may_ask && next.confinement == now.confinement {
+            next.let_out = std::mem::take(&mut now.let_out);
+        }
+        *now = next;
     }
 
     /// What confines `call` from now until [`Self::call_ended`], whatever is set meanwhile. `None`: it asks to run
