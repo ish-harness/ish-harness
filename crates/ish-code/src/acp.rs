@@ -760,8 +760,9 @@ mod tests {
     /// settings files.
     #[test]
     fn features_are_switched_per_session_and_flags_count_before_the_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let cwd = dir.path().to_str().unwrap();
+        let dir = std::env::temp_dir().join(format!("ish-acp-features-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap();
         let factory = |args: &[&str], env: &[(&'static str, &'static str)]| {
             let args = ["serve-acp"].iter().chain(args).map(|arg| arg.to_string());
             CodingSessionFactory {
@@ -770,6 +771,7 @@ mod tests {
                 jobs: None,
                 mode: Mode::Auto,
                 model: None,
+                turn_key: Default::default(),
             }
         };
         let key = [("OPENAI_API_KEY", "fake-key-for-the-test")];
@@ -809,6 +811,7 @@ mod tests {
             assert!(given.given(key), "{key}");
         }
         assert_eq!(values(&given), json!([true, false, false]));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
