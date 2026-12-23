@@ -61,7 +61,16 @@ fn a_reader_of_a_closed_session_ends_when_the_store_holds_less_than_the_log_had(
         session.close().await;
         // the rows are gone after the close (a delete elsewhere): both readers are behind the
         // log's last sequence for good
-        host.store().delete_events(session.id()).unwrap();
+        let elsewhere = super::store::SessionOwner {
+            host: "elsewhere".into(),
+            pid: 1,
+            start_token: None,
+        };
+        let store = host.store();
+        let held = store.claim(session.id(), &elsewhere, |_| false).unwrap();
+        assert!(held.is_none());
+        store.delete_record(session.id(), "elsewhere").unwrap();
+        store.delete_events(session.id()).unwrap();
         let mut kinds = Vec::new();
         while let Some(event) = early.next().await {
             kinds.push(event.kind);

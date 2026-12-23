@@ -1607,9 +1607,15 @@ impl SessionStore {
 
     /// Remove the log and the owner of a session whose record is gone ([`Self::delete_record`]) or
     /// is a stub, and all other rows left under its id, as by a copy that was never finished.
+    /// Nothing is removed of a session that has a record: a copy can be stored between a finisher
+    /// finding only its pieces and removing them.
     pub fn delete_events(&self, id: &str) -> Result<(), StoreError> {
         let conn = self.conn.lock();
         let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        let stored = "SELECT EXISTS(SELECT 1 FROM ui_sessions WHERE id=?1 AND closed_reason IS NOT 'deleted')";
+        if tx.query_row(stored, [id], |row| row.get(0))? {
+            return Ok(());
+        }
         tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
         tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
         remove_rows(&tx, id)?;

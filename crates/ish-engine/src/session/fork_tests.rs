@@ -719,6 +719,19 @@ fn a_copy_nobody_waits_for_stops_between_two_pieces() {
     assert_eq!((pieces.get(), rows(&path, "copy")), (1, 0));
 }
 
+/// Without a file lock, another process can take a copy that was just stored for leftovers: what has
+/// a session keeps its events.
+#[test]
+fn the_events_of_a_stored_copy_are_not_removed_as_leftovers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 4, 10);
+    log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    let before = rows(&path, "copy");
+    log.store.delete_events("copy").unwrap();
+    assert_eq!(rows(&path, "copy"), before);
+}
+
 /// The operation that is dropped while its copy is written leaves none.
 #[tokio::test]
 async fn a_dropped_fork_leaves_no_copy() {
