@@ -268,7 +268,7 @@ fn exec(home: &Path, arguments: &[String]) {
     exit(done.status.code().unwrap_or(137));
 }
 
-fn main() {
+pub fn main() {
     let home = std::env::current_exe()
         .and_then(|own| own.canonicalize())
         .unwrap()

@@ -248,13 +248,19 @@ fn checked_source(source: &Path, refused: &[Refused]) -> Result<PathBuf, String>
     Ok(real)
 }
 
-/// The places of this machine no container gets, as far as they are there.
+const KEPT: &str = "the files ish keeps for you";
+
+/// The places of this machine no container gets, as far as they are there; ish's own ones in any case.
 fn refused_sources(private: &[PathBuf]) -> Vec<Refused> {
     let mut found = Vec::new();
     let mut add = |path: PathBuf, what: &'static str, inside: bool| {
         // The place it is reached by and the place it lies in.
         let real = ish_data_plane::paths::canonicalize(&path).ok();
-        if real.is_some() {
+        if real.is_none() && what == KEPT {
+            // It may be made while a container runs: its place is refused from the start.
+            let path = crate::confine::settled(&path);
+            found.push(Refused { path, what, inside });
+        } else if real.is_some() {
             let named = path
                 .parent()
                 .and_then(|folder| ish_data_plane::paths::canonicalize(folder).ok())
@@ -266,10 +272,10 @@ fn refused_sources(private: &[PathBuf]) -> Vec<Refused> {
         }
     };
     for place in private {
-        add(place.clone(), "the files ish keeps for you", true);
+        add(place.clone(), KEPT, true);
     }
     if let Some(data) = super::records::data_dir() {
-        add(data, "the files ish keeps for you", true);
+        add(data, KEPT, true);
     }
     for keys in crate::confine::key_paths(&crate::shell::process_environment()) {
         add(keys, "your keys and logins", true);

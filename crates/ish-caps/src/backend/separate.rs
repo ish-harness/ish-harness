@@ -67,6 +67,8 @@ pub struct SeparateSandbox {
     settings: SeparateSettings,
     output_reader_name: Option<String>,
     changes: Arc<parking_lot::Mutex<Changes>>,
+    /// The session of work that belongs to none by itself.
+    session: Option<String>,
 }
 
 /// What `write` or `edit` did to a small text file.
@@ -150,11 +152,6 @@ pub(super) struct Told {
     omitted_chars: u64,
 }
 
-/// The session the running work belongs to.
-fn current_session() -> Option<String> {
-    crate::jobs::current_job_owner().map(|owner| owner.id)
-}
-
 impl SeparateSandbox {
     pub fn new(places: Arc<dyn SandboxPlaces>, settings: SeparateSettings) -> Result<Self, String> {
         let working_dir = super::path::checked("working_dir", &settings.working_dir)?;
@@ -172,7 +169,24 @@ impl SeparateSandbox {
             },
             output_reader_name: None,
             changes: Arc::default(),
+            session: None,
         })
+    }
+
+    /// This sandbox for a program that has one conversation and no session host: its work belongs to `session`, which works
+    /// in `folders`, its working folder first.
+    pub fn of_session(mut self, session: &str, folders: &[String]) -> Result<Self, String> {
+        let first = folders.first().ok_or("a session works in a folder")?;
+        self.settings.working_dir = self.inside(first)?;
+        self.session = Some(session.to_string());
+        Self::session_opened(std::slice::from_ref(&self), session, folders);
+        Ok(self)
+    }
+
+    /// The session the running work belongs to.
+    fn session_now(&self) -> Option<String> {
+        let owner = crate::jobs::current_job_owner().map(|owner| owner.id);
+        owner.or_else(|| self.session.clone())
     }
 
     /// Notes what a tool call of this session did, for who shows the change.
@@ -191,7 +205,7 @@ impl SeparateSandbox {
             old_text,
             new_text: new_text.to_string(),
         };
-        changes.push_back((current_session(), change));
+        changes.push_back((self.session_now(), change));
     }
 
     /// The change the last finished `write` or `edit` of `path` (from the folder `cwd`) made in `session`. It is known
@@ -276,7 +290,7 @@ impl SeparateSandbox {
 
     /// What confines each of its commands.
     pub fn own_confinement(&self) -> ish_data_plane::events::CallConfinement {
-        let state = self.confinement(current_session().as_deref());
+        let state = self.confinement(self.session_now().as_deref());
         ish_data_plane::events::CallConfinement {
             files: state.files,
             network: state.network,
@@ -362,7 +376,7 @@ impl SeparateSandbox {
             "Your commands and file tools run in a sandbox, apart from the user's machine. Its working folder is `{}`.",
             self.working_dir()
         );
-        for sentence in self.places.about(current_session().as_deref()) {
+        for sentence in self.places.about(self.session_now().as_deref()) {
             note.push(' ');
             note.push_str(&sentence);
         }
@@ -377,7 +391,7 @@ impl SeparateSandbox {
 
     /// The sandbox of the session this work belongs to.
     pub(super) fn place(&self) -> Arc<dyn SandboxBackend> {
-        self.places.place(current_session().as_deref())
+        self.places.place(self.session_now().as_deref())
     }
 
     fn reader(&self) -> &str {

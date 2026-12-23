@@ -71,6 +71,7 @@ pub struct RawFlags {
     pub config_dir: Option<PathBuf>,
     pub isolated: Option<IsolatedFlag>,
     pub sandbox: Option<String>,
+    pub sandbox_image: Option<String>,
     pub trajectory: Option<PathBuf>,
     pub log_dir: Option<PathBuf>,
 }
@@ -142,6 +143,8 @@ pub struct RunSettings {
     pub isolated: bool,
     /// What the caller chose; `None`: the default of the command ([`crate::cli::sandbox_mode`]).
     pub sandbox: Option<ish_caps::confine::SandboxMode>,
+    /// The container `sandbox` asks for.
+    pub container: Option<crate::container::Wanted>,
     pub trajectory: Option<PathBuf>,
     pub log_dir: Option<PathBuf>,
 }
@@ -341,19 +344,28 @@ impl RunSettings {
             }
         };
         // ish-setting: sandbox
+        // An application's own sandbox comes from the application, never from here.
+        let modes = SandboxMode::ALL
+            .iter()
+            .filter(|mode| **mode != SandboxMode::App);
         let sandbox = match pick(&raw.sandbox, env, "ISH_SANDBOX") {
-            Some(text) => Some(SandboxMode::parse(&text).ok_or_else(|| {
-                format!(
-                    "--sandbox must be one of {}, got '{text}'",
-                    SandboxMode::ALL
-                        .iter()
-                        .map(|mode| mode.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            })?),
+            Some(text) => Some(
+                *modes
+                    .clone()
+                    .find(|mode| mode.as_str() == text)
+                    .ok_or_else(|| {
+                        let known: Vec<_> = modes.map(|mode| mode.as_str()).collect();
+                        format!(
+                            "--sandbox must be one of {}, got '{text}'",
+                            known.join(", ")
+                        )
+                    })?,
+            ),
             None => None,
         };
+        // ish-setting: sandbox_image
+        let image = pick(&raw.sandbox_image, env, "ISH_SANDBOX_IMAGE");
+        let container = crate::container::Wanted::of(sandbox, image)?;
         let trajectory = pick(
             &raw.trajectory
                 .as_ref()
@@ -403,6 +415,7 @@ impl RunSettings {
             config_dir,
             isolated,
             sandbox,
+            container,
             trajectory,
             log_dir,
         })

@@ -42,6 +42,11 @@ ish-caps = { path = "../ish-caps", default-features = false, features = ["test-h
 rusqlite.workspace = true
 tempfile = "3.10"
 
+# Its own main: a copy of this test program stands in for `docker`.
+[[test]]
+name = "container_option"
+harness = false
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

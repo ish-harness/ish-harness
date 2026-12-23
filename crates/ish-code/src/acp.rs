@@ -5,6 +5,7 @@
 use crate::agent::{create_coding_agent, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::config::{validate_effort, RawFlags, RunSettings};
+use crate::container::{Container, Wanted};
 use crate::model::build_model;
 use ish_caps::confine::SandboxMode;
 use ish_data_plane::events::{
@@ -12,8 +13,8 @@ use ish_data_plane::events::{
 };
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
-    sandbox_option, CommandPlaces, SessionContext, SessionFactory, SessionHost, SessionHostConfig,
-    SessionStore, SignIn, SupervisedJobs, TurnAgent, TurnBuild,
+    sandbox_option, CommandPlaces, SandboxJobs, SessionContext, SessionFactory, SessionFiles,
+    SessionHost, SessionHostConfig, SessionStore, SignIn, SupervisedJobs, TurnAgent, TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -28,6 +29,8 @@ struct CodingSessionFactory {
     env: EnvFn,
     /// The job controller every session's `bash` calls run under, followed by the host's job host.
     jobs: Option<ish_caps::jobs::JobController>,
+    /// Where the sessions' commands and file tools work, when a container was asked for as the server started.
+    container: Option<Container>,
     /// The mode every new session starts in: `--mode`.
     mode: Mode,
     /// The model every turn uses in place of the provider model the settings name (tests).
@@ -201,7 +204,36 @@ impl SessionFactory for CodingSessionFactory {
                 true,
             );
         }
-        Ok(cwd.map(str::to_string))
+        match (&self.container, cwd) {
+            (Some(container), cwd) => {
+                let folder = std::path::absolute(self.named_folder(cwd));
+                let folder = folder.map_err(|error| invalid(error.to_string()))?;
+                let folder = container
+                    .sandbox()
+                    .session_folder(&folder.to_string_lossy());
+                folder
+                    .map(Some)
+                    .map_err(|reason| UiError::new(UiErrorCode::InvalidArgument, reason))
+            }
+            (None, cwd) => Ok(cwd.map(str::to_string)),
+        }
+    }
+
+    fn admit_folder(&self, path: &str) -> Result<(), UiError> {
+        let Some(container) = &self.container else {
+            return Ok(());
+        };
+        let folder = container.sandbox().session_folder(path);
+        folder
+            .map(drop)
+            .map_err(|reason| UiError::new(UiErrorCode::InvalidArgument, reason))
+    }
+
+    fn files(&self) -> SessionFiles {
+        match &self.container {
+            Some(container) => SessionFiles::Sandbox(container.sandbox().clone()),
+            None => SessionFiles::Machine,
+        }
     }
 
     /// The keys in the variables a key is read from, and the one the last turn used. Before the
@@ -291,6 +323,7 @@ impl SessionFactory for CodingSessionFactory {
             "planner" => self.options.planner,
             "subagents" => self.options.subagents,
             "skills" => self.options.skills,
+            "sandbox" => self.options.flags.sandbox.is_some() || set("ISH_SANDBOX"),
             _ => false,
         }
     }
@@ -328,9 +361,20 @@ impl SessionFactory for CodingSessionFactory {
         options.skills = on("skills").unwrap_or(options.skills);
         options.session_id = Some(build.session_id.to_string());
         options.job_controller = self.jobs.clone();
-        // The session confines its commands itself, as it says at each of them.
-        options.sandbox = SandboxMode::Off;
-        options.confined_by_session = true;
+        // Those of a container are confined there. On this machine the session confines its commands itself, as it
+        // says at each of them.
+        options.container = match &self.container {
+            Some(container) => {
+                let folder = self.named_folder(build.cwd);
+                Some(container.in_folder(&folder).map_err(invalid)?)
+            }
+            None => None,
+        };
+        options.sandbox = match &options.container {
+            Some(container) => container.mode,
+            None => SandboxMode::Off,
+        };
+        options.confined_by_session = options.container.is_none();
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
         let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
         let runner = agent.runner();
@@ -439,6 +483,44 @@ fn jobs_dir() -> std::path::PathBuf {
     ish_caps::user_temp_dir("code-jobs")
 }
 
+/// The container the sessions work in: what the flag or the variable says, else the user's settings file, as they are
+/// when the server starts. A session of a server without one is refused while the file asks for one.
+fn container(
+    options: &Options,
+    env: &EnvFn,
+    store: &SessionStore,
+) -> Result<Option<Container>, String> {
+    let root = std::path::Path::new("/");
+    // Without settings no turn runs.
+    let Ok(settings) = RunSettings::resolve(&options.flags, &|name| env(name), root, false) else {
+        return Ok(None);
+    };
+    let of_file = || {
+        let folder = store.path().and_then(std::path::Path::parent)?;
+        // One that cannot be read ends the start of every session, with the reason.
+        let read = ish_engine::settings::file::load_user(&folder.join("settings.json"));
+        let asked = read.ok()??.settings.container?;
+        Wanted::of(Some(asked.mode), asked.image).ok()?
+    };
+    let wanted = match settings.sandbox {
+        Some(_) => settings.container.clone(),
+        None => of_file(),
+    };
+    let private = || {
+        let mut private = crate::container::private(options, &settings);
+        private.extend(
+            store
+                .path()
+                .and_then(std::path::Path::parent)
+                .map(PathBuf::from),
+        );
+        private
+    };
+    wanted
+        .map(|wanted| Container::of_sessions(&wanted, &private()))
+        .transpose()
+}
+
 fn host(
     options: &Options,
     env: EnvFn,
@@ -456,6 +538,17 @@ fn host(
         ish_caps::jobs::JobController::new(ish_caps::jobs::JobsConfig::new(jobs_dir(), isolated));
     let jobs = SupervisedJobs::new();
     jobs.attach(&controller);
+    let container = container(options, &env, &store)?;
+    let jobs: Arc<dyn ish_engine::session::JobHost> = match &container {
+        Some(container) => {
+            eprintln!("ish code: {}", container.notice);
+            SandboxJobs::new(jobs, vec![container.sandbox().clone()])
+        }
+        None => {
+            say_sandbox(options, &env);
+            jobs
+        }
+    };
     Ok(SessionHost::new(SessionHostConfig {
         store: Arc::new(store),
         factory: Arc::new(CodingSessionFactory {
@@ -463,6 +556,7 @@ fn host(
             options: options.clone(),
             env,
             jobs: Some(controller),
+            container,
             mode,
             model,
             turn_key: Default::default(),
@@ -522,7 +616,6 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    say_sandbox(options, &env);
     let host = host(options, Arc::clone(&env), store, model)?;
     serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
 }
@@ -617,6 +710,7 @@ mod tests {
             options: crate::cli::parse_options_from(["serve-acp".to_string()].into_iter()).unwrap(),
             env: Arc::new(|_| None),
             jobs: None,
+            container: None,
             mode: Mode::Auto,
             model: None,
             folders: Default::default(),
@@ -656,6 +750,7 @@ mod tests {
             asked: Default::default(),
             options: crate::cli::parse_options_from(["serve-acp".to_string()].into_iter()).unwrap(),
             env: Arc::new(|_| None),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -710,6 +805,7 @@ mod tests {
                 turn_key: Default::default(),
                 options: crate::cli::parse_options_from(args).unwrap(),
                 env: Arc::new(|_| None),
+                container: None,
                 jobs: None,
                 mode: Mode::Auto,
                 model: None,
@@ -921,6 +1017,7 @@ mod tests {
                 ("MY_KEY", "key-of-this-agent-1"),
                 ("OPENAI_API_KEY", "key-of-the-provider-2"),
             ]),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -948,6 +1045,7 @@ mod tests {
             folders: Default::default(),
             options,
             env: env_of(&[]),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -985,6 +1083,7 @@ mod tests {
                 }
                 _ => None,
             }),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -1026,6 +1125,7 @@ mod tests {
             folders: Default::default(),
             options,
             env: env_of(&[]),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -1042,6 +1142,7 @@ mod tests {
             folders: Default::default(),
             options: default_options,
             env: env_of(&[("ISH_API_KEY_ENV", "ENV_CUSTOM_KEY")]),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -1072,6 +1173,7 @@ mod tests {
                 folders: Default::default(),
                 options: parse_options_from(args).unwrap(),
                 env: env_of(env),
+                container: None,
                 jobs: None,
                 mode: Mode::Auto,
                 model: None,
@@ -1131,6 +1233,7 @@ mod tests {
             folders: Default::default(),
             options,
             env: env_of(&[]),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,
@@ -1174,6 +1277,7 @@ mod tests {
             folders: Default::default(),
             options,
             env: env_of(&[("OPENAI_API_KEY", "fake-key-for-the-test")]),
+            container: None,
             jobs: None,
             mode: Mode::Auto,
             model: None,

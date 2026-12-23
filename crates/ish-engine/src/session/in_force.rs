@@ -169,6 +169,16 @@ impl InForce {
                 Some(before) => before.read_again(&settings, folders, trust, &secrets),
             };
             let read = read.map_err(UiError::invalid_request)?;
+            // Nobody who wants a container gets this machine in its place.
+            let elsewhere = super::sandbox::chosen(state).is_some() || factory.given("sandbox");
+            if let (true, false, Some(wanted)) = (brings, elsewhere, read.container()) {
+                return Err(UiError::invalid_request(format!(
+                    "your settings file {} asks for the sandbox '{}', and this agent works on this machine: give the \
+                     agent a container, or name another sandbox for the session",
+                    settings.display(),
+                    wanted.mode.as_str()
+                )));
+            }
             let client = ClientValues {
                 mode: starts_in,
                 sandbox: super::sandbox::chosen(state).map(sandbox_of_mode),

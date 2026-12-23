@@ -382,7 +382,11 @@ pub async fn run_with_model_interruptible(
     // isolated), so the result names no job log then.
     let job_logs_removed = kept_outputs.is_none() && !settings.isolated;
     let model = model.unwrap_or_else(|| build_model(&settings));
-    let agent = match create_coding_agent(model, &options.workspace, coding_options) {
+    let made = crate::container::Container::of(&options, &settings).and_then(|container| {
+        coding_options.container = container;
+        create_coding_agent(model, &options.workspace, coding_options)
+    });
+    let agent = match made {
         Ok(agent) => agent,
         // The agent could not be set up (its workspace, its mode): no request was made.
         Err(message) => {
@@ -401,6 +405,21 @@ pub async fn run_with_model_interruptible(
     }
     if let Some(notice) = &agent.sandbox_notice {
         log.line(notice);
+    }
+    // Before the model is asked: without its container the run does not begin.
+    if let Err(error) = agent.start_container().await {
+        let unavailable = error.code() == Some(ish_caps::backend::SANDBOX_UNAVAILABLE);
+        let failure = Failure {
+            code: if unavailable {
+                ish_caps::backend::SANDBOX_UNAVAILABLE
+            } else {
+                "configuration_error"
+            },
+            message: error.message().to_string(),
+            exit: EXIT_CONFIG,
+        };
+        agent.close().await;
+        return report_failure_after(&failure, &setup_warnings, json_mode, log_dir.as_deref());
     }
     // The task is passed as written: no `@path` expansion in a headless run.
     let task = options.prompt.clone().unwrap_or_default();
@@ -500,8 +519,12 @@ pub async fn run_with_model_interruptible(
     // The run is over: a non-isolated run ends its background jobs; an isolated one leaves them running
     // (`keep_background_on_exit`). Either way they are listed in the result.
     let (was_interrupted, ended) =
-        flag_then_clean_up(&interrupted, agent.jobs.finish_run(&run_id, false)).await;
-    agent.remove_temp_dir();
+        flag_then_clean_up(&interrupted, agent.finish_run(&run_id)).await;
+    for warning in agent.close().await {
+        log_sink.lock().unwrap().line(&format!("warning {warning}"));
+        eprintln!("ish code: warning: {warning}");
+        setup_warnings.push(warning);
+    }
     // Processes that survived the end are reported (`cleanup_incomplete`).
     if !ended.left.is_empty() {
         let warning = format!(

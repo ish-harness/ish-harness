@@ -271,6 +271,11 @@ impl Layers {
         (project.trust == TrustStatus::Trusted).then_some(&state.content)
     }
 
+    /// The container the user's own file asks for.
+    pub fn container(&self) -> Option<&super::file::ContainerWanted> {
+        self.user.as_ref()?.settings.container.as_ref()
+    }
+
     /// What `session.trust` says about each folder, the working folder first.
     pub fn folders(&self) -> Vec<FolderTrust> {
         let folders = self.projects.iter().enumerate();

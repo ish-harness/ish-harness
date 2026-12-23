@@ -112,6 +112,7 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                 })
             }
             "--sandbox" => out.flags.sandbox = Some(value("--sandbox")?),
+            "--sandbox-image" => out.flags.sandbox_image = Some(value("--sandbox-image")?),
             "--mode" => {
                 out.mode = crate::agent::permission_mode(&value("--mode")?)?.to_string();
                 out.mode_given = true;
@@ -239,6 +240,7 @@ pub fn agent_options(options: &Options, settings: &RunSettings) -> CodingAgentOp
         max_output_tokens: settings.max_output_tokens.map(|n| n as usize),
         isolated: settings.isolated,
         sandbox: sandbox_mode(options, settings),
+        container: None,
         own_folders: own_folders(options, settings),
         images: Some(settings.images),
         database: options.db.clone(),
@@ -300,6 +302,7 @@ fn make_agent(
                 false
             }
         });
+    coding_options.container = crate::container::Container::of(options, &settings)?;
     let agent = create_coding_agent(model, &options.workspace, coding_options)?;
     if let Some(warning) = &agent.sandbox_warning {
         eprintln!("ish code: warning: {warning}");
@@ -1015,6 +1018,10 @@ pub async fn run_with_model(
     let result = async {
         let (agent, settings) = make_agent(&options, model, env)?;
         let model_name = settings.model.clone();
+        agent
+            .start_container()
+            .await
+            .map_err(|error| format!("{}: {error}", ish_caps::backend::SANDBOX_UNAVAILABLE))?;
         let result = match options.command.as_str() {
             "eval" => eval_jsonl(
                 &agent,
@@ -1043,7 +1050,9 @@ pub async fn run_with_model(
             "serve-mcp" => serve_mcp(&agent).await.map(|()| 0),
             other => Err(format!("unknown command: {other}")),
         };
-        agent.remove_temp_dir();
+        for warning in agent.close().await {
+            eprintln!("ish code: warning: {warning}");
+        }
         result
     }
     .await;
@@ -1084,7 +1093,10 @@ Options (each has an ISH_* variable of the same meaning; the flag wins):
   --log-dir PATH                ISH_LOG_DIR (default: none; /logs/agent when isolated)
   --isolated[=force]            the run is inside a container (checked), or force for a VM
   --sandbox MODE                ISH_SANDBOX: workspace (commands write only there, no network), workspace_network,
-                                off (default: workspace; off for run and eval)
+                                container, container_network (commands and file tools run in a container of docker or
+                                podman that has the project folder), off (default: workspace; off for run and eval)
+  --sandbox-image IMAGE         ISH_SANDBOX_IMAGE: what the container is made of (default: buildpack-deps:bookworm, about
+                                1 GB to download once)
 Other: --workspace, -w PATH; --mode auto|ask|readonly; --output-format text|json; --max-turns N (default: none);
   --planner, --subagents, --skills, --context-tools (off by default); --db PATH; --format json (settings);
   --version, -V; --help, -h

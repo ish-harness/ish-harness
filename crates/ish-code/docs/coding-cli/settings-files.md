@@ -53,6 +53,10 @@ file holds no secret: name the environment variable that holds it. Only the file
 model, the effort, the mode, a feature or the sandbox; the files of added folders bring rules, hooks and servers. The
 time limit of a hook and of an MCP server is `timeout_seconds`.
 
+`sandbox` is `workspace` or `workspace_network`, and in your own file also `off`, `container` or `container_network`, the
+last two with `sandbox_image` for the image. A project's file with one of those is refused as a whole. See
+[commands in a container](./sandboxing-and-safety.md#commands-in-a-container).
+
 ## Rules
 
 A command rule covers a command only when every simple command in it is covered: with `cargo test` allowed,

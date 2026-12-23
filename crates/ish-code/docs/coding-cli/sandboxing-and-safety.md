@@ -21,6 +21,7 @@ limits the commands themselves, on Linux and macOS.
 | --- | --- | --- |
 | `workspace` | written only in the workspace and a temporary folder of the command's own (`$TMPDIR`) | none, `localhost` included |
 | `workspace_network` | the same | TCP and UDP |
+| `container`, `container_network` | in a container that has the workspace and nothing else of this machine ([below](#commands-in-a-container)) | none; that of the container engine |
 | `off` | whatever your user may do | whatever your user may do |
 
 The sandbox limits what commands can do by accident or by simple means. It was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code.
@@ -35,6 +36,40 @@ one line that says what held it and which option changes that.
 - **Windows**, a Linux kernel without Landlock, and Linux 5.13 to 5.18, whose Landlock refuses every rename between two
   folders: there is no sandbox. The session runs without one and prints a warning that begins `sandbox: not_enforced`.
 - MCP servers and hooks are not confined, so the sandbox looks at what they are started from (below).
+
+### Commands in a container
+
+```bash
+ish code --sandbox container
+ish code --sandbox container --sandbox-image node:22
+ish code run "fix the failing test" --sandbox container_network
+```
+
+`bash`, `read`, `write`, `edit`, `grep` and `glob` run in a container of the installed `docker`, or else `podman`. The
+workspace is mounted writable at its own path (on Windows as `/c/...`) and is the only folder of this machine the
+container has. `ish code` itself, the model calls and your keys stay outside. `--sandbox-image` (`ISH_SANDBOX_IMAGE`) names
+the image; without it `buildpack-deps:bookworm` is used, which has git, compilers and Python and is about 1 GB to
+download once. An image that already has your project's tools saves installing them in every session.
+
+- **Without a container nothing runs.** When there is no engine, it does not answer or the image does not start, `ish
+  code` ends with `sandbox_unavailable`. It never goes on without the container.
+- The container goes when the run or the session is over, with what was installed or written outside the workspace and
+  with its background jobs, also with `--isolated`. In `serve-acp` every session has a container of its own.
+- `--config-dir`, `--log-dir` and `--db` must lie outside the workspace; a start that would put them into the container is
+  refused. So is a workspace that holds your keys and logins.
+- A command can change and delete what is in the workspace, but for `.ish`, `.git/config` and `.git/hooks`, which are
+  read-only there.
+- Settings files, hooks, MCP servers and rules of the project are not used with a container: they would act on this
+  machine. Your own hooks and MCP servers are, and act on this machine. When you have a rule that asks or rejects, every
+  call that changes something is asked about, because rules cannot judge a path inside a container.
+- With `--mode ask` you are asked as always. For a file outside the workspace the question does not show what it holds.
+- Put no secret into a container: a command in it can read it and, with `container_network`, send it.
+
+The boundary is the container engine's; `ish` does not test attempts to break out of it.
+
+In your own settings file, `"sandbox": "container"` and `"sandbox_image"` do the same for `serve-acp`, read when the
+server starts. A project's file cannot ask for a container. While one of an agent that works on this machine is asked for
+in your file, its sessions are refused unless the client names another sandbox.
 
 ### MCP servers and hooks from the settings files
 

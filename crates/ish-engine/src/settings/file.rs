@@ -48,6 +48,7 @@ use crate::session::user_hooks::{HookEntry, HookEvent, DEFAULT_TIMEOUT, MAX_TIME
 use ish_caps::command_rule::hidden;
 use ish_caps::hook_command::is_plain_name;
 use ish_caps::workspace::Folder;
+use ish_data_plane::events::SandboxMode;
 use ish_data_plane::events::{McpServerSpec, Mode, NameValue, MCP_MAX_TIMEOUT_SECS};
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -154,6 +155,13 @@ impl Sandbox {
     }
 }
 
+/// `sandbox: container` or `container_network`, and `sandbox_image`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerWanted {
+    pub mode: SandboxMode,
+    pub image: Option<String>,
+}
+
 /// A settings file, checked.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsFile {
@@ -163,6 +171,8 @@ pub struct SettingsFile {
     pub effort: Option<String>,
     pub mode: Option<Mode>,
     pub sandbox: Option<Sandbox>,
+    /// The container the user wants commands to run in; then `sandbox` is `None`. No project's file has one.
+    pub container: Option<ContainerWanted>,
     pub planner: Option<bool>,
     pub subagents: Option<bool>,
     pub skills: Option<bool>,
@@ -876,7 +886,7 @@ pub fn parse(bytes: &[u8], origin: &Origin, file: &Path) -> Result<SettingsFile,
     let mut check = Check::default();
     check.every_text("", &value);
     let mut settings = SettingsFile::default();
-    let known = [
+    let mut known = vec![
         "model",
         "models",
         "effort",
@@ -889,6 +899,9 @@ pub fn parse(bytes: &[u8], origin: &Origin, file: &Path) -> Result<SettingsFile,
         "rules",
         "hooks",
     ];
+    if *origin == Origin::User {
+        known.push("sandbox_image");
+    }
     if let Some(map) = check.object("", &value, &known) {
         settings.model = map
             .get("model")
@@ -917,7 +930,7 @@ pub fn parse(bytes: &[u8], origin: &Origin, file: &Path) -> Result<SettingsFile,
             let (known, wanted): (&[Sandbox], _) = match origin {
                 Origin::User => (
                     &[Sandbox::Workspace, Sandbox::WorkspaceNetwork, Sandbox::Off],
-                    "must be workspace, workspace_network or off",
+                    "must be workspace, workspace_network, container, container_network or off",
                 ),
                 Origin::Project(_) => (
                     &[Sandbox::Workspace, Sandbox::WorkspaceNetwork],
@@ -928,8 +941,24 @@ pub fn parse(bytes: &[u8], origin: &Origin, file: &Path) -> Result<SettingsFile,
                 .iter()
                 .copied()
                 .find(|sandbox| value.as_str() == Some(sandbox.as_str()));
-            if settings.sandbox.is_none() {
+            let container = value.as_str().and_then(SandboxMode::parse);
+            let container = container.filter(|mode| {
+                let known = [SandboxMode::Container, SandboxMode::ContainerNetwork];
+                *origin == Origin::User && known.contains(mode)
+            });
+            settings.container = container.map(|mode| ContainerWanted { mode, image: None });
+            if settings.sandbox.is_none() && settings.container.is_none() {
                 check.problem("sandbox", wanted);
+            }
+        }
+        if let Some(value) = map.get("sandbox_image") {
+            let image = check.text("sandbox_image", value);
+            match &mut settings.container {
+                Some(container) => container.image = image,
+                None => check.problem(
+                    "sandbox_image",
+                    "needs the sandbox container or container_network",
+                ),
             }
         }
         settings.planner = check.switch(map, "planner");
@@ -1177,6 +1206,35 @@ mod tests {
         assert_eq!(user(json!({})).unwrap(), SettingsFile::default());
     }
 
+    #[test]
+    fn only_the_users_file_asks_for_a_container() {
+        let asked = json!({"sandbox": "container_network", "sandbox_image": "node:22"});
+        let settings = user(asked.clone()).unwrap();
+        assert_eq!(settings.sandbox, None);
+        let wanted = settings.container.unwrap();
+        assert_eq!(wanted.mode, SandboxMode::ContainerNetwork);
+        assert_eq!(wanted.image.as_deref(), Some("node:22"));
+        let plain = user(json!({"sandbox": "container"})).unwrap();
+        assert_eq!(plain.container.unwrap().image, None);
+        // An image alone, and an application's own sandbox, which no file can give.
+        for wrong in [
+            json!({"sandbox_image": "node:22"}),
+            json!({"sandbox": "workspace", "sandbox_image": "node:22"}),
+            json!({"sandbox": "app"}),
+        ] {
+            assert_eq!(problems(wrong).len(), 1);
+        }
+        let folder = PathBuf::from("/p");
+        let read = read_as(&asked.to_string(), Origin::Project(folder.clone()));
+        let error = read.unwrap_err().problems.join("\n");
+        assert!(error.contains("sandbox_image"), "{error}");
+        let read = read_as(
+            &json!({"sandbox": "container"}).to_string(),
+            Origin::Project(folder),
+        );
+        assert!(read.is_err());
+    }
+
     /// A repository that turns the sandbox off, or lets calls past its user's checks.
     #[test]
     fn a_project_cannot_turn_the_sandbox_off_nor_a_failing_hook() {
@@ -1254,7 +1312,7 @@ mod tests {
             "the file: unknown key \"modle\"; known are model, models, effort, default_mode",
             "default_mode: must be auto, ask or readonly",
             "effort: must be one of none, off",
-            "sandbox: must be workspace, workspace_network or off",
+            "sandbox: must be workspace, workspace_network, container, container_network or off",
             "model: must not be empty",
             "planner: must be true or false",
             "models[0]: must not be empty",

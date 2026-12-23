@@ -39,6 +39,8 @@ pub struct CodingAgentOptions {
     /// How `bash` is confined by the OS (`--sandbox`). Where the machine can confine nothing the agent runs without
     /// and [`CodingAgent::sandbox_warning`] says so.
     pub sandbox: ish_caps::confine::SandboxMode,
+    /// The container `sandbox` asks for, and only then.
+    pub container: Option<crate::container::Container>,
     /// The commands run in a session that confines them itself, as it says at each of them: `sandbox` is then `off`.
     pub confined_by_session: bool,
     /// Folders and files of ish's own besides the usual ones (`--config-dir`, `--log-dir`, the files of `--db`): closed
@@ -85,7 +87,10 @@ pub struct CodingAgent {
     pub sandbox_warning: Option<String>,
     /// The line that says how the commands are confined, when they are.
     pub sandbox_notice: Option<String>,
+    /// The workspace on this machine. With a container only its paths are used: no tool of the agent has it.
     sandbox: Arc<ish_caps::LocalSandbox>,
+    /// Where the commands and file tools work instead, when a container was asked for.
+    container: Option<ish_caps::backend::SeparateSandbox>,
     /// The job supervisor behind `bash`: background jobs are listed and ended through it.
     pub jobs: ish_caps::jobs::JobController,
     launcher: Arc<ish_caps::jobs::SupervisorLauncher>,
@@ -101,6 +106,40 @@ impl Deref for CodingAgent {
 }
 
 impl CodingAgent {
+    /// Starts the container, when one was asked for; an image that is not there is downloaded first.
+    pub async fn start_container(&self) -> Result<(), ish_caps::backend::SeparateError> {
+        match &self.container {
+            Some(container) => container.tool_bash(":", None, None).await.map(drop),
+            None => Ok(()),
+        }
+    }
+
+    /// Ends the background jobs of `run_id`. Those of a container end with it, in [`Self::close`].
+    pub async fn finish_run(&self, run_id: &str) -> ish_caps::jobs::RunEnd {
+        let Some(container) = &self.container else {
+            return self.jobs.finish_run(run_id, false).await;
+        };
+        let mut jobs = container.jobs().jobs_now();
+        for job in &mut jobs {
+            job.state = ish_caps::jobs::JobState::Exited;
+        }
+        ish_caps::jobs::RunEnd {
+            jobs,
+            left: Vec::new(),
+        }
+    }
+
+    /// The agent is done: its container goes, or the temporary folder its commands had. What could not be removed.
+    pub async fn close(&self) -> Vec<String> {
+        match &self.container {
+            Some(container) => container.close().await,
+            None => {
+                self.remove_temp_dir();
+                Vec::new()
+            }
+        }
+    }
+
     /// Calls started from now on belong to `run_id`.
     pub fn set_run_id(&self, run_id: &str) {
         self.launcher.set_run_id(Some(run_id.to_string()));
@@ -172,6 +211,7 @@ impl Default for CodingAgentOptions {
             max_output_tokens: None,
             isolated: false,
             sandbox: ish_caps::confine::SandboxMode::Off,
+            container: None,
             confined_by_session: false,
             own_folders: Vec::new(),
             images: None,
@@ -223,14 +263,29 @@ pub fn create_coding_agent(
     })?;
     let mode = permission_mode(&options.mode)?.to_string();
     let workspace_text = workspace.to_string_lossy().into_owned();
+    if options.sandbox.is_apart() != options.container.is_some() {
+        return Err(format!(
+            "the sandbox '{}' and the container given for it do not go together",
+            options.sandbox.as_str()
+        ));
+    }
+    let container = match &options.container {
+        Some(container) => Some(container.for_agent(&workspace)?),
+        None => None,
+    };
     let mut base_sandbox = ish_caps::LocalSandbox::new(&workspace_text)
         .with_isolated(options.isolated)
         .with_secret_env_vars(options.secret_env_vars.clone())
         .with_provider_key_vars(options.provider_key_vars.clone())
         .with_own_folders(options.own_folders.clone());
-    let (confinement, sandbox_warning) =
-        ish_caps::confine::for_mode(options.sandbox, SANDBOX_SETTING);
-    let sandbox_notice = ish_caps::confine::notice(options.sandbox, SANDBOX_SETTING);
+    let (confinement, sandbox_warning) = match &container {
+        Some(_) => (None, None),
+        None => ish_caps::confine::for_mode(options.sandbox, SANDBOX_SETTING),
+    };
+    let sandbox_notice = match &options.container {
+        Some(container) => Some(container.notice.clone()),
+        None => ish_caps::confine::notice(options.sandbox, SANDBOX_SETTING),
+    };
     if let Some(confinement) = confinement {
         base_sandbox = base_sandbox.with_confinement(confinement);
     }
@@ -283,6 +338,9 @@ pub fn create_coding_agent(
     config.agent_name = "ish_coder".into();
     config.resolve_source_data_in_rust = true;
     config.full_tool_results = options.full_tool_results;
+    if let Some(container) = &container {
+        ish_engine::workplace::set_files(container, &mut config);
+    }
     if let Some(path) = options.database.as_deref() {
         let logger = SqliteWalLogger::open_with_options(
             Some(path),
@@ -324,7 +382,12 @@ pub fn create_coding_agent(
     );
 
     let created = crate::undo::Recorder::default();
-    let mut tools = workspace_tools(&sandbox, &mode, &created)?;
+    // The one place the agent's tools are made from.
+    let place = match &container {
+        Some(container) => ish_caps::Sandbox::from(container.clone()),
+        None => ish_caps::Sandbox::from(&*sandbox),
+    };
+    let mut tools = workspace_tools(&place, &sandbox, &mode, &created)?;
     let plan = mounted("planner").then(PlanState::new);
     if let Some(state) = plan.clone() {
         tools.push(Arc::new(CodingPlanTool { state }));
@@ -332,7 +395,7 @@ pub fn create_coding_agent(
     if mounted("subagents") {
         // One `task` tool; each child works read-only with `read`, `grep` and `glob`. The engine reports each
         // finished child as a `subagent` event, which the trajectory nests under the call.
-        let child_tools = sandbox
+        let child_tools = place
             .coding_tools(&ToolSelection {
                 read_only_mode: true,
                 ..ToolSelection::default()
@@ -363,11 +426,14 @@ pub fn create_coding_agent(
         }
     }
     let workspace_files = read_workspace_instructions(&workspace);
-    let instructions = assemble_prompt(
+    let mut instructions = assemble_prompt(
         PRESET,
         options.extra_instructions.as_deref(),
         &workspace_files,
     );
+    if let Some(container) = &container {
+        ish_engine::workplace::tell(container, &mut instructions);
+    }
     let mut builder = AgentBuilder::new(Arc::clone(&model))
         .config(config)
         .name("ish_coder")
@@ -389,16 +455,18 @@ pub fn create_coding_agent(
         sandbox_warning,
         sandbox_notice,
         sandbox,
+        container,
         jobs,
         launcher,
         created,
     })
 }
 
-/// The preset's tools bound to `sandbox`, from ish-caps. Read-only mode mounts `read`, `grep` and `glob`; in `ask`
+/// The preset's tools bound to `place`, from ish-caps; `sandbox` is the workspace on this machine, for its paths. Read-only mode mounts `read`, `grep` and `glob`; in `ask`
 /// mode every `bash`, `write` and `edit` call goes through the terminal approval prompt first. What a `write` or
 /// `edit` call creates is recorded in `created`.
 fn workspace_tools(
+    place: &ish_caps::Sandbox,
     sandbox: &Arc<ish_caps::LocalSandbox>,
     mode: &str,
     created: &crate::undo::Recorder,
@@ -408,8 +476,10 @@ fn workspace_tools(
         read_only_mode: mode == "readonly",
         ..ToolSelection::default()
     };
-    let mut mounted = sandbox.coding_tools(&selection).tools;
-    sandbox.mount_output_reader(&mut mounted);
+    let mut mounted = place.coding_tools(&selection).tools;
+    if let Some(local) = place.local() {
+        local.mount_output_reader(&mut mounted);
+    }
     Ok(mounted
         .into_iter()
         .map(|tool| {
@@ -426,6 +496,7 @@ fn workspace_tools(
                 Arc::new(ApprovedTool {
                     inner: tool,
                     sandbox: Arc::clone(sandbox),
+                    in_container: place.local().is_none(),
                     confirm: confirm_mutation,
                 }) as Arc<dyn ToolBackend>
             } else {
@@ -515,6 +586,8 @@ impl RecordedTool {
 struct ApprovedTool {
     inner: Arc<dyn ToolBackend>,
     sandbox: Arc<ish_caps::LocalSandbox>,
+    /// The tools work in a container, which has more folders than the workspace.
+    in_container: bool,
     /// Shows the preview of a call to the named tool and returns the person's answer.
     confirm: fn(&str, &str) -> bool,
 }
@@ -524,7 +597,10 @@ impl ApprovedTool {
     /// the tool reads them; a call whose preview cannot be built is not shown for approval (the
     /// tool would refuse it the same way).
     fn approved(&self, args: &Value) -> Result<bool, String> {
-        let preview = approval_preview(self.inner.name(), &self.sandbox, args)?;
+        let preview = match approval_preview(self.inner.name(), &self.sandbox, args) {
+            Err(_) if self.in_container => container_preview(self.inner.name(), args)?,
+            preview => preview?,
+        };
         Ok((self.confirm)(self.inner.name(), &preview))
     }
 }
@@ -655,6 +731,31 @@ fn with_header_repeated(preview: String) -> String {
     let header = header.join("\n");
     let lines = if count == 1 { "line" } else { "lines" };
     format!("{preview}\n{header}\n({count} {lines}, {characters} characters above)")
+}
+
+/// The preview of a call about a place that only the container has: nothing is read there for it.
+fn container_preview(tool: &str, args: &Value) -> Result<String, String> {
+    use ish_caps::coding_tools::{mutating_call, MutatingCall};
+    let shown = match mutating_call(tool, args).map_err(|error| format!("{tool}: {error}"))? {
+        MutatingCall::Bash { command, cwd } => {
+            let folder = visible(cwd.as_deref().unwrap_or_default());
+            let mut lines = vec![format!("Execute in {folder} of the container:")];
+            lines.extend(visible_lines(&command).map(|line| format!("  $ {line}")));
+            lines.join("\n")
+        }
+        MutatingCall::Write { path, content } => {
+            let mut lines = vec![format!(
+                "Write {} in the container (what it holds now is not shown):",
+                visible(&path)
+            )];
+            lines.extend(visible_lines(&content).map(|line| format!("+{line}")));
+            lines.join("\n")
+        }
+        MutatingCall::Edit { path, edits } => {
+            format!("In the container:\n{}", edit_preview(&path, &edits))
+        }
+    };
+    Ok(with_header_repeated(shown))
 }
 
 fn whole_preview(
@@ -1230,6 +1331,7 @@ mod preview_tests {
         let workspace = Workspace::new("preview-whole");
         let sandbox = Arc::new(workspace.sandbox());
         let tool = |name: &str| ApprovedTool {
+            in_container: false,
             inner: sandbox
                 .coding_tools(&ish_caps::coding_tools::ToolSelection::default())
                 .tools
@@ -1355,6 +1457,7 @@ mod preview_tests {
             .find(|t| t.name() == "bash")
             .unwrap();
         let approved = ApprovedTool {
+            in_container: false,
             inner: bash,
             sandbox: sandbox.clone(),
             confirm: |_, _| true,
@@ -1441,11 +1544,32 @@ mod preview_tests {
         };
         assert_eq!(told(&recorded), told(&Telling));
         let approved = ApprovedTool {
+            in_container: false,
             inner: Arc::new(recorded),
             sandbox,
             confirm: |_, _| true,
         };
         assert_eq!(told(&approved), told(&Telling));
+    }
+
+    /// What the container has outside the workspace is not looked up on this machine.
+    #[test]
+    fn a_call_about_a_place_of_the_container_is_shown_without_its_contents() {
+        use super::container_preview;
+        let shown = |tool, args| container_preview(tool, &args).unwrap();
+        let bash = shown("bash", json!({"command": "ls\nid", "cwd": "/etc"}));
+        assert!(
+            bash.starts_with("Execute in /etc of the container:\n  $ ls\n  $ id"),
+            "{bash}"
+        );
+        let write = shown(
+            "write",
+            json!({"path": "/etc/hosts", "content": "x\u{1b}[2J"}),
+        );
+        assert!(write
+            .starts_with("Write /etc/hosts in the container (what it holds now is not shown):"));
+        assert!(!write.contains('\u{1b}'));
+        assert!(container_preview("write", &json!({"path": "/etc/hosts"})).is_err());
     }
 
     #[test]
@@ -1462,6 +1586,7 @@ mod preview_tests {
             .find(|t| t.name() == "write")
             .unwrap();
         let approved = |answer: fn(&str, &str) -> bool| ApprovedTool {
+            in_container: false,
             inner: write.clone(),
             sandbox: sandbox.clone(),
             confirm: answer,
