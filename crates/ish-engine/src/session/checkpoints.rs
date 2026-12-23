@@ -369,8 +369,8 @@ impl Before {
     }
 }
 
-/// The turn slot, while a restore or a removal of copies has it.
-struct Held {
+/// The turn slot, while a load, a restore or a removal of copies has it.
+pub(super) struct Held {
     session: Arc<Session>,
     slot: turn::Slot,
 }
@@ -379,6 +379,21 @@ impl Drop for Held {
     fn drop(&mut self) {
         self.session.finish_turn(&self.slot.done);
         self.session.run_waiting();
+    }
+}
+
+impl Session {
+    /// The turn slot of a session that is being loaded and that nobody can find yet: until it is
+    /// dropped no turn runs in it.
+    pub(super) fn hold_while_loading(self: &Arc<Self>) -> Held {
+        let (mut turn, slot) = ActiveTurn::new(CancellationToken::new());
+        // no turn that a message could steer
+        turn.compaction = true;
+        *self.active.lock() = Some(turn);
+        Held {
+            session: self.clone(),
+            slot,
+        }
     }
 }
 

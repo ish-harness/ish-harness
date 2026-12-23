@@ -1483,6 +1483,9 @@ impl SessionHost {
             session.log_ended.store(true, Ordering::SeqCst);
             session.state_sealed.store(true, Ordering::SeqCst);
         }
+        // Whoever finds the session from here on starts no turn in it before the last turn has its
+        // end, a restore that was cut short is finished, and the jobs are taken over.
+        let loading = (!deleting).then(|| session.hold_while_loading());
         if !deleting {
             let mut live = self.inner.live.lock();
             live.insert(id.to_string(), session.clone());
@@ -1518,6 +1521,7 @@ impl SessionHost {
         }
         session.adopt_jobs().await;
         session.spawn_job_listener();
+        drop(loading);
         if !deleting {
             // for a session that is only removed no server starts and no hook runs
             Box::pin(session.open_servers(stop)).await;
@@ -1988,7 +1992,8 @@ struct ActiveTurn {
     cancel: CancellationToken,
     /// Cancelled when the turn stops being the running one: whoever looks later still sees it.
     done: Arc<CancellationToken>,
-    /// A compaction on request holds the slot: no turn that a message could steer.
+    /// A compaction on request, or the load of the session, holds the slot: no turn that a message
+    /// could steer.
     compaction: bool,
 }
 
@@ -4131,6 +4136,8 @@ mod delete_tests;
 pub(crate) mod integrity_tests;
 #[cfg(test)]
 pub(crate) mod lifecycle_tests;
+#[cfg(test)]
+mod load_tests;
 #[cfg(test)]
 mod pause_tests;
 #[cfg(all(test, unix))]
