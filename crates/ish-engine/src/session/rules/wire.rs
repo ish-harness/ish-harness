@@ -149,6 +149,13 @@ mod tests {
             assert_eq!(read.id(), rule.id());
             assert_eq!(read.to_json(), value);
             assert_eq!(read.describe(), stored.text);
+            // The id it was kept under, whatever this build would give the same rule.
+            let older = events::Rule {
+                rule_id: "kept-before".into(),
+                ..stored
+            };
+            let read = Rule::from_wire(&older, RuleSource::Session).unwrap();
+            assert_eq!(read.id(), "kept-before");
         }
     }
 

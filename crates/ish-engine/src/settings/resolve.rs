@@ -1216,6 +1216,8 @@ mod tests {
             std::fs::remove_file(&alias).unwrap();
             std::fs::remove_file(&at).unwrap();
             changed(started(&setup, &layers).await);
+            // Read again it is still the program that was there, not one the command does not name.
+            changed(started(&setup, &setup.again(&layers)).await);
             // A link to a file with the same content is another file.
             script(&main.join("same"), "exit 0");
             std::os::unix::fs::symlink("../same", &at).unwrap();

@@ -572,7 +572,12 @@ async fn a_project_grants_nothing_until_its_folder_is_trusted_with_what_it_says(
         (work.path("extra"), "another", UiErrorCode::ItemNotFound),
     ] {
         let refused = operation(&work.host, "session.set_trust", &id, ask(path, hash)).await;
-        assert_eq!(refused.unwrap_err().code, code);
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code, code);
+        if code == UiErrorCode::Conflict {
+            let why = "not the ones that were shown";
+            assert!(refused.message.contains(why), "{}", refused.message);
+        }
     }
     assert_eq!(work.trust(&session, "trusted").await["state"], "trusted");
     assert!(!ran.exists());
@@ -827,6 +832,30 @@ async fn a_close_ends_a_hook_for_the_start_of_the_session() {
     assert_eq!(last.payload["outcome"], "cancelled");
 }
 
+/// No cancel of a turn reaches the hooks of its end; a close does.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_close_ends_a_hook_for_the_end_of_a_turn() {
+    let work = work();
+    let slow = slow_hook(&work, "turn_end", "data/pid");
+    work.write("data/settings.json", &json!({"hooks": [slow]}));
+    let session = work.start(Some("auto"), true).await;
+    *work.factory.model.lock() = ScriptModel::new(vec![response(Some("ok"), vec![])]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let reading = tokio::spawn(async move { while turn.next().await.is_some() {} });
+    appears(&work.root.join("data/pid")).await;
+    assert!(runs(&work, "data/pid"));
+    tokio::time::timeout(Duration::from_secs(60), session.close())
+        .await
+        .expect("the close does not wait for the hook");
+    ended(&work, "data/pid").await;
+    reading.await.unwrap();
+    let log = work.host.stored_events(session.id(), 0).unwrap();
+    let last = log.iter().rfind(|e| e.kind == "hook_run").unwrap();
+    assert_eq!(last.payload["event"], "turn_end");
+    assert_eq!(last.payload["outcome"], "cancelled");
+}
+
 /// The hook looked at the arguments the model gave; the policy handler then gave others.
 #[tokio::test]
 async fn a_hook_looks_again_at_arguments_the_policy_handler_changed() {
@@ -929,6 +958,17 @@ async fn a_hook_is_told_the_turn_the_mode_and_the_call() {
         end["stop_reason"] = json!("end_turn");
     }
     assert_eq!(told, wanted);
+    // One that is new runs before the next turn has begun: it belongs to none.
+    std::fs::remove_file(work.root.join("data/told")).unwrap();
+    // (another command: the same one has begun already)
+    let mut later = note("session_start", "later");
+    later["command"][2] = json!(format!("cat >> {log}"));
+    work.write("data/settings.json", &json!({"hooks": [later]}));
+    work.bash(&session, "ls", "allow_once").await;
+    let told = std::fs::read_to_string(&log).unwrap();
+    let told: Value = serde_json::from_str(told.lines().next().unwrap()).unwrap();
+    assert_eq!(told["event"], "session_start");
+    assert_eq!(told.get("turn_id"), None, "{told}");
 }
 
 /// The sandbox a turn works in is the one its settings gave, also when the file changes meanwhile.

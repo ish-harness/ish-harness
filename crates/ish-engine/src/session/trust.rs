@@ -549,6 +549,10 @@ mod tests {
         };
         change("UPDATE ui_trusted_folders SET decision='yes'");
         assert_eq!(work.status("project"), TrustStatus::New);
+        // It reads as a rule, and lacks what its kind needs.
+        change("UPDATE ui_project_rules SET rule_json=json_remove(rule_json, '$.tool')");
+        assert!(work.store().rules(&folder).is_err());
+        // one that reads as a rule and lacks what its kind needs
         for bad in ["{", "{}", r#"{"kind": "newer"}"#] {
             change(&format!("UPDATE ui_project_rules SET rule_json='{bad}'"));
             assert!(work.store().rules(&folder).is_err(), "{bad}");
