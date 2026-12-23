@@ -57,6 +57,8 @@ index.errors: CircularDelegationError.get type(): string
 index.errors: CircularDelegationError.readonly details: CircularDelegationDetails
 index.errors: CodecError.constructor(message: string)
 index.errors: CodecError.get type(): string
+index.errors: ConflictError.constructor(message: string)
+index.errors: ConflictError.get type(): string
 index.errors: ContextKeyNotFoundDetails.message?: string
 index.errors: ContextKeyNotFoundError.constructor(message: string, details: ContextKeyNotFoundDetails)
 index.errors: ContextKeyNotFoundError.get type(): string
@@ -94,6 +96,12 @@ index.errors: FileNotFoundDetails.message?: string
 index.errors: FileNotFoundError.constructor(message: string, details: FileNotFoundDetails)
 index.errors: FileNotFoundError.get type(): string
 index.errors: FileNotFoundError.readonly details: FileNotFoundDetails
+index.errors: ForbiddenDetails.field?: string
+index.errors: ForbiddenDetails.option?: string
+index.errors: ForbiddenDetails.stored?: boolean
+index.errors: ForbiddenError.constructor(message: string, details: ForbiddenDetails)
+index.errors: ForbiddenError.get type(): string
+index.errors: ForbiddenError.readonly details: ForbiddenDetails
 index.errors: GuardrailConfigurationDetails.kind?: string
 index.errors: GuardrailConfigurationDetails.message?: string
 index.errors: GuardrailConfigurationError.constructor(message: string, details: GuardrailConfigurationDetails)
@@ -145,6 +153,11 @@ index.errors: IshError.get type(): string
 index.errors: IshError.readonly code: string | undefined
 index.errors: IshError.readonly details: JsonObject
 index.errors: IshError.toString(): string
+index.errors: ItemNotFoundDetails.id?: string
+index.errors: ItemNotFoundDetails.kind?: string
+index.errors: ItemNotFoundError.constructor(message: string, details: ItemNotFoundDetails)
+index.errors: ItemNotFoundError.get type(): string
+index.errors: ItemNotFoundError.readonly details: ItemNotFoundDetails
 index.errors: JobNotEndedDetails.job_id?: string
 index.errors: JobNotEndedError.constructor(message: string, details: JobNotEndedDetails)
 index.errors: JobNotEndedError.get type(): string
@@ -173,6 +186,7 @@ index.errors: MissingHandleError.get type(): string
 index.errors: MissingHandleError.readonly details: MissingHandleDetails
 index.errors: ModelFailureDetails.kind?: string
 index.errors: ModelFailureDetails.message?: string
+index.errors: ModelFailureDetails.retry_after_seconds?: number
 index.errors: ModelFailureError.constructor(message: string, details: ModelFailureDetails)
 index.errors: ModelFailureError.get type(): string
 index.errors: ModelFailureError.readonly details: ModelFailureDetails
@@ -264,6 +278,12 @@ index.errors: TraceDetails.message?: string
 index.errors: TraceError.constructor(message: string, details: TraceDetails)
 index.errors: TraceError.get type(): string
 index.errors: TraceError.readonly details: TraceDetails
+index.errors: TurnRunningError.constructor(message: string)
+index.errors: TurnRunningError.get type(): string
+index.errors: UnavailableDetails.reason?: string
+index.errors: UnavailableError.constructor(message: string, details: UnavailableDetails)
+index.errors: UnavailableError.get type(): string
+index.errors: UnavailableError.readonly details: UnavailableDetails
 index.errors: UnclassifiedDetails.input_tokens?: number | bigint
 index.errors: UnclassifiedDetails.output_tokens?: number | bigint
 index.errors: UnclassifiedError.constructor(message: string, details: UnclassifiedDetails)
@@ -291,6 +311,7 @@ index.errors: export declare class CheckpointError extends IshError
 index.errors: export declare class ChunkRefusedError extends IshError
 index.errors: export declare class CircularDelegationError extends IshError
 index.errors: export declare class CodecError extends IshError
+index.errors: export declare class ConflictError extends IshError
 index.errors: export declare class ContextKeyNotFoundError extends IshError
 index.errors: export declare class ContextOverflowError extends IshError
 index.errors: export declare class CostConfigurationError extends IshError
@@ -298,6 +319,7 @@ index.errors: export declare class DataPlanePolicyError extends IshError
 index.errors: export declare class DataPlanePolicyViolationError extends IshError
 index.errors: export declare class FeatureDisabledError extends IshError
 index.errors: export declare class FileNotFoundError extends IshError
+index.errors: export declare class ForbiddenError extends IshError
 index.errors: export declare class GuardrailConfigurationError extends IshError
 index.errors: export declare class GuardrailViolationError extends IshError
 index.errors: export declare class HandleClosedError extends IshError
@@ -311,6 +333,7 @@ index.errors: export declare class InvalidOptionValueError extends IshError
 index.errors: export declare class InvalidRequestError extends IshError
 index.errors: export declare class InvalidTypeError extends IshError
 index.errors: export declare class IshError extends Error
+index.errors: export declare class ItemNotFoundError extends IshError
 index.errors: export declare class JobNotEndedError extends IshError
 index.errors: export declare class JobNotFoundError extends IshError
 index.errors: export declare class LifecycleHookFailedError extends IshError
@@ -338,6 +361,8 @@ index.errors: export declare class StructuredOutputInvalidError extends IshError
 index.errors: export declare class ToolDispatchError extends IshError
 index.errors: export declare class ToolExecutionError extends IshError
 index.errors: export declare class TraceError extends IshError
+index.errors: export declare class TurnRunningError extends IshError
+index.errors: export declare class UnavailableError extends IshError
 index.errors: export declare class UnclassifiedError extends IshError
 index.errors: export declare class UnimplementedError extends IshError
 index.errors: export declare class UnknownOptionError extends IshError
@@ -355,6 +380,7 @@ index.errors: export type CostConfigurationDetails = { /** The `kind` details me
 index.errors: export type DataPlanePolicyDetails = { /** The `kind` details member. */ kind?: string; /** The `resolution` details member. */ resolution?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type DataPlanePolicyViolationDetails = { /** The `kind` details member. */ kind?: string; /** The `access` details member. */ access?: string; /** The `calling_agent` details member. */ calling_agent?: string; /** The `target_tool` details member. */ target_tool?: string; /** The `resource` details member. */ resource?: string; /** The `handle` details member. */ handle?: string; /** The `error_class` details member. */ error_class?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type FileNotFoundDetails = { /** The `message` details member. */ message?: string; }
+index.errors: export type ForbiddenDetails = { /** The `option` details member. */ option?: string; /** The `field` details member. */ field?: string; /** The `stored` details member. */ stored?: boolean; }
 index.errors: export type GuardrailConfigurationDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type GuardrailViolationDetails = { /** The `kind` details member. */ kind?: string; /** The `stage` details member. */ stage?: string; /** The `violation_type` details member. */ violation_type?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type HostCallbackFailedDetails = { /** The `message` details member. */ message?: string; }
@@ -362,11 +388,12 @@ index.errors: export type InterruptedDetails = { /** The `stop_reason` details m
 index.errors: export type InvalidDelegationDetails = { /** The `depth` details member. */ depth?: number | bigint; /** The `max_depth` details member. */ max_depth?: number | bigint; /** The `chain` details member. */ chain?: unknown[]; }
 index.errors: export type InvalidOptionValueDetails = { /** The `key` details member. */ key?: string; /** The `allowed_values` details member. */ allowed_values?: unknown[]; }
 index.errors: export type InvalidTypeDetails = { /** The `message` details member. */ message?: string; }
+index.errors: export type ItemNotFoundDetails = { /** The `kind` details member. */ kind?: string; /** The `id` details member. */ id?: string; }
 index.errors: export type JobNotEndedDetails = { /** The `job_id` details member. */ job_id?: string; }
 index.errors: export type JobNotFoundDetails = { /** The `job_id` details member. */ job_id?: string; }
 index.errors: export type LifecycleHookFailedDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type MissingHandleDetails = { /** The `kind` details member. */ kind?: string; /** The `resolution` details member. */ resolution?: string; /** The `reference` details member. */ reference?: string; /** The `target_tool` details member. */ target_tool?: string; /** The `error_class` details member. */ error_class?: string; /** The `message` details member. */ message?: string; }
-index.errors: export type ModelFailureDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
+index.errors: export type ModelFailureDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; /** The `retry_after_seconds` details member. */ retry_after_seconds?: number; }
 index.errors: export type ModelUsageDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type NativeCallDetails = { /** The `status` details member. */ status?: number | bigint; /** The `subject` details member. */ subject?: string; /** The `state` details member. */ state?: string; }
 index.errors: export type NativeLibraryDetails = { /** The `path` details member. */ path?: string; /** The `symbol` details member. */ symbol?: string; /** The `found` details member. */ found?: string; /** The `major` details member. */ major?: number | bigint; /** The `minor` details member. */ minor?: number | bigint; }
@@ -379,6 +406,7 @@ index.errors: export type StructuredOutputInvalidDetails = { /** The `kind` deta
 index.errors: export type ToolDispatchDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `tool_name` details member. */ tool_name?: string; /** The `parameter_name` details member. */ parameter_name?: string; /** The `call_count` details member. */ call_count?: number | bigint; /** The `limit` details member. */ limit?: number | bigint; }
 index.errors: export type ToolExecutionDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type TraceDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
+index.errors: export type UnavailableDetails = { /** The `reason` details member. */ reason?: string; }
 index.errors: export type UnclassifiedDetails = { /** The `input_tokens` details member. */ input_tokens?: number | bigint; /** The `output_tokens` details member. */ output_tokens?: number | bigint; }
 index.errors: export type UnknownOptionDetails = { /** The `options` details member. */ options?: unknown[]; }
 index.errors: export type UnknownPermissionOptionDetails = { /** The `request_id` details member. */ request_id?: string; /** The `options` details member. */ options?: unknown[]; }
@@ -597,9 +625,15 @@ index.types: AgentRunRequest.user_prompt?: string
 index.types: AgentRunRequest.web?: boolean
 index.types: AgentRunRequest.worker_id?: number | bigint
 index.types: AgentRunRequest.workflows?: Tool[]
+index.types: AgentSessionOptions.additional_folders?: string[]
+index.types: AgentSessionOptions.answer_timeout_seconds?: number
+index.types: AgentSessionOptions.commands?: boolean
 index.types: AgentSessionOptions.cwd?: string
+index.types: AgentSessionOptions.interactive?: boolean
 index.types: AgentSessionOptions.mcp_servers?: McpServerSpec[]
 index.types: AgentSessionOptions.mode?: SessionMode
+index.types: AgentSessionOptions.sandbox?: SandboxMode
+index.types: AgentSessionOptions.settings_files?: boolean
 index.types: AgentStreamAdvanceRequest.demanded?: boolean
 index.types: AgentStreamAdvanceRequest.stream: string
 index.types: AgentStreamAdvanceResponse.event?: StreamEvent
@@ -814,6 +848,16 @@ index.types: ArgumentSlot.readonly HOST_PERSISTENCE: "host_persistence"
 index.types: ArgumentSlot.readonly PERSISTENCE_HANDLE: "persistence_handle"
 index.types: ArgumentSlot.readonly RESOLVE: "resolve"
 index.types: ArgumentSlot.readonly STORE: "store"
+index.types: AskedFile.covered: boolean
+index.types: AskedFile.path: string
+index.types: AskedHook.command: string[]
+index.types: AskedHook.event: string
+index.types: AskedMcpServer.command?: string[]
+index.types: AskedMcpServer.env_from: string[]
+index.types: AskedMcpServer.headers_from: string[]
+index.types: AskedMcpServer.name: string
+index.types: AskedMcpServer.transport: string
+index.types: AskedMcpServer.url?: string
 index.types: AsyncFleetCancelRequest.job_id: string
 index.types: AsyncFleetCancelResponse.action: JobAction
 index.types: AsyncFleetCancelResponse.cancel_callback?: boolean
@@ -1019,11 +1063,36 @@ index.types: CatalogFormat.readonly STANDARD: "standard"
 index.types: CatalogKind.readonly PROMPTS: "prompts"
 index.types: CatalogKind.readonly RESOURCES: "resources"
 index.types: CatalogKind.readonly TOOLS: "tools"
+index.types: ChangeAttribution.readonly COMMAND: "command"
+index.types: ChangeAttribution.readonly MIXED: "mixed"
+index.types: ChangeAttribution.readonly TOOL: "tool"
+index.types: ChangeStatus.readonly ADDED: "added"
+index.types: ChangeStatus.readonly DELETED: "deleted"
+index.types: ChangeStatus.readonly MODIFIED: "modified"
+index.types: ChangedFile.additions?: number | bigint
+index.types: ChangedFile.attribution: ChangeAttribution
+index.types: ChangedFile.binary: boolean
+index.types: ChangedFile.certain: boolean
+index.types: ChangedFile.current: boolean
+index.types: ChangedFile.deletions?: number | bigint
+index.types: ChangedFile.diff?: string
+index.types: ChangedFile.diff_omitted?: DiffOmitted
+index.types: ChangedFile.folder: string
+index.types: ChangedFile.path: string
+index.types: ChangedFile.status: ChangeStatus
+index.types: ChangesSince.checkpoint_id?: string
+index.types: ChangesSince.created_at: string
 index.types: ChatMessage.content?: ContentPart[]
 index.types: ChatMessage.name?: string
 index.types: ChatMessage.role: string
 index.types: ChatMessage.tool_call_id?: string
 index.types: ChatMessage.tool_calls?: ToolCall[]
+index.types: CheckpointSource.readonly RESTORE: "restore"
+index.types: CheckpointSource.readonly TURN: "turn"
+index.types: CommandRules.readonly ASKED: "asked"
+index.types: CommandRules.readonly MATCHED: "matched"
+index.types: CompactStatus.readonly CANCELLED: "cancelled"
+index.types: CompactStatus.readonly COMPLETED: "completed"
 index.types: CompareOperator.readonly CONTAINS: "contains"
 index.types: CompareOperator.readonly EQ: "eq"
 index.types: CompareOperator.readonly GT: "gt"
@@ -1284,20 +1353,37 @@ index.types: CoreEvent.time_ms: number | bigint
 index.types: CoreEventKind.readonly AVAILABLE_COMMANDS: "available_commands"
 index.types: CoreEventKind.readonly BACKGROUND_JOB_ENDED: "background_job_ended"
 index.types: CoreEventKind.readonly BACKGROUND_JOB_STARTED: "background_job_started"
+index.types: CoreEventKind.readonly CHECKPOINTS_CHANGED: "checkpoints_changed"
+index.types: CoreEventKind.readonly CHECKPOINT_CREATED: "checkpoint_created"
+index.types: CoreEventKind.readonly CHECKPOINT_RESTORED: "checkpoint_restored"
 index.types: CoreEventKind.readonly COMPACTION: "compaction"
+index.types: CoreEventKind.readonly COMPACTION_STARTED: "compaction_started"
 index.types: CoreEventKind.readonly CONFIG_CHANGED: "config_changed"
 index.types: CoreEventKind.readonly ERROR: "error"
+index.types: CoreEventKind.readonly FILES_CHANGED: "files_changed"
+index.types: CoreEventKind.readonly FOLDERS_CHANGED: "folders_changed"
+index.types: CoreEventKind.readonly HOOK_RUN: "hook_run"
 index.types: CoreEventKind.readonly MODE_CHANGED: "mode_changed"
 index.types: CoreEventKind.readonly PERMISSION_REQUESTED: "permission_requested"
 index.types: CoreEventKind.readonly PERMISSION_RESOLVED: "permission_resolved"
 index.types: CoreEventKind.readonly PLAN: "plan"
+index.types: CoreEventKind.readonly PLAN_PRESENTED: "plan_presented"
+index.types: CoreEventKind.readonly PLAN_RESOLVED: "plan_resolved"
+index.types: CoreEventKind.readonly QUESTION_REQUESTED: "question_requested"
+index.types: CoreEventKind.readonly QUESTION_RESOLVED: "question_resolved"
+index.types: CoreEventKind.readonly QUEUE_CHANGED: "queue_changed"
+index.types: CoreEventKind.readonly RULES_CHANGED: "rules_changed"
+index.types: CoreEventKind.readonly SANDBOX_STATE: "sandbox_state"
 index.types: CoreEventKind.readonly SESSION_CLOSED: "session_closed"
+index.types: CoreEventKind.readonly SESSION_FORKED: "session_forked"
+index.types: CoreEventKind.readonly SESSION_INFO_CHANGED: "session_info_changed"
 index.types: CoreEventKind.readonly STREAM_RETRY: "stream_retry"
 index.types: CoreEventKind.readonly THOUGHT: "thought"
 index.types: CoreEventKind.readonly TOKEN: "token"
 index.types: CoreEventKind.readonly TOOL_END: "tool_end"
 index.types: CoreEventKind.readonly TOOL_START: "tool_start"
 index.types: CoreEventKind.readonly TOOL_UPDATE: "tool_update"
+index.types: CoreEventKind.readonly TRUST_CHANGED: "trust_changed"
 index.types: CoreEventKind.readonly TURN_END: "turn_end"
 index.types: CoreEventKind.readonly TURN_START: "turn_start"
 index.types: CoreEventKind.readonly USAGE: "usage"
@@ -1453,6 +1539,9 @@ index.types: Diagnostic.error_type: string
 index.types: Diagnostic.message: string
 index.types: Diagnostic.operation: string
 index.types: Diagnostic.timestamp: number
+index.types: DiffOmitted.readonly BINARY: "binary"
+index.types: DiffOmitted.readonly CLEARED: "cleared"
+index.types: DiffOmitted.readonly TOO_LARGE: "too_large"
 index.types: DocumentIndexCompareRequest.limit_each?: number | bigint
 index.types: DocumentIndexCompareRequest.queries: DocumentQuery[]
 index.types: DocumentIndexCompareResponse.output: string
@@ -1498,6 +1587,8 @@ index.types: DurableStepOptions.requires_approval?: boolean
 index.types: DurableStepOptions.retries?: number | bigint
 index.types: DurableStepOptions.step_key?: string
 index.types: DurableStepOptions.step_name: string
+index.types: EnqueuedState.readonly STARTED: "started"
+index.types: EnqueuedState.readonly WAITING: "waiting"
 index.types: EntityType.readonly AGENT: "agent"
 index.types: EntityType.readonly MODEL: "model"
 index.types: EntityType.readonly SUBAGENT: "subagent"
@@ -1859,9 +1950,20 @@ index.types: ExecutorSupport.agent: boolean
 index.types: ExecutorSupport.execute: boolean
 index.types: FileEdit.new_string: string
 index.types: FileEdit.old_string: string
+index.types: FilesConfinement.readonly ENFORCED: "enforced"
+index.types: FilesConfinement.readonly NOT_ENFORCED: "not_enforced"
+index.types: FilesConfinement.readonly OFF: "off"
 index.types: FleetSubagentRequest.delegation: DelegationState
 index.types: FleetSubagentRequest.job_id: string
 index.types: FleetSubagentRequest.prompt: string
+index.types: FolderPresence.readonly MISSING: "missing"
+index.types: FolderPresence.readonly PRESENT: "present"
+index.types: FolderTrust.asks: TrustAsks
+index.types: FolderTrust.content_hash?: string
+index.types: FolderTrust.error?: string
+index.types: FolderTrust.path: string
+index.types: FolderTrust.settings_path: string
+index.types: FolderTrust.state: TrustState
 index.types: FunctionSignature.doc?: string
 index.types: FunctionSignature.extra?: Record<string, unknown>
 index.types: FunctionSignature.name?: string
@@ -2084,6 +2186,10 @@ index.types: IdentifiedToolInvocation.name: string
 index.types: ImagePart.data: string
 index.types: ImagePart.media_type: string
 index.types: ImagePart.type: string
+index.types: IncompleteRestore.checkpoint_id: string
+index.types: IncompleteRestore.include_command_changes: boolean
+index.types: IncompleteRestore.paths: string[]
+index.types: IncompleteRestore.restore: RestoreScope
 index.types: Job.call_id: string
 index.types: Job.command: string
 index.types: Job.exit_code?: number | bigint
@@ -2150,6 +2256,14 @@ index.types: LineSlice.key: string
 index.types: LineSlice.revision: number | bigint
 index.types: LineSlice.start_line: number | bigint
 index.types: LineSlice.total_lines: number | bigint
+index.types: ListedSession.closed_reason?: string
+index.types: ListedSession.created_at: string
+index.types: ListedSession.cwd?: string
+index.types: ListedSession.folders: string[]
+index.types: ListedSession.last_sequence: number | bigint
+index.types: ListedSession.session_id: string
+index.types: ListedSession.title?: string
+index.types: ListedSession.updated_at: string
 index.types: MailboxClaim.lease_token: string
 index.types: MailboxClaim.lease_until: number
 index.types: MailboxClaim.message: MailboxMessage
@@ -2369,6 +2483,8 @@ index.types: MessageClass.readonly BEST_EFFORT_TELEMETRY: "best_effort_telemetry
 index.types: MessageClass.readonly DURABLE_MAILBOX_MESSAGES: "durable_mailbox_messages"
 index.types: MessageClass.readonly ORDINARY_NOTIFICATIONS: "ordinary_notifications"
 index.types: MessageClass.readonly WORKFLOW_STATE_TRANSITIONS: "workflow_state_transitions"
+index.types: MessageDelivery.readonly QUEUE: "queue"
+index.types: MessageDelivery.readonly STEER: "steer"
 index.types: MetricsObserverRequest.entity_types?: ObservedEntityType[]
 index.types: MetricsObserverRequest.events?: ObservedEvent[]
 index.types: MetricsObserverResponse.observer: LifecycleObserver
@@ -2567,6 +2683,10 @@ index.types: ModelUsage.reasoning_tokens?: number | bigint
 index.types: ModelUsage.total_tokens: number | bigint
 index.types: NameValue.name: string
 index.types: NameValue.value: string
+index.types: NetworkConfinement.readonly ALLOWED: "allowed"
+index.types: NetworkConfinement.readonly ENFORCED: "enforced"
+index.types: NetworkConfinement.readonly NOT_ENFORCED: "not_enforced"
+index.types: NetworkConfinement.readonly OFF: "off"
 index.types: NodeKind.readonly MAP_FAN_OUT: "map_fan_out"
 index.types: NodeKind.readonly STEP: "step"
 index.types: ObservedEntityType.readonly AGENT: "agent"
@@ -2731,13 +2851,19 @@ index.types: OverflowPolicy.readonly REJECT: "reject"
 index.types: ParameterKind.readonly NAMED: "named"
 index.types: ParameterKind.readonly POSITIONAL: "positional"
 index.types: ParameterKind.readonly VARIADIC: "variadic"
+index.types: PathReason.path: string
+index.types: PathReason.reason: string
 index.types: PendingAction.extra?: Record<string, unknown>
 index.types: PendingAction.id: string
 index.types: PendingAction.name: string
-index.types: PermissionOptionId.readonly ALLOW_ALWAYS: "allow_always"
+index.types: PendingRequests.permissions: JsonObject[]
+index.types: PendingRequests.plan?: JsonObject
+index.types: PendingRequests.questions: JsonObject[]
 index.types: PermissionOptionId.readonly ALLOW_ONCE: "allow_once"
-index.types: PermissionOptionId.readonly REJECT_ALWAYS: "reject_always"
+index.types: PermissionOptionId.readonly ALLOW_PROJECT: "allow_project"
+index.types: PermissionOptionId.readonly ALLOW_SESSION: "allow_session"
 index.types: PermissionOptionId.readonly REJECT_ONCE: "reject_once"
+index.types: PermissionOptionId.readonly REJECT_SESSION: "reject_session"
 index.types: PermissionRule.mode?: string
 index.types: PermissionRule.operations?: string[]
 index.types: PermissionRule.paths?: string[]
@@ -2948,8 +3074,21 @@ index.types: PersistenceWorkflowStepsResponse.execution_claims: ExecutionClaim[]
 index.types: PersistenceWorkflowStepsResponse.steps: StepRecord[]
 index.types: PersistentStateOptions.namespace?: string
 index.types: PlanAgentToolsResponse.tools: OperationToolDescriptor[]
+index.types: PlanDecision.readonly APPROVED: "approved"
+index.types: PlanDecision.readonly CHANGES_REQUESTED: "changes_requested"
+index.types: PlanDecision.readonly REJECTED: "rejected"
 index.types: PlanMarkdownResponse.markdown: string
 index.types: PlanMarkdownResponse.tools: OperationToolDescriptor[]
+index.types: PlanOutcome.readonly APPROVED: "approved"
+index.types: PlanOutcome.readonly CANCELLED: "cancelled"
+index.types: PlanOutcome.readonly CHANGES_REQUESTED: "changes_requested"
+index.types: PlanOutcome.readonly INTERRUPTED: "interrupted"
+index.types: PlanOutcome.readonly REJECTED: "rejected"
+index.types: PlanOutcome.readonly TIMED_OUT: "timed_out"
+index.types: PlanState.readonly APPROVED: "approved"
+index.types: PlanState.readonly CHANGES_REQUESTED: "changes_requested"
+index.types: PlanState.readonly PRESENTED: "presented"
+index.types: PlanState.readonly REJECTED: "rejected"
 index.types: PlanStep.id: string
 index.types: PlanStep.notes?: string
 index.types: PlanStep.status: PlanStepStatus
@@ -2976,6 +3115,13 @@ index.types: PolicyCallbackAction.readonly SANITIZE: "sanitize"
 index.types: PolicyDecision.allowed: boolean
 index.types: PolicyDecision.reason?: string
 index.types: PolicyDecision.sanitized_payload?: string
+index.types: PreviewedConversation.from_sequence: number | bigint
+index.types: PreviewedConversation.turns: number | bigint
+index.types: PreviewedFile.action: RestoreAction
+index.types: PreviewedFile.folder: string
+index.types: PreviewedFile.path: string
+index.types: PreviewedFile.reason?: string
+index.types: PreviewedFile.state: RestoreReadiness
 index.types: ProcessExecution.exit_code?: number | bigint
 index.types: ProcessExecution.isolation_backend?: string
 index.types: ProcessExecution.stderr: string
@@ -2996,9 +3142,23 @@ index.types: QualityCheck.limit: number
 index.types: QualityCheck.name: string
 index.types: QualityCheck.observed: number
 index.types: QualityCheck.passed: boolean
+index.types: QuestionOutcome.readonly ANSWERED: "answered"
+index.types: QuestionOutcome.readonly CANCELLED: "cancelled"
+index.types: QuestionOutcome.readonly DECLINED: "declined"
+index.types: QuestionOutcome.readonly INTERRUPTED: "interrupted"
+index.types: QuestionOutcome.readonly TIMED_OUT: "timed_out"
 index.types: QuestionType.readonly CHOICE: "choice"
 index.types: QuestionType.readonly PREDICATE: "predicate"
 index.types: QuestionType.readonly SCORE: "score"
+index.types: QueueHoldReason.readonly CANCELLED: "cancelled"
+index.types: QueueHoldReason.readonly RELOADED: "reloaded"
+index.types: QueueHoldReason.readonly RESTORED: "restored"
+index.types: QueueHoldReason.readonly TURN_FAILED: "turn_failed"
+index.types: QueuedMessage.created_at: string
+index.types: QueuedMessage.delivery: MessageDelivery
+index.types: QueuedMessage.message_id: string
+index.types: QueuedMessage.parts: ContentPart[]
+index.types: QueuedMessage.position: number | bigint
 index.types: ReasoningPart.encrypted?: string
 index.types: ReasoningPart.provider_data?: unknown
 index.types: ReasoningPart.signature?: string
@@ -3006,6 +3166,9 @@ index.types: ReasoningPart.text?: string
 index.types: ReasoningPart.type: string
 index.types: ReconcileResolution.readonly COMPLETED: "completed"
 index.types: ReconcileResolution.readonly RETRY: "retry"
+index.types: RecordedFiles.readonly AVAILABLE: "available"
+index.types: RecordedFiles.readonly PARTIAL: "partial"
+index.types: RecordedFiles.readonly UNAVAILABLE: "unavailable"
 index.types: RegisterAccessRule.agent_pattern: string
 index.types: RegisterAccessRule.mode: string
 index.types: RegisterAccessRule.source_tool_pattern: string
@@ -3032,6 +3195,24 @@ index.types: ResponseOutcome.readonly RESUME_ERROR: "resume_error"
 index.types: ResponseOutcome.readonly SERVER_ERROR: "server_error"
 index.types: ResponseOutcome.readonly TIMEOUT: "timeout"
 index.types: ResponseOutcome.readonly UNAUTHORIZED: "unauthorized"
+index.types: RestoreAction.readonly DELETE: "delete"
+index.types: RestoreAction.readonly NONE: "none"
+index.types: RestoreAction.readonly RECREATE: "recreate"
+index.types: RestoreAction.readonly RESTORE: "restore"
+index.types: RestoreReadiness.readonly CONFLICT: "conflict"
+index.types: RestoreReadiness.readonly NOT_RECORDED: "not_recorded"
+index.types: RestoreReadiness.readonly READY: "ready"
+index.types: RestoreReadiness.readonly UNCERTAIN: "uncertain"
+index.types: RestoreScope.readonly BOTH: "both"
+index.types: RestoreScope.readonly CONVERSATION: "conversation"
+index.types: RestoreScope.readonly FILES: "files"
+index.types: RestoredConversation.from_sequence: number | bigint
+index.types: RestoredConversation.prompt: ContentPart[]
+index.types: RestoredConversation.turns: number | bigint
+index.types: RestoredFiles.deleted: string[]
+index.types: RestoredFiles.failed: PathReason[]
+index.types: RestoredFiles.left: PathReason[]
+index.types: RestoredFiles.restored: string[]
 index.types: ResumeClaim.status: string
 index.types: ResumeClaim.updated_at: number
 index.types: ResumeFinishStatus.readonly COMPLETED: "completed"
@@ -3048,6 +3229,18 @@ index.types: RouteAction.readonly HEALTH: "health"
 index.types: RouteAction.readonly NOT_FOUND: "not_found"
 index.types: RouteAction.readonly RUN: "run"
 index.types: RouteAction.readonly STREAM: "stream"
+index.types: RuleEffect.readonly ALLOW: "allow"
+index.types: RuleEffect.readonly ASK: "ask"
+index.types: RuleEffect.readonly REJECT: "reject"
+index.types: RuleKind.readonly COMMAND_EXACT: "command_exact"
+index.types: RuleKind.readonly COMMAND_PREFIX: "command_prefix"
+index.types: RuleKind.readonly EDIT: "edit"
+index.types: RuleKind.readonly MCP_TOOL: "mcp_tool"
+index.types: RuleKind.readonly TOOL: "tool"
+index.types: RuleScope.readonly PROJECT: "project"
+index.types: RuleScope.readonly PROJECT_FILE: "project_file"
+index.types: RuleScope.readonly SESSION: "session"
+index.types: RuleScope.readonly USER_FILE: "user_file"
 index.types: RunAssignment.assignment_id: string
 index.types: RunAssignment.case: EvalCase
 index.types: RunAssignment.index: number | bigint
@@ -3126,6 +3319,9 @@ index.types: SandboxAssessResponse.backend?: string
 index.types: SandboxAssessResponse.isolation_level: string
 index.types: SandboxAssessResponse.profile: unknown
 index.types: SandboxAssessResponse.unsupported: string[]
+index.types: SandboxBackend.readonly LANDLOCK: "landlock"
+index.types: SandboxBackend.readonly NONE: "none"
+index.types: SandboxBackend.readonly SEATBELT: "seatbelt"
 index.types: SandboxBashRequest.command: string
 index.types: SandboxBashRequest.cwd?: string
 index.types: SandboxBashRequest.timeout?: number
@@ -3176,8 +3372,19 @@ index.types: SandboxGrepRequest.case_sensitive?: boolean
 index.types: SandboxGrepRequest.path?: string
 index.types: SandboxGrepRequest.pattern: string
 index.types: SandboxGrepResponse.output: string
+index.types: SandboxLimit.readonly CREDENTIALS_READABLE: "credentials_readable"
+index.types: SandboxLimit.readonly FILE_METADATA_WRITABLE: "file_metadata_writable"
+index.types: SandboxLimit.readonly GIT_CONFIG_WRITABLE: "git_config_writable"
+index.types: SandboxLimit.readonly HOOK_PROGRAMS_WRITABLE: "hook_programs_writable"
+index.types: SandboxLimit.readonly IO_URING_REACHABLE: "io_uring_reachable"
+index.types: SandboxLimit.readonly KEYS_READABLE: "keys_readable"
+index.types: SandboxLimit.readonly PROCESSES_REACHABLE: "processes_reachable"
+index.types: SandboxLimit.readonly UNIX_SOCKETS_REACHABLE: "unix_sockets_reachable"
 index.types: SandboxLsRequest.path?: string
 index.types: SandboxLsResponse.output: string
+index.types: SandboxMode.readonly OFF: "off"
+index.types: SandboxMode.readonly WORKSPACE: "workspace"
+index.types: SandboxMode.readonly WORKSPACE_NETWORK: "workspace_network"
 index.types: SandboxProcessExecuteRequest.command: string
 index.types: SandboxProcessExecuteRequest.cpu_time_seconds?: number | bigint
 index.types: SandboxProcessExecuteRequest.disable_cpu_limit?: boolean
@@ -3221,8 +3428,19 @@ index.types: SandboxReadRequest.offset?: number | bigint
 index.types: SandboxReadRequest.path: string
 index.types: SandboxReadResponse.output: string
 index.types: SandboxReadResponse.parts?: ContentPart[]
+index.types: SandboxReason.readonly NETWORK_FILTER_MISSING: "network_filter_missing"
+index.types: SandboxReason.readonly NO_BACKEND: "no_backend"
+index.types: SandboxReason.readonly PROBE_FAILED: "probe_failed"
+index.types: SandboxReason.readonly UNSUPPORTED_PLATFORM: "unsupported_platform"
 index.types: SandboxResolveRequest.path: string
 index.types: SandboxResolveResponse.path: string
+index.types: SandboxState.backend: SandboxBackend
+index.types: SandboxState.files: FilesConfinement
+index.types: SandboxState.limits: SandboxLimit[]
+index.types: SandboxState.mode: SandboxMode
+index.types: SandboxState.network: NetworkConfinement
+index.types: SandboxState.reason?: SandboxReason
+index.types: SandboxState.write_roots: string[]
 index.types: SandboxToolsRequest.tool?: string
 index.types: SandboxToolsRequest.tool_toggles?: ToolToggles
 index.types: SandboxToolsResponse.tools: OperationToolDescriptor[]
@@ -3269,6 +3487,11 @@ index.types: ScratchpadSetRequest.key: string
 index.types: ScratchpadSetRequest.timestamp?: number
 index.types: ScratchpadSetRequest.value: unknown
 index.types: ScratchpadSetResponse.stored: unknown
+index.types: SearchMatchKind.readonly PROMPT: "prompt"
+index.types: SearchMatchKind.readonly REPLY: "reply"
+index.types: SearchMatchKind.readonly TITLE: "title"
+index.types: SearchSnippet.matches: ((number | bigint)[])[]
+index.types: SearchSnippet.text: string
 index.types: SecurityCheckDomainRequest.allowed_domains: string[]
 index.types: SecurityCheckDomainRequest.default_allow?: boolean
 index.types: SecurityCheckDomainRequest.url: string
@@ -3437,23 +3660,86 @@ index.types: ServerValidateRequestRequest.transfer_encoding?: string
 index.types: ServerValidateRequestResponse.allowed: boolean
 index.types: ServerValidateRequestResponse.error?: string
 index.types: ServerValidateRequestResponse.status: number | bigint
+index.types: SessionAddFolderRequest.path: string
+index.types: SessionAddFolderResponse.cwd?: string
+index.types: SessionAddFolderResponse.folders: WorkspaceFolder[]
 index.types: SessionAnswerPermissionRequest.option_id: PermissionOptionId
 index.types: SessionAnswerPermissionRequest.request_id: string
+index.types: SessionAnswerPlanRequest.decision: PlanDecision
+index.types: SessionAnswerPlanRequest.mode?: SessionMode
+index.types: SessionAnswerPlanRequest.request_id: string
+index.types: SessionAnswerPlanRequest.text?: string
+index.types: SessionAnswerPlanResponse.outcome: PlanOutcome
+index.types: SessionAnswerQuestionRequest.declined?: boolean
+index.types: SessionAnswerQuestionRequest.request_id: string
+index.types: SessionAnswerQuestionRequest.selected?: string[]
+index.types: SessionAnswerQuestionRequest.text?: string
+index.types: SessionAnswerQuestionResponse.outcome: QuestionOutcome
+index.types: SessionChangesRequest.checkpoint_id?: string
+index.types: SessionChangesRequest.diff?: boolean
+index.types: SessionChangesResponse.files: ChangedFile[]
+index.types: SessionChangesResponse.not_recorded: PathReason[]
+index.types: SessionChangesResponse.since: ChangesSince
+index.types: SessionChangesResponse.truncated: boolean
+index.types: SessionCheckpoint.changed_files: number | bigint
+index.types: SessionCheckpoint.checkpoint_id: string
+index.types: SessionCheckpoint.created_at: string
+index.types: SessionCheckpoint.files: RecordedFiles
+index.types: SessionCheckpoint.number: number | bigint
+index.types: SessionCheckpoint.prompt_preview: string
+index.types: SessionCheckpoint.reason?: string
+index.types: SessionCheckpoint.restore_incomplete?: IncompleteRestore
+index.types: SessionCheckpoint.source: CheckpointSource
+index.types: SessionCheckpoint.turn_id?: string
+index.types: SessionCheckpointsResponse.checkpoints: SessionCheckpoint[]
+index.types: SessionCheckpointsResponse.files: RecordedFiles
+index.types: SessionCheckpointsResponse.files_bytes: number | bigint
+index.types: SessionCheckpointsResponse.reason?: string
+index.types: SessionClearCheckpointFilesRequest.through_checkpoint_id?: string
+index.types: SessionClearCheckpointFilesResponse.checkpoints_cleared: number | bigint
+index.types: SessionClearCheckpointFilesResponse.freed_bytes: number | bigint
+index.types: SessionCompactRequest.instructions?: string
+index.types: SessionCompactResponse.compaction_id: string
+index.types: SessionCompactResponse.context_used: number | bigint
+index.types: SessionCompactResponse.context_used_before: number | bigint
+index.types: SessionCompactResponse.messages_after: number | bigint
+index.types: SessionCompactResponse.messages_before: number | bigint
+index.types: SessionCompactResponse.status: CompactStatus
 index.types: SessionConfigResponse.options: ConfigOption[]
+index.types: SessionDeleteRequest.session_id: string
 index.types: SessionEndJobRequest.job_id: string
 index.types: SessionEndJobResponse.exit_code?: number | bigint
 index.types: SessionEndJobResponse.job_id: string
 index.types: SessionEndJobResponse.signal?: string
+index.types: SessionEnqueueRequest.delivery?: MessageDelivery
+index.types: SessionEnqueueRequest.message_id?: string
+index.types: SessionEnqueueRequest.parts: ContentPart[]
+index.types: SessionEnqueueResponse.held: boolean
+index.types: SessionEnqueueResponse.message_id: string
+index.types: SessionEnqueueResponse.position?: number | bigint
+index.types: SessionEnqueueResponse.state: EnqueuedState
+index.types: SessionEnqueueResponse.turn_id?: string
 index.types: SessionEventsAdvanceRequest.stream: string
 index.types: SessionEventsAdvanceResponse.event?: CoreEvent
 index.types: SessionEventsRequest.after_sequence?: number | bigint
 index.types: SessionEventsResponse.stream: string
+index.types: SessionForkRequest.checkpoint_id?: string
+index.types: SessionForkResponse.files: string
+index.types: SessionForkResponse.last_sequence: number | bigint
+index.types: SessionForkResponse.session_id: string
+index.types: SessionForkResponse.title?: string
+index.types: SessionHistoryRequest.before?: number | bigint
+index.types: SessionHistoryRequest.limit?: number | bigint
+index.types: SessionHistoryResponse.events: CoreEvent[]
+index.types: SessionHistoryResponse.first_sequence?: number | bigint
+index.types: SessionHistoryResponse.has_more: boolean
 index.types: SessionHttpAddressResponse.host: string
 index.types: SessionHttpAddressResponse.port: number | bigint
 index.types: SessionHttpAddressResponse.url: string
 index.types: SessionHttpServerOptions.allow_private_mcp_servers?: boolean
 index.types: SessionHttpServerOptions.allow_session_cwd?: boolean
 index.types: SessionHttpServerOptions.allow_stdio_mcp_servers?: boolean
+index.types: SessionHttpServerOptions.allow_unconfined?: boolean
 index.types: SessionHttpServerOptions.auth_token?: string
 index.types: SessionHttpServerOptions.host?: string
 index.types: SessionHttpServerOptions.keepalive_seconds?: number
@@ -3463,18 +3749,135 @@ index.types: SessionHttpServerOptions.max_sessions?: number | bigint
 index.types: SessionHttpServerOptions.port?: number | bigint
 index.types: SessionHttpServerOptions.request_timeout_seconds?: number
 index.types: SessionHttpServerOptions.session_idle_seconds?: number
+index.types: SessionInfoResponse.command_rules: CommandRules
+index.types: SessionInfoResponse.config: ConfigOption[]
+index.types: SessionInfoResponse.created_at: string
+index.types: SessionInfoResponse.cwd?: string
+index.types: SessionInfoResponse.excluded: string[]
+index.types: SessionInfoResponse.files_bytes: number | bigint
+index.types: SessionInfoResponse.folders: WorkspaceFolder[]
+index.types: SessionInfoResponse.last_sequence: number | bigint
+index.types: SessionInfoResponse.mode: SessionMode
+index.types: SessionInfoResponse.options: SessionOptionsInForce
+index.types: SessionInfoResponse.outputs_bytes: number | bigint
+index.types: SessionInfoResponse.pending: PendingRequests
+index.types: SessionInfoResponse.plan?: SessionPlan
+index.types: SessionInfoResponse.queue_held: boolean
+index.types: SessionInfoResponse.sandbox: SandboxState
+index.types: SessionInfoResponse.session_id: string
+index.types: SessionInfoResponse.title?: string
+index.types: SessionInfoResponse.title_source?: TitleSource
+index.types: SessionInfoResponse.trust: FolderTrust[]
+index.types: SessionInfoResponse.turn_running: boolean
+index.types: SessionInfoResponse.updated_at: string
+index.types: SessionInfoResponse.usage: SessionUsage
+index.types: SessionJobOutputRequest.job_id: string
+index.types: SessionJobOutputRequest.max_bytes?: number | bigint
+index.types: SessionJobOutputRequest.position?: number | bigint
+index.types: SessionJobOutputResponse.end: boolean
+index.types: SessionJobOutputResponse.exit_code?: number | bigint
+index.types: SessionJobOutputResponse.first_available: number | bigint
+index.types: SessionJobOutputResponse.next_position: number | bigint
+index.types: SessionJobOutputResponse.position: number | bigint
+index.types: SessionJobOutputResponse.state: JobState
+index.types: SessionJobOutputResponse.text: string
 index.types: SessionJobsResponse.jobs: Job[]
+index.types: SessionListRequest.cursor?: string
+index.types: SessionListRequest.cwd?: string
+index.types: SessionListRequest.limit?: number | bigint
+index.types: SessionListResponse.next_cursor?: string
+index.types: SessionListResponse.sessions: ListedSession[]
+index.types: SessionLoadRequest.additional_folders?: string[]
+index.types: SessionLoadRequest.answer_timeout_seconds?: number
+index.types: SessionLoadRequest.commands?: boolean
+index.types: SessionLoadRequest.interactive?: boolean
 index.types: SessionLoadRequest.mcp_servers?: McpServerSpec[]
+index.types: SessionLoadRequest.sandbox?: SandboxMode
 index.types: SessionLoadRequest.session_id: string
+index.types: SessionLoadRequest.settings_files?: boolean
 index.types: SessionLoadResponse.last_sequence: number | bigint
 index.types: SessionLoadResponse.session_id: string
 index.types: SessionMode.readonly ASK: "ask"
 index.types: SessionMode.readonly AUTO: "auto"
+index.types: SessionMode.readonly PLAN: "plan"
 index.types: SessionMode.readonly READONLY: "readonly"
+index.types: SessionOptionsInForce.additional_folders: string[]
+index.types: SessionOptionsInForce.answer_timeout_seconds?: number
+index.types: SessionOptionsInForce.commands: boolean
+index.types: SessionOptionsInForce.interactive: boolean
+index.types: SessionOptionsInForce.sandbox: SandboxMode
+index.types: SessionOptionsInForce.settings_files: boolean
+index.types: SessionPlan.mode?: SessionMode
+index.types: SessionPlan.request_id: string
+index.types: SessionPlan.revision: number | bigint
+index.types: SessionPlan.state: PlanState
+index.types: SessionPlan.text: string
+index.types: SessionPlan.updated_at: string
+index.types: SessionPreviewCheckpointRequest.checkpoint_id: string
+index.types: SessionPreviewCheckpointRequest.paths?: string[]
+index.types: SessionPreviewCheckpointRequest.restore: RestoreScope
+index.types: SessionPreviewCheckpointResponse.checkpoint_id: string
+index.types: SessionPreviewCheckpointResponse.conversation?: PreviewedConversation
+index.types: SessionPreviewCheckpointResponse.files: PreviewedFile[]
+index.types: SessionPreviewCheckpointResponse.jobs_running: boolean
+index.types: SessionPreviewCheckpointResponse.restore: RestoreScope
 index.types: SessionPromptPartsRequest.parts: ContentPart[]
 index.types: SessionPromptPartsResponse.stream: string
 index.types: SessionPromptRequest.text: string
 index.types: SessionPromptResponse.stream: string
+index.types: SessionQueueResponse.held: boolean
+index.types: SessionQueueResponse.messages: QueuedMessage[]
+index.types: SessionQueueResponse.reason?: QueueHoldReason
+index.types: SessionRemoveFolderRequest.path: string
+index.types: SessionRemoveFolderResponse.cwd?: string
+index.types: SessionRemoveFolderResponse.folders: WorkspaceFolder[]
+index.types: SessionRemoveQueuedRequest.message_id: string
+index.types: SessionRemoveRuleRequest.rule_id: string
+index.types: SessionRestoreCheckpointRequest.checkpoint_id: string
+index.types: SessionRestoreCheckpointRequest.include_command_changes?: boolean
+index.types: SessionRestoreCheckpointRequest.paths?: string[]
+index.types: SessionRestoreCheckpointRequest.restore: RestoreScope
+index.types: SessionRestoreCheckpointResponse.checkpoint_id: string
+index.types: SessionRestoreCheckpointResponse.conversation?: RestoredConversation
+index.types: SessionRestoreCheckpointResponse.files?: RestoredFiles
+index.types: SessionRestoreCheckpointResponse.head_moved: boolean
+index.types: SessionRestoreCheckpointResponse.restore: RestoreScope
+index.types: SessionRestoreCheckpointResponse.undo_checkpoint_id: string
+index.types: SessionResumeQueueResponse.held: boolean
+index.types: SessionResumeQueueResponse.turn_id?: string
+index.types: SessionRule.command?: string
+index.types: SessionRule.created_at: string
+index.types: SessionRule.cwd?: string
+index.types: SessionRule.effect: RuleEffect
+index.types: SessionRule.folder?: string
+index.types: SessionRule.kind: RuleKind
+index.types: SessionRule.rule_id: string
+index.types: SessionRule.scope: RuleScope
+index.types: SessionRule.server?: string
+index.types: SessionRule.text: string
+index.types: SessionRule.tool?: string
+index.types: SessionRule.unconfined?: boolean
+index.types: SessionRule.words?: string[]
+index.types: SessionRulesResponse.rules: SessionRule[]
+index.types: SessionSearchMatch.kind: SearchMatchKind
+index.types: SessionSearchMatch.sequence?: number | bigint
+index.types: SessionSearchMatch.snippet: SearchSnippet
+index.types: SessionSearchRequest.cursor?: string
+index.types: SessionSearchRequest.cwd?: string
+index.types: SessionSearchRequest.limit?: number | bigint
+index.types: SessionSearchRequest.query: string
+index.types: SessionSearchRequest.since_ms?: number | bigint
+index.types: SessionSearchRequest.until_ms?: number | bigint
+index.types: SessionSearchResponse.indexing: boolean
+index.types: SessionSearchResponse.next_cursor?: string
+index.types: SessionSearchResponse.results: SessionSearchResult[]
+index.types: SessionSearchResponse.scanned?: boolean
+index.types: SessionSearchResponse.truncated?: boolean
+index.types: SessionSearchResult.cwd?: string
+index.types: SessionSearchResult.matches: SessionSearchMatch[]
+index.types: SessionSearchResult.session_id: string
+index.types: SessionSearchResult.title?: string
+index.types: SessionSearchResult.updated_at: string
 index.types: SessionServeAcpRequest.auth_env_names?: string[]
 index.types: SessionServeHttpRequest.options?: SessionHttpServerOptions
 index.types: SessionServeHttpResponse.host: string
@@ -3485,9 +3888,36 @@ index.types: SessionSetConfigRequest.value: unknown
 index.types: SessionSetConfigResponse.option: ConfigOption
 index.types: SessionSetModeRequest.mode: SessionMode
 index.types: SessionSetModeResponse.mode: SessionMode
+index.types: SessionSetTitleRequest.title: string
+index.types: SessionSetTitleResponse.title: string
+index.types: SessionSetTrustRequest.content_hash: string
+index.types: SessionSetTrustRequest.decision: TrustDecision
+index.types: SessionSetTrustRequest.path: string
+index.types: SessionSetTrustResponse.asks: TrustAsks
+index.types: SessionSetTrustResponse.content_hash?: string
+index.types: SessionSetTrustResponse.error?: string
+index.types: SessionSetTrustResponse.path: string
+index.types: SessionSetTrustResponse.settings_path: string
+index.types: SessionSetTrustResponse.state: TrustState
 index.types: SessionStartRequest.options?: AgentSessionOptions
 index.types: SessionStartResponse.last_sequence: number | bigint
 index.types: SessionStartResponse.session_id: string
+index.types: SessionTrustResponse.folders: FolderTrust[]
+index.types: SessionUpdateQueuedRequest.delivery?: MessageDelivery
+index.types: SessionUpdateQueuedRequest.message_id: string
+index.types: SessionUpdateQueuedRequest.parts?: ContentPart[]
+index.types: SessionUpdateQueuedRequest.position?: number | bigint
+index.types: SessionUpdateQueuedResponse.created_at: string
+index.types: SessionUpdateQueuedResponse.delivery: MessageDelivery
+index.types: SessionUpdateQueuedResponse.message_id: string
+index.types: SessionUpdateQueuedResponse.parts: ContentPart[]
+index.types: SessionUpdateQueuedResponse.position: number | bigint
+index.types: SessionUsage.cached_tokens: number | bigint
+index.types: SessionUsage.context_used?: number | bigint
+index.types: SessionUsage.context_window?: number | bigint
+index.types: SessionUsage.input_tokens: number | bigint
+index.types: SessionUsage.output_tokens: number | bigint
+index.types: SessionUsage.session_cost_usd?: number
 index.types: SideEffectAction.readonly COMPLETED: "completed"
 index.types: SideEffectAction.readonly EXECUTE: "execute"
 index.types: SideEffectAction.readonly LOOKUP: "lookup"
@@ -3838,6 +4268,8 @@ index.types: TerminalStatus.readonly COMPLETED: "completed"
 index.types: TerminalStatus.readonly FAILED: "failed"
 index.types: TextPart.text: string
 index.types: TextPart.type: string
+index.types: TitleSource.readonly AUTO: "auto"
+index.types: TitleSource.readonly USER: "user"
 index.types: ToolAcceptsSecretPathRequest.extra?: Record<string, unknown>
 index.types: ToolAcceptsSecretPathRequest.path?: string
 index.types: ToolAcceptsSecretPathRequest.schema?: unknown
@@ -3930,6 +4362,19 @@ index.types: TransactionalSideEffectRunRequest.idempotency_key?: string
 index.types: TransactionalSideEffectRunRequest.intent_id: string
 index.types: TransactionalSideEffectRunRequest.step_id: string
 index.types: TransactionalSideEffectRunRequest.tool_name: string
+index.types: TrustAsks.allow_rules: string[]
+index.types: TrustAsks.default_mode?: SessionMode
+index.types: TrustAsks.files: AskedFile[]
+index.types: TrustAsks.hooks: AskedHook[]
+index.types: TrustAsks.mcp_servers: AskedMcpServer[]
+index.types: TrustAsks.model?: string
+index.types: TrustAsks.sandbox?: JsonObject
+index.types: TrustDecision.readonly DECLINED: "declined"
+index.types: TrustDecision.readonly TRUSTED: "trusted"
+index.types: TrustState.readonly DECLINED: "declined"
+index.types: TrustState.readonly NONE: "none"
+index.types: TrustState.readonly TRUSTED: "trusted"
+index.types: TrustState.readonly UNTRUSTED: "untrusted"
 index.types: UnaryOperator.readonly EXISTS: "exists"
 index.types: UnaryOperator.readonly IS_EMPTY: "is_empty"
 index.types: UnfoldStrategy.readonly CARTESIAN_PRODUCT: "cartesian_product"
@@ -4114,6 +4559,8 @@ index.types: WorkflowStepKeyRequest.step_name: string
 index.types: WorkflowStepKeyResponse.step_key: string
 index.types: WorkflowSummary.step_count: number | bigint
 index.types: WorkflowSummary.workflow_id: string
+index.types: WorkspaceFolder.path: string
+index.types: WorkspaceFolder.state: FolderPresence
 index.types: export interface A2aClearRequest
 index.types: export interface A2aClearResponse
 index.types: export interface A2aCreateRequest
@@ -4225,6 +4672,9 @@ index.types: export interface ApprovalResumeSettleRequest
 index.types: export interface ApprovalResumeSettleResponse
 index.types: export interface ApprovalSnapshotPrepareRequest
 index.types: export interface ApprovalSnapshotPrepareResponse
+index.types: export interface AskedFile
+index.types: export interface AskedHook
+index.types: export interface AskedMcpServer
 index.types: export interface AsyncFleetCancelRequest
 index.types: export interface AsyncFleetCancelResponse
 index.types: export interface AsyncFleetCloseRequest
@@ -4309,6 +4759,8 @@ index.types: export interface CaseCapture
 index.types: export interface CaseChange
 index.types: export interface CaseOutcome
 index.types: export interface CaseResult
+index.types: export interface ChangedFile
+index.types: export interface ChangesSince
 index.types: export interface ChatMessage
 index.types: export interface ConditionAll
 index.types: export interface ConditionAny
@@ -4602,6 +5054,7 @@ index.types: export interface ExecutionClaim
 index.types: export interface ExecutorSupport
 index.types: export interface FileEdit
 index.types: export interface FleetSubagentRequest
+index.types: export interface FolderTrust
 index.types: export interface FunctionSignature
 index.types: export interface GraphNode
 index.types: export interface GrepMatch
@@ -4656,6 +5109,7 @@ index.types: export interface IdGenerateRequest
 index.types: export interface IdGenerateResponse
 index.types: export interface IdentifiedToolInvocation
 index.types: export interface ImagePart
+index.types: export interface IncompleteRestore
 index.types: export interface Job
 index.types: export interface JobUsage
 index.types: export interface JsonlCase
@@ -4663,6 +5117,7 @@ index.types: export interface LifecycleContext
 index.types: export interface LifecycleObserver
 index.types: export interface LifecycleRequest
 index.types: export interface LineSlice
+index.types: export interface ListedSession
 index.types: export interface MailboxClaim
 index.types: export interface MailboxMessage
 index.types: export interface MailboxQuota
@@ -4809,7 +5264,9 @@ index.types: export interface OtelResolveExporterResponse
 index.types: export interface OtlpScalar
 index.types: export interface OutputExtractStructuredJsonRequest
 index.types: export interface OutputExtractStructuredJsonResponse
+index.types: export interface PathReason
 index.types: export interface PendingAction
+index.types: export interface PendingRequests
 index.types: export interface PermissionRule
 index.types: export interface PermissionsCheckFileToolRequest
 index.types: export interface PermissionsCheckFileToolResponse
@@ -4913,15 +5370,20 @@ index.types: export interface PlanStepsResponse
 index.types: export interface PlanUpdateRequest
 index.types: export interface PlanUpdateResponse
 index.types: export interface PolicyDecision
+index.types: export interface PreviewedConversation
+index.types: export interface PreviewedFile
 index.types: export interface ProcessExecution
 index.types: export interface PromptAssembleRequest
 index.types: export interface PromptAssembleResponse
 index.types: export interface QualityCase
 index.types: export interface QualityCheck
+index.types: export interface QueuedMessage
 index.types: export interface ReasoningPart
 index.types: export interface RegisterAccessRule
 index.types: export interface RemoteAgentRunRequest
 index.types: export interface RemoteAgentRunResponse
+index.types: export interface RestoredConversation
+index.types: export interface RestoredFiles
 index.types: export interface ResumeClaim
 index.types: export interface RunAssignment
 index.types: export interface RunSpent
@@ -4989,6 +5451,7 @@ index.types: export interface SandboxReadRequest
 index.types: export interface SandboxReadResponse
 index.types: export interface SandboxResolveRequest
 index.types: export interface SandboxResolveResponse
+index.types: export interface SandboxState
 index.types: export interface SandboxToolsRequest
 index.types: export interface SandboxToolsResponse
 index.types: export interface SandboxWasmExecuteRequest
@@ -5013,6 +5476,7 @@ index.types: export interface ScratchpadNormalizeEntriesRequest
 index.types: export interface ScratchpadNormalizeEntriesResponse
 index.types: export interface ScratchpadSetRequest
 index.types: export interface ScratchpadSetResponse
+index.types: export interface SearchSnippet
 index.types: export interface SecurityCheckDomainRequest
 index.types: export interface SecurityCheckDomainResponse
 index.types: export interface SecurityFindForgedSecretRequest
@@ -5061,29 +5525,81 @@ index.types: export interface ServerValidateBindRequest
 index.types: export interface ServerValidateBindResponse
 index.types: export interface ServerValidateRequestRequest
 index.types: export interface ServerValidateRequestResponse
+index.types: export interface SessionAddFolderRequest
+index.types: export interface SessionAddFolderResponse
 index.types: export interface SessionAnswerPermissionRequest
 index.types: export interface SessionAnswerPermissionResponse
+index.types: export interface SessionAnswerPlanRequest
+index.types: export interface SessionAnswerPlanResponse
+index.types: export interface SessionAnswerQuestionRequest
+index.types: export interface SessionAnswerQuestionResponse
 index.types: export interface SessionCancelRequest
 index.types: export interface SessionCancelResponse
+index.types: export interface SessionChangesRequest
+index.types: export interface SessionChangesResponse
+index.types: export interface SessionCheckpoint
+index.types: export interface SessionCheckpointsRequest
+index.types: export interface SessionCheckpointsResponse
+index.types: export interface SessionClearCheckpointFilesRequest
+index.types: export interface SessionClearCheckpointFilesResponse
+index.types: export interface SessionCompactRequest
+index.types: export interface SessionCompactResponse
 index.types: export interface SessionConfigRequest
 index.types: export interface SessionConfigResponse
+index.types: export interface SessionDeleteRequest
+index.types: export interface SessionDeleteResponse
 index.types: export interface SessionEndJobRequest
 index.types: export interface SessionEndJobResponse
+index.types: export interface SessionEnqueueRequest
+index.types: export interface SessionEnqueueResponse
 index.types: export interface SessionEventsAdvanceRequest
 index.types: export interface SessionEventsAdvanceResponse
 index.types: export interface SessionEventsRequest
 index.types: export interface SessionEventsResponse
+index.types: export interface SessionForkRequest
+index.types: export interface SessionForkResponse
+index.types: export interface SessionHistoryRequest
+index.types: export interface SessionHistoryResponse
 index.types: export interface SessionHttpAddressRequest
 index.types: export interface SessionHttpAddressResponse
 index.types: export interface SessionHttpServerOptions
+index.types: export interface SessionInfoRequest
+index.types: export interface SessionInfoResponse
+index.types: export interface SessionJobOutputRequest
+index.types: export interface SessionJobOutputResponse
 index.types: export interface SessionJobsRequest
 index.types: export interface SessionJobsResponse
+index.types: export interface SessionListRequest
+index.types: export interface SessionListResponse
 index.types: export interface SessionLoadRequest
 index.types: export interface SessionLoadResponse
+index.types: export interface SessionOptionsInForce
+index.types: export interface SessionPlan
+index.types: export interface SessionPreviewCheckpointRequest
+index.types: export interface SessionPreviewCheckpointResponse
 index.types: export interface SessionPromptPartsRequest
 index.types: export interface SessionPromptPartsResponse
 index.types: export interface SessionPromptRequest
 index.types: export interface SessionPromptResponse
+index.types: export interface SessionQueueRequest
+index.types: export interface SessionQueueResponse
+index.types: export interface SessionRemoveFolderRequest
+index.types: export interface SessionRemoveFolderResponse
+index.types: export interface SessionRemoveQueuedRequest
+index.types: export interface SessionRemoveQueuedResponse
+index.types: export interface SessionRemoveRuleRequest
+index.types: export interface SessionRemoveRuleResponse
+index.types: export interface SessionRestoreCheckpointRequest
+index.types: export interface SessionRestoreCheckpointResponse
+index.types: export interface SessionResumeQueueRequest
+index.types: export interface SessionResumeQueueResponse
+index.types: export interface SessionRule
+index.types: export interface SessionRulesRequest
+index.types: export interface SessionRulesResponse
+index.types: export interface SessionSearchMatch
+index.types: export interface SessionSearchRequest
+index.types: export interface SessionSearchResponse
+index.types: export interface SessionSearchResult
 index.types: export interface SessionServeAcpRequest
 index.types: export interface SessionServeAcpResponse
 index.types: export interface SessionServeHttpRequest
@@ -5092,8 +5608,17 @@ index.types: export interface SessionSetConfigRequest
 index.types: export interface SessionSetConfigResponse
 index.types: export interface SessionSetModeRequest
 index.types: export interface SessionSetModeResponse
+index.types: export interface SessionSetTitleRequest
+index.types: export interface SessionSetTitleResponse
+index.types: export interface SessionSetTrustRequest
+index.types: export interface SessionSetTrustResponse
 index.types: export interface SessionStartRequest
 index.types: export interface SessionStartResponse
+index.types: export interface SessionTrustRequest
+index.types: export interface SessionTrustResponse
+index.types: export interface SessionUpdateQueuedRequest
+index.types: export interface SessionUpdateQueuedResponse
+index.types: export interface SessionUsage
 index.types: export interface SideEffectIntent
 index.types: export interface SignatureParameter
 index.types: export interface Skill
@@ -5221,6 +5746,7 @@ index.types: export interface TraceParentFields
 index.types: export interface TraceSpans
 index.types: export interface TraceSummary
 index.types: export interface TransactionalSideEffectRunRequest
+index.types: export interface TrustAsks
 index.types: export interface UsageCounts
 index.types: export interface Warning
 index.types: export interface WebFetchPageRequest
@@ -5279,6 +5805,7 @@ index.types: export interface WorkflowStepInputMatchesResponse
 index.types: export interface WorkflowStepKeyRequest
 index.types: export interface WorkflowStepKeyResponse
 index.types: export interface WorkflowSummary
+index.types: export interface WorkspaceFolder
 index.types: export type A2aDispatchStatus = "dispatched" | "unknown_recipient" | "history_full" | (string & {})
 index.types: export type AguiEventType = "thought" | "token" | "tool_call" | "tool_result" | "todos_updated" | "subagent_event" | "approval_required" | "widget" | "status" | "done" | (string & {})
 index.types: export type AguiReceiveStatus = "event" | "empty" | "closed" | (string & {})
@@ -5288,6 +5815,11 @@ index.types: export type BlackboardAction = "list" | "inspect" | "search" | "com
 index.types: export type BudgetExitPolicy = "raise" | "summarize_and_exit" | (string & {})
 index.types: export type CatalogFormat = "standard" | "compact" | (string & {})
 index.types: export type CatalogKind = "tools" | "resources" | "prompts" | (string & {})
+index.types: export type ChangeAttribution = "tool" | "command" | "mixed" | (string & {})
+index.types: export type ChangeStatus = "added" | "modified" | "deleted" | (string & {})
+index.types: export type CheckpointSource = "turn" | "restore" | (string & {})
+index.types: export type CommandRules = "matched" | "asked" | (string & {})
+index.types: export type CompactStatus = "completed" | "cancelled" | (string & {})
 index.types: export type CompareOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | (string & {})
 index.types: export type Condition = ConditionAll | ConditionAny | ConditionNot | ConditionCompare | ConditionUnary
 index.types: export type ConditionOperator = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "not_in" | "contains" | "starts_with" | "exists" | "is_empty" | "all" | "any" | "not" | (string & {})
@@ -5295,10 +5827,14 @@ index.types: export type ConfigValueType = "enum" | "bool" | "string" | (string 
 index.types: export type ConnectionMode = "close" | "keep-alive" | (string & {})
 index.types: export type ContentPart = TextPart | ImagePart | ReasoningPart
 index.types: export type ContextToolName = "write_context" | "read_context" | "list_context" | "grep_context" | "read_context_slice" | (string & {})
-index.types: export type CoreEventKind = "turn_start" | "token" | "thought" | "tool_start" | "tool_update" | "tool_end" | "plan" | "usage" | "permission_requested" | "permission_resolved" | "mode_changed" | "config_changed" | "available_commands" | "background_job_started" | "background_job_ended" | "compaction" | "stream_retry" | "warning" | "error" | "turn_end" | "session_closed" | (string & {})
+index.types: export type CoreEventKind = "turn_start" | "token" | "thought" | "tool_start" | "tool_update" | "tool_end" | "plan" | "usage" | "permission_requested" | "permission_resolved" | "mode_changed" | "config_changed" | "available_commands" | "background_job_started" | "background_job_ended" | "compaction" | "stream_retry" | "warning" | "error" | "turn_end" | "session_closed" | "queue_changed" | "question_requested" | "question_resolved" | "plan_presented" | "plan_resolved" | "rules_changed" | "trust_changed" | "folders_changed" | "hook_run" | "sandbox_state" | "compaction_started" | "checkpoint_created" | "checkpoint_restored" | "checkpoints_changed" | "files_changed" | "session_info_changed" | "session_forked" | (string & {})
 index.types: export type CryptoBackend = "software-scalar" | "aarch64-crypto" | "apple-commoncrypto" | (string & {})
+index.types: export type DiffOmitted = "too_large" | "binary" | "cleared" | (string & {})
 index.types: export type DriftPolicy = "warn" | "ignore" | "raise" | (string & {})
+index.types: export type EnqueuedState = "waiting" | "started" | (string & {})
 index.types: export type EntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})
+index.types: export type FilesConfinement = "enforced" | "not_enforced" | "off" | (string & {})
+index.types: export type FolderPresence = "present" | "missing" | (string & {})
 index.types: export type GraphRunStatus = "completed" | "pending_approval" | (string & {})
 index.types: export type GuardReason = "cycle" | "depth" | (string & {})
 index.types: export type GuardrailErrorType = "security_policy" | "content_policy" | (string & {})
@@ -5321,29 +5857,48 @@ index.types: export type McpTransport = "stdio" | "http" | "sse" | (string & {})
 index.types: export type McpTransportAction = "list_tools" | "call_tool" | "list_resources" | "read_resource" | "list_prompts" | "get_prompt" | "request" | (string & {})
 index.types: export type McpTransportKind = "stdio" | "http" | (string & {})
 index.types: export type MessageClass = "best_effort_telemetry" | "ordinary_notifications" | "workflow_state_transitions" | "durable_mailbox_messages" | (string & {})
+index.types: export type MessageDelivery = "queue" | "steer" | (string & {})
 index.types: export type ModelArgumentField = "model" | "speculative_draft_model" | "model_provider" | "draft_model_provider" | (string & {})
 index.types: export type ModelProviderKind = "openai_chat" | "openai_responses" | "anthropic" | "gemini" | "openai_compatible" | (string & {})
+index.types: export type NetworkConfinement = "enforced" | "not_enforced" | "allowed" | "off" | (string & {})
 index.types: export type NodeKind = "step" | "map_fan_out" | (string & {})
 index.types: export type ObservedEntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})
 index.types: export type ObservedEvent = "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error" | (string & {})
 index.types: export type ObserverKind = "metrics" | "otel_exporter" | (string & {})
 index.types: export type OverflowPolicy = "drop_oldest" | "drop_newest" | "reject" | "block" | (string & {})
 index.types: export type ParameterKind = "positional" | "named" | "variadic" | (string & {})
-index.types: export type PermissionOptionId = "allow_once" | "allow_always" | "reject_once" | "reject_always" | (string & {})
+index.types: export type PermissionOptionId = "allow_once" | "allow_session" | "allow_project" | "reject_once" | "reject_session" | (string & {})
 index.types: export type PersistenceHook = "start_trace" | "get_session_history" | "log_span" | "end_trace" | "save_session_message" | (string & {})
+index.types: export type PlanDecision = "approved" | "rejected" | "changes_requested" | (string & {})
+index.types: export type PlanOutcome = "approved" | "rejected" | "changes_requested" | "timed_out" | "cancelled" | "interrupted" | (string & {})
+index.types: export type PlanState = "presented" | "approved" | "rejected" | "changes_requested" | (string & {})
 index.types: export type PlanStepStatus = "pending" | "in_progress" | "completed" | (string & {})
 index.types: export type PolicyCallbackAction = "authorize" | "sanitize" | (string & {})
+index.types: export type QuestionOutcome = "answered" | "declined" | "timed_out" | "cancelled" | "interrupted" | (string & {})
 index.types: export type QuestionType = "predicate" | "choice" | "score" | (string & {})
+index.types: export type QueueHoldReason = "cancelled" | "turn_failed" | "reloaded" | "restored" | (string & {})
 index.types: export type ReconcileResolution = "completed" | "retry" | (string & {})
+index.types: export type RecordedFiles = "available" | "partial" | "unavailable" | (string & {})
 index.types: export type RegisterScope = "source" | "inherited" | (string & {})
 index.types: export type ResponseOutcome = "ok" | "health" | "approval_required" | "unauthorized" | "bad_request" | "timeout" | "request_too_large" | "not_found" | "lookup_error" | "not_configured" | "server_error" | "resume_error" | "internal_error" | "cancelled" | "handler_timeout" | (string & {})
+index.types: export type RestoreAction = "restore" | "delete" | "recreate" | "none" | (string & {})
+index.types: export type RestoreReadiness = "ready" | "conflict" | "uncertain" | "not_recorded" | (string & {})
+index.types: export type RestoreScope = "files" | "conversation" | "both" | (string & {})
 index.types: export type ResumeFinishStatus = "completed" | "uncertain" | (string & {})
 index.types: export type ResumeOutcome = "completed" | "failed" | "approval_required" | (string & {})
 index.types: export type ResumeResolution = "retry" | "completed" | (string & {})
 index.types: export type RouteAction = "health" | "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "not_found" | (string & {})
+index.types: export type RuleEffect = "allow" | "ask" | "reject" | (string & {})
+index.types: export type RuleKind = "command_prefix" | "command_exact" | "edit" | "tool" | "mcp_tool" | (string & {})
+index.types: export type RuleScope = "session" | "project" | "user_file" | "project_file" | (string & {})
 index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error" | (string & {})
+index.types: export type SandboxBackend = "seatbelt" | "landlock" | "none" | (string & {})
+index.types: export type SandboxLimit = "hook_programs_writable" | "git_config_writable" | "credentials_readable" | "keys_readable" | "unix_sockets_reachable" | "io_uring_reachable" | "file_metadata_writable" | "processes_reachable" | (string & {})
+index.types: export type SandboxMode = "workspace" | "workspace_network" | "off" | (string & {})
+index.types: export type SandboxReason = "unsupported_platform" | "no_backend" | "network_filter_missing" | "probe_failed" | (string & {})
+index.types: export type SearchMatchKind = "title" | "prompt" | "reply" | (string & {})
 index.types: export type ServerHandler = "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "on_approval_required" | (string & {})
-index.types: export type SessionMode = "auto" | "ask" | "readonly" | (string & {})
+index.types: export type SessionMode = "auto" | "ask" | "readonly" | "plan" | (string & {})
 index.types: export type SideEffectAction = "execute" | "lookup" | "completed" | (string & {})
 index.types: export type SideEffectCapabilityTier = "stable_idempotency" | "status_lookup" | "neither" | (string & {})
 index.types: export type SideEffectStatus = "pending_intent" | "committed_intent" | "executed" | "completed" | "failed" | "manual_reconciliation_required" | (string & {})
@@ -5364,8 +5919,11 @@ index.types: export type SubagentRunMode = "execute" | "agent" | (string & {})
 index.types: export type SubagentToolName = "launch_subagent" | "check_subagent" | "update_subagent" | "cancel_subagent" | "list_subagents" | "reconcile_subagent" | (string & {})
 index.types: export type TelemetryAction = "configure" | "diagnostics" | "clear_diagnostics" | "record_diagnostic" | "record_latency" | "latency_percentiles" | (string & {})
 index.types: export type TerminalStatus = "completed" | "failed" | "cancelled" | (string & {})
+index.types: export type TitleSource = "auto" | "user" | (string & {})
 index.types: export type ToolErrorPolicy = "report" | "raise" | (string & {})
 index.types: export type TopicGrammar = "fnmatch" | "mqtt" | (string & {})
+index.types: export type TrustDecision = "trusted" | "declined" | (string & {})
+index.types: export type TrustState = "none" | "untrusted" | "trusted" | "declined" | (string & {})
 index.types: export type UnaryOperator = "exists" | "is_empty" | (string & {})
 index.types: export type UnfoldStrategy = "zip" | "cartesian_product" | (string & {})
 index.types: export type VerificationStatus = "not_configured" | "incomplete" | "passed" | (string & {})
@@ -5420,6 +5978,8 @@ index: Agent.cost_rate_provenance?: CostRateProvenance
 index: Agent.data_plane_policy?: unknown
 index: Agent.data_policy?: DataPolicy
 index: Agent.delegation?: unknown
+index: Agent.deleteSession(sessionId: string): void
+index: Agent.deleteSessionAsync(sessionId: string): Promise<void>
 index: Agent.draft_model_handler?: (request: HostModelRequest, chunks: ModelChunks) => ModelResponse
 index: Agent.enable_circuit_breaker?: boolean
 index: Agent.event_bus?: EventBus
@@ -5469,12 +6029,16 @@ index: Agent.run(prompt: string, options?: AgentRunOptions): AgentRunResponse
 index: Agent.runAsync(prompt: string, options?: AgentRunOptions): Promise<AgentRunResponse>
 index: Agent.sandbox?: Sandbox
 index: Agent.sanitize_literal_arguments?: boolean
+index: Agent.searchSessions(query: string, options?: AgentSearchSessionsOptions): SessionSearchResponse
+index: Agent.searchSessionsAsync(query: string, options?: AgentSearchSessionsOptions): Promise<SessionSearchResponse>
 index: Agent.secret_masker?: SecretMasker
 index: Agent.serveAcp(options?: AgentServeAcpOptions): void
 index: Agent.serveAcpAsync(options?: AgentServeAcpOptions): Promise<void>
 index: Agent.serveHttp(options?: AgentServeHttpOptions): AgentHttpServer
 index: Agent.serveHttpAsync(options?: AgentServeHttpOptions): Promise<AgentHttpServer>
 index: Agent.session_id?: string
+index: Agent.sessions(options?: AgentSessionsOptions): SessionListResponse
+index: Agent.sessionsAsync(options?: AgentSessionsOptions): Promise<SessionListResponse>
 index: Agent.skill_paths?: string[]
 index: Agent.skill_prompt?: string
 index: Agent.skills?: Skills
@@ -5533,28 +6097,76 @@ index: AgentSession.[Symbol.asyncDispose](): Promise<void>
 index: AgentSession.[Symbol.dispose](): void
 index: AgentSession.answerPermission(requestId: string, optionId: PermissionOptionId): void
 index: AgentSession.answerPermissionAsync(requestId: string, optionId: PermissionOptionId): Promise<void>
+index: AgentSession.answerPlan(requestId: string, decision: PlanDecision, options?: AgentSessionAnswerPlanOptions): PlanOutcome
+index: AgentSession.answerPlanAsync(requestId: string, decision: PlanDecision, options?: AgentSessionAnswerPlanOptions): Promise<PlanOutcome>
+index: AgentSession.answerQuestion(requestId: string, options?: AgentSessionAnswerQuestionOptions): QuestionOutcome
+index: AgentSession.answerQuestionAsync(requestId: string, options?: AgentSessionAnswerQuestionOptions): Promise<QuestionOutcome>
 index: AgentSession.cancel(): void
 index: AgentSession.cancelAsync(): Promise<void>
+index: AgentSession.changes(options?: AgentSessionChangesOptions): SessionChangesResponse
+index: AgentSession.changesAsync(options?: AgentSessionChangesOptions): Promise<SessionChangesResponse>
+index: AgentSession.checkpoints(): SessionCheckpointsResponse
+index: AgentSession.checkpointsAsync(): Promise<SessionCheckpointsResponse>
+index: AgentSession.clearCheckpointFiles(options?: AgentSessionClearCheckpointFilesOptions): SessionClearCheckpointFilesResponse
+index: AgentSession.clearCheckpointFilesAsync(options?: AgentSessionClearCheckpointFilesOptions): Promise<SessionClearCheckpointFilesResponse>
 index: AgentSession.close(): void
 index: AgentSession.closeAsync(): Promise<void>
+index: AgentSession.compact(options?: AgentSessionCompactOptions): SessionCompactResponse
+index: AgentSession.compactAsync(options?: AgentSessionCompactOptions): Promise<SessionCompactResponse>
 index: AgentSession.config(): ConfigOption[]
 index: AgentSession.configAsync(): Promise<ConfigOption[]>
+index: AgentSession.deleteQueued(messageId: string): void
+index: AgentSession.deleteQueuedAsync(messageId: string): Promise<void>
+index: AgentSession.deleteRule(ruleId: string): void
+index: AgentSession.deleteRuleAsync(ruleId: string): Promise<void>
 index: AgentSession.endJob(jobId: string): SessionEndJobResponse
 index: AgentSession.endJobAsync(jobId: string): Promise<SessionEndJobResponse>
+index: AgentSession.enqueue(parts: ContentPart[], options?: AgentSessionEnqueueOptions): SessionEnqueueResponse
+index: AgentSession.enqueueAsync(parts: ContentPart[], options?: AgentSessionEnqueueOptions): Promise<SessionEnqueueResponse>
 index: AgentSession.events(options?: AgentSessionEventsOptions): SessionEventStream
 index: AgentSession.eventsAsync(options?: AgentSessionEventsOptions): Promise<SessionEventStream>
+index: AgentSession.fork(options?: AgentSessionForkOptions): AgentSession
+index: AgentSession.forkAsync(options?: AgentSessionForkOptions): Promise<AgentSession>
+index: AgentSession.history(options?: AgentSessionHistoryOptions): SessionHistoryResponse
+index: AgentSession.historyAsync(options?: AgentSessionHistoryOptions): Promise<SessionHistoryResponse>
 index: AgentSession.id(): string | undefined
+index: AgentSession.info(): SessionInfoResponse
+index: AgentSession.infoAsync(): Promise<SessionInfoResponse>
+index: AgentSession.jobOutput(jobId: string, options?: AgentSessionJobOutputOptions): SessionJobOutputResponse
+index: AgentSession.jobOutputAsync(jobId: string, options?: AgentSessionJobOutputOptions): Promise<SessionJobOutputResponse>
 index: AgentSession.jobs(): Job[]
 index: AgentSession.jobsAsync(): Promise<Job[]>
+index: AgentSession.previewCheckpoint(checkpointId: string, restore: RestoreScope, options?: AgentSessionPreviewCheckpointOptions): SessionPreviewCheckpointResponse
+index: AgentSession.previewCheckpointAsync(checkpointId: string, restore: RestoreScope, options?: AgentSessionPreviewCheckpointOptions): Promise<SessionPreviewCheckpointResponse>
 index: AgentSession.prompt(text: string): AgentStream
 index: AgentSession.promptAsync(text: string): Promise<AgentStream>
 index: AgentSession.promptParts(parts: ContentPart[]): AgentStream
 index: AgentSession.promptPartsAsync(parts: ContentPart[]): Promise<AgentStream>
+index: AgentSession.queue(): SessionQueueResponse
+index: AgentSession.queueAsync(): Promise<SessionQueueResponse>
 index: AgentSession.readonly [CELL]: HandleCell
+index: AgentSession.registerFolder(path: string): SessionAddFolderResponse
+index: AgentSession.registerFolderAsync(path: string): Promise<SessionAddFolderResponse>
+index: AgentSession.restoreCheckpoint(checkpointId: string, restore: RestoreScope, options?: AgentSessionRestoreCheckpointOptions): SessionRestoreCheckpointResponse
+index: AgentSession.restoreCheckpointAsync(checkpointId: string, restore: RestoreScope, options?: AgentSessionRestoreCheckpointOptions): Promise<SessionRestoreCheckpointResponse>
+index: AgentSession.resumeQueue(): SessionResumeQueueResponse
+index: AgentSession.resumeQueueAsync(): Promise<SessionResumeQueueResponse>
+index: AgentSession.rules(): SessionRule[]
+index: AgentSession.rulesAsync(): Promise<SessionRule[]>
 index: AgentSession.setConfig(key: string, value: unknown): ConfigOption
 index: AgentSession.setConfigAsync(key: string, value: unknown): Promise<ConfigOption>
 index: AgentSession.setMode(mode: SessionMode): SessionMode
 index: AgentSession.setModeAsync(mode: SessionMode): Promise<SessionMode>
+index: AgentSession.setTitle(title: string): string
+index: AgentSession.setTitleAsync(title: string): Promise<string>
+index: AgentSession.setTrust(path: string, decision: TrustDecision, contentHash: string): SessionSetTrustResponse
+index: AgentSession.setTrustAsync(path: string, decision: TrustDecision, contentHash: string): Promise<SessionSetTrustResponse>
+index: AgentSession.trust(): FolderTrust[]
+index: AgentSession.trustAsync(): Promise<FolderTrust[]>
+index: AgentSession.unregisterFolder(path: string): SessionRemoveFolderResponse
+index: AgentSession.unregisterFolderAsync(path: string): Promise<SessionRemoveFolderResponse>
+index: AgentSession.updateQueued(messageId: string, options?: AgentSessionUpdateQueuedOptions): SessionUpdateQueuedResponse
+index: AgentSession.updateQueuedAsync(messageId: string, options?: AgentSessionUpdateQueuedOptions): Promise<SessionUpdateQueuedResponse>
 index: AgentStream.[Symbol.asyncDispose](): Promise<void>
 index: AgentStream.[Symbol.asyncIterator](): AsyncGenerator<StreamEvent, void>
 index: AgentStream.[Symbol.dispose](): void

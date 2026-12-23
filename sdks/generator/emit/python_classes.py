@@ -358,6 +358,10 @@ class ClassesMixin:
         args = f'self, {call["op"]!r}, {call["members_key"]!r}, {call["host_key"]!r}, {host!r}, _FIELDS, [{", ".join(flat)}], {parents}, types.{m["response"]}, {options}, {tuple(m["options"]["names"])!r}'
         if r["kind"] == "ack":
             return f"        agent_operation({args})\n", f"        await agent_operation_async({args})\n"
+        if r["kind"] != "object":
+            member = f'.{ident(r["name"])}' if r["kind"] == "bare" else ""
+            awaited = f"(await agent_operation_async({args}))" if member else f"await agent_operation_async({args})"
+            return f"        return agent_operation({args}){member}\n", f"        return {awaited}{member}\n"
         take = f'        return adopt_object({r["class"]}, {self.handle_of(m["response"], r["handle_field"], "answer")}, answer)\n'
         return f"        answer = agent_operation({args})\n{take}", f"        answer = await agent_operation_async({args})\n{take}"
 

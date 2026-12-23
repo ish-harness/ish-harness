@@ -26660,7 +26660,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
-      "description": "The session surface through Rust in every SDK: start a session over a store, run a turn (its stream carries the session events from turn_start to turn_end and its result is the run result), read the stored log from a sequence, prompt with typed parts, switch the mode, read and set config options, list jobs, cancel, and load the stored session again; every control failure answers the stable code of the catalogue (session_not_found, job_not_found, unknown_option, invalid_option_value, invalid_request).",
+      "description": "The session surface through Rust in every SDK: start a session over a store, run a turn (its stream carries the session events from turn_start to turn_end and its result is the run result), read the stored log from a sequence, prompt with typed parts, switch the mode, read and set config options, list jobs, cancel, and load the stored session again; every control failure answers the stable code of the catalogue (session_not_found, job_not_found, unknown_option, invalid_option_value, item_not_found, invalid_request).",
       "operation_sequence": [
         {
           "key": "store",
@@ -27151,9 +27151,9 @@
             "error_type": "JobNotFound"
           },
           "permission_unknown": {
-            "error": "no pending permission request 'req_missing'",
-            "code": "invalid_request",
-            "error_type": "InvalidRequest"
+            "error": "no permission 'req_missing'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound"
           },
           "cancel": {},
           "load_unknown": {
@@ -28747,7 +28747,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
-      "description": "In ask mode a call that changes files pauses the turn inside the call and emits permission_requested; an unknown option id is unknown_permission_option and leaves the request pending; a valid answer (allow_once) lets the same turn run the call and finish; the stored log holds the permission events. Same events and codes in every SDK.",
+      "description": "In ask mode a call that changes files pauses the turn inside the call and emits permission_requested; an unknown option id is unknown_permission_option and leaves the request pending; a second prompt meanwhile is turn_running; a valid answer (allow_once) lets the same turn run the call and finish; the stored log holds the permission events. Same events and codes in every SDK.",
       "operation_sequence": [
         {
           "key": "store",
@@ -28801,6 +28801,7 @@
             },
             "options": {
               "mode": "ask",
+              "interactive": true,
               "cwd": "$case:storage_path"
             }
           },
@@ -28858,6 +28859,15 @@
             "event.data.options.0.option_id",
             "event.data.options.3.option_id"
           ]
+        },
+        {
+          "key": "second_prompt",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "and another"
+          },
+          "expect_error": true
         },
         {
           "key": "answer_unknown",
@@ -29027,7 +29037,12 @@
             "event.data.tool": "write",
             "event.data.kind": "edit",
             "event.data.options.0.option_id": "allow_once",
-            "event.data.options.3.option_id": "reject_always"
+            "event.data.options.3.option_id": "reject_once"
+          },
+          "second_prompt": {
+            "error": "a turn is already running in this session",
+            "code": "turn_running",
+            "error_type": "TurnRunning"
           },
           "answer_unknown": {
             "error": "unknown permission option 'allow_forever'",
@@ -31172,7 +31187,7 @@
             "host": "127.0.0.1"
           },
           "stdio_server": {
-            "response": "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 332\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"'options.mcp_servers' is refused: MCP server 'local' uses the stdio transport, which runs a command on this server's host; the host of this server allows it with the server option allow_stdio_mcp_servers\",\"details\":{\"field\":\"options.mcp_servers\",\"option\":\"allow_stdio_mcp_servers\",\"stored\":false}}"
+            "response": "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 326\r\nConnection: close\r\n\r\n{\"code\":\"forbidden\",\"error\":\"'options.mcp_servers' is refused: MCP server 'local' uses the stdio transport, which runs a command on this server's host; the host of this server allows it with the server option allow_stdio_mcp_servers\",\"details\":{\"field\":\"options.mcp_servers\",\"option\":\"allow_stdio_mcp_servers\",\"stored\":false}}"
           },
           "seventeen_servers": {
             "response": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 198\r\nConnection: close\r\n\r\n{\"code\":\"invalid_request\",\"error\":\"'options.mcp_servers' names 17 MCP servers: a session of this server has at most 16\",\"details\":{\"field\":\"options.mcp_servers\",\"max_mcp_servers\":16,\"stored\":false}}"
@@ -31289,7 +31304,7 @@
       "id": "a_session_loaded_twice_stays_open_until_its_last_handle_and_belongs_to_one_definition",
       "kind": "basic",
       "level": "sdk",
-      "description": "session.load of the same session twice gives two handles on one live session: closing the first leaves the second working. While it is live, a load under another agent definition (another session host) is refused with invalid_request.",
+      "description": "session.load of the same session twice gives two handles on one live session: closing the first leaves the second working. While it is live, a load under another agent definition (another session host) is refused with conflict.",
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
@@ -31430,8 +31445,8 @@
           },
           "another_definition": {
             "error_contains": "is open in",
-            "code": "invalid_request",
-            "error_type": "InvalidRequest"
+            "code": "conflict",
+            "error_type": "Conflict"
           }
         }
       }
@@ -32648,6 +32663,705 @@
           "failed": {
             "loop_code": null,
             "result_code": "model_failure"
+          }
+        }
+      }
+    },
+    {
+      "id": "session_operations_reach_rust_and_answer_the_same_in_every_sdk",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.errors",
+        "F.log"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "Every operation on a stored session through Rust in every SDK: info shows the options the session was started with, list shows the session, delete removes it for good and a second delete is session_not_found. An operation whose feature is not built yet answers unavailable with details.reason not_built (pending_items.json).",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "mode": "ask",
+              "interactive": true,
+              "commands": false,
+              "settings_files": false,
+              "sandbox": "workspace_network"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "hello"
+          },
+          "record": false
+        },
+        {
+          "key": "advance_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "advance_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "advance_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "advance_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "advance_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "content"
+          ]
+        },
+        {
+          "key": "enqueue",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "later"
+              }
+            ],
+            "delivery": "queue",
+            "message_id": "message-1"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "queue",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "update_queued",
+          "operation": "session.update_queued",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "message_id": "message-1",
+            "position": 0
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "remove_queued",
+          "operation": "session.remove_queued",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "message_id": "message-1"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "resume_queue",
+          "operation": "session.resume_queue",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "answer_question",
+          "operation": "session.answer_question",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "request_id": "req_missing",
+            "selected": [
+              "a"
+            ]
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "answer_plan",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "request_id": "req_missing",
+            "decision": "rejected"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "rules",
+          "operation": "session.rules",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "remove_rule",
+          "operation": "session.remove_rule",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "rule_id": "rule_missing"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "trust",
+          "operation": "session.trust",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "set_trust",
+          "operation": "session.set_trust",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path",
+            "decision": "declined",
+            "content_hash": "none"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "add_folder",
+          "operation": "session.add_folder",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "remove_folder",
+          "operation": "session.remove_folder",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "checkpoints",
+          "operation": "session.checkpoints",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "preview_checkpoint",
+          "operation": "session.preview_checkpoint",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "checkpoint_id": "checkpoint_missing",
+            "restore": "both"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "restore_checkpoint",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "checkpoint_id": "checkpoint_missing",
+            "restore": "both"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "clear_checkpoint_files",
+          "operation": "session.clear_checkpoint_files",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "changes",
+          "operation": "session.changes",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "diff": true
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "set_title",
+          "operation": "session.set_title",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "title": "A title"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "history",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "limit": 10
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "search",
+          "operation": "session.search",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "query": "hello"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "fork",
+          "operation": "session.fork",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "compact",
+          "operation": "session.compact",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "instructions": "keep the names"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "job_output",
+          "operation": "session.job_output",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "job_id": "job_missing"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.reason"
+          ]
+        },
+        {
+          "key": "info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "mode",
+            "turn_running",
+            "queue_held",
+            "options.interactive",
+            "options.commands",
+            "options.settings_files",
+            "options.sandbox"
+          ]
+        },
+        {
+          "key": "listed",
+          "operation": "session.list",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "limit": 10
+          },
+          "fields": [
+            "sessions.0.folders",
+            "sessions.1.folders"
+          ]
+        },
+        {
+          "key": "deleted",
+          "operation": "session.delete",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          }
+        },
+        {
+          "key": "listed_after_delete",
+          "operation": "session.list",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "limit": 10
+          },
+          "fields": [
+            "sessions.0.folders",
+            "sessions.1.folders"
+          ]
+        },
+        {
+          "key": "delete_again",
+          "operation": "session.delete",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "expect_error": "unknown session"
+        },
+        {
+          "key": "close_session",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "turn_result": {
+            "content": "ok"
+          },
+          "enqueue": {
+            "error": "session.enqueue is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "queue": {
+            "error": "session.queue is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "update_queued": {
+            "error": "session.update_queued is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "remove_queued": {
+            "error": "session.remove_queued is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "resume_queue": {
+            "error": "session.resume_queue is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "answer_question": {
+            "error": "session.answer_question is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "answer_plan": {
+            "error": "session.answer_plan is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "rules": {
+            "error": "session.rules is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "remove_rule": {
+            "error": "session.remove_rule is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "trust": {
+            "error": "session.trust is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "set_trust": {
+            "error": "session.set_trust is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "add_folder": {
+            "error": "session.add_folder is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "remove_folder": {
+            "error": "session.remove_folder is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "checkpoints": {
+            "error": "session.checkpoints is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "preview_checkpoint": {
+            "error": "session.preview_checkpoint is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "restore_checkpoint": {
+            "error": "session.restore_checkpoint is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "clear_checkpoint_files": {
+            "error": "session.clear_checkpoint_files is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "changes": {
+            "error": "session.changes is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "set_title": {
+            "error": "session.set_title is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "history": {
+            "error": "session.history is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "search": {
+            "error": "session.search is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "fork": {
+            "error": "session.fork is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "compact": {
+            "error": "session.compact is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "job_output": {
+            "error": "session.job_output is not part of this build yet",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "not_built"
+          },
+          "info": {
+            "mode": "ask",
+            "turn_running": false,
+            "queue_held": false,
+            "options.interactive": true,
+            "options.commands": false,
+            "options.settings_files": false,
+            "options.sandbox": "workspace_network"
+          },
+          "listed": {
+            "sessions.0.folders": []
+          },
+          "deleted": {},
+          "listed_after_delete": {},
+          "delete_again": {
+            "error_contains": "unknown session",
+            "code": "session_not_found",
+            "error_type": "SessionNotFound"
           }
         }
       }

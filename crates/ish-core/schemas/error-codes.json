@@ -821,7 +821,7 @@
     },
     "invalid_request": {
       "type": "InvalidRequest",
-      "description": "A session operation or an HTTP session route was refused: a malformed or conflicting request, a prompt while a turn runs, or a session that is closed.",
+      "description": "A session operation or an HTTP session route was refused: a malformed or conflicting request, or a session that is closed or closing.",
       "details": {}
     },
     "auth_required": {
@@ -846,6 +846,62 @@
         }
       },
       "required": []
+    },
+    "turn_running": {
+      "type": "TurnRunning",
+      "description": "The operation needs a session with no running turn: a second prompt, a compaction or a restore while a turn runs.",
+      "details": {}
+    },
+    "item_not_found": {
+      "type": "ItemNotFound",
+      "description": "A session has no such item, or it was already answered or removed. details: kind names what was looked for (permission, queued_message, question, plan, checkpoint, rule or folder), id is the id or path that was given.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "conflict": {
+      "type": "Conflict",
+      "description": "The caller's view is out of date (set_trust with an old content_hash, enqueue with a message_id known with other content), or another host has the session open (load_session, set_title, delete_session).",
+      "details": {}
+    },
+    "unavailable": {
+      "type": "Unavailable",
+      "description": "The feature cannot work here. details.reason is one word that says why, such as nothing_to_compact, no_model, no_log, disk_full or not_built.",
+      "details": {
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ]
+    },
+    "forbidden": {
+      "type": "Forbidden",
+      "description": "The server does not allow this to its clients. details: option names the server option that would allow it; field names the refused member of the request, and stored is true when the refused value came from the stored session.",
+      "details": {
+        "option": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "stored": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "option"
+      ]
     }
   },
   "host_codes": {

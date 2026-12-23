@@ -221,6 +221,11 @@ pub fn filled_forms(
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;
             forms(&value)
         }
+        "SessionForkResponse" => {
+            let value: ish_harness::types::SessionForkResponse =
+                serde_json::from_value(sample).map_err(|error| error.to_string())?;
+            forms(&value)
+        }
         "SessionLoadResponse" => {
             let value: ish_harness::types::SessionLoadResponse =
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;
