@@ -308,7 +308,7 @@ func TestASessionsEventStreamIsReadAfterTheSessionIsUnreachable(t *testing.T) {
 			break // leaving the loop closes the log
 		}
 	}
-	if len(kinds) < 2 || kinds[0] != "turn_start" || kinds[len(kinds)-1] != "turn_end" {
+	if len(kinds) < 3 || kinds[0] != "sandbox_state" || kinds[1] != "turn_start" || kinds[len(kinds)-1] != "turn_end" {
 		t.Fatalf("the log of the collected session read %v", kinds)
 	}
 	waitSessionClosed(t, id)
