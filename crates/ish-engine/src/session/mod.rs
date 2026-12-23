@@ -19,6 +19,7 @@ pub mod meter;
 mod meter_tests;
 mod open_mark;
 mod operations;
+pub(crate) use operations::built;
 #[cfg_attr(not(test), allow(dead_code))]
 mod questions;
 // No plan is presented yet.
@@ -3335,6 +3336,8 @@ pub struct FnSessionFactory {
     pub tools_root: Option<Result<PathBuf, String>>,
     /// See [`SessionFactory::secret_env_names`].
     pub secret_env_names: Vec<String>,
+    /// See [`SessionFactory::secrets`].
+    pub secrets: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
 }
 
 impl FnSessionFactory {
@@ -3352,6 +3355,7 @@ impl FnSessionFactory {
             settings: SessionSettings::default(),
             tools_root: None,
             secret_env_names: Vec::new(),
+            secrets: Arc::new(Vec::new),
         }
     }
 }
@@ -3389,6 +3393,9 @@ impl SessionFactory for FnSessionFactory {
     }
     fn secret_env_names(&self) -> Vec<String> {
         self.secret_env_names.clone()
+    }
+    fn secrets(&self) -> Vec<String> {
+        (self.secrets)()
     }
 }
 

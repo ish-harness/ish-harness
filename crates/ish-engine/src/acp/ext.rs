@@ -40,6 +40,14 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The extension requests that work, for `initialize`.
+pub(super) fn served() -> Vec<&'static str> {
+    let requests = method::ISH_REQUESTS.iter().copied();
+    requests
+        .filter(|name| operation(name).is_some_and(session::built))
+        .collect()
+}
+
 pub(super) async fn call(host: &SessionHost, name: &str, params: Value) -> Result<Value, RpcError> {
     require_object(&params)?;
     let operation = operation(name).unwrap_or_default();

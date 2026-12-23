@@ -20,8 +20,5 @@
     "session.set_title",
     "session.update_queued"
   ],
-  "cases": [
-    "a_permission_given_for_always_does_not_replace_the_policy_handler",
-    "a_permission_given_for_always_outlives_an_agent_without_the_tool"
-  ]
+  "cases": []
 }

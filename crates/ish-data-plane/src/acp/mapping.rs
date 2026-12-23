@@ -1483,13 +1483,16 @@ pub struct TerminalAuth {
 /// `initialize` result. `auth_env_names` lists one method per credential variable (id
 /// `env_var:NAME`, the protocol's `agent` kind: `authenticate` checks that the variable is set),
 /// after `terminal` (given only for a client that runs terminal sign-ins). `account` advertises
-/// `auth/status` and `logout`. `_meta.ish` lists ish's own requests and notifications.
+/// `auth/status` and `logout`. `_meta.ish` lists ish's own `requests` and notifications;
+/// `title` says that a session's title can be set.
 pub fn initialize_result(
     agent_name: &str,
     agent_version: &str,
     auth_env_names: &[String],
     terminal: Option<&TerminalAuth>,
     account: bool,
+    requests: &[&str],
+    title: bool,
 ) -> Value {
     let mut auth_methods: Vec<Value> = terminal
         .map(|auth| {
@@ -1525,16 +1528,18 @@ pub fn initialize_result(
                 "delete": {},
                 "list": {},
                 "resume": {},
-                "title": {},
             },
         },
         "authMethods": auth_methods,
         "agentInfo": {"name": agent_name, "title": agent_name, "version": agent_version},
         "_meta": {"ish": {
-            "methods": super::method::ISH_REQUESTS,
+            "methods": requests,
             "notifications": [super::method::ISH_SESSION_EVENT],
         }},
     });
+    if title {
+        result["agentCapabilities"]["sessionCapabilities"]["title"] = json!({});
+    }
     if account {
         result["agentCapabilities"]["auth"] = json!({"status": {}, "logout": {}});
     }

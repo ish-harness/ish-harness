@@ -29,6 +29,8 @@ struct CodingSessionFactory {
     mode: Mode,
     /// The model every turn uses in place of the provider model the settings name (tests).
     model: Option<Arc<dyn ish_models::ModelBackend>>,
+    /// The key the last turn was built with, which may come from the credential store.
+    turn_key: std::sync::Mutex<Option<crate::credentials::Secret>>,
 }
 
 /// The `--mode` a server's sessions start in.
@@ -160,6 +162,24 @@ impl SessionFactory for CodingSessionFactory {
         Ok(())
     }
 
+    /// The keys in the variables a key is read from, and the one the last turn used. The credential
+    /// store is not asked here: it may have to ask the person, and only a turn waits for that.
+    fn secrets(&self) -> Vec<String> {
+        let read = |name: String| (self.env)(&name);
+        let mut keys: Vec<String> = self.auth_env_names().into_iter().filter_map(read).collect();
+        let turn_key = self
+            .turn_key
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        keys.extend(turn_key.iter().map(|key| key.to_string()));
+        let base_url = self.started().map(|settings| settings.base_url);
+        let base_url = base_url.unwrap_or_default();
+        let secrets = |key: &String| {
+            ish_models::transport::request_secrets(&base_url, key, &Default::default())
+        };
+        keys.iter().flat_map(secrets).collect()
+    }
+
     fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
         Some(Arc::new(crate::login::CodeSignIn {
             options: self.options.clone(),
@@ -206,6 +226,10 @@ impl SessionFactory for CodingSessionFactory {
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         let settings = self.settings(build.config)?;
+        *self
+            .turn_key
+            .lock()
+            .unwrap_or_else(|held| held.into_inner()) = Some(settings.api_key.clone());
         if let Some(effort) = settings.effort.as_deref() {
             validate_effort(settings.provider_api, effort).map_err(invalid)?;
         }
@@ -328,6 +352,7 @@ fn host(
             jobs: Some(controller),
             mode,
             model,
+            turn_key: Default::default(),
         }),
         jobs,
     }))
@@ -637,6 +662,31 @@ mod tests {
     }
 
     #[test]
+    fn a_session_knows_the_keys_in_the_environment_and_the_one_its_turn_used() {
+        let arguments = ["serve-acp", "--api-key-env", "MY_KEY"];
+        let options = parse_options_from(arguments.into_iter().map(str::to_string)).unwrap();
+        let factory = CodingSessionFactory {
+            options,
+            env: env_of(&[
+                ("MY_KEY", "key-of-this-agent-1"),
+                ("OPENAI_API_KEY", "key-of-the-provider-2"),
+            ]),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            turn_key: Default::default(),
+        };
+        let known = factory.secrets();
+        for key in ["key-of-this-agent-1", "key-of-the-provider-2"] {
+            assert!(known.iter().any(|known| known == key), "{key}");
+        }
+        // as a turn leaves it that took its key from the credential store
+        let stored = crate::credentials::Secret::new("key-from-the-store-3".into());
+        *factory.turn_key.lock().unwrap() = Some(stored);
+        assert!(factory.secrets().contains(&"key-from-the-store-3".into()));
+    }
+
+    #[test]
     fn auth_env_names_includes_provider_defaults_and_custom_env() {
         let options = parse_options_from(
             [
@@ -656,6 +706,7 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
         };
         let names = factory.auth_env_names();
         assert!(names.iter().any(|n| n == "ANTHROPIC_API_KEY"), "{names:?}");
@@ -669,6 +720,7 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
         };
         let default_names = default_factory.auth_env_names();
         assert!(
@@ -695,6 +747,7 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
         };
         let mut bad_effort = std::collections::BTreeMap::new();
         bad_effort.insert("effort".into(), json!("extreme"));
@@ -735,6 +788,7 @@ mod tests {
             jobs: None,
             mode: Mode::Auto,
             model: None,
+            turn_key: Default::default(),
         };
         let session_id = format!("acp-test-{unique}");
         let config = std::collections::BTreeMap::new();

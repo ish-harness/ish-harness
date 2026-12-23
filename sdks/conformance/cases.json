@@ -28606,6 +28606,400 @@
       }
     },
     {
+      "id": "a_session_shows_each_call_that_did_not_run_and_who_refused_it",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "In a readonly session a model response has a call the mode refuses, one of a tool that does not exist and one whose arguments are no JSON. Each has one tool_start and one tool_end, in the order of the calls, with status failed and `refused` as the reason; only the mode's refusal has a permission_resolved, without a request_id. The turn goes on and the model answers.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                },
+                {
+                  "name": "look",
+                  "description": "Read a note file.",
+                  "operation": "context.file.read",
+                  "read_only": true,
+                  "mutates": false,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "readonly",
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "write the notes"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id"
+          ]
+        },
+        {
+          "key": "e5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.tool_call_id"
+          ]
+        },
+        {
+          "key": "e6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e7",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e8",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.id",
+            "event.data.status",
+            "event.data.refused"
+          ]
+        },
+        {
+          "key": "e9",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e10",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e11",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.stop_reason",
+            "event.data.result.tool_calls_count"
+          ]
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          }
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_mode",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"filename\": \"note.txt\", \"content\": \"hello\"}"
+                      }
+                    },
+                    {
+                      "id": "call_unknown",
+                      "type": "function",
+                      "function": {
+                        "name": "no_such_tool",
+                        "arguments": "{}"
+                      }
+                    },
+                    {
+                      "id": "call_arguments",
+                      "type": "function",
+                      "function": {
+                        "name": "look",
+                        "arguments": "{not json"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "none ran"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_mode"
+          },
+          "e3": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_unknown"
+          },
+          "e4": {
+            "event.event_type": "tool_start",
+            "event.data.id": "call_arguments"
+          },
+          "e5": {
+            "event.event_type": "permission_resolved",
+            "event.data.outcome": "mode",
+            "event.data.tool_call_id": "call_mode"
+          },
+          "e6": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_mode",
+            "event.data.status": "failed",
+            "event.data.refused": "mode"
+          },
+          "e7": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_unknown",
+            "event.data.status": "failed",
+            "event.data.refused": "unknown_tool"
+          },
+          "e8": {
+            "event.event_type": "tool_end",
+            "event.data.id": "call_arguments",
+            "event.data.status": "failed",
+            "event.data.refused": "invalid_arguments"
+          },
+          "e9": {
+            "event.event_type": "token"
+          },
+          "e10": {
+            "event.event_type": "usage"
+          },
+          "e11": {
+            "event.event_type": "turn_end",
+            "event.data.stop_reason": "end_turn",
+            "event.data.result.tool_calls_count": 3
+          },
+          "end_of_stream": {},
+          "turn_result": {
+            "content": "none ran",
+            "stop_reason": "end_turn"
+          }
+        }
+      }
+    },
+    {
       "id": "session_ask_mode_pauses_a_call_and_answers_permissions",
       "kind": "basic",
       "level": "sdk",
@@ -28764,7 +29158,7 @@
           },
           "fields": [
             "event.event_type",
-            "event.data.option_id"
+            "event.data.outcome"
           ]
         },
         {
@@ -28920,7 +29314,7 @@
           "answer": {},
           "e4": {
             "event.event_type": "permission_resolved",
-            "event.data.option_id": "allow_once"
+            "event.data.outcome": "allow_once"
           },
           "e5": {
             "event.event_type": "tool_end"
@@ -32739,9 +33133,8 @@
           "payload": {
             "handle": "$ref:session.handle"
           },
-          "expect_error": true,
           "fields": [
-            "details.reason"
+            "rules"
           ]
         },
         {
@@ -32751,10 +33144,7 @@
             "handle": "$ref:session.handle",
             "rule_id": "rule_missing"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": true
         },
         {
           "key": "trust",
@@ -32762,9 +33152,8 @@
           "payload": {
             "handle": "$ref:session.handle"
           },
-          "expect_error": true,
           "fields": [
-            "details.reason"
+            "folders"
           ]
         },
         {
@@ -32776,22 +33165,16 @@
             "decision": "declined",
             "content_hash": "none"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": true
         },
         {
           "key": "add_folder",
           "operation": "session.add_folder",
           "payload": {
             "handle": "$ref:session.handle",
-            "path": "$case:storage_path"
+            "path": "not/absolute"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": true
         },
         {
           "key": "remove_folder",
@@ -32800,10 +33183,7 @@
             "handle": "$ref:session.handle",
             "path": "$case:storage_path"
           },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
+          "expect_error": true
         },
         {
           "key": "checkpoints",
@@ -33259,40 +33639,30 @@
             "details.reason": "not_built"
           },
           "rules": {
-            "error": "session.rules is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "rules": []
           },
           "remove_rule": {
-            "error": "session.remove_rule is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "rule_missing",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound"
           },
           "trust": {
-            "error": "session.trust is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "folders": []
           },
           "set_trust": {
-            "error": "session.set_trust is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "settings_files",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
           },
           "add_folder": {
-            "error": "session.add_folder is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "absolute path",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
           },
           "remove_folder": {
-            "error": "session.remove_folder is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error_contains": "folder",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound"
           },
           "checkpoints": {
             "error": "session.checkpoints is not part of this build yet",
@@ -33421,6 +33791,215 @@
           "fork_deleted": {
             "jobs_not_ended": [],
             "warnings": []
+          }
+        }
+      }
+    },
+    {
+      "id": "a_session_shows_its_rules_and_folders_and_what_a_project_needs_trust_for",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A project's settings file allows `ls` and rejects `rm`. Until the folder is trusted only the rejection counts; trust is an answer to the content that was shown. A folder is added and removed.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "project",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path/project"
+          },
+          "record": false
+        },
+        {
+          "key": "settings",
+          "operation": "sandbox.write_file",
+          "payload": {
+            "handle": "$ref:project.handle",
+            "path": ".ish/settings.json",
+            "content": "{\"permissions\": [{\"kind\": \"command_prefix\", \"words\": [\"ls\"], \"effect\": \"allow\"}, {\"kind\": \"command_prefix\", \"words\": [\"rm\"], \"effect\": \"reject\"}]}"
+          },
+          "record": false
+        },
+        {
+          "key": "other",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path/other"
+          },
+          "record": false
+        },
+        {
+          "key": "note",
+          "operation": "sandbox.write_file",
+          "payload": {
+            "handle": "$ref:other.handle",
+            "path": "a.txt",
+            "content": "a"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "cwd": "$case:storage_path/project",
+              "settings_files": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "rules",
+          "operation": "session.rules",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "rules.0.text",
+            "rules.0.effect",
+            "rules.0.scope"
+          ]
+        },
+        {
+          "key": "trust",
+          "operation": "session.trust",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "folders.0.state",
+            "folders.0.asks.allow_rules"
+          ]
+        },
+        {
+          "key": "another_content",
+          "operation": "session.set_trust",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/project",
+            "decision": "trusted",
+            "content_hash": "another"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "set_trust",
+          "operation": "session.set_trust",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/project",
+            "decision": "trusted",
+            "content_hash": "$ref:trust.folders.0.content_hash"
+          },
+          "fields": [
+            "state"
+          ]
+        },
+        {
+          "key": "rules_trusted",
+          "operation": "session.rules",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "fields": [
+            "rules.0.text",
+            "rules.1.text"
+          ]
+        },
+        {
+          "key": "remove_rule",
+          "operation": "session.remove_rule",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "rule_id": "$ref:rules.rules.0.rule_id"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "add_folder",
+          "operation": "session.add_folder",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/other"
+          },
+          "fields": [
+            "folders.0.state"
+          ]
+        },
+        {
+          "key": "remove_folder",
+          "operation": "session.remove_folder",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "path": "$case:storage_path/other"
+          },
+          "fields": [
+            "folders"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "rules": {
+            "rules.0.text": "Reject commands that start with `rm`",
+            "rules.0.effect": "reject",
+            "rules.0.scope": "project_file"
+          },
+          "trust": {
+            "folders.0.state": "untrusted",
+            "folders.0.asks.allow_rules": [
+              "Allow commands that start with `ls`"
+            ]
+          },
+          "another_content": {
+            "error_contains": "not the ones that were shown",
+            "code": "conflict",
+            "error_type": "Conflict"
+          },
+          "set_trust": {
+            "state": "trusted"
+          },
+          "rules_trusted": {
+            "rules.0.text": "Allow commands that start with `ls`",
+            "rules.1.text": "Reject commands that start with `rm`"
+          },
+          "remove_rule": {
+            "error_contains": "settings file",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
+          },
+          "add_folder": {
+            "folders.0.state": "present"
+          },
+          "remove_folder": {
+            "folders": []
           }
         }
       }
@@ -34956,6 +35535,7 @@
       "session": {
         "drive": "session",
         "mode": "auto",
+        "interactive": true,
         "tools": [
           {
             "name": "refund_order",

@@ -938,6 +938,9 @@ async fn helped(
             let id = event.payload_str("request_id").unwrap();
             let own = event.payload["tool"] == "task";
             let answer = if own { "allow_once" } else { answer };
+            let open = session.pauses.pending();
+            let from = open.iter().find(|r| r.id == id).unwrap().from.as_deref();
+            assert_eq!(from, (!own).then_some("helper"));
             session.answer_permission(id, answer).unwrap();
         }
         events.push(event);
@@ -972,8 +975,6 @@ async fn a_subagents_own_calls_go_through_the_same_decision() {
         ["task", "bash"],
         "a call that only reads is not asked about"
     );
-    assert!(asked[0].get("from").is_none(), "{}", asked[0]);
-    assert_eq!(asked[1]["from"], "helper");
     assert_eq!(asked[1]["tool_call_id"], "h1");
     assert_eq!(end_of(&turn, "h0")["status"], "completed");
     let refused = end_of(&turn, "h1");

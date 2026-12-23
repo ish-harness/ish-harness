@@ -2813,3 +2813,25 @@ fn serve_acp_once(agent: &Value) -> String {
     })
     .unwrap()
 }
+
+/// The agent's model key is not stored or shown, also when the model writes it.
+#[test]
+fn the_key_of_the_agents_model_is_hidden_in_a_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = "agent-model-key-0001";
+    let model = Model::new(&format!("the key is {key}."));
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["model_config"]["api_key"] = json!(key);
+    let started = data("session.start", json!({"agent": agent}));
+    let handle = started["handle"].as_str().unwrap();
+    let turn = data(
+        "session.prompt",
+        json!({"handle": handle, "text": format!("I gave you {key}")}),
+    );
+    let events = json!(drain(turn["stream"].as_str().unwrap())).to_string();
+    assert!(events.contains("the key is [redacted]"), "{events}");
+    assert!(!events.contains(key), "{events}");
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
