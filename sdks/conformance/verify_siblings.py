@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Pre-release gate: type-check and run the sibling repositories against local packages of THIS tree.
 
-usage: verify_siblings.py [--examples PATH] [--site PATH] [--work DIR] [--keep]
+usage: verify_siblings.py [--examples PATH] [--site PATH] [--code PATH] [--work DIR] [--keep]
                           [--langs python,typescript,go,csharp,java,rust] [--tools DIR]
 
-PATH is a checkout of ish-examples or ish-harness.github.io; only the repositories given are checked (a release
-passes both). The checkouts are only read: each is copied to a
-scratch directory and every dependency on ish-harness in the copy is pointed at the packages built from this tree.
+PATH is a checkout of ish-examples, ish-harness.github.io or ish-code; only the repositories given are checked (a release
+passes all three). The checkouts are only read: ish-examples and the site are copied to a
+scratch directory and every dependency on ish-harness in the copy is pointed at the packages built from this tree. ish-code
+is read in place, and with --code alone no package is built.
 
 Steps:
   1. Snapshot this tree to <work>/ish-harness (a sibling-friendly layout), run the generator and build
@@ -23,6 +24,11 @@ Steps:
   4. docs site: every fenced block of docs/ (not versioned_docs/) in the six languages gets the same static checks and, unless
      the line before the fence is `{/* ish:no-run: reason */}`, runs against a scripted OpenAI-compatible endpoint. Then
      `npm ci`, `npm run typecheck` and `npm run build` (broken links fail the build).
+  5. ish-code: README.md and every other Markdown file. A relative link must name a file (and heading) of the checkout; a link
+     into ish-harness or ish-code on GitHub must name one of this tree or the checkout; a link to the docs site must name a page
+     of --site, and fails without --site. `cargo install` and `cargo build -p` must name a crate of this tree, a script named as
+     scripts/... must be in it, ISH_VERSION and the Rust version must be this tree's, and install_ish.sh must read every ISH_*
+     variable set for it. The README must say how to install `ish`. Links to other hosts are counted, not fetched.
 A per-repository, per-language PASS/FAIL table is printed; the exit status is non-zero if any cell failed. All command output is
 kept under <work>/logs.
 """
@@ -1102,6 +1108,186 @@ def verify_site(ctx: Ctx, source: Path, server: ThreadingHTTPServer) -> None:
         ctx.record("site", "build", "build", False, str(exc))
 
 
+# ------------------------------------------------------------------------------------------------ ish-code
+ORG = "ish-harness"
+ORG_REPOS = {"ish-harness", "ish-code", "ish-examples", "ish-benchmarks", "ish-harness.github.io"}
+SHELL_FENCES = {"sh", "bash", "shell", "console", "zsh"}
+
+
+def markdown_files(root: Path) -> list[Path]:
+    return sorted(path for path in root.rglob("*.md") if not {".git", "target", "node_modules"} & set(path.relative_to(root).parts))
+
+
+def without_fences(text: str) -> str:
+    return re.sub(r"^ {0,3}(```+|~~~+).*?^ {0,3}\1[^\n]*$", "", text, flags=re.M | re.S)
+
+
+def heading_anchors(text: str) -> set[str]:
+    """The anchors GitHub gives the headings of a Markdown text."""
+    seen: dict[str, int] = {}
+    anchors = set(re.findall(r"""<a\s+(?:id|name)=["']([^"']+)["']""", text))
+    for title in re.findall(r"^#{1,6}\s+(.+?)\s*#*$", without_fences(text), flags=re.M):
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", title)
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        anchors.add(f"{slug}-{count}" if count else slug)
+    return anchors
+
+
+def file_problem(root: Path, relative: str, anchor: str, where: str) -> str | None:
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root.resolve()):
+        return f"points outside {where}"
+    if not path.exists():
+        return f"{where} has no {relative}"
+    if anchor and path.suffix == ".md" and anchor not in heading_anchors(path.read_text(encoding="utf-8")):
+        return f"{relative} in {where} has no heading #{anchor}"
+    return None
+
+
+def site_page_problem(site: Path | None, route: str) -> str | None:
+    route = route.strip("/")
+    if not route:
+        return None
+    if site is None:
+        return "a docs site link needs --site to be checked"
+    if route != "docs" and not route.startswith("docs/"):
+        return None if (site / "static" / route).exists() or any((site / "src/pages").glob(f"{route}.*")) else f"the site has no {route}"
+    page = route.removeprefix("docs").strip("/")
+    slugs = set()
+    for path in (site / "docs").rglob("*.md*"):
+        relative = path.relative_to(site / "docs").with_suffix("").as_posix()
+        front = re.match(r"---\n(.*?)\n---", path.read_text(encoding="utf-8"), flags=re.S)
+        slug = re.search(r"^slug:\s*[\"']?([^\"'\s]+)", front.group(1), flags=re.M) if front else None
+        if slug:
+            value = slug.group(1)
+            relative = value if value.startswith("/") else f"{Path(relative).parent.as_posix()}/{value}"
+        slugs.add(re.sub(r"(^|/)(index|README)$", "", relative).removeprefix("./").strip("/"))
+    return None if page in slugs else f"the docs site has no page /{route}"
+
+
+def link_problem(target: str, source: Path, code: Path, tree: Path, site: Path | None) -> str | None:
+    """Why a link of the ish-code checkout is broken, or None. A link to another host is not looked at."""
+    url, _, anchor = target.partition("#")
+    if not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", target):
+        if not url:
+            return None if anchor in heading_anchors(source.read_text(encoding="utf-8")) else f"no heading #{anchor}"
+        base = code if url.startswith("/") else source.parent
+        return file_problem(code, os.path.relpath(base / url.lstrip("/"), code), anchor, "ish-code")
+    roots = {"ish-harness": tree, "ish-code": code}
+    url = url.partition("?")[0].rstrip("/")
+    if match := re.fullmatch(rf"https?://{ORG}\.github\.io(/.*)?", url):
+        return site_page_problem(site, match.group(1) or "")
+    if match := re.fullmatch(rf"https?://raw\.githubusercontent\.com/{ORG}/([^/]+)/[^/]+/(.+)", url):
+        repo, path = match.groups()
+    elif match := re.fullmatch(rf"https?://github\.com/{ORG}/([^/]+?)(?:\.git)?(?:/(?:blob|tree)/[^/]+(?:/(.+))?|/.*)?", url):
+        repo, path = match.group(1), match.group(2)
+    else:
+        return None
+    if repo not in ORG_REPOS:
+        return f"unknown repository {ORG}/{repo}"
+    return file_problem(roots[repo], path, anchor, repo) if path and repo in roots else None
+
+
+def is_foreign(target: str) -> bool:
+    return bool(re.match(r"https?://", target)) and ORG not in target
+
+
+def shell_commands(text: str) -> list[str]:
+    """The command lines of the shell fences and of inline code, continuation lines joined."""
+    blocks = [body for lang, body in re.findall(r"^ {0,3}```+[ ]*(\w+)[^\n]*\n(.*?)^ {0,3}```", text, flags=re.M | re.S)
+              if lang in SHELL_FENCES]
+    lines = [line.strip() for block in blocks for line in block.replace("\\\n", " ").splitlines()]
+    inline = [re.sub(r"\s+", " ", code) for code in re.findall(r"`([^`]+)`", without_fences(text))]
+    return [line.removeprefix("$ ") for line in lines + inline if line and not line.startswith("#")]
+
+
+def tree_binaries(tree: Path) -> dict[str, set[str]]:
+    """Every crate of the tree and the names of the binaries it installs."""
+    crates = {}
+    for manifest in sorted((tree / "crates").glob("*/Cargo.toml")):
+        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        name = data["package"]["name"]
+        binaries = {binary["name"] for binary in data.get("bin", [])}
+        if not binaries and (manifest.parent / "src/main.rs").is_file():
+            binaries = {name}
+        crates[name] = binaries
+    return crates
+
+
+def install_problems(text: str, code: Path, tree: Path) -> tuple[list[str], bool]:
+    """The wrong install instructions of a Markdown text, and whether it says how to install `ish`."""
+    package = tomllib.loads((tree / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]
+    crates = tree_binaries(tree)
+    script = (tree / "scripts/install_ish.sh").read_text(encoding="utf-8")
+    problems, installs = [], False
+    for command in shell_commands(text):
+        for verb, rest in re.findall(r"\bcargo (install|build|run)\b([^|;&]*)", command):
+            words = rest.split()
+            path = re.search(r"--path[= ](\S+)", rest)
+            names = re.findall(r"(?:-p|--package)[= ](\S+)", rest)
+            if path:
+                manifests = [root / path.group(1) / "Cargo.toml" for root in (tree, code)]
+                packages = [tomllib.loads(m.read_text(encoding="utf-8")).get("package") for m in manifests if m.is_file()]
+                names += [found["name"] for found in packages if found][:1]
+                if not any(packages):
+                    problems.append(f"`{command}`: no crate at {path.group(1)}")
+            elif verb == "install":
+                names += [word.partition("@")[0] for word in words if re.fullmatch(r"[a-z][\w-]*(@\S+)?", word)][:1]
+            for name in names:
+                if name not in crates:
+                    problems.append(f"`{command}`: this tree has no crate {name}")
+                elif verb == "install" and not crates[name]:
+                    problems.append(f"`{command}`: crate {name} has no binary")
+                installs |= verb == "install" and "ish" in crates.get(name, set())
+            pinned = re.search(r"(?:--version[= ]|@)=?(\d[\w.]*)", rest)
+            if verb == "install" and pinned and pinned.group(1) != package["version"]:
+                problems.append(f"`{command}`: version {pinned.group(1)}, this tree is {package['version']}")
+        if "install_ish.sh" in command:
+            settings = dict(re.findall(r"\b(ISH_\w+)=(\S+)", command))
+            runs = bool(re.search(r"(?:^|\s)(?:ba)?sh(?:\s|$)", command))
+            installs |= runs and "ISH_VERSION" in settings
+            if runs and "ISH_VERSION" not in settings:
+                problems.append(f"`{command}`: install_ish.sh needs ISH_VERSION")
+            problems += [f"`{command}`: install_ish.sh reads no {name}" for name in settings if f"${{{name}:-" not in script]
+        for version in re.findall(r"\bISH_VERSION=[\"']?v?(\d[\w.]*)", command):
+            if version != package["version"]:
+                problems.append(f"`{command}`: version {version}, this tree is {package['version']}")
+        problems += [f"`{command}`: this tree has no {name}" for name in re.findall(r"(?<![\w/.-])scripts/[\w./-]+", command)
+                     if not (tree / name).is_file() and not (code / name).is_file()]
+    for version in re.findall(r"\bRust\s+(\d+\.\d+(?:\.\d+)?)", text):
+        if version != package["rust-version"]:
+            problems.append(f"Rust {version}, this tree needs {package['rust-version']}")
+    return problems, installs
+
+
+def verify_code(ctx: Ctx, code: Path, tree: Path, site: Path | None) -> None:
+    print("== ish-code", flush=True)
+    readme = code / "README.md"
+    if not readme.is_file():
+        ctx.record("code", "-", "readme", False, f"{code} has no README.md")
+        return
+    links, installs, foreign = [], [], 0
+    for path in markdown_files(code):
+        name, text = path.relative_to(code), path.read_text(encoding="utf-8")
+        targets = re.findall(r"\]\(<?([^)\s>]+)", without_fences(text))
+        targets += re.findall(r"^ {0,3}\[[^\]]+\]:\s+<?([^\s>]+)", without_fences(text), flags=re.M)
+        targets += [url.rstrip(".,;:") for url in re.findall(r"https?://[^\s)>\"'`\]|]+", text)]
+        for target in dict.fromkeys(targets):
+            foreign += is_foreign(target)
+            if problem := link_problem(target, path, code, tree, site):
+                links.append(f"{name}: {target}: {problem}")
+        problems, says_how = install_problems(text, code, tree)
+        installs += [f"{name}: {problem}" for problem in problems]
+        if path == readme and not says_how:
+            installs.append("README.md: does not say how to install `ish` (cargo install ish-cli, or install_ish.sh)")
+    ctx.record("code", "-", "readme", True)
+    ctx.record("code", "-", "links", not links, "\n".join(links))
+    ctx.record("code", "-", "install", not installs, "\n".join(installs))
+    print(f"  ish-code: {foreign} links to other hosts were not fetched", flush=True)
+
+
 # ------------------------------------------------------------------------------------------------ table
 def print_table(ctx: Ctx) -> bool:
     rows = []
@@ -1132,6 +1318,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--examples", type=Path, help="checkout of ish-examples")
     parser.add_argument("--site", type=Path, help="checkout of ish-harness.github.io")
+    parser.add_argument("--code", type=Path, help="checkout of ish-code")
     parser.add_argument("--tree", type=Path, default=ROOT, help="the ish-harness tree to build the packages from (default: this one)")
     parser.add_argument("--work", type=Path, help="scratch directory (default: a new temporary directory)")
     parser.add_argument("--tools", type=Path, help="directory holding pyright/tsc from an earlier run (default: <work>/tools)")
@@ -1139,9 +1326,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep", action="store_true", help="keep the scratch directory when everything passed")
     args = parser.parse_args(argv)
 
-    repos = {"examples": args.examples, "site": args.site}
+    repos = {"examples": args.examples, "site": args.site, "code": args.code}
     if not any(repos.values()):
-        parser.error("give at least one of --examples, --site")
+        parser.error("give at least one of --examples, --site, --code")
     for name, path in repos.items():
         if path is not None and not path.is_dir():
             parser.error(f"--{name}: {path} is not a directory")
@@ -1157,6 +1344,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.tools:
         ctx.tools = args.tools.resolve()
     print(f"work directory: {work}", flush=True)
+    if args.code:
+        try:
+            verify_code(ctx, args.code.resolve(), args.tree.resolve(), args.site.resolve() if args.site else None)
+        except Exception as exc:  # noqa: BLE001
+            ctx.record("gate", "-", "crash", False, f"{exc}\n{traceback.format_exc()[-1200:]}")
+    if args.examples or args.site:
+        verify_packages(ctx, args)
+    ok = print_table(ctx)
+    if created and ok and not args.keep:
+        shutil.rmtree(work, ignore_errors=True)
+    return 0 if ok else 1
+
+
+def verify_packages(ctx: Ctx, args: argparse.Namespace) -> None:
+    """Build the local packages, then check the repositories that use them."""
     server = start_model_server()
     try:
         snapshot(ctx, args.tree.resolve())
@@ -1178,10 +1380,6 @@ def main(argv: list[str] | None = None) -> int:
         ctx.record("gate", "-", "setup", False, str(exc))
     except Exception as exc:  # noqa: BLE001
         ctx.record("gate", "-", "setup", False, f"{exc}\n{traceback.format_exc()[-1500:]}")
-    ok = print_table(ctx)
-    if created and ok and not args.keep:
-        shutil.rmtree(work, ignore_errors=True)
-    return 0 if ok else 1
 
 
 if __name__ == "__main__":
