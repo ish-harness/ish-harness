@@ -348,7 +348,9 @@ pub trait ToolBackend: Send + Sync {
     fn delegable_path(&self, _path: &str) -> Option<Result<std::path::PathBuf, String>> {
         None
     }
-    /// The folder this tool works in, when it reads or changes files on this machine.
+    /// The folder this tool works in, when it reads or changes files on this machine. A call of
+    /// such a tool that names no file ([`Self::written_file`]) is recorded as a command: the
+    /// folder is looked through before and after it, and what changed is not certainly its doing.
     fn workspace(&self) -> Option<std::path::PathBuf> {
         None
     }
