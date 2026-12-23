@@ -124,6 +124,13 @@
         "id": "EvalDiffRequest.before_cases"
       }
     },
+    "004ba09e79b4cb29012c2e83276e18253bae098db8dfe15d4dc551a869518c8b": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "004c863d6b55de0bd3e60e9fdff40b74af9beb497ed2559c409f585561c84592": {
       "classification": "portable",
       "link": {
@@ -704,13 +711,6 @@
       "link": {
         "kind": "operation_group",
         "id": "sandbox."
-      }
-    },
-    "01bce6ce50049815f4a15fcca7c29bd5ae750cfb5951842229507f765a6f54a0": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "01c494669aacffce3fa6e255a52beb256f93363fc4162ee267a4269c043c86dd": {
@@ -1647,6 +1647,13 @@
         "id": "ApprovalActionsValidateRequest.approved_actions"
       }
     },
+    "041502b5c608ad2685212ff75633e0bf055c91fcca656cf1b239a18d96639748": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "0415eb137d2337a6a65f061a9bbf79019686bf532022e1ca79f314f32234394d": {
       "classification": "portable",
       "link": {
@@ -1953,13 +1960,6 @@
         "id": "HostOptionsValidateRequest"
       }
     },
-    "04e30432ded5691f044006cb9d72f5d0717a50ab5e1875b17b3a56cee71c6556": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "04e7e045d9734344aefba1e5772df321db5c1a150da5220df1f2696084789729": {
       "classification": "portable",
       "link": {
@@ -2124,13 +2124,6 @@
     "055dd93dc8b01f461363f9ce4fab3a83e9b1f54ffd252098d12bc85e9074d9c7": {
       "classification": "rust-specific",
       "reason": "coding-agent-application"
-    },
-    "056025d3af9c3bff20b320a57fa6dd0856e7b6977684c6cbd411ae5050fd79e7": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
     },
     "0560bacb0afdb2c09509b42313bfdb8568784b914fa0b3a4b35bcc6070012b96": {
       "classification": "portable",
@@ -2469,6 +2462,13 @@
         "id": "StorageCallbackPlanRequest.request"
       }
     },
+    "0608a0b72d54b0f31b9b5a3e1d13b3c1006245a4d1d91f0527332bbabc7b1779": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "060b804bb05ff0f33629dc68537ce928926bdf7db83d4f49899a1800ac5e6dd2": {
       "classification": "portable",
       "link": {
@@ -2691,6 +2691,10 @@
         "id": "WorkflowCallbackStepFinishResponse.snapshot_id"
       }
     },
+    "06a5bddff996a7e2daa630ea820858819d4ecf1aeed75337639e8025372cea59": {
+      "classification": "rust-specific",
+      "reason": "native-constant"
+    },
     "06aaae92adc8db3ccdc1f6d7ad7a9deed617217ba05880670ddf2edf63aed14b": {
       "classification": "portable",
       "link": {
@@ -2728,6 +2732,13 @@
       "link": {
         "kind": "member",
         "id": "CoreEventKind.mode_changed"
+      }
+    },
+    "06c9da2acb098ef0f8769024e6521f2c121a27c0b83aec2b4e8cb97f8dbd4457": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "06cc80af4f48c81f741a1961fb86eeafeb5726c519ec20c2c2160b8c27ed3556": {
@@ -3091,6 +3102,10 @@
         "id": "IshError"
       }
     },
+    "077bf18f89b59368241c406df3305ed605a083b0f4c86a9eb737326728d59d03": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "077e55bf366a114bdd7052a51aa7cb6ed5bac8f7a66566af0bf4f6a95a7e328b": {
       "classification": "portable",
       "link": {
@@ -3103,6 +3118,13 @@
       "link": {
         "kind": "member",
         "id": "ControlPlaneStartRequest.blob_dir"
+      }
+    },
+    "078873124e9398053124e6f65777f3a9181270485106daa6a3ebf5b2b9783344": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "0788bfc939359ac789a1038a9b830391dbe4e6b041c7298f0e07c307ba464b70": {
@@ -4318,6 +4340,13 @@
         "id": "session."
       }
     },
+    "0a1dc0ba7dec6bf532d2b37ea50d686ef790cad8870b80f6883d28baf9936638": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "0a1f522c29e32c97f3600c33e812f9e9be40c6ec0e5b2913a691f10064d93c68": {
       "classification": "portable",
       "link": {
@@ -5426,13 +5455,6 @@
         "id": "sandbox.grep"
       }
     },
-    "0cb6fb51ea5ec847824084e5ad10422773f46bfdd4e92860db5e17b471c04ab7": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "0cc4578dbaad92f6a2857069414c12624151a18ecd821d4c908bbea24e363c53": {
       "classification": "portable",
       "link": {
@@ -5723,6 +5745,13 @@
       "link": {
         "kind": "member",
         "id": "ContextDeleteResponse.deleted"
+      }
+    },
+    "0d5b5981c4f613eb62094fb4db4eb7bf51a279750e1bdf878930638186504d94": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "0d5d70d74699f6bb7070f98447a567b65562b755bb089ae48c50120b65335bad": {
@@ -6728,6 +6757,13 @@
         "id": "DataPolicyCreateRequest.rules"
       }
     },
+    "0fa9bac03a7f1e74e3b8eaa19629b552446bd5e47743881a0c92722942db9a96": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "0fabfca7beb3c0ac3c176d112c39000a694de283094318ed2b0849c57200022d": {
       "classification": "portable",
       "link": {
@@ -7592,10 +7628,6 @@
         "id": "ContextSectionRequest.index"
       }
     },
-    "11a70fd45247dfd560b1180d14f4280e63dea4073b3a2c180c3e93419598a7ed": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "11a95e2333fb55f7b211fe839174919c71fabd8fca4491ec20e4247307885b36": {
       "classification": "portable",
       "link": {
@@ -7747,13 +7779,6 @@
         "id": "SideEffectIntent.status"
       }
     },
-    "120be02bc7dafba6f356ecc482f3f326312a64b294892dc1d78cdc4256eae180": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "1214e2eeb430eabbaf842280d81124220d279def124e780f678c19057923994e": {
       "classification": "portable",
       "link": {
@@ -7794,6 +7819,20 @@
       "link": {
         "kind": "operation_group",
         "id": "persistence."
+      }
+    },
+    "123833cfaa4a4b74bab41c3efd2dcb273e860b4dffbcd197f003f780a7333548": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
+    "1238ea2edaddb0633f4edca672563586153fca180cbb85239d59ad3c1cef670a": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "123e0fbb53c397333ff99253aa8edb77d6fada77054f76a84a03b8badd6e3d45": {
@@ -7949,6 +7988,13 @@
       "link": {
         "kind": "member",
         "id": "ContextDocumentStatsRequest.key"
+      }
+    },
+    "12c59b9a760dfe1ab166fae6dffaecb7ff0d66d216879f4dcbb7881a901d9715": {
+      "classification": "portable",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
       }
     },
     "12ceaa31fd25405ee5ad44e75ae9d0e77da55bd35d9ad364f0b3ea48db2e1f2d": {
@@ -9397,6 +9443,13 @@
         "id": "SecurityMaskerCreateRequest"
       }
     },
+    "15daf5f217ad1c2aceac6dfef214c52547317bddbf0e26c2c35d18b983f03141": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "15db70283cf98f2910db9924e3b0f1cc39f09d676c8c1fbb88c1d18aae533f78": {
       "classification": "portable",
       "link": {
@@ -10233,6 +10286,13 @@
         "id": "EvalRunSaveClaimedRequest.run_id"
       }
     },
+    "18171b4f8e780fd558bae2479c18a0ab29a885125f3bcf7791c91763ab8e90bf": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "1819f601b6f7641fc315f0c018e596688787410137e279766b6b5847e7e38792": {
       "classification": "portable",
       "link": {
@@ -10526,6 +10586,13 @@
       "link": {
         "kind": "operation_group",
         "id": "sandbox.|session."
+      }
+    },
+    "18ba574fbb8b0dc522b73afd4b3a9d2b848294897ab70e9f2637c4851119510b": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "18c2381c161d0f20f6ce5afa563d1af1e918a9cbc14ea4587e8ed697174d064c": {
@@ -11898,6 +11965,13 @@
         "id": "StepResultRecord.output"
       }
     },
+    "1c435e0ef100fda152a5e3c4cb1862a3d0ad17a48938f71aa0dcdd8c2812a715": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "1c4751b034ca94253fe5b7c5ac1687828fd6b669166ed6f4164d9c2f5fa6a3a1": {
       "classification": "portable",
       "link": {
@@ -11910,13 +11984,6 @@
       "link": {
         "kind": "member",
         "id": "McpTransportListPromptsResponse.prompts"
-      }
-    },
-    "1c4c59b7b63361d17a42e3e04ab23563a79aaff2b54035a1a9aa7bc0814cef3b": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "1c4ce11fea53b6495d3ec85a6d75d5922662d91f8f10a7a17ec5f7e895242fa5": {
@@ -12042,10 +12109,6 @@
         "id": "events."
       }
     },
-    "1c8210831aa8f87bcbf1f0e09e401ca70c6cae4997bc078e11582499ce4f21f3": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "1c878992812bc4ce4a5d42af4d2a1a0844a18a7d4172989cfc8e8bf431f9390e": {
       "classification": "portable",
       "link": {
@@ -12160,13 +12223,6 @@
       "link": {
         "kind": "type",
         "id": "DataBlobCreateRequest"
-      }
-    },
-    "1cdc0e7ea50b22c13bec9a8c8e3aa2e3ce09f913dee79dc0df7939f4014db94a": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "1cde19b6896e9bdb7799e266531fb7c0e02c07843a06b6edf1d063f837e21761": {
@@ -12393,10 +12449,6 @@
         "kind": "type",
         "id": "WorkflowRunStepResponse"
       }
-    },
-    "1d69cbebbda43349ae94104119d476dc8df3891f718dbd48a7c3f735bbb0b008": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "1d6f5ca3bc48df4877d9d612ed2c5cbe42a377b1365c661929eb517743587aae": {
       "classification": "portable",
@@ -13293,13 +13345,6 @@
         "id": "EventsMailboxStatsRequest"
       }
     },
-    "1f52cef6d6aca7fe15f7aded1a9429f48dfe5ce3db9ef2ee983185bae99dc65c": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "1f556a85eff6cef2625a4b7929b7e77d52b929387a1deb536737679fd836c297": {
       "classification": "portable",
       "link": {
@@ -13463,13 +13508,6 @@
       "link": {
         "kind": "member",
         "id": "EvalCase.expected_output_schema"
-      }
-    },
-    "1f8fde6f6ca250a228129b57b15e3986cfba71ce272a209112570f083b9bf330": {
-      "classification": "portable",
-      "link": {
-        "kind": "operation_group",
-        "id": "session."
       }
     },
     "1f90aa73e9060a6e07e0eb4b96a824cce6a7233726fbfb41fa308ca95cc5b3d0": {
@@ -13990,6 +14028,13 @@
       "link": {
         "kind": "member",
         "id": "SandboxCreateRequest.kernel_isolation"
+      }
+    },
+    "20930680be53a5bc1829042e2e51d35b062776078f3ab4dbb7a4f1bd714a055d": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "20943066f78869862061be58f328adffd089d2b92e61645e6c4f3de8826384bc": {
@@ -14724,6 +14769,13 @@
         "id": "ModelConfigRequest.timeout"
       }
     },
+    "221803da1cd0b9caa03d4b07b03da51693547dfc769f910e5a71cde4ad31fbbf": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "221866bd7775ed234e63b4fb50b43de46d2022fda87090a514318cd1be21244a": {
       "classification": "portable",
       "link": {
@@ -15163,13 +15215,6 @@
         "id": "ServerValidateRequestRequest.content_length"
       }
     },
-    "2306326245c551660cf1ec412324216e4efc619b484a1a1f324711b145277d4f": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "2307f28aa5db8c9103d9a139456ab3d133db57028dd1e0d15f056b3fb5013393": {
       "classification": "portable",
       "link": {
@@ -15584,10 +15629,6 @@
         "kind": "namespace",
         "id": "top"
       }
-    },
-    "23fae36691a0a08dcaf7cc767e1d020aeffe1e4fb7ee8894cbcda968f3c42e9b": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "23fe9fa1d90172b58e68b45e6f5bd74f755915715d76125e8b91b091b2e2535c": {
       "classification": "portable",
@@ -16209,13 +16250,6 @@
         "id": "AsyncFleetLaunchRequest.prompt"
       }
     },
-    "2536bceebdc79fd67ccb3b0aa601214d18aa731220325db40979c22ca036ad02": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "253d2186c330b980223810232aa838e1b7b4a36e37b5ea8f30437ef10b364fee": {
       "classification": "portable",
       "link": {
@@ -16242,13 +16276,6 @@
       "link": {
         "kind": "member",
         "id": "SubagentDefinition.tools"
-      }
-    },
-    "2556f06d49c94d2defd98e05ef40a0243658218ff896358033c90ce2fdd7d97c": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "255f1d178dc3587354605a1d3caab8c6b25ea707bd95126894370dbcc48f4359": {
@@ -19160,13 +19187,6 @@
         "id": "OtelExporterCreateRequest.genai"
       }
     },
-    "2bb1330e1a742d5f8480da7ab5d8ae33bf0f7b469726cd3a361fe1c29d219e6b": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "2bb1cdb8aee82a59b7ed425f84f88b27f58be2246d1a49d37e6b9a051baf0454": {
       "classification": "portable",
       "link": {
@@ -19186,13 +19206,6 @@
       "link": {
         "kind": "type",
         "id": "AsyncJobsToolActionRequest"
-      }
-    },
-    "2bd304cc0aff9b1e9c2e53caad3b401440b3ec5587e13fbfc0033d7dcaf4ffbc": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "2bd318b874390b7d817e1fd8acc7b0f2098b66ca1fe263a7a2ad9e2d8f89acc0": {
@@ -19572,6 +19585,13 @@
       "link": {
         "kind": "member",
         "id": "AgentStreamDemandRequest.n"
+      }
+    },
+    "2ccf5f80a9661f8b359743cd7caa3e25fe88cc9c7438d886a3dbb2f3d9a29857": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "2cd2d423b114c840743c8765288865da6d9c3ca09c54008a3387f896c0a0bd03": {
@@ -20009,10 +20029,6 @@
         "kind": "operation_group",
         "id": "async_jobs.|async_fleet.|async_job."
       }
-    },
-    "2dd65799b70475a929ca8b9e8d9348568e3068831a3b6c98d64f092e94c72994": {
-      "classification": "rust-specific",
-      "reason": "native-constant"
     },
     "2ded86a10accbeaf8edb6639819e1ed997080039dd08540b1b4ca75359f2778b": {
       "classification": "portable",
@@ -21907,6 +21923,13 @@
         "id": "SandboxProcessFormatRequest"
       }
     },
+    "3246f1addef6b46e56a6f1615634fb0e7a6cf6fde46da2d18484b006e292a0f7": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "3246f4a371996770e0846d91c9e954e10bda8370dd7966310f48a16e6744ab3e": {
       "classification": "portable",
       "link": {
@@ -23305,6 +23328,13 @@
         "id": "security."
       }
     },
+    "35ddd41626514d8cdc0cb26bb9d7721447a5ad87cf5e49b8168762b234226f18": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "35df1fb1c50b4629fca0f871853374e93eafdf972e7652e9499af7f0025e4de0": {
       "classification": "portable",
       "link": {
@@ -24142,6 +24172,10 @@
         "id": "top"
       }
     },
+    "37d02ea13927c2d4734586ee6523fa6f52d3358a5c56b2383236a3fd85ee9e6a": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "37d35e41c99b19d3b3d30a6162844ceeea1b14af449157d5ca636f4e8d1fec37": {
       "classification": "portable",
       "link": {
@@ -24610,6 +24644,13 @@
       "link": {
         "kind": "operation_group",
         "id": "approval."
+      }
+    },
+    "38c31c791e0d60af542d15771f063b2651df0cc666517a285f398ea2d967484e": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "38c57a222211758dbf11971765ea648508d2919769242a55a9d743688a7f9f29": {
@@ -25665,6 +25706,13 @@
         "id": "PlanStepsResponse"
       }
     },
+    "3b73b18ff7c3924f6950b7e9d02e618a798d7ef28960bc4854dca43213f46bfe": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "3b85a8217950f1e6361f09313da1f865059ce0eeeab42a9aed2dbf782243b3ae": {
       "classification": "portable",
       "link": {
@@ -25684,6 +25732,13 @@
       "link": {
         "kind": "operation_group",
         "id": "persistence."
+      }
+    },
+    "3b96e22be36bc6b6e3f4aa751cc2edae4c5fa3ebf0ed2f8beab15bb84803d287": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "3b97367d87decd347d7ee40bf0a3451faa07afcb5416f37c2d9940a97015d2b7": {
@@ -25719,13 +25774,6 @@
       "link": {
         "kind": "member",
         "id": "ExecutionClaim.error"
-      }
-    },
-    "3bb0ce025b9c812289a92cb77dc32b6a5860a45df1793ae7fdd98d7e87525a5d": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "3bba0f81b489f1837ec5ae2490d8c66b02f57f712d821ee7f34df62ee578f4ad": {
@@ -26316,13 +26364,6 @@
         "id": "sandbox."
       }
     },
-    "3cf7003fa22368113956b7bde40f18dc714be20edd2f1b62a81397b5dc63bf34": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "3cff67e7a77c278c11d0704b2297d9221698ce2792d663c3e3acd0bd3f4d6b4c": {
       "classification": "portable",
       "link": {
@@ -26607,10 +26648,6 @@
     "3d6dd3a7ca389ecdad631d9c5c45c41fb0dc4438ef92b7d1646b542c79d9e3ac": {
       "classification": "rust-specific",
       "reason": "host-binding-error"
-    },
-    "3d6e230741c6d9bff5290a2b696533d74b36faa1107154aa867f57cb2554ec60": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "3d7645110194929f8be5af7a2ddcc2d9a694719d5d4453e821ad88514e9e6fcc": {
       "classification": "portable",
@@ -29162,6 +29199,10 @@
         "id": "DataBlobClearRequest"
       }
     },
+    "43161dc19a6517691e5a049fcbd1fc75665167118ee29e267010e922d28288e4": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "43167e9c58b08eed76c5cb8749b9072e72e809fb82fca37854fc778da887b5e0": {
       "classification": "portable",
       "link": {
@@ -29175,6 +29216,10 @@
         "kind": "operation",
         "id": "handle.close"
       }
+    },
+    "431e836ead017e4a7904dea9709038b49446e269686632a1c7a6c9fbd799b5aa": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "431ee8b83e12cca11394583b3d11a869d29dd2abcc89ae1208f13cedc70a3851": {
       "classification": "portable",
@@ -30434,13 +30479,6 @@
         "id": "RunnerRegistersGetResponse.value"
       }
     },
-    "46167becef71fa80179a33f83e5fdef8aa5d9a854ec3f7dab5e0b8fb89582b7d": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "461ab04ab4f552e6b037c2b60a29936ac194c265d3eb215daa7b69e88b451b79": {
       "classification": "portable",
       "link": {
@@ -31425,13 +31463,6 @@
       "link": {
         "kind": "type",
         "id": "StorageCallbackPlanRequest"
-      }
-    },
-    "4830129acacc92d9a7c81b4d41f7f50eea0291610829ca1bb4a0afbd6f9b29fd": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "48321c36d8b4f79e79005e1dc8aa59900fcf68238f5a59b36382f3a9d197cf13": {
@@ -32734,6 +32765,10 @@
         "id": "handle.close"
       }
     },
+    "4b1c4fbb30c35e8a8a137dca7229b685c9e51d4d367e1da6b39318f4924d7297": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "4b1d3abf34e74601da077a2c6fe5aa9ef5a6c9db4d97ecee4c544d50ba1a419b": {
       "classification": "portable",
       "link": {
@@ -33015,13 +33050,6 @@
         "id": "SideEffectCapabilityTier.stable_idempotency"
       }
     },
-    "4bee66ab7519aa9cd91d4582dda71ab98261770368803106ccb819ca478b628c": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "4bf3143133dec5e6c9127153285755492a58d3d9c70ae204194f638c70c531d2": {
       "classification": "portable",
       "link": {
@@ -33154,13 +33182,6 @@
       "link": {
         "kind": "member",
         "id": "SessionAnswerPermissionRequest.request_id"
-      }
-    },
-    "4c5242b24ba1f4d7269e5c12c585854b5f02b4fceea5645dcb5f75dfbc400f26": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "4c5ab1f8c92e87726f4132438a8293cfe55f0939b8fdea087fe71c7702b464a7": {
@@ -33486,13 +33507,6 @@
         "id": "AsyncJobsCompleteClaimedRequest.job_id"
       }
     },
-    "4d339ffe1631f000a3563dbce2390bbed358c86eebdc85b8d2dbb55df416ceb6": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "4d36739c50059862a2971f4dcc83fb4a3704ee0507a8f9e3e09d10c188f0146b": {
       "classification": "portable",
       "link": {
@@ -33526,13 +33540,6 @@
       "link": {
         "kind": "member",
         "id": "DataPolicyEngineCheckRequest.source_tool"
-      }
-    },
-    "4d4168f93c11396f44b9be4ac501647da26288971bf2e500bff973a6d849070e": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "4d43ea8a5d48862567e417df1f90caa1c2ef71cbfb872f0bd80b33efb1cbe909": {
@@ -34270,13 +34277,6 @@
       "link": {
         "kind": "type",
         "id": "AbiSchemaResponse"
-      }
-    },
-    "4ec1a1550fdedd142bbda756a2fabb6ec0123891da0ef733f55b4e64c690cc69": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "4ec2339ab4eafb52af736dd771de4f4cdb8b7de5b1fc3d7cd1bc5b17e4a17b29": {
@@ -35894,6 +35894,10 @@
         "id": "SecurityMaskerMaskResponse"
       }
     },
+    "51f2d61ae1c95466131ae09d6c6feb5e24d5162cb1b2a701c8cd196d79a470bf": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "51fcb10c2c5057ab98bce3ac8727d462e7e75b0eef931b4f0003d79061a2accc": {
       "classification": "portable",
       "link": {
@@ -36161,13 +36165,6 @@
     "52ac6b9350129776620360095fb0747442c0870bae1a5a576f2bc8521fe86f06": {
       "classification": "rust-specific",
       "reason": "coding-agent-application"
-    },
-    "52b1ca8ea4c2e5a88275b9183c13a6b66b171d79e71c2d06d0306a404498bf61": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
     },
     "52b5def6c3a4a88ce2a4826d0e4ba863f25d9d4df102e331efb7c5bacd27784d": {
       "classification": "portable",
@@ -36925,6 +36922,13 @@
         "id": "AgentRunRequest.checkpoint_run_id"
       }
     },
+    "5466ff32b246362d1046836cd5c84cbed2b4850b2021465b9b56cb13aa563bf9": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "546ff1cacd716512665baed69ce67590945bdb886dfe92d8d4217959f25c819a": {
       "classification": "portable",
       "link": {
@@ -36990,6 +36994,13 @@
       "link": {
         "kind": "member",
         "id": "Agent.pass_by_reference"
+      }
+    },
+    "54986ebcfcfe0223e60ef08ae96bad41444fac6b427072f8a7cc90a0c91de618": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "54adcb5cf085c698be459b5544f3fdc4486a25ce6597e59d219f3ec65348bfd6": {
@@ -38045,13 +38056,6 @@
       "link": {
         "kind": "member",
         "id": "MailboxQuota.max_tenant_backlog_bytes"
-      }
-    },
-    "56e0456bb8ffb809e347467c036fb67ae9d15037ea84bd47b03cadcbe3301641": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "56e1d314751a0a2910ecc4d1fdfc5742c2e9b1565c354929a0797ecbae89d424": {
@@ -39119,6 +39123,13 @@
         "id": "model."
       }
     },
+    "592741f7d606117f9405b3891689066db0227c8cb2606260d03ecb84db3d6906": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "592a40d100a64105088652f06ccb1dedf85e90f018ffb74e785c68a670edf2e9": {
       "classification": "portable",
       "link": {
@@ -39235,6 +39246,10 @@
         "id": "CompareOperator.starts_with"
       }
     },
+    "595f462e20002153e42bea5165c3e2e65007fe278ace3b0c98a69236a6815b90": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "5960130987a7bf937da140eefaea3cfea8c41843d622ea4023a570ffb91b68ac": {
       "classification": "portable",
       "link": {
@@ -39248,6 +39263,10 @@
         "kind": "operation_group",
         "id": "persistence."
       }
+    },
+    "596a4a8ae77790f1cb0b347165d3bb81325b33f5a5c800a83900d17a163baf71": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "596ab917bc3482bdf0ad43f89cce279cb1d612f732cc88704b76d5fd95d6f272": {
       "classification": "portable",
@@ -39587,13 +39606,6 @@
         "id": "ApprovalResumeSessionSettleRequest.outcome"
       }
     },
-    "5a3db5688e81b24ac31c43167da15ee17ea4ea93d7cfe539f11aec498209b0d3": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "5a4b6bcaaf91d820d5779677a671751fc3fe178892cf1092be9496c74e6a819d": {
       "classification": "portable",
       "link": {
@@ -39678,13 +39690,6 @@
     "5a8268aab336b3a688e5fae6e6a3302891819d9079dd0c7058f9fcf5afbc92cc": {
       "classification": "rust-specific",
       "reason": "model-http-transport"
-    },
-    "5a82b71b91b2f0f9a7e5b971927cd6f263989d8437ff3fe5f65a6c38480afbb4": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
     },
     "5a8447141a2d7e8558adfac912ffc3821cd4c2e10b9a097755174071b765af5a": {
       "classification": "rust-specific",
@@ -40380,6 +40385,10 @@
         "id": "WorkflowCallbackStepFinishRequest.step_name"
       }
     },
+    "5bdcd17236c3d273576859b87d99c2f4e818ed8def48771d66c8e6418896ae76": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "5be033df475f5fa6de8678431b57aa264a2a89abb9295a64f7bf3f9c129f94fa": {
       "classification": "portable",
       "link": {
@@ -40400,6 +40409,10 @@
         "kind": "member",
         "id": "ContextCreateRequest.document_full_read_chars"
       }
+    },
+    "5bf9cb41223f1ca7faa8924d4b18f098da0eb3bd07636e72c9dcc2bb6a996732": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "5c0a63849bdb2de9690f9696edd113d59413f473ccffa9aa53151262d792f4cb": {
       "classification": "portable",
@@ -40812,13 +40825,6 @@
     "5d018276f9021b759f98e19a73628e445e34aa10746599852799a456a70f3800": {
       "classification": "rust-specific",
       "reason": "rust-module-path"
-    },
-    "5d02390763c621daad0ef7b69597d1a8bd490b361f0a58056d70fa22fba4f594": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
     },
     "5d041e1ea41fea400c704a3c4cade8b78241e3014dad4f38b3d444c20af65367": {
       "classification": "portable",
@@ -41371,6 +41377,17 @@
         "id": "ApprovalResumeInspectResponse.revision"
       }
     },
+    "5e8a2cb243301ec4b0e0ecdcd9742178a6a356072ceb867a63702dde364454ef": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
+    "5e8a773f99ee18bc592f217dd35dabdd61943fc66a8aebf543cabf7065d32cdc": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "5e8e3347a6d4aacb67983826902f5a304772fdf6b8e334c13ef39100053c10bf": {
       "classification": "portable",
       "link": {
@@ -41411,13 +41428,6 @@
       "link": {
         "kind": "member",
         "id": "ConditionOperator.is_empty"
-      }
-    },
-    "5ea0ec7e71f011805ad28303a501c48a56813c803dcdfa13fa0ce77c70e3830a": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "5ea2c1d1741975452797deab5154c9308ae2334f7c3d80f46e62ef372490d9e3": {
@@ -41632,6 +41642,10 @@
         "id": "WorkflowSummary.workflow_id"
       }
     },
+    "5f40e5283e4f1d9deca54f8eaff2af175c1ee0002c5658baaeb87bf9b33495a2": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "5f43fa93841a793572fd628cd6896043ca1b318575a5e138eb89bcf8ef441242": {
       "classification": "portable",
       "link": {
@@ -41833,13 +41847,6 @@
     "5fc0ac4b7d2ddd575208b9d528533c62471ccc6f0b3c06a1e7367b22eec2f599": {
       "classification": "rust-specific",
       "reason": "internal-operation-type"
-    },
-    "5fc42666064ddb27f4a74fb59e0f296377f35ca4213267d768d8835e16e07adb": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
     },
     "5fcaec72e9a99d4db3c5bedff1febab5a149c0ebfb6a2a892f65a40b2be8285a": {
       "classification": "portable",
@@ -42460,6 +42467,10 @@
         "id": "ApprovalResumeSessionBeginResponse.plan"
       }
     },
+    "613bc023225de538e3b7701889a0991d8aa1469d6e3e5aa49eac92fffae4ff26": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "613c90c3ded0893dcafcc89f4abd099b6f3eb20a9f3dcf07d7aeda6e044a5363": {
       "classification": "portable",
       "link": {
@@ -42661,10 +42672,6 @@
         "id": "AsyncFleetListResponse.jobs"
       }
     },
-    "61be833ba9379b625f826036dee1419fff508baa5b21adf1d3a50dea27230dbb": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "61c2a532c25b55ac2aa22ace7fa2e49e0d8c2d0a673d3be78aa4e3c2b51a33f2": {
       "classification": "portable",
       "link": {
@@ -42807,13 +42814,6 @@
       "link": {
         "kind": "type",
         "id": "OtlpScalar"
-      }
-    },
-    "621a07bf60354684484e2117c548590d10f69aba1e70ef085e1c21e02d939704": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "621b8f7a793350baf868a65a046aba94671cf125e943f329560f9ca6a6eb23cf": {
@@ -43634,13 +43634,6 @@
       "link": {
         "kind": "member",
         "id": "ServerConfigureWebhooksResponse.max_in_flight"
-      }
-    },
-    "64271bfbddfdb9178bfe160a26c26167a346aab6a0a00a458ce1e91d4efceb63": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "6427e2b011c5d757ed503b1a7a6b85a35839cff99bbbbff5328ee27c9521dc2c": {
@@ -44789,6 +44782,13 @@
         "id": "Bm25TokenizeResponse"
       }
     },
+    "66c55240901ad0c422712247eef966e123776978d786c2f816a0da9be919fa1b": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "66cade3b3ad9de67c2dac3bb822d3f506b8405ef9f44af0cd03b74667224174e": {
       "classification": "portable",
       "link": {
@@ -44875,6 +44875,13 @@
       "link": {
         "kind": "operation_group",
         "id": "session."
+      }
+    },
+    "671af4cd9266fe768c30fe58e22646c835f0a8a6c9f0c5efb42b81eb64878192": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "671b6bf37b13604dbf0357c07f74c69a9cc0776bf224df562c7db9049034544f": {
@@ -45030,6 +45037,13 @@
       "link": {
         "kind": "member",
         "id": "ContextToolActionResponse.output"
+      }
+    },
+    "679cf52f20da78e67e093d375017cb64e8ddbe2297d44d9717daf5ba3d3ab364": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "679e6528434f1170638ac7f564489fc640bafa27e9175d0b56dff5ed383ba888": {
@@ -45323,13 +45337,6 @@
       "link": {
         "kind": "operation_group",
         "id": "data_policy.|guardrail."
-      }
-    },
-    "688888b4ab28851c967c62aa18b6613588f3fd79331c79260f7f2c4201ec9e4e": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "6891718c8afb8f69ee1f4e62f1dbb01ceaa4eeb7c6a4791f9bdc8eb5206d704c": {
@@ -48408,6 +48415,10 @@
         "id": "SubagentDefinition.model"
       }
     },
+    "6fa779984fe42d705e47fcb9c0c7de9fb03f907942b0bd5a051eaacc99e9e081": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "6fadf1bcaba40fee7d27b343fe27c39695e94646f811a265d889fdf0bdc4e119": {
       "classification": "portable",
       "link": {
@@ -48641,6 +48652,13 @@
       "link": {
         "kind": "operation",
         "id": "data.object.delete"
+      }
+    },
+    "702c35c2bcddd53c2b263f0f66aecd39a824745e238e21bc07d664bc586af143": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "702d732b3d0dbb15cb7aa4bbc0153465e7cbe4969e0858ca5550f66b12feea6b": {
@@ -49536,13 +49554,6 @@
         "id": "StreamEvent.data"
       }
     },
-    "729e3bb0ce82dfce10f3c3c5bd949661486e25629f762484d0717e2d8e66a11e": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "72a43d1241a28f0eb9c8e40e64775b9faf8ec4e4c3060d903c4a058429a388de": {
       "classification": "portable",
       "link": {
@@ -50093,10 +50104,6 @@
         "id": "HostOptionsValidateResponse.kind"
       }
     },
-    "73f92114948c51098a49c393084abfdb412dc33171aa223f7f3a0654a705f24f": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "7401cada5c369269720980a359b47df4e1007ad4a4a90fc1b9e027aad246b5eb": {
       "classification": "portable",
       "link": {
@@ -50559,10 +50566,6 @@
         "id": "LifecycleEvent.after_model"
       }
     },
-    "75195a8fe643bfd6787c4fbbad850051489cae41418964d9853f3dcbd06d15cd": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "7522f7ad888f3cfee63b5e26aadb8e3ea0cf063942929c388ef6dbc40e67012c": {
       "classification": "portable",
       "link": {
@@ -50633,6 +50636,13 @@
         "id": "AsyncJobFormatRequest.outcome"
       }
     },
+    "754d81040009f6e4c3b92e8c7cff8e2175a2b70dd3cd1efb66e902f4c2370e94": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "75525a03407c16460a2679048e9349540977862995d08094fee10c243135f651": {
       "classification": "portable",
       "link": {
@@ -50670,6 +50680,13 @@
       "link": {
         "kind": "member",
         "id": "JobAction.cancel"
+      }
+    },
+    "7563758ce7e1f8a149bef4d58539bf303a2812fadd6da3708e32f0127c86ed46": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "756729bb37dc9b0cb753cdb48e64900387e179be88772a59bb9d4a313f41e9fe": {
@@ -50762,10 +50779,6 @@
         "kind": "member",
         "id": "StepRecord.output"
       }
-    },
-    "759add981e552be1f8e2eb9213c0fdce6abe5f0c408fbbd29698568595562600": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "75a4bd2a2f6d1f239589526d8bac2ee2aa0eb84b7cb82ae800a209b8b51f433e": {
       "classification": "portable",
@@ -50905,6 +50918,13 @@
       "link": {
         "kind": "member",
         "id": "SandboxWasmExecuteResponse.stdout"
+      }
+    },
+    "75e92ef034b22bcde3e9efcae233ab635d9451facdff409465fc26b6e07345e5": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "75f2d59e5ba5256f9330c5b257e19ee7d985d1d7247a36e3d237793e1a9782e8": {
@@ -51386,13 +51406,6 @@
       "link": {
         "kind": "operation_group",
         "id": "model."
-      }
-    },
-    "772a1a0f450aa6d9d0f41a18725a758e64d5400360d09b892e02900bec0f807b": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "772b87dce2581c8d10f9de01cccfbf2b15817d01cfd9cb18c598c84bece168fe": {
@@ -52704,10 +52717,6 @@
         "id": "ContextReplaceLinesRequest.start_line"
       }
     },
-    "7a01afeeca2f8f2cfedc673b2fc2143c688bce0838828404e0dc388b6d0d20ca": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "7a09608d2bd9a5c3849a8550e059e38efdaf86eee5d1614ad47de1c3f0e61635": {
       "classification": "portable",
       "link": {
@@ -52718,10 +52727,6 @@
     "7a0b9890b4fa2309c9279d755bc90028514ef8c606791d1784bd6d0682a08c00": {
       "classification": "rust-specific",
       "reason": "internal-operation-type"
-    },
-    "7a0bedd05205debe2b846f606ec29cb772a979c67af612d9561f7b4dbdee5eb2": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "7a12d8bc03c6a56ab1fd48e76f234a65096aeaf77d6499627d7c6844570c7fb4": {
       "classification": "rust-specific",
@@ -52739,6 +52744,13 @@
       "link": {
         "kind": "operation",
         "id": "persistence.trace.start"
+      }
+    },
+    "7a2fcd69b22c8bba17ef9310d65423bac9822443b8f8d61e26d5a0eadf579aeb": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "7a30359e500fa42df5682c305f46446120e55eb9a60db7845fe6b3579de0cabc": {
@@ -53047,6 +53059,13 @@
       "link": {
         "kind": "member",
         "id": "AsyncJobsCallbackResultResponse.status"
+      }
+    },
+    "7b1b152c1876a2c1afd7463cdbddcacc7e2eaa993746978ad20993285cd282f0": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "7b26a441a7264de232e294d48299efedf135021b128817d4ae40d73443a12f19": {
@@ -54069,10 +54088,6 @@
         "id": "persistence.step.result"
       }
     },
-    "7d34c3862f9e73cb976002fc9bb82c7c9f14d5e8873d44ca4466c15b3bb6720f": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "7d3ec28b73e39fc8dc10f326b9330460fc49e4446306a3fa5697848e3ce3b02f": {
       "classification": "portable",
       "link": {
@@ -54275,6 +54290,10 @@
         "kind": "operation",
         "id": "context.document.search"
       }
+    },
+    "7da76ed0d2d8327f7d146111483d7a98cea573c365deeffc9dd68817ac80437f": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "7db2b3d7126967e5dda4392adc0ff6e3da936b9b18e0b04c954e7090159dedd7": {
       "classification": "portable",
@@ -55055,13 +55074,6 @@
         "id": "agent."
       }
     },
-    "7f585eeb3a0c192e2513f1c2d54d795743329c3089b05878505700641ef52374": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "7f5c53e7a3d1df3574b89d77edb40dea547dfb5a4e1761be0bf91971eff05365": {
       "classification": "portable",
       "link": {
@@ -55608,6 +55620,10 @@
         "id": "ContextDocumentSearchRequest.limit"
       }
     },
+    "809555502d3d2ea4d027e4ea3a61a0f026d1ec88d3150e02b10f8b8a27e63b84": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "809987d90184f9183a6924a69d747d52974fb9956c4833654e325d046a1c9df4": {
       "classification": "portable",
       "link": {
@@ -55628,10 +55644,6 @@
         "kind": "member",
         "id": "WorkflowGraphCreateRequest.max_steps"
       }
-    },
-    "80a20c2b042eacb720c90298d51451116bf9d774a67d983006c04148de4c93df": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "80a4224c4f350e5d6b242709d5b2e0e5147ca6cd4cae38ca4ca228559697cf81": {
       "classification": "portable",
@@ -56065,6 +56077,10 @@
         "kind": "type",
         "id": "AguiStreamCreateResponse"
       }
+    },
+    "819efde37a2c14aef0e25bd4b10ed17f93ce7d25c8526368a827e40dbbe99cbb": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "81a3d42332030ea3f33ff361b642080a80c8fdce06d62e272306ac0c329b2bf0": {
       "classification": "portable",
@@ -56710,6 +56726,13 @@
       "link": {
         "kind": "operation_group",
         "id": "tool."
+      }
+    },
+    "835cfa626c3aaaceb98779842f68c7520def5f3f1bc72b77f229c4dc68e16843": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "836847879b74511c76c786ab6d66ced27987ec8f76b99c40f49127df8fd20fa7": {
@@ -58290,13 +58313,6 @@
       "classification": "rust-specific",
       "reason": "rust-module-path"
     },
-    "86fe45b002e6ccb1a582a8801e54cf7d9a37af31c958c13b1c1fbeac55daf6fa": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "8704466c29cfcbf5e511987997494d7840ab577348a957f70796c3a9ec861b29": {
       "classification": "portable",
       "link": {
@@ -59427,16 +59443,16 @@
         "id": "CryptoInfoRequest"
       }
     },
+    "89c51644cb04635fdc21c84119e4ed9eeeae54e6eb28f123166a591b37a9febe": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "89c772715771f1a6488558df35ed3b5db3f8dd9df4fb15aeb16e90b8b07c567b": {
       "classification": "portable",
       "link": {
         "kind": "type",
         "id": "AsyncFleetCancelRequest"
       }
-    },
-    "89c7b7dbb60a414dd18e1d7404fecc823ebeec2e235fb2eef669610f7ad467a7": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "89cd5581369c72e3c6e518900ab5020344e899667a3fc400ff36f3f276f48c20": {
       "classification": "portable",
@@ -60554,10 +60570,6 @@
         "id": "SessionJobsRequest"
       }
     },
-    "8c865ee29e9cd63807a567b23570fce752860e0e0bdaaff063b420d6da509350": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "8c8a0463522b50af35f075cf238a17aa35b6e50ad4c140264e07ecec6f7f4cec": {
       "classification": "portable",
       "link": {
@@ -60617,10 +60629,6 @@
         "kind": "member",
         "id": "MetricsRecordErrorResponse.recorded"
       }
-    },
-    "8c99accda72a451c0472ad5cb0ec814a829beed547d7c01181ec4010790d6735": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "8c9ada1510d55bafd57c33d8589aa83aeb035a8d6a2e00f92c055ba97703e739": {
       "classification": "portable",
@@ -62087,10 +62095,6 @@
         "id": "ContextDocumentSearchRequest.key"
       }
     },
-    "90686402576f91b5d17a5873f23423ce98c87f9fa5a83183ca20920ffbffa5bf": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "90691d103a26a2f5780de4bf08346ef8f7c8622723ba34a92d4875a8be4b5ef6": {
       "classification": "portable",
       "link": {
@@ -63241,13 +63245,6 @@
         "id": "AsyncJob.result"
       }
     },
-    "931f38c608eecc5cedd5ae62f43964951823e3bda3b67dbb25fe997a97da2a08": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "931fa4a298098e98a75b6a432207c2f1c14b9cc3890b84ee68495ee837468c26": {
       "classification": "portable",
       "link": {
@@ -63583,13 +63580,6 @@
       "link": {
         "kind": "type",
         "id": "WorkflowPositionsNextRequest"
-      }
-    },
-    "93f79b2da4f97fa02d6bce3d222bcd7d739daaf6f7e5ffbf78e8049543a3b346": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "93f8fa6818d92aef854182584785fa42cdc7ef1cf3244d0755def8ca5218562b": {
@@ -63980,6 +63970,10 @@
         "id": "PlanUpdateRequest"
       }
     },
+    "94bea6abf8c108ca761963a50a3f0201e5a1a73eb6870b92db78aa9784cb5704": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "94c38bc8524807917de1e70fc98dd1e8046ecd7dec239b34a239b34e9555f456": {
       "classification": "portable",
       "link": {
@@ -64070,6 +64064,10 @@
         "kind": "operation_group",
         "id": "skills."
       }
+    },
+    "95137e21cbcb71cc78675f350565404f9ba62209d37e7cc5be356df20dd25654": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "951931f584c9152014a50855f2592199b0c07e821fd0377be2b3996e860eaaa9": {
       "classification": "portable",
@@ -64374,6 +64372,13 @@
         "id": "model."
       }
     },
+    "9608940c6254c543fd0601027b3b0b50aea9a6f881b70f1cf05fcb378af1eb09": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "960a55a0971c4606c3ea3cad62738fbdd6df15c62228cf1e7ef22cd679a38292": {
       "classification": "portable",
       "link": {
@@ -64451,6 +64456,10 @@
         "kind": "operation",
         "id": "sandbox.read_file"
       }
+    },
+    "963da31c1b4f4699f5cb0ecc3187eb2c3baa303d7e10728b788802476a8d1b3e": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "963f1fce0f11ef6f68c2439dceeea93350e5c91fae877bef194755503236e91a": {
       "classification": "portable",
@@ -65670,6 +65679,13 @@
         "id": "ModelProvider.completion_cost_per_million_tokens"
       }
     },
+    "991173d342b4f7086790d880c684cb1289b1e3f0023b690514142af523e0c091": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "9912552f8353b289ca1d52ab2817819cc37f905cf714f2ea1a7f09d15a8ad430": {
       "classification": "rust-specific",
       "reason": "coding-agent-application"
@@ -65889,10 +65905,6 @@
         "kind": "member",
         "id": "DataBlobStoreRequest.mime_type"
       }
-    },
-    "99a2026941a1781420612992d551cb8183a90e30f3c6c7cd005283e295eb25b7": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "99a7ce1f1f0375e69e0004ea1ef74708c1c0105432fdb883631663ee0d428ef9": {
       "classification": "portable",
@@ -66832,6 +66844,13 @@
       "link": {
         "kind": "type",
         "id": "ParameterKind"
+      }
+    },
+    "9be275bde53a704184c0244dbbd32579c23935d97dfb30546d33af8047d68d63": {
+      "classification": "portable",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
       }
     },
     "9be66e42b4eb38aba8c37491a4a14a07a0e9d61e58d752d9fe26718facf35c63": {
@@ -67906,13 +67925,6 @@
         "id": "session.serve_acp"
       }
     },
-    "9e7eb28361b0fb04215299de5c8f55879f2b4dc0ed087483ed1d6bbf8892c6c9": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "9e817ea2b1f565aef1b11ee68fe76bfbb7d9f3b74af6f52b292573a0b8acc7cb": {
       "classification": "portable",
       "link": {
@@ -68041,6 +68053,13 @@
       "link": {
         "kind": "member",
         "id": "AgentSubagentRequireExecutorRequest.agent"
+      }
+    },
+    "9ec8e60fcdc0555607ee57d21af18112ea65af09686824bdb1d5731e6211c376": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "9ecf77795cf865563c62dd5fcd1016d95e20305b57440c41039e4c8758969d17": {
@@ -68606,13 +68625,6 @@
         "id": "EvalArtifact.source_cases"
       }
     },
-    "9fe7ba194d1456810833e3ea8a691aa88d6c532cf1ad57159676ba214941bdf9": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "9fee881db2e355cf01932d486a65dd265997465f874f2f3636c96e9b044b0334": {
       "classification": "portable",
       "link": {
@@ -68928,13 +68940,6 @@
         "id": "workflow."
       }
     },
-    "a098d378527247faf1c2df4c6060e433da3879d86b7fcf87cd29c87009788392": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "a09eaeaff5bd089503481ec5452945452d9055f134d0b0c970176c493e16d41e": {
       "classification": "portable",
       "link": {
@@ -68948,10 +68953,6 @@
         "kind": "member",
         "id": "QualityCheck.limit"
       }
-    },
-    "a0a28a41332002572ee634bf31535e6865529bfcaf259bf366cb9730443d7440": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "a0a2f5adba5c99a8e76a2d19d97d7150af5d1b78446c71b98b38391f020e0dfc": {
       "classification": "portable",
@@ -69352,6 +69353,10 @@
         "id": "SandboxWasmExecuteResponse.stderr"
       }
     },
+    "a180db982d2d1e78458906ffe0adcef2f8a323fe87e47da8f1d55a270ec36e13": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "a181aa2181d06e1f59b404307e123c31362486e5535e0c8473d693d6b7dc7e32": {
       "classification": "portable",
       "link": {
@@ -69742,13 +69747,6 @@
         "id": "sandbox.|session."
       }
     },
-    "a245587f380453d5756c0140aecc47096224d36ac820b4e168a628b619b32fc8": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "a2475e4307dfc2bb521fddd06e8bbc5074974bf3ad0470a19cb023fce96ee18d": {
       "classification": "portable",
       "link": {
@@ -70112,13 +70110,6 @@
         "id": "RunnerCheckpointFingerprintResponse.fingerprint"
       }
     },
-    "a3375d28a51235f2031b9660fb9b7e7199625434d7f5d85728afa520ffa67631": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "a339a1495c14669b5a6ae5d58dfebc7c0899e79ff041dd295fddc6b8eca3a2e7": {
       "classification": "rust-specific",
       "reason": "rust-module-path"
@@ -70339,6 +70330,10 @@
         "kind": "operation",
         "id": "a2a.limits"
       }
+    },
+    "a3cb78cdb1933041a2afcfb34bef5afe44b67aca2e37c5f349d3e9fc45a448b7": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "a3d5eecc14b9b7031ece14e91b0ec5362cbdc2b0e31cd1122d87335c23931c3a": {
       "classification": "portable",
@@ -70917,7 +70912,7 @@
         "id": "AsyncJobsCompleteClaimedRequest.result"
       }
     },
-    "a51fc5261a9af0f2e6b327aec40b6bf9dfedea9bba12dc2540a6f0186dc0cbec": {
+    "a520206718124bdfbcc47b16835e7ead0c48bf1d6d0ee4abcb62908beb3c5a73": {
       "classification": "portable",
       "link": {
         "kind": "namespace",
@@ -71559,13 +71554,6 @@
         "id": "PermissionDenied"
       }
     },
-    "a703f32c23a35e099a9c102827b11f9cdc44aaa6a4915681307bff16baeaa57d": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "a712555353b852b11142dcac54933db392bd46167436788ba5a0c432b7924c2c": {
       "classification": "portable",
       "link": {
@@ -71578,6 +71566,13 @@
       "link": {
         "kind": "operation",
         "id": "workflow.graph.set_reducer"
+      }
+    },
+    "a717e8b3073a6342c438e90283530dc3f859f06008552e3212cda4d85415180c": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "a71cb0c92d02f4e763a5acd9050ad59b9dc7ef13cefab51d4e1efbf221f89db1": {
@@ -72143,6 +72138,13 @@
       "link": {
         "kind": "operation_group",
         "id": "agent."
+      }
+    },
+    "a833176a7c9d347f7405e2ca17970aa0805a8427aa9b8dbf31b931cc01efcd3c": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "a83a6de3f8afa172fa682825bb4515d55d837508ff1d6de7a6d521d10a81e4f2": {
@@ -73547,13 +73549,6 @@
         "id": "IdGenerateRequest"
       }
     },
-    "ab70035e413706ffadf0e82f4893a5730e25e2c544c3e77264cb485ef83aa950": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "ab7375387253f58099a915e7c9a2455a7e62ed589490fbf2bf9cdf5aac8a3246": {
       "classification": "portable",
       "link": {
@@ -73601,13 +73596,6 @@
       "link": {
         "kind": "operation_group",
         "id": "sandbox.|session."
-      }
-    },
-    "ab884fb52884a16ce94e67bb2c1fd6348febfafe17a97721f711a940511eb91b": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "ab896e4b836db8e18f3d70dea3dbb14e0a26e853edeb475a03777724c1c174ca": {
@@ -74304,13 +74292,6 @@
         "id": "ConnectionMode.keep_alive"
       }
     },
-    "acfeae91f1cc21493a3ce381d603ee4e76a3f676b58fca753ee74e3612adee9f": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "ad039094e30ceac9b153124b48c3702bb3995b0102dacaff03a6ae43fbcacdbe": {
       "classification": "portable",
       "link": {
@@ -74330,6 +74311,13 @@
       "link": {
         "kind": "member",
         "id": "ContextFileWriteResponse.output"
+      }
+    },
+    "ad14fc1de6d12d5dd0e09aac67ffb8e5aca325e5e9f63e275cbfe24d0b3df65e": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "ad1fa304902326dd6bf3a2436566bf9c5850bf50be7dc7b74583357bef1c4d26": {
@@ -74664,6 +74652,13 @@
         "id": "SandboxCreateRequest.root_dir"
       }
     },
+    "adf96925df541de58cacf057c34895bcce94f6c834b4267067cefb916e4068ef": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "ae0ad109d810fae86a45aa896823db05ca85bf4efa408fbf71bd0808a94d8600": {
       "classification": "portable",
       "link": {
@@ -74995,6 +74990,13 @@
       "link": {
         "kind": "member",
         "id": "A2aStatsResponse.max_messages"
+      }
+    },
+    "aedba0b6c6d5be9ae421b33db020441e857fcc3a92428e3ef1b4824974f299d5": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "aedf950700c71c1792563c7be2b0cb64ce1a1dc6a53f08e44bbef04f00debe4c": {
@@ -76911,13 +76913,6 @@
         "id": "data_policy.sanitize_nested"
       }
     },
-    "b34fccf76653a3b0b8812ce2b243dc92cbb83ffab0328b026398773d38700c85": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "b353ba7fa2c94a0cc5c5aea5c8f6ec840d7ea68236a68359afaad87465b2a571": {
       "classification": "portable",
       "link": {
@@ -78551,10 +78546,6 @@
         "id": "sandbox."
       }
     },
-    "b6d061dd2ed479cff235d631e1d99e57d39c1815aa7d4606c8b08a67ba7bb74e": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "b6d0a5ccaf2285086376dc3932307ee9de8734596498140b730925c80f558b9c": {
       "classification": "portable",
       "link": {
@@ -79092,10 +79083,6 @@
         "kind": "type",
         "id": "WorkflowApproveRequest"
       }
-    },
-    "b7e2474690ded82b01572d03b901585da192a77439906ef6355d127e4fc5f8d1": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "b7e3d43efc4b68fa4c1f52ef3dedaa81375f82b83d2bdd478ee8e2af0a485fa6": {
       "classification": "portable",
@@ -79765,6 +79752,13 @@
       "link": {
         "kind": "member",
         "id": "ApprovalResumeSessionFinishRequest.status"
+      }
+    },
+    "b93456f0376b4ec9cf4d773365ab1657dfa66bc1d7514d9dec7e302ee38d23b6": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "b937aafd0a02ba57d6b61a082f792ff52053658de1f6d7f0f0483f14a274cdfb": {
@@ -81106,6 +81100,13 @@
         "id": "EvalFormatScoreboardRequest"
       }
     },
+    "bc6c17ff749052793b03ab5970bc35eed928b804121061b6e4b54300c7189db6": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "bc6e1f6a72bbd720c924291658a9161b8635ff03bcfb7d42899f2a1987cd8da4": {
       "classification": "portable",
       "link": {
@@ -81189,13 +81190,6 @@
       "link": {
         "kind": "member",
         "id": "MemoryRecallRequest.scope"
-      }
-    },
-    "bc99d60239cc719b688e377f7b0bdc411197926e8b950e8a92c72f7a0fcf8bec": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "bc9db00dc2852d9c07cf597f321f10ce29d30cd0aeee03941b770ab51e2827d0": {
@@ -82165,7 +82159,7 @@
         "id": "PersistenceCreateRequest.sqlite_synchronous"
       }
     },
-    "bf25dd6a618e7b5f0b55f7abeb8d12e38421e1727a53b3f3ec36c0ff8e350988": {
+    "bf201706ae79ee772208e5a754bac323714dc5d5c676805a2df070c7b50d4e99": {
       "classification": "rust-specific",
       "reason": "rust-module-path"
     },
@@ -82672,13 +82666,6 @@
         "id": "AsyncJobsCompleteClaimedResponse.job"
       }
     },
-    "c0042dbf1215e6e939729a1479be442f6a911382591a7719cf31d46c270e01e2": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "c006a1d3d99429c8fddffc70e61765cd799e6a1ae9391ddb1ca99aa83cf595c6": {
       "classification": "rust-specific",
       "reason": "coding-agent-application"
@@ -82772,13 +82759,6 @@
       "link": {
         "kind": "type",
         "id": "EvalResult"
-      }
-    },
-    "c040b4c0a22509faa75cec8ea8ab1c94e6ac0bd27327f51e5d91446b249247bf": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "c041905eb5d8e53f2e64d50a64d61bdb90bc8836595b5bd3e3f5e924808a9b42": {
@@ -83032,6 +83012,13 @@
       "link": {
         "kind": "member",
         "id": "ExecutionClaim.output"
+      }
+    },
+    "c0fbdb35af7620456ff88e8b36700ce9044293991264b19e4d08b9dda69d5ab3": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "c1030bc613112428fb8139d358761edb29d7cbd475b01695792254f03bff8d72": {
@@ -84030,6 +84017,13 @@
         "id": "agent.|trace.|otel."
       }
     },
+    "c36817e8a3b49d441def90917233ee4ad860008671c33f35426bef6536b2d331": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "c36a17ea67421772fe90a44c1947d6a0fef4634c114b1b0ee4abe4e77c3e6a80": {
       "classification": "portable",
       "link": {
@@ -84127,10 +84121,6 @@
         "kind": "namespace",
         "id": "top"
       }
-    },
-    "c39ad0358a1d2ebdcf465254651fc84fb4ba861a1a334f4ef68f24da770b559c": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "c3aca52b9738f81f0e8a8a6bf03aba8ba960edfa0357c8381457502ae46bf7c3": {
       "classification": "rust-specific",
@@ -85501,10 +85491,6 @@
         "kind": "error",
         "id": "Trace"
       }
-    },
-    "c6d178395035e2fd910e69bdcec71a88c3be7fe610fb7f861f58ce72625fbf54": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "c6d68fa7a4a96a32c2d333028877336ad097b7f673c0ecbf85395244ccdfd41d": {
       "classification": "portable",
@@ -87414,13 +87400,6 @@
         "id": "SandboxGrepResponse"
       }
     },
-    "caee952c6843992e5ad071742e8bf63603d2c8f85315be955a0a64bdafcb65f3": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "caef23a5c59f4543fce2eead17c8077c368a5b4b90ff030d1a93477250ec3794": {
       "classification": "portable",
       "link": {
@@ -87511,13 +87490,6 @@
       "link": {
         "kind": "type",
         "id": "ModelProviderResolveRequest"
-      }
-    },
-    "cb1cc8e825a31dffba56ca7c48953f243ddf5d2044e258e9aa4226a68f708df2": {
-      "classification": "portable",
-      "link": {
-        "kind": "operation_group",
-        "id": "session."
       }
     },
     "cb1d382fd164bb8ca970f992bc152e3e197508749e8f3187845ef245de23ec8a": {
@@ -87772,6 +87744,13 @@
         "id": "workflow."
       }
     },
+    "cba9a5fda66dbd5f523d3ef1ee8563cabd772e1adbc9efc74b564cbcb69cb964": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "cbad16ecc7a97b8e9f48fdc08d31f9cc3426aa4f01fb8f6f1fd92cce9ee42c64": {
       "classification": "portable",
       "link": {
@@ -88008,13 +87987,6 @@
       "link": {
         "kind": "type",
         "id": "CostRateProvenance"
-      }
-    },
-    "cc1b379ea4d0be5ca04475ded79e9cf1ce3625ebbb4fcdab022a9961492d7833": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "cc1e9559495134c9d7b9e2feee7fef18af1318ce5513d7a004d6b438ca9a73f0": {
@@ -88906,23 +88878,12 @@
         "id": "ServerJsonBodyResponse.body"
       }
     },
-    "ce2ab8df740f8e7bb03be5d8800db91660f97259477d052d35549a2c06302946": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "ce2afa2a9dc9b14329e116e52d7b83b907b0c03b3408f124414e2488eb1f1c82": {
       "classification": "portable",
       "link": {
         "kind": "member",
         "id": "HostCallbackOpenResponse.handler"
       }
-    },
-    "ce30fe0b7d14824ea62feaa88cee60eea34e3ee0b777107f622e503d37fe2b35": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "ce327a3354bc663db47d545aa13ebee660880ea2c1e873c194d1a1c1a82e9f4b": {
       "classification": "portable",
@@ -90295,6 +90256,10 @@
         "id": "AsyncJobsListResponse"
       }
     },
+    "d1529d35157971ac2b4b3011f38c2212f26ce6a38a4821afb395e6ffddd8600e": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "d155e1adf34bdb7a0ddb75da3d57dcd369e2cc7840cf8e9a1bd5f615431c72d6": {
       "classification": "portable",
       "link": {
@@ -91152,6 +91117,13 @@
         "id": "McpServerServeStdioRequest.max_line_bytes"
       }
     },
+    "d325bb35e4a8af5f162a1759170e6134d8d652e21f56cd4aa6ae491cf91bd11b": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "d3286c94f4585d7fbb4c90645d90289db5f049f48c5a5e733e114fb600288aa3": {
       "classification": "portable",
       "link": {
@@ -91296,13 +91268,6 @@
         "id": "SessionNotFound"
       }
     },
-    "d3930075d1d35aa09fc8c84e4f17e68028d26d961a2a041f539a33a7ad03921a": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "d3a3bb0a5604a3820db1665c9694854ffe3733b678a005e775a6e4c326f7ddac": {
       "classification": "rust-specific",
       "reason": "rust-module-path"
@@ -91397,6 +91362,13 @@
       "link": {
         "kind": "operation_group",
         "id": "approval."
+      }
+    },
+    "d3d8f66dc3cbf4221fb967b69d057dfb3296550c6128f4fe36ab85da8733958a": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "d3e449ccc8dd2c596dac6289464ae63c00669264188ce45bc038d3ca8cace63e": {
@@ -91586,6 +91558,13 @@
       }
     },
     "d46cb93c9678e0725c6eb6a6e5494c5dc22e4454cc3bf07055ddb80f9e7c814b": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
+    "d4722d73128c95106b23268fc8df8f1e3e6078a4933edc1b8d98afb80015fd9c": {
       "classification": "portable",
       "link": {
         "kind": "namespace",
@@ -93309,10 +93288,6 @@
         "id": "AgentRunRequest.stream_handle"
       }
     },
-    "d84c4d28f2a12c811accbf7dc25c258a938523f02babb41ecf49e2dfa6848c7b": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "d854b2bde227f6b4dd6693dfa65ccc41695ca6904e00d214e9d4ad45580838d0": {
       "classification": "portable",
       "link": {
@@ -93495,10 +93470,6 @@
         "kind": "type",
         "id": "MessageClass"
       }
-    },
-    "d8ae3baeac74bc56a2cd487b2ff42a182a633d3d4afb98aac7f129df848ec406": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "d8b4da2f212058170a74c1f225fed04ef1a7f3e1816356fdbd0f92446dd19a7a": {
       "classification": "portable",
@@ -94085,13 +94056,6 @@
         "id": "AgentStreamResultResponse.cost_estimate_complete"
       }
     },
-    "d9ef0b25aefe6c7256cba9a680502f90fb0a2123583baceb89a72d8d360e3e8d": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
-      }
-    },
     "d9ef1b00ecfaa2ee8ec18859c8ee13f61d144a5eba4fb9c14987c6e959c8d976": {
       "classification": "portable",
       "link": {
@@ -94372,6 +94336,13 @@
       "link": {
         "kind": "member",
         "id": "ByteSlice.revision"
+      }
+    },
+    "daca36190a04ef01e9aaffa92c765efc9234493b1822be84974278a0cdfb57fc": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "dacf05413e51029db88cbb17b2006848e2ed96fcdf28e632dbdaec792c202d4f": {
@@ -94897,6 +94868,13 @@
         "id": "data.blob.path"
       }
     },
+    "dbf8636678cd231355a9f5f534c53967c550663168c3ec2cf8aebf691b641a11": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "dbf9db0373c40d8e5b897f7dc72295a56a926980a8b658b91c045d430e577f59": {
       "classification": "portable",
       "link": {
@@ -95406,6 +95384,10 @@
         "kind": "operation",
         "id": "context.grep"
       }
+    },
+    "dd16a9e2621ea8d3446f1f1a34a7b20b2d469e0910cd65a2dd213f6e8f929272": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "dd1810aef0bee8ac82cffd20f6269a68f80978a9439ab6f897b7149f8f3715aa": {
       "classification": "rust-specific",
@@ -96108,13 +96090,6 @@
       "link": {
         "kind": "operation",
         "id": "handle.close"
-      }
-    },
-    "de978c2d87197473b4c3b91a7aa0a4087876da522be2fd563e6697e60a3be1ea": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "de9874410f3dfa6ba838f64d72a1d02ae0bb6c145f1c4ec69b714f8b736889fa": {
@@ -97632,6 +97607,13 @@
         "id": "AsyncFleetLaunchResponse.text"
       }
     },
+    "e22845b8b76a5f60d9c3a2cf2fb7a5f6090da6fbd19cab2344b14ac7faf67b22": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "e22cada21f09a89de4aedf29f1f0413b1c2bb988ae793d34d5452dee9f135831": {
       "classification": "rust-specific",
       "reason": "rust-module-path"
@@ -97874,6 +97856,10 @@
         "kind": "type",
         "id": "SkillsActiveRequest"
       }
+    },
+    "e2a43678f637577af1e8537c1a30cad1e8bfb7857d0278d44974edab42c5c21e": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
     },
     "e2a9cf06c6edea505fea02d89d0511ff2efe1a6f701b53791aaa3eea3d21013a": {
       "classification": "portable",
@@ -98418,6 +98404,13 @@
       "link": {
         "kind": "operation_group",
         "id": "session."
+      }
+    },
+    "e4180afdaf9e99f5b4fbe88085d735739e1923ba0ecf9c11b5cce35c95084af5": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "e4207adb8f261ddcda31f2dd1369e7cd230e09714c391a75c21de9debc035a00": {
@@ -100147,6 +100140,13 @@
         "id": "EvalRunReleaseRequest.run_id"
       }
     },
+    "e7cb39cae4a3aab1ffe111ac77679825401326948a14733cd0f224f595b3dd2d": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "e7cf461dcf55adc2ea9c64da937b0d143ee8a208c6ca8c0a40ad1dabfc3af366": {
       "classification": "portable",
       "link": {
@@ -101377,6 +101377,13 @@
         "id": "permissions."
       }
     },
+    "ea9d839ee39a75e2ce3a99816042c00ba3eed26183ae8e48db34f4d1145a67cd": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "eaa0b106cccbb9ad5e9fd266468eecfbee424640f1a6e1775e8de1b79e0ce99f": {
       "classification": "portable",
       "link": {
@@ -102097,10 +102104,6 @@
         "id": "top"
       }
     },
-    "ec404133e02e3146513b58f3aa066f2ba001c34743e8a419598b8abc43b95601": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
-    },
     "ec434ae4fa26b12d258d26ef6d6e786637f294a8d5ef62086c62713162723648": {
       "classification": "portable",
       "link": {
@@ -102233,13 +102236,6 @@
       "link": {
         "kind": "member",
         "id": "PersistenceRingBufferStatsResponse.durable_seq"
-      }
-    },
-    "eca9b32e9c2eb80a454b4afc3c8e78b023d7f4aeef91e49ca6fef64535f8629e": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "ecac7daa4fb496a90da98044f937c7b647f53fa98ffbe290ae333ee9bcc09272": {
@@ -102752,6 +102748,13 @@
       "link": {
         "kind": "member",
         "id": "DataPolicyEngineCheckRequest.agent_name"
+      }
+    },
+    "edaba38d2273222bfea0173de3f1b3b47cafcdd869dcf5281c4bb0700c3489cf": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "edac3e7df741186862466a1364f3baebb646cd3c1dfd5c11eb12a69bbe5ac0dc": {
@@ -104234,6 +104237,13 @@
         "id": "SandboxWriteRequest.content"
       }
     },
+    "f15b8f546fe69e411f8e0c11a6734d5906b1ad2a0e2ac1d51d7b7b7deb0400f1": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "f15ce11bd44f046393e32415ccdf580d40631c63f0436a99aa2fc2432030b3f0": {
       "classification": "portable",
       "link": {
@@ -104870,13 +104880,6 @@
       "link": {
         "kind": "member",
         "id": "DataObjectCreateRequest.capacity_bytes"
-      }
-    },
-    "f2d7ceacfca9d55f6147b166d5ab16a3d001b01ce255a85426e5ec8a6235ca89": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "f2dac39ec7a93683364a48d6e5e5646eab23b219a0336f5e789507dae99e5e4d": {
@@ -105925,6 +105928,10 @@
         "id": "McpServerCompleteResultRequest.action"
       }
     },
+    "f52552aa6a733423c5efdaecd73edac99fd43242b4e1501fcca59c0250728ab8": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "f52da65d92d1fca31f84b2e0e4925b8d8692165f4e164324336c3b7f2502e6f4": {
       "classification": "portable",
       "link": {
@@ -105938,10 +105945,6 @@
         "kind": "operation_group",
         "id": "sandbox.|session."
       }
-    },
-    "f52ecb4bb1713c8d4bb223dd68c975d24601abfede2e60fd88094f425dcd074d": {
-      "classification": "rust-specific",
-      "reason": "rust-module-path"
     },
     "f53335af6f93270026340c4bad8a341162278ab9b217209bec624a70b259128f": {
       "classification": "rust-specific",
@@ -106047,6 +106050,13 @@
       "link": {
         "kind": "member",
         "id": "ModelConfig.extra_headers"
+      }
+    },
+    "f57238b08f9d32d5a6dfdb639e4ee721aeca06e036ff85cd41fc53ee5c914095": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "f579b2dae4dbffaef580947285006e0b7dcd1fbd491a9cea687afa8fe118f423": {
@@ -107248,6 +107258,13 @@
         "id": "mcp."
       }
     },
+    "f81dfc013a9e393d9c04d8c883dcb5c6ec081565126e670a462940b845a5e54e": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "f8217284b61f118acff8285228c05ac9f250753bfe9bfec7acf95c7503424de4": {
       "classification": "portable",
       "link": {
@@ -107489,13 +107506,6 @@
       "link": {
         "kind": "member",
         "id": "AsyncFleetCloseResponse.closed"
-      }
-    },
-    "f8aad5d98b0273caf4792ae7c43f7e9f249d239873beb7f4da48e04a8929ca50": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "f8ba1dccb683478f81da824fc908784d72615e63ad563b650b70869f5d1bd6d4": {
@@ -107798,6 +107808,13 @@
       "link": {
         "kind": "operation_group",
         "id": "model."
+      }
+    },
+    "f9522a5889be990e23e52fc58af7fbe36d0f7db2d280b8635c3c03c0f8d068c5": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
       }
     },
     "f95294af683f8652497fbb11c45e797369f7bd705871bb5fd557a9f2c993956d": {
@@ -108367,6 +108384,13 @@
       "classification": "rust-specific",
       "reason": "internal-operation-type"
     },
+    "faacd3375642ff80b63a5f8888b565fdeb363f4ce3f2e2d3b466f43792c68bae": {
+      "classification": "portable",
+      "link": {
+        "kind": "namespace",
+        "id": "top"
+      }
+    },
     "faaf68206115046490fd0a53c804f90e206eafb1c82f2f2d0c8f8bbd6da901d3": {
       "classification": "portable",
       "link": {
@@ -108407,13 +108431,6 @@
       "link": {
         "kind": "operation_group",
         "id": "async_jobs.|async_fleet.|async_job."
-      }
-    },
-    "fabfca3f0f1af47f56b5355f7448e4789fdecb7d3193447aa426b446c276f41d": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "fac2263aacfb2e15a70dd1187716f72fa329976b2a6b2ea6720ae8fe77c8eeae": {
@@ -108695,13 +108712,6 @@
       "link": {
         "kind": "operation_group",
         "id": "security."
-      }
-    },
-    "fb480817268b601042370e126d38b8bc82f93b8133352d6084eb3a3d8bc0b50d": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "fb49ef642d0cc3174b16cd2e0b54d069adfab505193af5cbd60c9128d922c6fa": {
@@ -109288,6 +109298,10 @@
         "id": "ServerNotifyWebhookRequest.port"
       }
     },
+    "fcde621b36695de848315c08e12849a4c9372ff6679c45062fdbff878f36f56b": {
+      "classification": "rust-specific",
+      "reason": "rust-module-path"
+    },
     "fce2b139c2b5e3aac0f5f6d944dea0d68256ff44f24b596380003e5c38d85b78": {
       "classification": "portable",
       "link": {
@@ -109356,13 +109370,6 @@
       "link": {
         "kind": "member",
         "id": "EvalSuiteResult.accuracy_pct"
-      }
-    },
-    "fd02313d43172010f46b9fc091f3477dd01a1ec996ae73e06c85bad2df492083": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "fd0e9a1a2b33a90a174e71bfb3dca477b95cc188c9107bb4a976bc2184eb25e1": {
@@ -110185,13 +110192,6 @@
       "link": {
         "kind": "type",
         "id": "EvalCase"
-      }
-    },
-    "ff542171970df3ea8e2ebac50bcb3c6e58a51423d6a1a5e94b07d30235202468": {
-      "classification": "portable",
-      "link": {
-        "kind": "namespace",
-        "id": "top"
       }
     },
     "ff603f7ae39a9bb338ffa2402267b0bb8ffe4b17c1b6d87bd1c57c4e9f40906e": {
