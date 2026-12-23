@@ -31,6 +31,15 @@ pub(crate) struct GateRule {
     pub(crate) read_only: bool,
     /// Ask in every mode: a host function that requires approval.
     pub(crate) always_ask: bool,
+    /// A function of the host application: no decision or rule about the built-in tool of its name
+    /// is about it.
+    pub(crate) host_function: bool,
+}
+
+/// The key a session keeps its "always" decision about the host function `tool` under. No built-in
+/// tool is named so.
+pub(crate) fn host_function_key(tool: &str) -> String {
+    format!("app:{tool}")
 }
 
 impl GateRule {
@@ -40,7 +49,24 @@ impl GateRule {
         Self {
             read_only,
             always_ask: false,
+            host_function: false,
         }
+    }
+}
+
+impl GateRule {
+    /// The options a permission request offers: what requires approval is answered call by call.
+    pub(crate) fn options(self) -> Value {
+        let mut options = ish_data_plane::events::permission_options();
+        if let (true, Some(list)) = (self.always_ask, options.as_array_mut()) {
+            list.retain(|option| {
+                matches!(
+                    option["option_id"].as_str(),
+                    Some("allow_once" | "reject_once")
+                )
+            });
+        }
+        options
     }
 }
 
@@ -93,6 +119,7 @@ impl GatedTool {
             read_only: is_read_only(&*inner),
             always_ask: inner.host_function().is_some()
                 && inner.requires_approval().unwrap_or(false),
+            host_function: inner.host_function().is_some(),
         };
         Self {
             inner,

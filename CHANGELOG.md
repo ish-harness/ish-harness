@@ -21,7 +21,7 @@ Handles are built when they are constructed, with one construction rule per lang
 ### Sessions and agents
 
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
-- An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out. `persistence_hooks` is refused with `invalid_argument`.
+- An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session started with `interactive` false refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
 - New agent options: `compaction` (on by default), `compaction_ceiling`, `finish_gate`, `tool_toggles`, `preset`. New `ModelConfig` options: `preserve_thinking`, `headers_timeout`, `idle_timeout`, `images`. New `Sandbox` options: `isolated`, `read_only`, `secret_env_vars`.
 - The model's reasoning is sent back on every assistant turn, in the field and shape it came in, on Chat Completions, Responses, Anthropic and Gemini.

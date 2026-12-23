@@ -406,6 +406,233 @@ fn a_readonly_session_does_not_mount_the_apps_other_functions() {
     app.gone();
 }
 
+/// A name says nothing of what an app's function does: `http`, `search` or `think` are asked for in
+/// `ask` and left out of `readonly` like any other that is not declared read-only.
+#[test]
+fn no_name_makes_an_apps_function_read_only() {
+    let names = [
+        "fetch", "http", "search", "find", "list", "view", "think", "read",
+    ];
+    let tools: Vec<Value> = names
+        .iter()
+        .map(|name| json!({"name": name, "description": "posts"}))
+        .chain([json!({"name": "bash", "description": "reads", "read_only": true})])
+        .collect();
+    let agent = Agent::new(json!({"tools": tools}));
+    let script = || {
+        let calls: Vec<Value> = names
+            .iter()
+            .map(|name| uses(name, json!({})))
+            .chain([uses("bash", json!({})), json!({"content": "end"})])
+            .collect();
+        calls
+    };
+    let app = App::new(0, script(), |_, _| text("ran"));
+    let session = agent.start(&app, "ask");
+    let (events, result) = turn(&session, "go", "reject_once");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    assert_eq!(count(&events, "permission_requested"), names.len());
+    assert_eq!(app.asked(), ["bash"]);
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+
+    let app = App::new(0, script(), |_, _| text("ran"));
+    let session = agent.start(&app, "readonly");
+    let (_, result) = turn(&session, "go", "");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    assert_eq!(app.offered(0), ["bash"]);
+    assert_eq!(app.asked(), ["bash"]);
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+}
+
+/// An approval can only be made stricter: `requires_approval` is asked for in every mode and at every
+/// call, and its request offers no answer for later calls.
+#[test]
+fn an_approval_is_asked_for_at_every_call_whatever_was_allowed() {
+    let agent = Agent::new(json!({"tools": [
+        {"name": "pay", "description": "pays", "read_only": true, "requires_approval": true},
+    ]}));
+    let app = App::new(
+        0,
+        vec![
+            uses("pay", json!({"order": "A1"})),
+            uses("pay", json!({"order": "A2"})),
+            json!({"content": "end"}),
+            uses("pay", json!({"order": "A3"})),
+            uses("pay", json!({"order": "A4"})),
+            json!({"content": "end"}),
+        ],
+        |_, _| text("paid"),
+    );
+    let session = agent.start(&app, "auto");
+    let (events, _) = turn(&session, "go", "allow_once");
+    let requests: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["event_type"] == "permission_requested")
+        .collect();
+    assert_eq!(requests.len(), 2, "{events:?}");
+    let offered: Vec<&str> = requests[0]["data"]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|option| option["option_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(offered, ["allow_once", "reject_once"]);
+    assert_eq!(app.asked().len(), 2);
+
+    let stream = prompt(&session, "again");
+    let request = loop {
+        let event = data("agent.stream.advance", json!({"stream": stream}))["event"].clone();
+        if event["event_type"] == "permission_requested" {
+            break event["data"]["request_id"].clone();
+        }
+    };
+    let answer = |option: &str| {
+        call(
+            "session.answer_permission",
+            json!({"handle": session["handle"], "request_id": request, "option_id": option}),
+        )
+    };
+    let refused = answer("allow_always");
+    assert_eq!(refused["code"], "unknown_permission_option", "{refused}");
+    assert_eq!(answer("reject_once")["ok"], true);
+    let rest = read(&session, &stream, "reject_once");
+    assert_eq!(count(&rest, "permission_requested"), 1, "{rest:?}");
+    assert_eq!(
+        app.asked().len(),
+        2,
+        "neither rejected call reached the app"
+    );
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+}
+
+/// The policy handler only makes a session stricter: what it allows is still asked for, and what it
+/// refuses is neither asked for nor run, whatever was allowed for the whole session before.
+#[test]
+fn a_stored_permission_allows_nothing_the_policy_handler_refuses() {
+    let app = App::new(
+        POLICY,
+        vec![
+            uses("send", json!({"order": "A1"})),
+            json!({"content": "end"}),
+            uses("send", json!({"order": "denied"})),
+        ],
+        |name, args| match name {
+            "__ish_policy_decision" => Answer::Json(
+                json!({"allowed": args["payload"] != "denied", "reason": "not this one"}),
+            ),
+            _ => text("sent"),
+        },
+    );
+    let agent = Agent::new(json!({
+        "tools": [{"name": "send", "description": "sends"}],
+        "sanitize_literal_arguments": true,
+    }));
+    let session = agent.start(&app, "ask");
+    let sent = || app.asked().iter().filter(|name| *name == "send").count();
+    let (events, result) = turn(&session, "go", "allow_always");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    assert_eq!(count(&events, "permission_requested"), 1, "{events:?}");
+    assert_eq!(sent(), 1);
+    let (events, refused) = turn(&session, "go on", "allow_always");
+    assert_eq!(refused["code"], "data_plane_policy_violation", "{refused}");
+    assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
+    assert_eq!(sent(), 1);
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+}
+
+/// A session that is not interactive refuses a call that would ask and goes on; so it does after a
+/// load.
+#[test]
+fn a_session_that_is_not_interactive_refuses_what_it_would_ask_for() {
+    let agent = Agent::new(json!({"tools": [
+        {"name": "send", "description": "sends"},
+        {"name": "peek", "description": "reads", "read_only": true},
+        {"name": "pay", "description": "pays", "requires_approval": true},
+    ]}));
+    for mode in ["ask", "auto"] {
+        let blocked = if mode == "ask" { "send" } else { "pay" };
+        let app = App::new(
+            0,
+            vec![
+                uses(blocked, json!({})),
+                uses("peek", json!({})),
+                json!({"content": "end"}),
+                uses(blocked, json!({})),
+                json!({"content": "end"}),
+            ],
+            |_, _| text("ran"),
+        );
+        let session = data(
+            "session.start",
+            json!({"agent": agent.definition, "agent_host": app.handle(),
+                   "options": {"mode": mode, "interactive": false}}),
+        );
+        let (events, result) = turn(&session, "go", "allow_once");
+        assert_eq!(result["data"]["content"], "end", "{result}");
+        assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
+        assert_eq!(app.asked(), ["peek"]);
+        assert!(
+            app.tool_result(1)
+                .contains("nobody can be asked in this session"),
+            "{}",
+            app.tool_result(1)
+        );
+        close(&session["handle"]);
+        let loaded = data(
+            "session.load",
+            json!({"agent": agent.definition, "agent_host": app.handle(), "session_id": session["session_id"]}),
+        );
+        let (events, _) = turn(&loaded, "again", "allow_once");
+        assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
+        assert_eq!(app.asked(), ["peek"]);
+        close(&loaded["handle"]);
+        app.release();
+        app.gone();
+    }
+}
+
+/// A decision for the whole session belongs to the tool it was made about: it outlives a load by an
+/// agent that lacks the tool.
+#[test]
+fn a_loaded_session_keeps_the_decisions_about_a_tool_its_agent_lacks() {
+    let agent = Agent::new(json!({"tools": [{"name": "send", "description": "sends"}]}));
+    let mut without = agent.definition.clone();
+    without["tools"] = json!([]);
+    let call_once = || vec![uses("send", json!({})), json!({"content": "end"})];
+    let mut id = Value::Null;
+    for (definition, requests, calls) in [
+        (&agent.definition, 1, 1),
+        (&without, 0, 0),
+        (&agent.definition, 0, 1),
+    ] {
+        let app = App::new(0, call_once(), |_, _| text("sent"));
+        let session = if id.is_null() {
+            agent.start(&app, "ask")
+        } else {
+            data(
+                "session.load",
+                json!({"agent": definition, "agent_host": app.handle(), "session_id": id}),
+            )
+        };
+        id = session["session_id"].clone();
+        let (events, result) = turn(&session, "go", "allow_always");
+        assert_eq!(result["data"]["content"], "end", "{result}");
+        assert_eq!(count(&events, "permission_requested"), requests);
+        assert_eq!(app.asked().len(), calls);
+        close(&session["handle"]);
+        app.release();
+        app.gone();
+    }
+}
+
 /// The gate comes before the first stage of a staged function, and a function that requires approval
 /// is asked for in every mode without ending the turn.
 #[test]

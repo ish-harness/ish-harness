@@ -42550,7 +42550,11 @@
                   "readonly"
                 ],
                 "title": "SessionMode",
-                "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing."
+                "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing. A tool of the app counts as one that changes nothing only when it is declared read_only, and one with requires_approval is asked for in every mode."
+              },
+              "interactive": {
+                "type": "boolean",
+                "description": "Whether somebody answers the session's permission requests (absent: yes). With false a call that needs permission is refused with a result that tells the model so, and never waited for. Kept with the stored session."
               },
               "cwd": {
                 "type": "string",
@@ -42655,7 +42659,7 @@
             },
             "additionalProperties": false,
             "title": "AgentSessionOptions",
-            "description": "The options of a new session; every member left out takes Rust's default (mode auto, no working directory, no MCP server)."
+            "description": "The options of a new session; every member left out takes Rust's default (mode auto, interactive, no working directory, no MCP server)."
           }
         },
         "required": [

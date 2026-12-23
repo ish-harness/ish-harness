@@ -54,6 +54,9 @@ pub struct JobRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionState {
     pub mode: String,
+    /// Started with `interactive: false`: a call that needs permission is refused, not asked for.
+    #[serde(default)]
+    pub unattended: bool,
     #[serde(default)]
     pub config: BTreeMap<String, Value>,
     /// Tool name → `allow` | `reject` (the "always" decisions).
@@ -122,6 +125,7 @@ impl Default for SessionState {
     fn default() -> Self {
         Self {
             mode: "auto".into(),
+            unattended: false,
             config: BTreeMap::new(),
             always: BTreeMap::new(),
             mcp_servers: Vec::new(),

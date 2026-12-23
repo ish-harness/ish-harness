@@ -3354,8 +3354,7 @@ pub unsafe extern "C" fn ish_ffi_agent_host_open_completion(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            serde_json::from_str::<serde_json::Value>(text)
-                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+            super::extra_members::parse_entry_request("ish_ffi_agent_host_open_completion", text)?
         };
         let notify = notify.ok_or("completion callback is required")?;
         running_host()?;

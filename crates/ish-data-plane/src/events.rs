@@ -648,6 +648,10 @@ pub struct SessionOptions {
     /// `auto` (default), `ask` or `readonly`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// Whether somebody answers the session's permission requests (absent: yes). With `false` a call
+    /// that needs permission is refused with a result that says so. Stored with the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interactive: Option<bool>,
     /// Working directory tools resolve relative paths against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
