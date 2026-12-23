@@ -105,7 +105,7 @@ internal static partial class Core
         public JsonElement? Request { get; set; }
     }
 
-    /// <summary>Reports the host members of both layers (the agent's own, then the run's own) to `agent.request.compose` and builds the table of handlers of the members Rust chose.</summary>
+    /// <summary>Reports the host members of the layers (the agent's own, then for a run the run's own) to `agent.request.compose` and builds the table of handlers of the members Rust chose.</summary>
     internal static (string Request, Dictionary<string, Route> Routes, uint Mask) ComposeAgent(JsonElement request, IReadOnlyList<AgentHosts> layers, Cancellation? cancel)
     {
         var host = new Dictionary<string, object?> { ["layers"] = layers.Select(layer => (object)new Dictionary<string, object?> { ["members"] = layer.Members.Select(member => (object)member.Facts).ToList() }).ToList() };

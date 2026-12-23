@@ -121,7 +121,7 @@ impl SessionHost {
     /// Returns the ids of the deleted sessions.
     pub async fn prune_sessions(&self, policy: PrunePolicy) -> Result<Vec<String>, UiError> {
         let store = &self.inner.store;
-        let owner = self.inner.factory.agent_info().0;
+        let owner = self.factory.agent_info().0;
         let owned = store.owned_by(&owner).map_err(ui_store_error)?;
         let age = i64::try_from(policy.max_age.as_millis()).unwrap_or(i64::MAX);
         let oldest = SessionStore::now_ms().saturating_sub(age);

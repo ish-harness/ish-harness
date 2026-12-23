@@ -156,6 +156,7 @@ impl SessionFactory for CodingSessionFactory {
             tools,
             config: runner.config.clone(),
             system_prompt: Some(agent.system_prompt().to_string()),
+            host: None,
         })
     }
 

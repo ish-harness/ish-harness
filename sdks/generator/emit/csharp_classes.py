@@ -912,6 +912,7 @@ class AgentMixin:
         for m in c["methods"]:
             if m["call"]["kind"] == "self_request" and m["name"] != "validate":
                 out.append(self.self_request_cs(m))
+        out.append(self.with_host_cs(by["start_session"]["call"]))
         out.append(
             "    private (string Request, Dictionary<string, Route> Routes, uint Mask) Compose(string prompt, Agent over, Dictionary<string, object?> extra, Cancellation? cancellation)\n    {\n"
             "        var overrides = over.Wire();\n        foreach (var item in extra) overrides[item.Key] = item.Value;\n"
@@ -940,12 +941,26 @@ class AgentMixin:
             "            throw;\n        }\n    }\n")
         return "".join(out)
 
+    def with_host_cs(self, call: dict) -> str:
+        """The one way a method that starts, loads or serves sessions sends the agent: composed as for a run, with its functions opened for the call."""
+        sessions = self.d["runtime"]["agent"]["sessions"]
+        return (f"    /// <summary>Runs `call` with the agent in `body`: composed as for a run, without a prompt or run options, and its functions opened (`{sessions['entry']}`). The handle is closed when the call ends; Rust calls the functions until its closed notice.</summary>\n"
+                "    private T WithHost<T>(Dictionary<string, object?> body, Func<T> call)\n    {\n"
+                "        var (composed, routes, mask) = Core.ComposeAgent(Core.Layer(Wire()), new[] { Hosts() }, null);\n"
+                f"        body[{lit(call['members_key'])}] = Codec.Parse(composed);\n"
+                "        var options = Codec.Encode(new Dictionary<string, object?> { [\"handlers\"] = mask });\n"
+                f"        var session = new Session(routes, null, true, {lit(sessions['closed_notice'])});\n"
+                f"        var opened = Runtime.Opened<HandleReply>(Runtime.OpenRetained({lit(sessions['entry'])}, options, session), session);\n"
+                "        var host = new HandleCell(Runtime.HandleOf(opened.Handle), true, \"Agent\");\n"
+                f"        body[{lit(call['host_key'])}] = host.Id();\n"
+                "        return Core.Closing(host, call);\n    }\n\n")
+
     def self_request_cs(self, m: dict) -> str:
-        """An agent method that sends the agent's wire members (as `validate` does) under the request's `members_key` with its own parameters and options."""
+        """An agent method that sends the composed agent and the handle of its functions (`WithHost`) with its own parameters and options."""
         call, req = m["call"], m["request"]
         decl, fwd, items = self.signature(m)
         n = pascal(m["name"])
-        lines = ["        var body = new Dictionary<string, object?>();\n", f"        body[{lit(call['members_key'])}] = Core.Layer(Wire());\n"]
+        lines = ["        var body = new Dictionary<string, object?>();\n"]
         for var, p in items:
             if p.get("required") and any(var == camel(q["name"]) for q in m["params"]):
                 lines.append(f"        body[{lit(p['key'])}] = {self.value_expr(p, var)};\n")
@@ -954,9 +969,12 @@ class AgentMixin:
             else:
                 lines.append(f"        Core.Put(body, {lit(p['key'])}, {self.value_expr({**p, 'required': False}, var)});\n")
         rt, extract = self.result_info(m, m["response"])
-        lines.append(f"        var reply_ = Core.Call<{self.qn(m['response'])}>({lit(call['op'])}, body);\n")
-        if rt is not None:
-            lines.append(f"        return {extract};\n")
+        sent = f"Core.Call<{self.qn(m['response'])}>({lit(call['op'])}, body)"
+        if rt is None:
+            lines.append(f"        WithHost(body, () => {sent});\n")
+        else:
+            # the object is made inside the call: when the close fails, its finalizer still releases the handle Rust answered
+            lines.append(f"        return WithHost(body, () =>\n        {{\n            var reply_ = {sent};\n            return {extract};\n        }});\n")
         args = ", ".join(f"{v}: {v}" if not any(v == camel(q["name"]) for q in m["params"]) else v for v, _ in items)
         aret = "Task" if rt is None else f"Task<{rt}>"
         return (doc(m["doc"], "    ") + f"    public {rt or 'void'} {n}({', '.join(decl)})\n    {{\n{''.join(lines)}    }}\n\n"

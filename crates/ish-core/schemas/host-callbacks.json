@@ -2022,6 +2022,21 @@
           }
         }
       }
+    },
+    "agent_sessions": {
+      "description": "The functions of an agent for the sessions it starts, loads or serves. The host composes the agent as for a run (agent.request.compose), opens its functions, names the handle as `agent_host` in session.start, session.load, session.serve_acp or session.serve_http, and closes the handle after that call. Rust keeps the functions while a session or server uses them.",
+      "entry_points": [
+        "ish_ffi_agent_host_open_completion"
+      ],
+      "callback": "completion",
+      "options": {
+        "handlers": "integer: the handler bits of ish_ffi_agent_run_completion_v2; omitted or 0: tools, workflows and host subagents only"
+      },
+      "response": {
+        "handle": "string: names the functions in `agent_host`; closed with handle.close"
+      },
+      "closed_notice": "__ish_agent_host_closed",
+      "dispatch": "The names, arguments and results are those of agent_run. A session keeps its own history, so the host_persistence hooks are not served: an agent that has them is refused with invalid_argument."
     }
   },
   "notices": {
@@ -2039,7 +2054,8 @@
         "__ish_storage_closed",
         "__ish_fleet_closed",
         "__ish_host_callback_closed",
-        "__ish_http_server_closed"
+        "__ish_http_server_closed",
+        "__ish_agent_host_closed"
       ],
       "rule": "Sent once by an entry point whose callbacks outlive the call, after its last call returned; notify is never called again. The host releases the session that received it. A failed open retains nothing and sends none."
     },

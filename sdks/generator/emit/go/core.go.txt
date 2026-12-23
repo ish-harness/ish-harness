@@ -547,6 +547,13 @@ func (c *HandleCell) Close() error {
 	return c.state.close()
 }
 
+// CloseAfter closes, deferred, the handle a call opened for itself: the call's own error wins over an error of the close.
+func CloseAfter(cell *HandleCell, err *error) {
+	if closing := cell.Close(); *err == nil {
+		*err = closing
+	}
+}
+
 // ---- the completion session ------------------------------------------------------------------------------------
 
 // work is what a route does with one request: a value or error now, or a future still pending.

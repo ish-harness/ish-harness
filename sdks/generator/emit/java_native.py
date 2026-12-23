@@ -47,7 +47,7 @@ def descriptor(ret: str, types: list[str]) -> str:
 def native_java(d: dict, header: str) -> str:
     table = protos(header)
     rt = d["runtime"]
-    opens = [v["entry"] for v in rt["retained_sessions"].values()] + [rt["connector"]["entry"]]
+    opens = [v["entry"] for v in rt["retained_sessions"].values()] + [rt["connector"]["entry"], rt["agent"]["sessions"]["entry"]]
     for name in (*CORE, *opens):
         if name not in table:
             raise SystemExit(f"ish.h has no {name}")

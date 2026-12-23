@@ -33,6 +33,13 @@ pub fn normalize_tool_execution_metadata(
     })
 }
 
+/// Whether a descriptor says itself that the tool changes nothing: `read_only: true`, or `mutates: false`
+/// without `read_only`. A descriptor that says neither is no such declaration.
+pub fn declared_read_only(descriptor: &serde_json::Value) -> bool {
+    let flag = |key: &str| descriptor.get(key).and_then(serde_json::Value::as_bool);
+    flag("read_only").unwrap_or(flag("mutates") == Some(false))
+}
+
 /// Shared secret-input classification for tool argument paths.
 pub fn accepts_secret_at_path(
     secret_input_paths: &[String],
@@ -404,6 +411,12 @@ pub trait ToolBackend: Send + Sync {
     /// ones.
     fn own_tool(&self) -> bool {
         false
+    }
+    /// Whether this tool runs a function of the host application, and then whether the application
+    /// declared it read-only. A session goes by that declaration alone: the name of a host's
+    /// function says nothing about what it does. `None`: not a host function.
+    fn host_function(&self) -> Option<bool> {
+        None
     }
     fn parallel_safe(&self) -> bool {
         self.read_only()

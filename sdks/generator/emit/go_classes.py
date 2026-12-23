@@ -684,7 +684,6 @@ class ClassesMixin:
             layer = self.options_copy_go(m, "layer", "options") if with_options and not parent else []
         if call.get("prompt_key"):
             top = [t.replace(json.dumps("prompt"), json.dumps(call["prompt_key"])) for t in top]
-        members_key = call.get("members_key")
         cancel = self.cancellation_expr(m, with_options).replace("request.", "options.")
         opts_type = f"types.{request}" if request else None
         if parent:
@@ -700,14 +699,14 @@ class ClassesMixin:
             body = ("\town, err := core.OwnMembers(c, c.objects)\n\tif err != nil {\n\t\treturn err\n\t}\n\ttop := map[string]any{}\n" + "".join(top)
                     + "\tpayload := any(top)\n")
         elif own_members:
-            # the class's own members as Rust layers them alone, under their request member; the parameters and options stand beside them
+            # the composed agent and the handle of its functions under their request members (`openHost`); the parameters and options stand beside them
             if parent:
                 beside = [f"\tcore.SetMember(top, {json.dumps(parent)}, options)\n"]
                 layer = []
             else:
                 beside = [f"\tcore.SetMember(top, {json.dumps(o['key'])}, request.{self.fname(request, o['key'])})\n" for o in m["options"]["members"]] if with_options else []
-            body = ("".join(layer) + f"\tmembers, err := core.LayeredSelf(c, c.objects)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n"
-                    + f"\ttop := map[string]any{{{json.dumps(members_key)}: members}}\n" + "".join(top + beside) + "\tpayload := any(top)\n")
+            body = ("".join(layer) + f"\ttop, host, err := c.openHost()\n\tif err != nil {{\n\t\t{zero}\n\t}}\n\tdefer core.CloseAfter(host, &err)\n"
+                    + "".join(top + beside) + "\tpayload := any(top)\n")
         else:
             body = ("".join(layer) + "\ttop := map[string]any{}\n" + "".join(top)
                     + f"\tpayload, err := core.SelfPayload(c, c.objects, {'layer' if with_options else 'nil'}, top)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n")

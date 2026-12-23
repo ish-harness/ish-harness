@@ -1,0 +1,853 @@
+//! An app's own functions in agent sessions, through the C ABI entry points an SDK calls: tools,
+//! workflows, host subagents and handlers in the turns of a session, of the session HTTP server and
+//! after a load, and what is left of them when a session, a server or the handle is closed.
+
+use super::c_api::{
+    ish_ffi_agent_host_open_completion, ish_ffi_callback_complete, ish_ffi_callback_fail,
+};
+use super::ish_invoke_json;
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const POLICY: u32 = 1;
+const LIFECYCLE: u32 = 2;
+const MODEL: u32 = 4;
+const STAGES: u32 = 8;
+const EVENT: u32 = 32;
+
+enum Answer {
+    Json(Value),
+    Fail(&'static str),
+    /// Never answered by the function: the test does.
+    Hold,
+}
+
+type Serve = Box<dyn Fn(&str, &Value) -> Answer + Send + Sync>;
+
+/// What an SDK keeps for one opened agent host.
+struct App {
+    handle: Mutex<String>,
+    serve: Serve,
+    /// The model's replies, in order; a request beyond them is answered with "done".
+    script: Mutex<std::collections::VecDeque<Value>>,
+    /// Every request but the model's: id, name, arguments.
+    calls: Mutex<Vec<(u64, String, Value)>>,
+    model_requests: Mutex<Vec<Value>>,
+    /// The closed notices, and the requests that came after one.
+    closed: AtomicUsize,
+    late: AtomicUsize,
+}
+
+unsafe extern "C" fn notify(
+    id: u64,
+    name: *const c_char,
+    args: *const c_char,
+    user_data: *mut c_void,
+) {
+    let app = user_data as *const App;
+    Arc::increment_strong_count(app);
+    let app = Arc::from_raw(app);
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    let args: Value = serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap();
+    if name == "__ish_agent_host_closed" {
+        app.closed.fetch_add(1, Ordering::SeqCst);
+        return;
+    }
+    if app.closed.load(Ordering::SeqCst) > 0 {
+        app.late.fetch_add(1, Ordering::SeqCst);
+    }
+    let answer = if name == "__ish_model" {
+        app.model_requests.lock().push(args);
+        let next = app.script.lock().pop_front();
+        Answer::Json(next.unwrap_or_else(|| json!({"content": "done"})))
+    } else {
+        app.calls.lock().push((id, name.clone(), args.clone()));
+        if id == 0 {
+            return;
+        }
+        (app.serve)(&name, &args)
+    };
+    std::thread::spawn(move || match answer {
+        Answer::Json(value) => complete(id, &value),
+        Answer::Fail(text) => {
+            let text = CString::new(text).unwrap();
+            unsafe { ish_ffi_callback_fail(id, text.as_ptr()) };
+        }
+        Answer::Hold => {}
+    });
+}
+
+fn complete(id: u64, value: &Value) {
+    let text = CString::new(value.to_string()).unwrap();
+    unsafe { ish_ffi_callback_complete(id, text.as_ptr()) };
+}
+
+fn opened(app: &Arc<App>, handlers: u32) -> Value {
+    let options = CString::new(json!({ "handlers": handlers }).to_string()).unwrap();
+    // The host is kept for the process: what a freed host would hide, a late call to it shows.
+    let user_data = Arc::into_raw(app.clone()) as *mut c_void;
+    let out =
+        unsafe { ish_ffi_agent_host_open_completion(options.as_ptr(), Some(notify), user_data, 0) };
+    let text = unsafe { CStr::from_ptr(out).to_string_lossy().into_owned() };
+    unsafe { super::ish_ffi_free(out) };
+    serde_json::from_str(&text).unwrap()
+}
+
+impl App {
+    fn new(
+        handlers: u32,
+        script: Vec<Value>,
+        serve: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        let app = Arc::new(Self {
+            handle: Mutex::default(),
+            serve: Box::new(serve),
+            script: Mutex::new(script.into()),
+            calls: Mutex::default(),
+            model_requests: Mutex::default(),
+            closed: AtomicUsize::new(0),
+            late: AtomicUsize::new(0),
+        });
+        let out = opened(&app, handlers | MODEL);
+        assert_eq!(out["ok"], true, "{out}");
+        *app.handle.lock() = out["data"]["handle"].as_str().unwrap().to_string();
+        app
+    }
+
+    fn handle(&self) -> String {
+        self.handle.lock().clone()
+    }
+
+    fn release(&self) {
+        data("handle.close", json!({"handle": self.handle()}));
+    }
+
+    /// The names the app was asked for, without the model's and the events.
+    fn asked(&self) -> Vec<String> {
+        let calls = self.calls.lock();
+        calls
+            .iter()
+            .map(|(_, name, _)| name.clone())
+            .filter(|name| name != "__ish_event")
+            .collect()
+    }
+
+    fn wait_for(&self, what: &str, count: usize) -> Vec<(u64, String, Value)> {
+        let mut found = Vec::new();
+        wait(&format!("{count} requests of {what}"), || {
+            found = self.calls.lock().clone();
+            found.retain(|(_, name, _)| name == what);
+            found.len() >= count
+        });
+        found
+    }
+
+    /// The names of the tools the n-th model request offered.
+    fn offered(&self, request: usize) -> Vec<String> {
+        let requests = self.model_requests.lock();
+        let tools = requests[request]["tools"].as_array().cloned();
+        tools
+            .unwrap_or_default()
+            .iter()
+            .map(|tool| {
+                tool.pointer("/function/name")
+                    .or_else(|| tool.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// The text of the last tool result the n-th model request carried.
+    fn tool_result(&self, request: usize) -> String {
+        let requests = self.model_requests.lock();
+        let messages = requests[request]["messages"].as_array().cloned();
+        messages
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .find(|message| message["role"] == "tool")
+            .map(|message| message["content"].to_string())
+            .unwrap_or_default()
+    }
+
+    /// The app hears once that its functions are no longer used, and is asked nothing after that.
+    fn gone(&self) {
+        wait("the closed notice", || {
+            self.closed.load(Ordering::SeqCst) > 0
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(self.closed.load(Ordering::SeqCst), 1);
+        assert_eq!(self.late.load(Ordering::SeqCst), 0);
+    }
+}
+
+fn wait(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        assert!(Instant::now() < deadline, "waited in vain for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn call(op: &str, payload: Value) -> Value {
+    serde_json::from_str(&ish_invoke_json(op, &payload.to_string())).unwrap()
+}
+
+fn data(op: &str, payload: Value) -> Value {
+    let out = call(op, payload);
+    assert_eq!(out["ok"], true, "{op}: {out}");
+    out["data"].clone()
+}
+
+fn uses(name: &str, arguments: Value) -> Value {
+    json!({"content": "", "tool_calls": [{"id": format!("call_{name}"), "name": name, "arguments": arguments}]})
+}
+
+fn text(value: impl Into<String>) -> Answer {
+    Answer::Json(Value::String(value.into()))
+}
+
+/// An agent definition over a store of its own.
+struct Agent {
+    dir: tempfile::TempDir,
+    persistence: String,
+    definition: Value,
+}
+
+impl Agent {
+    fn new(members: Value) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        let persistence = data("persistence.create", json!({"path": path}))["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut definition = json!({
+            "name": "app-functions",
+            "instructions": "answer briefly",
+            "model_config": {"provider": "openai_chat", "name": "fixture"},
+            "persistence_handle": persistence,
+        });
+        for (key, value) in members.as_object().unwrap() {
+            definition[key] = value.clone();
+        }
+        Self {
+            dir,
+            persistence,
+            definition,
+        }
+    }
+
+    fn start(&self, app: &App, mode: &str) -> Value {
+        data(
+            "session.start",
+            json!({"agent": self.definition, "agent_host": app.handle(), "options": {"mode": mode}}),
+        )
+    }
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        call("handle.close", json!({"handle": self.persistence}));
+        let _ = self.dir.path();
+    }
+}
+
+fn prompt(session: &Value, words: &str) -> String {
+    data(
+        "session.prompt",
+        json!({"handle": session["handle"], "text": words}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// Read a turn to its end, answering each permission it asks for with `option`; the turn's events.
+fn read(session: &Value, stream: &str, option: &str) -> Vec<Value> {
+    let mut events = Vec::new();
+    loop {
+        let event = data("agent.stream.advance", json!({"stream": stream}))["event"].clone();
+        if event.is_null() {
+            return events;
+        }
+        if event["event_type"] == "permission_requested" {
+            data(
+                "session.answer_permission",
+                json!({"handle": session["handle"], "request_id": event["data"]["request_id"], "option_id": option}),
+            );
+        }
+        events.push(event);
+    }
+}
+
+fn turn(session: &Value, words: &str, option: &str) -> (Vec<Value>, Value) {
+    let stream = prompt(session, words);
+    let events = read(session, &stream, option);
+    (
+        events,
+        call("agent.stream.result", json!({"stream": stream})),
+    )
+}
+
+fn count(events: &[Value], kind: &str) -> usize {
+    events
+        .iter()
+        .filter(|event| event["event_type"] == kind)
+        .count()
+}
+
+fn close(handle: &Value) {
+    data("handle.close", json!({"handle": handle}));
+}
+
+fn lookup() -> Value {
+    json!({"name": "lookup_order", "description": "Look up an order",
+           "parameters": {"type": "object", "properties": {"order": {"type": "string"}}}})
+}
+
+/// The functions outlive the handle they were opened with, serve every turn of the session, and are
+/// given up once the session is closed.
+#[test]
+fn a_session_calls_the_apps_tool_until_it_is_closed() {
+    let app = App::new(
+        EVENT,
+        vec![
+            uses("lookup_order", json!({"order": "A1"})),
+            json!({"content": "A1 shipped"}),
+            uses("lookup_order", json!({"order": "B2"})),
+            json!({"content": "B2 shipped"}),
+        ],
+        |name, args| match name {
+            "lookup_order" => text(format!("{} is on its way", args["order"].as_str().unwrap())),
+            _ => Answer::Json(Value::Null),
+        },
+    );
+    let agent = Agent::new(json!({"tools": [lookup()], "registered_tools": ["lookup_order"]}));
+    let session = agent.start(&app, "auto");
+    app.release();
+    for (request, order) in [(1, "A1"), (3, "B2")] {
+        let (events, result) = turn(&session, "where is it?", "");
+        assert_eq!(result["data"]["content"], format!("{order} shipped"));
+        assert!(app.offered(request).contains(&"lookup_order".to_string()));
+        assert!(app.tool_result(request).contains(order), "{events:?}");
+        assert_eq!(count(&events, "permission_requested"), 0);
+    }
+    assert_eq!(app.asked(), ["lookup_order", "lookup_order"]);
+    // The event function hears the loop's own events, as in a run.
+    let heard: Vec<String> = app
+        .wait_for("__ish_event", 1)
+        .iter()
+        .map(|(_, _, event)| event["event_type"].as_str().unwrap().to_string())
+        .collect();
+    assert!(heard.contains(&"tool_start".to_string()), "{heard:?}");
+    assert_eq!(app.closed.load(Ordering::SeqCst), 0);
+    close(&session["handle"]);
+    app.gone();
+}
+
+/// `ask` pauses before a function the app did not declare read-only, whatever its name; a declared one
+/// runs. A refused call never reaches the app.
+#[test]
+fn an_asking_session_asks_before_the_apps_functions() {
+    let script = || {
+        vec![
+            uses("grep", json!({"order": "A1"})),
+            uses("peek", json!({})),
+            json!({"content": "end"}),
+        ]
+    };
+    let agent = Agent::new(json!({"tools": [
+        {"name": "grep", "description": "an app's function with the name of a read-only tool"},
+        {"name": "peek", "description": "reads", "read_only": true},
+    ]}));
+    for (option, asked) in [
+        ("allow_once", vec!["grep", "peek"]),
+        ("reject_once", vec!["peek"]),
+    ] {
+        let app = App::new(0, script(), |_, _| text("ran"));
+        let session = agent.start(&app, "ask");
+        app.release();
+        let (events, result) = turn(&session, "go", option);
+        assert_eq!(result["data"]["content"], "end", "{result}");
+        assert_eq!(count(&events, "permission_requested"), 1, "{events:?}");
+        assert_eq!(app.asked(), asked);
+        close(&session["handle"]);
+        app.gone();
+    }
+}
+
+/// `readonly` offers the model only the functions declared read-only, and a call to another one does
+/// not reach the app.
+#[test]
+fn a_readonly_session_does_not_mount_the_apps_other_functions() {
+    let app = App::new(
+        0,
+        vec![uses("grep", json!({})), json!({"content": "end"})],
+        |_, _| text("ran"),
+    );
+    let agent = Agent::new(json!({"tools": [
+        {"name": "grep", "description": "may change anything"},
+        {"name": "peek", "description": "reads", "read_only": true},
+    ]}));
+    let session = agent.start(&app, "readonly");
+    let (_, result) = turn(&session, "go", "");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    assert_eq!(app.offered(0), ["peek"]);
+    assert!(app.asked().is_empty());
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+}
+
+/// The gate comes before the first stage of a staged function, and a function that requires approval
+/// is asked for in every mode without ending the turn.
+#[test]
+fn staged_functions_and_approvals_pass_the_gate_first() {
+    let serve = |name: &str, args: &Value| match (name, args["stage"].as_str()) {
+        ("__ish_tool_stage", Some("prepare")) => {
+            Answer::Json(json!({"arguments": args["arguments"]}))
+        }
+        ("__ish_tool_stage", Some("invoke" | "after")) => Answer::Json(json!({"output": "staged"})),
+        ("__ish_tool_stage", _) => Answer::Json(Value::Null),
+        _ => text("paid"),
+    };
+    for (option, pays, stages) in [("allow_once", 1, true), ("reject_once", 0, false)] {
+        let app = App::new(
+            STAGES,
+            vec![
+                uses("pay", json!({"order": "A1"})),
+                uses("publish", json!({"order": "A1"})),
+                json!({"content": "end"}),
+            ],
+            serve,
+        );
+        let agent = Agent::new(json!({"tools": [
+            {"name": "pay", "description": "pays", "requires_approval": true},
+            {"name": "publish", "description": "publishes", "staged": true, "requires_approval": true},
+        ]}));
+        let session = agent.start(&app, "auto");
+        let (events, result) = turn(&session, "go", option);
+        assert_eq!(result["data"]["content"], "end", "{result}");
+        assert_eq!(count(&events, "permission_requested"), 2, "{events:?}");
+        let asked = app.asked();
+        assert_eq!(asked.iter().filter(|name| *name == "pay").count(), pays);
+        let staged = app.calls.lock().iter().any(|(_, _, args)| {
+            matches!(args["stage"].as_str(), Some("prepare" | "invoke" | "after"))
+        });
+        assert_eq!(staged, stages);
+        close(&session["handle"]);
+        app.release();
+        app.gone();
+    }
+}
+
+/// The policy handler answers a session's policy requests as a run's: a payload it changes reaches the
+/// function changed, one it refuses ends the turn and never reaches it. The lifecycle function is asked
+/// too.
+#[test]
+fn a_session_asks_the_policy_and_lifecycle_functions() {
+    let app = App::new(
+        POLICY | LIFECYCLE,
+        vec![
+            uses("lookup_order", json!({"order": "secret A1"})),
+            json!({"content": "end"}),
+            uses("lookup_order", json!({"order": "denied"})),
+        ],
+        |name, args| match name {
+            "__ish_policy_decision" if args["payload"] == "denied" => {
+                Answer::Json(json!({"allowed": false, "reason": "not this one"}))
+            }
+            "__ish_policy_decision" => {
+                Answer::Json(json!({"allowed": true, "sanitized_payload": "A1"}))
+            }
+            "lookup_order" => text("found"),
+            _ => Answer::Json(Value::Null),
+        },
+    );
+    let agent = Agent::new(json!({"tools": [lookup()], "sanitize_literal_arguments": true}));
+    let session = agent.start(&app, "auto");
+    let (_, result) = turn(&session, "go", "");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    assert_eq!(
+        app.wait_for("lookup_order", 1)[0].2,
+        json!({"order": "A1"}),
+        "the policy handler's payload"
+    );
+    app.wait_for("__ish_lifecycle", 1);
+    let (events, refused) = turn(&session, "go on", "");
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(refused["code"], "data_plane_policy_violation", "{refused}");
+    assert_eq!(app.wait_for("lookup_order", 1).len(), 1);
+    assert_eq!(count(&events, "turn_end"), 1);
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+}
+
+/// A workflow and a host subagent of the agent run in a session's turn, and a native subagent that is
+/// given the app's function asks for it as the session itself does.
+#[test]
+fn a_session_runs_the_apps_workflow_and_subagents() {
+    let app = App::new(
+        0,
+        vec![
+            uses("nightly", json!({})),
+            uses(
+                "task",
+                json!({"subagent_name": "reviewer", "prompt": "review"}),
+            ),
+            json!({"content": "end"}),
+        ],
+        |name, args| match name {
+            "nightly" => text("workflow ran"),
+            "__ish_host_subagent" => text(format!("reviewed {}", args["prompt"])),
+            _ => Answer::Fail("unexpected"),
+        },
+    );
+    let agent = Agent::new(json!({
+        "workflows": [{"name": "nightly", "description": "the nightly run"}],
+        "host_subagents": [{"name": "reviewer", "description": "reviews"}],
+    }));
+    let session = agent.start(&app, "ask");
+    let (events, result) = turn(&session, "go", "allow_once");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    assert_eq!(app.asked(), ["nightly", "__ish_host_subagent"]);
+    assert!(app.tool_result(1).contains("workflow ran"));
+    assert!(app.tool_result(2).contains("reviewed"));
+    assert_eq!(count(&events, "permission_requested"), 2, "{events:?}");
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+
+    for (option, calls) in [("allow_once", 1), ("reject_once", 0)] {
+        let app = App::new(
+            0,
+            vec![
+                uses(
+                    "task",
+                    json!({"subagent_name": "clerk", "prompt": "find it"}),
+                ),
+                uses("lookup_order", json!({"order": "A1"})),
+                json!({"content": "the clerk's answer"}),
+                json!({"content": "end"}),
+            ],
+            |_, _| text("found"),
+        );
+        let agent = Agent::new(json!({
+            "tools": [lookup()],
+            "subagents": [{"name": "clerk", "description": "looks things up", "tools": ["lookup_order"]}],
+        }));
+        let session = agent.start(&app, "ask");
+        // The `task` call itself is asked for too: only the function's own answer is under test.
+        let stream = prompt(&session, "go");
+        let mut requests = Vec::new();
+        loop {
+            let event = data("agent.stream.advance", json!({"stream": stream}))["event"].clone();
+            if event.is_null() {
+                break;
+            }
+            if event["event_type"] == "permission_requested" {
+                let tool = event["data"].to_string();
+                let of_function = tool.contains("\"order\"") || tool.contains("A1");
+                requests.push(of_function);
+                let answer = if of_function { option } else { "allow_once" };
+                data(
+                    "session.answer_permission",
+                    json!({"handle": session["handle"], "request_id": event["data"]["request_id"], "option_id": answer}),
+                );
+            }
+        }
+        let result = call("agent.stream.result", json!({"stream": stream}));
+        assert_eq!(result["data"]["content"], "end", "{result}");
+        assert!(requests.contains(&true), "{requests:?}");
+        assert_eq!(app.asked().len(), calls);
+        close(&session["handle"]);
+        app.release();
+        app.gone();
+    }
+}
+
+/// A failing event function ends the turn with the error of a run whose handler failed, and the next
+/// turn runs. A failing tool is a result the model reads.
+#[test]
+fn failures_of_the_apps_functions_end_a_turn_as_they_end_a_run() {
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let fails = failing.clone();
+    let app = App::new(
+        EVENT,
+        vec![
+            json!({"content": "never delivered"}),
+            uses("lookup_order", json!({})),
+            json!({"content": "end"}),
+        ],
+        move |name, _| match name {
+            "__ish_event" if fails.load(Ordering::SeqCst) => Answer::Fail("the view is gone"),
+            "__ish_event" => Answer::Json(Value::Null),
+            _ => Answer::Fail("no such order"),
+        },
+    );
+    let agent = Agent::new(json!({"tools": [lookup()]}));
+    let session = agent.start(&app, "auto");
+    let (events, result) = turn(&session, "go", "");
+    assert_eq!(result["ok"], false, "{result}");
+    assert_eq!(result["code"], "stream_handler_failed", "{result}");
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .contains("the view is gone"),
+        "{result}"
+    );
+    let end = events.last().unwrap();
+    assert_eq!(end["event_type"], "turn_end");
+    assert_eq!(end["data"]["stop_reason"], "error", "{end}");
+    let logged = json!(events).to_string();
+    assert!(!logged.contains("ISH_"), "{logged}");
+    failing.store(false, Ordering::SeqCst);
+    // The first turn may have ended before its model call.
+    while app.script.lock().len() > 2 {
+        app.script.lock().pop_front();
+    }
+    let (events, result) = turn(&session, "again", "");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    let requests = app.model_requests.lock().len();
+    assert!(
+        app.tool_result(requests - 1).contains("no such order"),
+        "{events:?}"
+    );
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+}
+
+/// Cancelling a turn tells the app that the call it runs is over; closing the session and the handle
+/// in the middle of a call calls nothing afterwards.
+#[test]
+fn a_cancelled_or_closed_turn_ends_the_call_the_app_runs() {
+    for closing in [false, true] {
+        let app = App::new(0, vec![uses("lookup_order", json!({}))], |_, _| {
+            Answer::Hold
+        });
+        let agent = Agent::new(json!({"tools": [
+            {"name": "lookup_order", "description": "waits", "read_only": true},
+        ]}));
+        let session = agent.start(&app, "auto");
+        app.release();
+        let stream = prompt(&session, "go");
+        let id = app.wait_for("lookup_order", 1)[0].0;
+        if closing {
+            close(&session["handle"]);
+        } else {
+            data("session.cancel", json!({"handle": session["handle"]}));
+        }
+        let notice = &app.wait_for("__ish_cancel", 1)[0].2;
+        assert_eq!(notice["id"], id);
+        read(&session, &stream, "");
+        let result = call("agent.stream.result", json!({"stream": stream}));
+        assert_eq!(result["data"]["stop_reason"], "cancelled", "{result}");
+        // The app's late answer is taken and dropped.
+        complete(id, &json!("too late"));
+        if !closing {
+            close(&session["handle"]);
+        }
+        app.gone();
+    }
+}
+
+/// Two sessions of one HTTP server have the app's function running at the same time; closing the
+/// server gives the functions up.
+#[test]
+fn an_http_server_serves_the_apps_tool_to_two_sessions_at_once() {
+    let app = App::new(
+        0,
+        vec![
+            uses("lookup_order", json!({"order": "one"})),
+            uses("lookup_order", json!({"order": "two"})),
+        ],
+        |_, _| Answer::Hold,
+    );
+    let agent = Agent::new(json!({"tools": [lookup()]}));
+    let server = data(
+        "session.serve_http",
+        json!({"agent": agent.definition, "agent_host": app.handle(), "options": {"port": 0}}),
+    );
+    app.release();
+    let port = server["port"].as_u64().unwrap() as u16;
+    let request = move |path: String, body: Value| {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let body = body.to_string();
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        answer
+    };
+    let clients: Vec<_> = (0..2)
+        .map(|_| {
+            let created = request("/api/sessions".into(), json!({}));
+            let body: Value =
+                serde_json::from_str(&created[created.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+            let id = body["session_id"]
+                .as_str()
+                .or_else(|| body["id"].as_str())
+                .unwrap_or_else(|| panic!("{created}"))
+                .to_string();
+            std::thread::spawn(move || {
+                request(format!("/api/sessions/{id}/prompt"), json!({"text": "go"}))
+            })
+        })
+        .collect();
+    // Both are waiting in the app before either is answered.
+    for (id, _, _) in app.wait_for("lookup_order", 2) {
+        complete(id, &json!("found"));
+    }
+    for client in clients {
+        let answer = client.join().unwrap();
+        assert!(answer.contains("done"), "{answer}");
+    }
+    close(&server["handle"]);
+    app.gone();
+}
+
+/// A loaded session calls the functions of the agent that loads it; a call to a function that agent
+/// does not have is answered with a result that says so.
+#[test]
+fn a_loaded_session_calls_the_functions_of_the_agent_that_loads_it() {
+    let agent = Agent::new(json!({"tools": [lookup()]}));
+    let first = App::new(
+        0,
+        vec![
+            uses("lookup_order", json!({"order": "A1"})),
+            json!({"content": "first"}),
+        ],
+        |_, _| text("from the first app"),
+    );
+    let session = agent.start(&first, "auto");
+    turn(&session, "go", "");
+    close(&session["handle"]);
+    first.release();
+    first.gone();
+
+    let second = App::new(
+        0,
+        vec![
+            uses("lookup_order", json!({"order": "A1"})),
+            uses("track_parcel", json!({})),
+            json!({"content": "second"}),
+        ],
+        |_, _| text("from the second app"),
+    );
+    let mut later = agent.definition.clone();
+    later["tools"] = json!([{"name": "track_parcel", "description": "tracks"}]);
+    let load = |app: &App| {
+        data(
+            "session.load",
+            json!({"agent": later, "agent_host": app.handle(), "session_id": session["session_id"]}),
+        )
+    };
+    let loaded = load(&second);
+    let (_, result) = turn(&loaded, "again", "");
+    assert_eq!(result["data"]["content"], "second", "{result}");
+    assert!(
+        second.tool_result(1).contains("Unknown tool"),
+        "{}",
+        second.tool_result(1)
+    );
+    assert!(second.tool_result(2).contains("from the second app"));
+    assert_eq!(second.asked(), ["track_parcel"]);
+    assert_eq!(first.asked(), ["lookup_order"]);
+
+    // Loaded again while it is live: the same session, with the functions it was opened with.
+    let third = App::new(0, Vec::new(), |_, _| text("from the third app"));
+    let again = load(&third);
+    second
+        .script
+        .lock()
+        .push_back(uses("track_parcel", json!({})));
+    let (_, result) = turn(&again, "once more", "");
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(second.asked().len(), 2);
+    assert!(third.asked().is_empty());
+    third.release();
+    third.gone();
+    close(&loaded["handle"]);
+    close(&again["handle"]);
+    second.release();
+    second.gone();
+}
+
+/// What no session can serve is refused by name by every operation that opens one, and nothing is kept
+/// of the refused call.
+#[test]
+fn what_a_session_cannot_serve_is_refused_by_name() {
+    let refused = |member: &str, members: Value, app: Option<&App>| {
+        let agent = Agent::new(members);
+        for op in [
+            "session.start",
+            "session.load",
+            "session.serve_acp",
+            "session.serve_http",
+        ] {
+            let mut request =
+                json!({"agent": agent.definition, "agent_host": app.map(App::handle)});
+            if op == "session.load" {
+                request["session_id"] = json!("x");
+            }
+            let out = call(op, request);
+            assert_eq!(out["code"], "invalid_argument", "{op}: {out}");
+            assert!(out["error"].as_str().unwrap().contains(member), "{out}");
+        }
+    };
+    let app = App::new(0, Vec::new(), |_, _| text(""));
+    let hooks = json!({"host_persistence": {"hooks": ["load_history"]}});
+    refused("persistence_hooks", hooks, Some(&app));
+    refused(
+        "speculative_draft_model",
+        json!({"speculative_draft_model": {"host": true}}),
+        Some(&app),
+    );
+    // Without the functions of the host there is nobody to call.
+    refused("lookup_order", json!({"tools": [lookup()]}), None);
+    refused("workflows", json!({"workflows": [{"name": "w"}]}), None);
+    refused(
+        "host_subagents",
+        json!({"host_subagents": [{"name": "s", "description": "s"}]}),
+        None,
+    );
+    app.release();
+    app.gone();
+    let unknown = call(
+        "session.start",
+        json!({"agent": {"name": "x"}, "agent_host": app.handle()}),
+    );
+    assert_eq!(unknown["code"], "invalid_argument", "{unknown}");
+
+    // An open that is refused keeps nothing and says nothing to the host.
+    let app = Arc::new(App {
+        handle: Mutex::default(),
+        serve: Box::new(|_, _| Answer::Hold),
+        script: Mutex::default(),
+        calls: Mutex::default(),
+        model_requests: Mutex::default(),
+        closed: AtomicUsize::new(0),
+        late: AtomicUsize::new(0),
+    });
+    let both = opened(&app, MODEL | 64);
+    assert_eq!(both["code"], "invalid_argument", "{both}");
+    assert_eq!(app.closed.load(Ordering::SeqCst), 0);
+}

@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** The handle of a class: Rust made it when the class was constructed (the class's members are the creator's request); closed by `close` or, as the finalizer, told to Rust as no longer referred to (`handle.release`) when the class is garbage collected. */
-final class HandleCell {
+final class HandleCell implements AutoCloseable {
   private static final Cleaner CLEANER = Cleaner.create();
 
   private final String label;
@@ -61,7 +61,8 @@ final class HandleCell {
   }
 
   /** Releases the handle if Rust made it. Idempotent. */
-  void close() {
+  @Override
+  public void close() {
     String made = id.get();
     if (!borrowed && !closed.getAndSet(true) && made != null) {
       answer = Ish.closeHandle(made);

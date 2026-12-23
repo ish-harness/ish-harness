@@ -1988,7 +1988,7 @@
               },
               "read_only": {
                 "type": "boolean",
-                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out."
               },
               "return_direct": {
                 "type": "boolean",

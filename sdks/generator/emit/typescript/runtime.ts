@@ -918,6 +918,41 @@ export function retain(open: string, payload: object, session: Session): { handl
   return data;
 }
 
+/** Opens the functions of an agent for the sessions of one call and answers their handle; they are served until Rust's closed notice. */
+export function openAgentHost(open: string, closed: string, handlers: Handlers, mask: number): string {
+  return handleOf(retain(open, { handlers: mask }, new Session(core(), routesOf(handlers), undefined, [closed])).handle);
+}
+
+/** The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close. */
+export function withHandle<T>(handle: string, work: () => T): T {
+  let result: T;
+  try {
+    result = work();
+  } catch (error) {
+    try {
+      core().call("@@CLOSE_OP@@", { handle });
+    } catch {
+      // The error being raised is the failure of the work, not of the close.
+    }
+    throw error;
+  }
+  core().call("@@CLOSE_OP@@", { handle });
+  return result;
+}
+
+/** The asynchronous form of `withHandle`. */
+export async function withHandleAsync<T>(handle: string, work: () => Promise<T>): Promise<T> {
+  let result: T;
+  try {
+    result = await work();
+  } catch (error) {
+    await core().callAsync("@@CLOSE_OP@@", { handle }).catch(() => undefined);
+    throw error;
+  }
+  await core().callAsync("@@CLOSE_OP@@", { handle });
+  return result;
+}
+
 /** A call: its entry point, its payload, the handlers it serves and the callback kinds it announces. */
 export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean }
 

@@ -16,33 +16,127 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Whether a tool is read-only: its own declaration, or a read-only kind by name.
+/// Whether a tool is read-only: its own declaration, or a read-only kind by name. A function of the
+/// host application is read-only only when the application declared it so.
 pub fn is_read_only(tool: &dyn ToolBackend) -> bool {
-    tool.read_only() || ToolKind::of_tool(tool.name()).is_read_only()
+    match tool.host_function() {
+        Some(declared) => declared,
+        None => tool.read_only() || ToolKind::of_tool(tool.name()).is_read_only(),
+    }
+}
+
+/// What the session's gate goes by for one tool.
+#[derive(Clone, Copy)]
+pub(crate) struct GateRule {
+    pub(crate) read_only: bool,
+    /// Ask in every mode: a host function that requires approval.
+    pub(crate) always_ask: bool,
+}
+
+impl GateRule {
+    /// The rule of an ordinary tool.
+    #[cfg(test)]
+    pub(crate) fn plain(read_only: bool) -> Self {
+        Self {
+            read_only,
+            always_ask: false,
+        }
+    }
+}
+
+/// The session whose gate a tool goes through.
+enum Gate {
+    /// The session's own tool.
+    Session(Arc<Session>),
+    /// A tool of a subagent: the session whose turn is running when it is called.
+    Running,
 }
 
 pub struct GatedTool {
-    pub(super) inner: Arc<dyn ToolBackend>,
-    pub(super) session: Arc<Session>,
+    inner: Arc<dyn ToolBackend>,
+    gate: Gate,
     /// Snapshot at the start of the turn: a changed declaration applies next turn.
-    pub(super) read_only: bool,
+    rule: GateRule,
     /// The ACP client's file and terminal capabilities, when it advertised them.
-    pub(super) delegation: Option<super::delegate::Delegation>,
+    delegation: Option<super::delegate::Delegation>,
+}
+
+/// `tools` as a subagent of a session gets them: a call of a host function passes the gate of the
+/// session, as a call the session's own model makes does. Other tools are left as they are.
+pub fn host_functions_gated(tools: &[Arc<dyn ToolBackend>]) -> Vec<Arc<dyn ToolBackend>> {
+    tools
+        .iter()
+        .map(|tool| match tool.host_function() {
+            Some(_) => Arc::new(GatedTool::over(tool.clone(), Gate::Running, None)),
+            None => tool.clone(),
+        })
+        .collect()
 }
 
 impl GatedTool {
+    pub(super) fn new(
+        inner: Arc<dyn ToolBackend>,
+        session: Arc<Session>,
+        delegation: Option<super::delegate::Delegation>,
+    ) -> Self {
+        // A host's function runs in the host, whatever its name.
+        let delegation = delegation.filter(|_| inner.host_function().is_none());
+        Self::over(inner, Gate::Session(session), delegation)
+    }
+
+    fn over(
+        inner: Arc<dyn ToolBackend>,
+        gate: Gate,
+        delegation: Option<super::delegate::Delegation>,
+    ) -> Self {
+        let rule = GateRule {
+            read_only: is_read_only(&*inner),
+            always_ask: inner.host_function().is_some()
+                && inner.requires_approval().unwrap_or(false),
+        };
+        Self {
+            inner,
+            gate,
+            rule,
+            delegation,
+        }
+    }
+
     async fn delegated(&self, arguments: &Value) -> Option<Result<String, String>> {
-        match &self.delegation {
-            Some(delegation) => delegation.run(&*self.inner, &self.session, arguments).await,
-            None => None,
+        match (&self.delegation, &self.gate) {
+            (Some(delegation), Gate::Session(session)) => {
+                delegation.run(&*self.inner, session, arguments).await
+            }
+            _ => None,
         }
     }
 
     async fn gate(&self, arguments: &Value) -> Result<(), ToolCallError> {
-        self.session
-            .gate_call(self.inner.name(), arguments, self.read_only)
+        let running = match &self.gate {
+            Gate::Session(_) => None,
+            Gate::Running => super::current_scope(),
+        };
+        let session = match (&self.gate, &running) {
+            (Gate::Session(session), _) => session,
+            (Gate::Running, Some(scope)) => scope.session(),
+            // Nobody to ask: the call does not run.
+            (Gate::Running, None) => {
+                return Err(ToolCallError::RecoverableObservation(format!(
+                    "Tool '{}' runs only in a turn of its session.",
+                    self.inner.name()
+                )))
+            }
+        };
+        session
+            .gate_call(self.inner.name(), arguments, self.rule)
             .await
             .map_err(ToolCallError::RecoverableObservation)
+    }
+
+    /// Whether the gate comes before the first stage of a staged call: every stage of a host's
+    /// function runs in the host.
+    fn gates_prepare(&self) -> bool {
+        self.inner.host_function().is_some()
     }
 }
 
@@ -118,6 +212,9 @@ impl ToolBackend for GatedTool {
         &self,
         arguments: Value,
     ) -> Result<PreparedToolInvocation, ToolCallError> {
+        if self.gates_prepare() {
+            self.gate(&arguments).await?;
+        }
         self.inner.prepare_invocation(arguments).await
     }
     async fn normalize_invocation(
@@ -130,7 +227,9 @@ impl ToolBackend for GatedTool {
         &self,
         invocation: &PreparedToolInvocation,
     ) -> Result<(), ToolCallError> {
-        self.gate(&invocation.arguments).await?;
+        if !self.gates_prepare() {
+            self.gate(&invocation.arguments).await?;
+        }
         self.inner.before_invocation(invocation).await
     }
     async fn invoke_prepared(
@@ -173,7 +272,17 @@ impl ToolBackend for GatedTool {
     /// The mode is read at every model request and again before a returned call runs, so a switch
     /// to `readonly` applies to the next request and a call already in flight finishes.
     fn available_to_model(&self) -> bool {
-        self.inner.available_to_model() && !(self.session.mode_is_readonly() && !self.read_only)
+        self.inner.available_to_model()
+            && match &self.gate {
+                Gate::Session(session) => self.rule.read_only || !session.mode_is_readonly(),
+                // Mounted by definition, and hidden from a subagent that runs in a read-only session.
+                Gate::Running => {
+                    self.rule.read_only
+                        || crate::subagents::CURRENT_CALL.try_with(|_| ()).is_err()
+                        || super::current_scope()
+                            .is_none_or(|scope| !scope.session().mode_is_readonly())
+                }
+            }
     }
     fn handle_resolution_mode(&self) -> ToolHandleResolutionMode {
         self.inner.handle_resolution_mode()
@@ -190,6 +299,9 @@ impl ToolBackend for GatedTool {
     fn own_tool(&self) -> bool {
         self.inner.own_tool()
     }
+    fn host_function(&self) -> Option<bool> {
+        self.inner.host_function()
+    }
     fn parallel_safe(&self) -> bool {
         self.inner.parallel_safe()
     }
@@ -202,8 +314,10 @@ impl ToolBackend for GatedTool {
     fn approval_granted(&self) -> bool {
         self.inner.approval_granted()
     }
+    /// The session asks for a host function that requires approval when it is called ([`GateRule`]):
+    /// the turn goes on with the answer.
     fn approval_granted_for(&self, arguments: &Value) -> bool {
-        self.inner.approval_granted_for(arguments)
+        self.rule.always_ask || self.inner.approval_granted_for(arguments)
     }
     fn accepts_secret_at_path(&self, path: &str) -> bool {
         self.inner.accepts_secret_at_path(path)

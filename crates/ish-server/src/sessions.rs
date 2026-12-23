@@ -596,6 +596,7 @@ impl SessionFactory for ServerSessionFactory {
                     .instructions
                     .unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()),
             ),
+            host: None,
         })
     }
 

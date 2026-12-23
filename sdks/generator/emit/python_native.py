@@ -63,7 +63,7 @@ def prototypes(entries: list[str]) -> tuple[list[str], dict[str, tuple[str, list
 
 
 def _bindings(d: dict) -> tuple[list[str], str]:
-    entries = list(CORE) + [c["entry"] for c in d["runtime"]["retained_sessions"].values()] + [a["completion_entry"] for c in d["classes"].values() for a in (c.get("creator") or {}).get("alternatives", [])]
+    entries = list(CORE) + [c["entry"] for c in d["runtime"]["retained_sessions"].values()] + [d["runtime"]["agent"]["sessions"]["entry"]] + [a["completion_entry"] for c in d["classes"].values() for a in (c.get("creator") or {}).get("alternatives", [])]
     typedefs, found = prototypes(entries)
     return typedefs, "".join(f'    "{name}": ({res}, [{", ".join(args)}]),\n' for name, (res, args) in found.items())
 

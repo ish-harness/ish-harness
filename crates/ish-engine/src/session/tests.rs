@@ -252,6 +252,7 @@ impl SessionFactory for TestFactory {
             tools: self.tools.clone(),
             config,
             system_prompt: Some("test agent".into()),
+            host: None,
         })
     }
 }
@@ -978,6 +979,7 @@ async fn errors_keep_the_session() {
                 tools: vec![],
                 config: RunnerConfig::default(),
                 system_prompt: None,
+                host: None,
             })
         }
     }

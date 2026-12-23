@@ -522,6 +522,7 @@ mod abi_hooks;
 #[cfg(test)]
 mod absent_equals_null_tests;
 mod agent_definition;
+mod agent_host;
 mod agent_host_facts;
 mod agent_request;
 #[cfg(test)]
@@ -584,6 +585,8 @@ mod remote_agent_tests;
 mod rust_ops_tests;
 mod sandbox_fs;
 mod server_host;
+#[cfg(test)]
+mod session_host_tests;
 mod sessions;
 #[cfg(test)]
 mod sessions_tests;
@@ -1382,6 +1385,9 @@ fn descriptor_unfold_strategy(spec: &Value) -> Option<String> {
         })
 }
 
+/// A share of the session turn whose callbacks an adapter calls.
+type HostShare = Option<Arc<agent_host::TurnHost>>;
+
 /// Adapter for a tool implemented in the host SDK. The callback contract is
 /// deliberately synchronous and JSON-based so it can be implemented by any
 /// C-ABI consumer; agent scheduling and lifecycle remain in the Rust runner.
@@ -1393,6 +1399,9 @@ struct HostCallbackTool {
     release: IshToolResultFreeCallback,
     user_data: usize,
     read_only: bool,
+    /// The host said so itself: a tool that says nothing is treated as read-only by a run, never by a
+    /// session's permissions.
+    declared_read_only: bool,
     return_direct: bool,
     exposed: bool,
     approval_required: bool,
@@ -1417,6 +1426,8 @@ struct HostCallbackTool {
     /// An agent-callable workflow (agent.run `workflows`): its lifecycle events have entity type
     /// `workflow`.
     workflow: bool,
+    /// Holds what `user_data` points to while a session turn uses it; `None` in a run.
+    _keep: HostShare,
 }
 
 /// Reserved host tool callback / completion handler name of one stage of a staged host tool.
@@ -1747,6 +1758,8 @@ struct CHostSubagentInvoker {
     callback: IshToolCallCallback,
     release: IshToolResultFreeCallback,
     user_data: usize,
+    /// Holds what `user_data` points to while a session turn uses it; `None` in a run.
+    _keep: HostShare,
 }
 
 // The C ABI contract requires callback state to be safe for concurrent calls.
@@ -2105,6 +2118,9 @@ impl ToolBackend for HostCallbackTool {
     }
     fn read_only(&self) -> bool {
         self.read_only
+    }
+    fn host_function(&self) -> Option<bool> {
+        Some(self.declared_read_only)
     }
     fn return_direct(&self) -> bool {
         self.return_direct
@@ -2719,6 +2735,7 @@ mod host_tool_callback_tests {
             release: release_result,
             user_data: &releases as *const AtomicUsize as usize,
             read_only: true,
+            declared_read_only: false,
             return_direct: false,
             exposed: true,
             approval_required: false,
@@ -2734,6 +2751,7 @@ mod host_tool_callback_tests {
             staged: false,
             raise_errors: false,
             workflow: false,
+            _keep: None,
         };
 
         assert!(tool.is_unfoldable());
@@ -2758,6 +2776,7 @@ mod host_tool_callback_tests {
             release: release_concurrent_result,
             user_data,
             read_only: true,
+            declared_read_only: false,
             return_direct: false,
             exposed: true,
             approval_required: false,
@@ -2773,6 +2792,7 @@ mod host_tool_callback_tests {
             staged: false,
             raise_errors: false,
             workflow: false,
+            _keep: None,
         };
         let first = make_tool("first");
         let second = make_tool("second");
@@ -2837,6 +2857,7 @@ mod host_tool_callback_tests {
             release: release_concurrent_result,
             user_data: 0,
             read_only,
+            declared_read_only: false,
             return_direct: false,
             exposed: true,
             approval_required: false,
@@ -2852,6 +2873,7 @@ mod host_tool_callback_tests {
             staged,
             raise_errors: false,
             workflow: false,
+            _keep: None,
         };
         assert!(make(true, false).cancellation_interrupts_in_flight());
         assert!(!make(true, true).cancellation_interrupts_in_flight());
@@ -3913,6 +3935,8 @@ struct CJsonDataPlaneAccessControl {
     callback: IshPolicyDecisionCallback,
     release: IshPolicyDecisionFreeCallback,
     user_data: usize,
+    /// Holds what `user_data` points to while a session turn uses it; `None` in a run.
+    _keep: HostShare,
 }
 
 unsafe impl Send for CJsonDataPlaneAccessControl {}
@@ -3942,23 +3966,25 @@ impl PolicyDecisions for CJsonDataPlaneAccessControl {
         let callback = self.callback;
         let release = self.release;
         let user_data = self.user_data;
-        let (status, result_text, failure) =
-            run_on_host_callback_thread_sync("ish-policy-decision-callback", move || {
-                let mut result_ptr = std::ptr::null();
-                let status = unsafe {
-                    callback(request.as_ptr(), &mut result_ptr, user_data as *mut c_void)
-                };
-                let failure = (status != 0).then(host_failure::take_pending).flatten();
-                if result_ptr.is_null() {
-                    return Ok((status, None, failure));
-                }
-                let result_text = unsafe { CStr::from_ptr(result_ptr) }
-                    .to_str()
-                    .map(str::to_owned)
-                    .map_err(|error| format!("C policy callback returned invalid UTF-8: {error}"));
-                unsafe { release(result_ptr, user_data as *mut c_void) };
-                result_text.map(|text| (status, Some(text), failure))
-            })??;
+        let ask = move || {
+            let mut result_ptr = std::ptr::null();
+            let status =
+                unsafe { callback(request.as_ptr(), &mut result_ptr, user_data as *mut c_void) };
+            let failure = (status != 0).then(host_failure::take_pending).flatten();
+            if result_ptr.is_null() {
+                return Ok((status, None, failure));
+            }
+            let result_text = unsafe { CStr::from_ptr(result_ptr) }
+                .to_str()
+                .map(str::to_owned)
+                .map_err(|error| format!("C policy callback returned invalid UTF-8: {error}"));
+            unsafe { release(result_ptr, user_data as *mut c_void) };
+            result_text.map(|text| (status, Some(text), failure))
+        };
+        // A session turn asks from a worker of the runtime, which other turns need meanwhile.
+        let (status, result_text, failure) = off_runtime_worker(|| {
+            run_on_host_callback_thread_sync("ish-policy-decision-callback", ask)
+        })??;
         if status != 0 {
             // The host's failure report, when it left one, is the failure's message.
             let report = result_text
@@ -4029,6 +4055,8 @@ struct CJsonLifecycleObserver {
     callback: IshLifecycleCallback,
     release: IshLifecycleResultFreeCallback,
     user_data: usize,
+    /// Holds what `user_data` points to while a session turn uses it; `None` in a run.
+    _keep: HostShare,
 }
 
 unsafe impl Send for CJsonLifecycleObserver {}
@@ -4250,6 +4278,8 @@ struct CHostModelCallback {
     callback: IshModelCallCallback,
     release: IshModelResultFreeCallback,
     user_data: usize,
+    /// Holds what `user_data` points to while a session turn uses it; `None` in a run.
+    _keep: HostShare,
 }
 
 /// Fill optional host-model response fields with the shared defaults before
@@ -4603,6 +4633,290 @@ pub(crate) struct HostRunExtras {
     pub(crate) draft_model: Option<(IshModelCallCallback, IshModelResultFreeCallback, usize)>,
 }
 
+/// The callbacks of the host application that serve one run, or one turn of a session.
+#[derive(Default)]
+struct HostCalls {
+    tools: Option<(IshToolCallCallback, IshToolResultFreeCallback, usize)>,
+    lifecycle: Option<(IshLifecycleCallback, IshLifecycleResultFreeCallback, usize)>,
+    model: Option<(IshModelCallCallback, IshModelResultFreeCallback, usize)>,
+    extras: HostRunExtras,
+    /// The turn these callbacks belong to: every adapter built on them holds a share of it.
+    keep: HostShare,
+}
+
+/// What a planned agent request runs with.
+struct AgentParts {
+    model: Arc<dyn crate::models::ModelBackend>,
+    tools: Vec<Arc<dyn ToolBackend>>,
+    config: RunnerConfig,
+}
+
+/// Build the model, the tools and the runner configuration of a planned request, the same for a run and
+/// for a turn of a session. `args` is `planned_run.request`, after [`name_output_reader`];
+/// `access_control` answers its policy requests.
+fn agent_parts(
+    planned_run: &PlannedAgentRun,
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+    calls: &HostCalls,
+    access_control: Option<Arc<dyn crate::permissions::DataPlaneAccessControl>>,
+) -> Result<AgentParts, String> {
+    let rust_owned_missing_callback_error = args
+        .get("registered_tools")
+        .is_some_and(|value| !value.is_null());
+    let raise_errors = raise_tool_errors(args)?;
+    let model_cfg = args.get("model").cloned().unwrap_or_else(|| json!({}));
+    let skill_catalog_handle = args
+        .get("skill_catalog_handle")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            args.get("tools")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|tool| {
+                    tool.get("operation").and_then(Value::as_str) == Some("skills.activate")
+                })
+                .and_then(|tool| tool.pointer("/base_payload/handle"))
+                .and_then(Value::as_str)
+        })
+        .or_else(|| {
+            args.get("tools")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|tool| tool.get("requires_skill").and_then(Value::as_str).is_some())
+                .and_then(|tool| tool.get("skill_catalog_handle"))
+                .and_then(Value::as_str)
+        });
+    let skill_catalog = skill_catalog_handle
+        .map(|handle| {
+            reg.skills
+                .get(handle)
+                .map(|catalog| catalog.clone())
+                .ok_or_else(|| format!("Invalid skill catalog handle: {handle}"))
+        })
+        .transpose()?;
+    validate_unique_tool_names(
+        args.get("tools")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+    )?;
+    let tools: Vec<Arc<dyn ToolBackend>> = args
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|tool| {
+            let metadata = ish_data_plane::tool_backend::normalize_tool_execution_metadata(tool)?;
+            let name = tool
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let operation = tool.get("operation").and_then(Value::as_str).unwrap_or("");
+            let skill_gate = tool
+                .get("requires_skill")
+                .and_then(Value::as_str)
+                .map(|skill_name| {
+                    let catalog = skill_catalog
+                        .as_ref()
+                        .ok_or_else(|| format!("Tool '{name}' requires a skill catalog"))?;
+                    if catalog.get(skill_name).is_none() {
+                        return Err(format!("Tool '{name}' references unknown skill '{skill_name}'"));
+                    }
+                    Ok((catalog.clone(), skill_name.to_string()))
+                })
+                .transpose()?;
+            let schema = tool
+                .get("parameters")
+                .cloned()
+                .unwrap_or_else(|| json!({"type":"object","properties":{}}));
+            if name.is_empty() {
+                return Err(invalid_argument("Each agent tool requires a non-empty 'name' field"));
+            }
+            if matches!(operation, "agent.run" | "workflow.run_step") {
+                return Err(
+                    "agent.run and workflow.run_step cannot recursively invoke themselves as tools"
+                        .to_string(),
+                );
+            }
+            if operation.is_empty() {
+                let Some((callback, release, user_data)) = calls.tools else {
+                    return Err(format!(
+                        "Tool '{name}' has no Rust operation; this run requires a host tool callback"
+                    ));
+                };
+                let staged = tool.get("staged").and_then(Value::as_bool).unwrap_or(false);
+                if staged && !calls.extras.staged_tools {
+                    return Err(format!(
+                        "Tool '{name}' is staged, which requires the tool-stage handler (bit 8 of the completion `handlers` mask)"
+                    ));
+                }
+                if planned_run.is_host_dispatch_tool(tool) {
+                    return planned_run.host_dispatch_tool(
+                        tool,
+                        Arc::new(CHostSubagentInvoker {
+                            callback,
+                            release,
+                            user_data,
+                            _keep: calls.keep.clone(),
+                        }),
+                    );
+                }
+                return Ok(Arc::new(HostCallbackTool {
+                    workflow: tool.get("entity_type").and_then(Value::as_str)
+                        == Some(agent_request::WORKFLOW_ENTITY),
+                    name: name.clone(),
+                    description: tool.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
+                    schema,
+                    callback,
+                    release,
+                    user_data,
+                    read_only: metadata.read_only,
+                    declared_read_only: ish_data_plane::tool_backend::declared_read_only(tool),
+                    return_direct: tool.get("return_direct").and_then(Value::as_bool).unwrap_or(false),
+                    exposed: tool.get("exposed_to_model").and_then(Value::as_bool).unwrap_or(true),
+                    approval_required: tool.get("requires_approval").and_then(Value::as_bool).unwrap_or(false),
+                    secret_paths: tool.get("secret_inputs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+                    raw_handles: tool.get("raw_handles").and_then(Value::as_bool).unwrap_or(false),
+                    parallel_safe: metadata.parallel_safe.unwrap_or(metadata.read_only),
+                    mutates: metadata.mutates,
+                    unfoldable: descriptor_unfoldable(tool),
+                    unfold_strategy: descriptor_unfold_strategy(tool),
+                    skill_gate,
+                    approved_arguments: Arc::new(ParkingMutex::new(
+                        args.get("approved_actions")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter(|action| {
+                                action.get("name").and_then(Value::as_str) == Some(name.as_str())
+                            })
+                            .filter_map(|action| action.get("arguments").cloned())
+                            .collect(),
+                    )),
+                    rust_owned_missing_callback_error,
+                    staged,
+                    raise_errors,
+                    _keep: calls.keep.clone(),
+                }) as Arc<dyn ToolBackend>);
+            }
+            json_operation_tool_with_skill_gate(
+                tool,
+                args.get("approved_actions")
+                    .and_then(Value::as_array)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default(),
+                skill_gate,
+            )
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+
+    let agent_name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_AGENT_NAME)
+        .to_string();
+    let host_draft = args
+        .get("speculative_draft_model")
+        .and_then(|value| value.get("host"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut config = if host_draft {
+        let Some((callback, release, user_data)) = calls.extras.draft_model else {
+            return Err("speculative_draft_model {\"host\": true} requires the draft-model handler (bit 16 of the completion `handlers` mask)".into());
+        };
+        let mut without_draft = args.clone();
+        if let Some(object) = without_draft.as_object_mut() {
+            object.remove("speculative_draft_model");
+        }
+        let mut config = RunnerConfig::from_json(&without_draft.to_string());
+        config.speculative_draft_model =
+            Some(Arc::new(crate::models::HostModelBackend::with_options(
+                Arc::new(CHostModelCallback {
+                    callback,
+                    release,
+                    user_data,
+                    _keep: calls.keep.clone(),
+                }),
+                args.get("speculative_draft_model")
+                    .cloned()
+                    .unwrap_or_default(),
+            )));
+        config
+    } else {
+        RunnerConfig::from_json(&args.to_string())
+    };
+    config.agent_name = agent_name.clone();
+    config.data_plane_access_control = access_control;
+    config.lifecycle_observer = calls.lifecycle.map(|(callback, release, user_data)| {
+        Arc::new(CJsonLifecycleObserver {
+            callback,
+            release,
+            user_data,
+            _keep: calls.keep.clone(),
+        }) as Arc<dyn crate::interceptors::LifecycleObserver>
+    });
+    configure_agent_handles(args, reg, &mut config)?;
+    let model: Arc<dyn crate::models::ModelBackend> =
+        if let Some((callback, release, user_data)) = calls.model {
+            Arc::new(crate::models::HostModelBackend::with_options(
+                Arc::new(CHostModelCallback {
+                    callback,
+                    release,
+                    user_data,
+                    _keep: calls.keep.clone(),
+                }),
+                model_cfg.clone(),
+            ))
+        } else {
+            crate::models::model_backend_from_config(
+                &model_cfg,
+                args.get("timeout").and_then(Value::as_f64),
+            )?
+        };
+    let mut tools = tools;
+    mount_output_readers(args, reg, &mut tools);
+    if let Some(definitions) = args.get("subagents") {
+        let max_depth = args
+            .get("max_depth")
+            .and_then(Value::as_i64)
+            .unwrap_or(DEFAULT_MAX_DELEGATION_DEPTH);
+        let pass_by_reference = args
+            .get("pass_by_reference")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        // A subagent of a session asks for the host's functions as the session itself does.
+        let gated = calls
+            .keep
+            .is_some()
+            .then(|| crate::engine::session::gate::host_functions_gated(&tools));
+        if let Some(dispatch) = crate::engine::subagents::build_dispatch_tool(
+            definitions,
+            &model,
+            gated.as_ref().unwrap_or(&tools),
+            &config,
+            0,
+            Vec::new(),
+            max_depth,
+            pass_by_reference,
+            0,
+        )? {
+            if tools.iter().any(|tool| tool.name() == "task") {
+                return Err(MIXED_SUBAGENTS_ERROR.into());
+            }
+            tools.push(dispatch);
+        }
+    }
+    Ok(AgentParts {
+        model,
+        tools,
+        config,
+    })
+}
+
 #[allow(clippy::too_many_arguments)] // The internal adapter keeps distinct FFI callback families explicit.
 fn run_agent(
     args: &Value,
@@ -4660,158 +4974,27 @@ fn run_agent(
     let host_warnings = host_warnings(args)?;
     let planned_run = plan_agent_run(&normalize_agent_request(args)?, reg)?;
     let args = &planned_run.request;
-    let rust_owned_missing_callback_error = args
-        .get("registered_tools")
-        .is_some_and(|value| !value.is_null());
-    let raise_errors = raise_tool_errors(args)?;
-    let model_cfg = args.get("model").cloned().unwrap_or_else(|| json!({}));
-    let skill_catalog_handle = args
-        .get("skill_catalog_handle")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            args.get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|tool| {
-                    tool.get("operation").and_then(Value::as_str) == Some("skills.activate")
-                })
-                .and_then(|tool| tool.pointer("/base_payload/handle"))
-                .and_then(Value::as_str)
-        })
-        .or_else(|| {
-            args.get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|tool| tool.get("requires_skill").and_then(Value::as_str).is_some())
-                .and_then(|tool| tool.get("skill_catalog_handle"))
-                .and_then(Value::as_str)
-        });
-    let skill_catalog = skill_catalog_handle
-        .map(|handle| {
-            reg.skills
-                .get(handle)
-                .map(|catalog| catalog.clone())
-                .ok_or_else(|| format!("Invalid skill catalog handle: {handle}"))
-        })
-        .transpose()?;
     // The output-folder reader's name reaches the sandbox tools before they are built.
     let named_reader = name_output_reader(args, reg);
     let args = named_reader.as_ref().unwrap_or(args);
-    validate_unique_tool_names(
-        args.get("tools")
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default(),
+    let AgentParts {
+        model,
+        tools,
+        config,
+    } = agent_parts(
+        &planned_run,
+        args,
+        reg,
+        &HostCalls {
+            tools: host_tool_callbacks,
+            lifecycle: lifecycle_callbacks,
+            model: host_model_callbacks,
+            extras,
+            keep: None,
+        },
+        access_control.or_else(|| host_ops::kept_policy_engine(args, reg, cancellation.clone())),
     )?;
-    let tools: Vec<Arc<dyn ToolBackend>> = args
-        .get("tools")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .map(|tool| {
-            let metadata = ish_data_plane::tool_backend::normalize_tool_execution_metadata(tool)?;
-            let name = tool
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let operation = tool.get("operation").and_then(Value::as_str).unwrap_or("");
-            let skill_gate = tool
-                .get("requires_skill")
-                .and_then(Value::as_str)
-                .map(|skill_name| {
-                    let catalog = skill_catalog
-                        .as_ref()
-                        .ok_or_else(|| format!("Tool '{name}' requires a skill catalog"))?;
-                    if catalog.get(skill_name).is_none() {
-                        return Err(format!("Tool '{name}' references unknown skill '{skill_name}'"));
-                    }
-                    Ok((catalog.clone(), skill_name.to_string()))
-                })
-                .transpose()?;
-            let schema = tool
-                .get("parameters")
-                .cloned()
-                .unwrap_or_else(|| json!({"type":"object","properties":{}}));
-            if name.is_empty() {
-                return Err(invalid_argument("Each agent tool requires a non-empty 'name' field"));
-            }
-            if matches!(operation, "agent.run" | "workflow.run_step") {
-                return Err(
-                    "agent.run and workflow.run_step cannot recursively invoke themselves as tools"
-                        .to_string(),
-                );
-            }
-            if operation.is_empty() {
-                let Some((callback, release, user_data)) = host_tool_callbacks else {
-                    return Err(format!(
-                        "Tool '{name}' has no Rust operation; this run requires a host tool callback"
-                    ));
-                };
-                let staged = tool.get("staged").and_then(Value::as_bool).unwrap_or(false);
-                if staged && !extras.staged_tools {
-                    return Err(format!(
-                        "Tool '{name}' is staged, which requires the tool-stage handler (bit 8 of the completion `handlers` mask)"
-                    ));
-                }
-                if planned_run.is_host_dispatch_tool(tool) {
-                    return planned_run.host_dispatch_tool(
-                        tool,
-                        Arc::new(CHostSubagentInvoker {
-                            callback,
-                            release,
-                            user_data,
-                        }),
-                    );
-                }
-                return Ok(Arc::new(HostCallbackTool {
-                    workflow: tool.get("entity_type").and_then(Value::as_str)
-                        == Some(agent_request::WORKFLOW_ENTITY),
-                    name: name.clone(),
-                    description: tool.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
-                    schema,
-                    callback,
-                    release,
-                    user_data,
-                    read_only: metadata.read_only,
-                    return_direct: tool.get("return_direct").and_then(Value::as_bool).unwrap_or(false),
-                    exposed: tool.get("exposed_to_model").and_then(Value::as_bool).unwrap_or(true),
-                    approval_required: tool.get("requires_approval").and_then(Value::as_bool).unwrap_or(false),
-                    secret_paths: tool.get("secret_inputs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
-                    raw_handles: tool.get("raw_handles").and_then(Value::as_bool).unwrap_or(false),
-                    parallel_safe: metadata.parallel_safe.unwrap_or(metadata.read_only),
-                    mutates: metadata.mutates,
-                    unfoldable: descriptor_unfoldable(tool),
-                    unfold_strategy: descriptor_unfold_strategy(tool),
-                    skill_gate,
-                    approved_arguments: Arc::new(ParkingMutex::new(
-                        args.get("approved_actions")
-                            .and_then(Value::as_array)
-                            .into_iter()
-                            .flatten()
-                            .filter(|action| {
-                                action.get("name").and_then(Value::as_str) == Some(name.as_str())
-                            })
-                            .filter_map(|action| action.get("arguments").cloned())
-                            .collect(),
-                    )),
-                    rust_owned_missing_callback_error,
-                    staged,
-                    raise_errors,
-                }) as Arc<dyn ToolBackend>);
-            }
-            json_operation_tool_with_skill_gate(
-                tool,
-                args.get("approved_actions")
-                    .and_then(Value::as_array)
-                    .map(Vec::as_slice)
-                    .unwrap_or_default(),
-                skill_gate,
-            )
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let agent_name = config.agent_name.clone();
 
     persistence_snapshots::spent_member(args)?;
     // 0 runs no model turn (an empty result), as the 0.1.2 runners did; at most 256. Absent or null keeps
@@ -4829,97 +5012,6 @@ fn run_agent(
                 .min(256) as usize,
         ),
     };
-    let agent_name = args
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or(DEFAULT_AGENT_NAME)
-        .to_string();
-    let host_draft = args
-        .get("speculative_draft_model")
-        .and_then(|value| value.get("host"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let mut config = if host_draft {
-        let Some((callback, release, user_data)) = extras.draft_model else {
-            return Err("speculative_draft_model {\"host\": true} requires the draft-model handler (bit 16 of the completion `handlers` mask)".into());
-        };
-        let mut without_draft = args.clone();
-        if let Some(object) = without_draft.as_object_mut() {
-            object.remove("speculative_draft_model");
-        }
-        let mut config = RunnerConfig::from_json(&without_draft.to_string());
-        config.speculative_draft_model =
-            Some(Arc::new(crate::models::HostModelBackend::with_options(
-                Arc::new(CHostModelCallback {
-                    callback,
-                    release,
-                    user_data,
-                }),
-                args.get("speculative_draft_model")
-                    .cloned()
-                    .unwrap_or_default(),
-            )));
-        config
-    } else {
-        RunnerConfig::from_json(&args.to_string())
-    };
-    config.agent_name = agent_name.clone();
-    // Without a policy callback, the engine the run's data policy keeps (DataPlanePolicy.with_engine)
-    // answers the run's policy requests.
-    config.data_plane_access_control =
-        access_control.or_else(|| host_ops::kept_policy_engine(args, reg, cancellation.clone()));
-    config.lifecycle_observer = lifecycle_callbacks.map(|(callback, release, user_data)| {
-        Arc::new(CJsonLifecycleObserver {
-            callback,
-            release,
-            user_data,
-        }) as Arc<dyn crate::interceptors::LifecycleObserver>
-    });
-    configure_agent_handles(args, reg, &mut config)?;
-    let model: Arc<dyn crate::models::ModelBackend> =
-        if let Some((callback, release, user_data)) = host_model_callbacks {
-            Arc::new(crate::models::HostModelBackend::with_options(
-                Arc::new(CHostModelCallback {
-                    callback,
-                    release,
-                    user_data,
-                }),
-                model_cfg.clone(),
-            ))
-        } else {
-            crate::models::model_backend_from_config(
-                &model_cfg,
-                args.get("timeout").and_then(Value::as_f64),
-            )?
-        };
-    let mut tools = tools;
-    mount_output_readers(args, reg, &mut tools);
-    if let Some(definitions) = args.get("subagents") {
-        let max_depth = args
-            .get("max_depth")
-            .and_then(Value::as_i64)
-            .unwrap_or(DEFAULT_MAX_DELEGATION_DEPTH);
-        let pass_by_reference = args
-            .get("pass_by_reference")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if let Some(dispatch) = crate::engine::subagents::build_dispatch_tool(
-            definitions,
-            &model,
-            &tools,
-            &config,
-            0,
-            Vec::new(),
-            max_depth,
-            pass_by_reference,
-            0,
-        )? {
-            if tools.iter().any(|tool| tool.name() == "task") {
-                return Err(MIXED_SUBAGENTS_ERROR.into());
-            }
-            tools.push(dispatch);
-        }
-    }
     let artifact_barrier = config.artifact_barrier.clone().unwrap_or_default();
     let max_turns = max_turns.unwrap_or(config.max_turns);
     let runner = CoreRunner::with_config(model, tools, max_turns, artifact_barrier, config);

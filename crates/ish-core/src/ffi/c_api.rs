@@ -1958,6 +1958,7 @@ unsafe fn agent_run_response(
                             callback,
                             release,
                             user_data: context,
+                            _keep: None,
                         }))
                             as Arc<dyn crate::permissions::DataPlaneAccessControl>
                     })
@@ -3322,6 +3323,57 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
     serving(options_json, notify, user_data, out)
 }
 
+/// Opens the host functions of one agent (its tools, workflows, host subagents and handlers) for the
+/// sessions it starts, loads or serves. options_json is {"handlers"?: integer}: the handler bits of
+/// ish_ffi_agent_run_completion_v2 (the callback kinds the agent has besides its tools). The
+/// response data is {"handle"}: name it as `agent_host` in session.start, session.load,
+/// session.serve_acp or session.serve_http, then close it with handle.close. Every request of a
+/// turn of those sessions goes to notify(id, name, arguments_json), with the names, arguments and
+/// results of an agent run in completion mode, from Rust threads and several at once, and is
+/// completed with ish_ffi_callback_complete or ish_ffi_callback_fail. The functions outlive the
+/// call: once the handle is closed and the last session or server using it is gone, Rust sends the
+/// reserved notice "__ish_agent_host_closed" (id 0) exactly once and never calls notify again; when
+/// an error is returned nothing is retained and that notice is not sent. A nonzero
+/// callback_timeout_ms fails a request that is not completed in time (0: no limit). The contract is
+/// published in crates/ish-core/schemas/host-callbacks.json (entry_point_families.agent_sessions).
+///
+/// # Safety
+/// A non-null `options_json` must reference valid NUL-terminated UTF-8. `notify` and `user_data`
+/// must stay valid and thread-safe until the "__ish_agent_host_closed" notice.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_agent_host_open_completion(
+    options_json: *const c_char,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    callback_timeout_ms: u32,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let options = if options_json.is_null() {
+            json!({})
+        } else {
+            let text = CStr::from_ptr(options_json)
+                .to_str()
+                .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
+            serde_json::from_str::<serde_json::Value>(text)
+                .map_err(|error| format!("options_json is invalid JSON: {error}"))?
+        };
+        let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
+        super::agent_host::open(&options, notify, user_data as usize, callback_timeout_ms)
+    }));
+    let envelope = match result {
+        Ok(Ok(data)) => json!({"ok":true,"data":data}),
+        Ok(Err(error)) => super::error_envelope(error),
+        Err(_) => super::error_envelope(
+            "Rust core panicked while opening the functions of an agent".to_string(),
+        ),
+    };
+    let out = CString::new(envelope.to_string())
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
+        .into_raw();
+    serving(options_json, notify, user_data, out)
+}
+
 /// Parse the host-callback options, check that the owner keeps that handler, build the host with
 /// `host` and register it; the response envelope. Nothing is built (so no close runs) on an error.
 unsafe fn open_host_callback_envelope(
@@ -3806,33 +3858,9 @@ unsafe fn ffi_agent_completion_v2(
     let Some(notify) = notify else {
         return refused_run(payload_ptr, "completion callback is required".into());
     };
-    let known = completion_mode::HANDLER_POLICY_DECISION
-        | completion_mode::HANDLER_LIFECYCLE
-        | completion_mode::HANDLER_MODEL
-        | completion_mode::HANDLER_TOOL_STAGES
-        | completion_mode::HANDLER_DRAFT_MODEL
-        | completion_mode::HANDLER_EVENT
-        | completion_mode::HANDLER_ASYNC_MODEL;
-    if handlers & !known != 0 {
-        return refused_run(
-            payload_ptr,
-            format!("unknown completion handler bits in {handlers:#x}"),
-        );
-    }
-    if handlers & completion_mode::HANDLER_MODEL != 0
-        && handlers & completion_mode::HANDLER_ASYNC_MODEL != 0
-    {
-        return refused_run(
-            payload_ptr,
-            super::invalid_argument(
-                "model_handler and async_model_handler were both given: an agent takes one model handler",
-            ),
-        );
-    }
-    let handlers = if handlers & completion_mode::HANDLER_ASYNC_MODEL != 0 {
-        handlers & !completion_mode::HANDLER_ASYNC_MODEL | completion_mode::HANDLER_MODEL
-    } else {
-        handlers
+    let handlers = match completion_mode::handler_kinds(handlers) {
+        Ok(handlers) => handlers,
+        Err(error) => return refused_run(payload_ptr, error),
     };
     if !payload_ptr.is_null() {
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
@@ -5825,6 +5853,7 @@ mod c_policy_callback_tests {
             callback: lifecycle_callback,
             release: lifecycle_result_free,
             user_data: &data as *const _ as usize,
+            _keep: None,
         };
         let mut context = crate::interceptors::LifecycleContext::new(
             "trace-ffi",
@@ -5886,6 +5915,7 @@ mod c_policy_callback_tests {
             callback: json_decision_callback,
             release: json_decision_release,
             user_data: &data as *const _ as usize,
+            _keep: None,
         });
         assert!(policy.check_access("agent", "vault", "export", 4).unwrap());
         assert_eq!(
