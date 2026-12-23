@@ -460,6 +460,25 @@ def build() -> dict:
             for me in c[lst]:
                 for p in [*me["params"], *me["options"]["members"]]:
                     mark_empty_unset(p)
+    # `secret` (runtime.json debug_text): a member whose value is a credential or a header value. Every SDK's debug text of the value
+    # holding it shows the names (map keys, the names of a NameValue list) and never a value. The one place that says which members.
+    secret_keys = frozenset(runtime["debug_text"]["secret_keys"])
+    secret_members = frozenset(tuple(x.split(".")) for x in runtime["debug_text"]["secret_members"])
+
+    def mark_secret(f: dict, owner: str) -> None:
+        if (f.get("key") in secret_keys or (owner, f.get("key")) in secret_members) and f["type"].get("k") not in ("boolean", "integer", "number", "class"):
+            f["secret"] = True
+
+    for n, t in M.types.items():
+        for f in t.get("fields", []) if t["kind"] == "struct" else []:
+            mark_secret(f, n)
+    for n, c in classes.items():
+        for m in c["members"]:
+            mark_secret(m, n)
+        for lst in ("methods", "internal_methods"):
+            for me in c[lst]:
+                for p_ in [*me["params"], *me["options"]["members"]]:
+                    mark_secret(p_, n)
     hidden_types = set(runtime["agent"].get("internal_types", [])) | {"ToolDescriptor", "HostSubagentDescriptor"}
     # A type reachable from the public surface is public; a type that carries an internal type is internal itself (the design makes
     # ToolDescriptor and HostSubagentDescriptor internal: Tool/Subagent values replace them), so the request types of the internal

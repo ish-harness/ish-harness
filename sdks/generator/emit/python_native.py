@@ -145,11 +145,15 @@ def bundled_relative(system: str, machine: str) -> str | None:
     return BUNDLED.get(f"{{system}}-{{ARCHITECTURES.get(machine.lower(), '')}}")
 
 
+def _is_qualified(path: str, rooted: bool) -> bool:
+    """A fully qualified path (on Windows a drive or a share and a root): any other is completed from the current folder or drive."""
+    return path[1:3] in {lib.WINDOWS_DRIVE_ROOTS!r} or path[:2] in {lib.WINDOWS_SHARE_STARTS!r} if sys.platform == "win32" else rooted
+
+
 def _must_be_file(path: str) -> str:
     if "\\0" in path:
         raise _host_error("nul_byte", {{}})
-    # An absolute path only (a relative one would be read from the current folder): joining a rooted path to "." answers that path alone.
-    if os.path.join(".", path) != path or not os.path.isfile(path):
+    if not _is_qualified(path, os.path.join(".", path) == path) or not os.path.isfile(path):
         raise _host_error("library_not_found", {{"path": path}})
     return path
 

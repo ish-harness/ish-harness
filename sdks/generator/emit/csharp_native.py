@@ -180,9 +180,12 @@ internal static unsafe class Library
         return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }}
 
-    // An absolute path only (a relative one would be read from the current folder): combining "." with a rooted path answers that path alone.
+    /// <summary>A fully qualified path (on Windows a drive or a share and a root): any other is completed from the current folder or drive.</summary>
+    private static bool IsQualified(string path, bool rooted) =>
+        OperatingSystem.IsWindows() ? Array.Exists(new[] {{ {", ".join(map(json.dumps, nl.WINDOWS_SHARE_STARTS))} }}, path.StartsWith) || Array.Exists(new[] {{ {", ".join(map(json.dumps, nl.WINDOWS_DRIVE_ROOTS))} }}, root => path.IndexOf(root, StringComparison.Ordinal) == 1) : rooted;
+
     private static string MustBeFile(string path) =>
-        Path.Combine(".", path) == path && new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+        IsQualified(path, Path.Combine(".", path) == path) && new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
 
     /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent). The processor is the
     /// process's (an x64 process on an ARM64 Windows runs the x64 library under emulation), not the operating system's.</summary>

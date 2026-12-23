@@ -897,6 +897,59 @@ test("every cancelled run wakes a tool that waits without limit", { timeout: TES
   assert.equal(woke, runs);
 });
 
+test("an asynchronously opened stream read to its end with blocking pulls keeps no failed handler's error", { timeout: TEST_TIMEOUT_MS }, async () => {
+  let turns = 0;
+  const model_handler = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "fail", arguments: { text: "x" } }] } : { content: "done" });
+  const tool = new ish.Tool("fail", "d", "text: string", () => {
+    throw new Error("the tool failed");
+  });
+  const kept = core().host.failures.size;
+  const stream = await new ish.Agent({ model_handler, tools: [tool] }).streamAsync("x");
+  for (let event = stream.next(); event !== undefined; event = stream.next());
+  assert.equal(turns, 2);
+  assert.equal(core().host.failures.size, kept);
+  stream.close();
+});
+
+// The child of the next test counts its own threads: in a process of its own no other test's threads come and go.
+const WORKER_PUMPS_CHILD = `
+const { readFileSync } = require("node:fs");
+const { Worker } = require("node:worker_threads");
+const threads = () => Number(/Threads:\\s+(\\d+)/.exec(readFileSync("/proc/self/status", "utf8"))[1]);
+const source = \`
+  const { parentPort, workerData } = require("node:worker_threads");
+  import(workerData).then(async (ish) => {
+    await new ish.Agent({ model_handler: () => ({ content: "done" }) }).runAsync("x");
+    parentPort.postMessage("done");
+  });
+\`;
+const once = () =>
+  new Promise((resolve, reject) => {
+    const worker = new Worker(source, { eval: true, workerData: process.env.ISH_SDK_URL });
+    worker.once("error", reject);
+    worker.once("exit", resolve);
+  });
+(async () => {
+  for (let run = 0; run < 3; run += 1) await once(); // the runtime's own threads are started
+  const before = threads();
+  const runs = 12;
+  for (let run = 0; run < runs; run += 1) await once();
+  let after = threads();
+  for (let deadline = Date.now() + 10000; after >= before + runs && Date.now() < deadline; after = threads()) await new Promise((resolve) => setTimeout(resolve, 20));
+  console.log(after < before + runs ? "released" : before + " threads before " + runs + " workers, " + after + " after");
+  process.exit(0);
+})();
+`;
+
+test("a worker thread that ends leaves no pump behind", { timeout: TEST_TIMEOUT_MS }, async (context) => {
+  const { existsSync } = await import("node:fs");
+  if (!existsSync("/proc/self/status")) return context.skip("thread counts are read from /proc");
+  const { spawnSync } = await import("node:child_process");
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href };
+  const child = spawnSync(process.execPath, ["-e", WORKER_PUMPS_CHILD], { env, encoding: "utf8", timeout: 90_000 });
+  assert.equal(child.stdout.trim(), "released", child.stderr);
+});
+
 // A JavaScript host answers a storage connector only on its one thread, so every blocking call on a
 // handle made from the store has to serve it. In a child process: a call that waits for an answer the
 // thread cannot give blocks it for good.

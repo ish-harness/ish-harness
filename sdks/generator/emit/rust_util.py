@@ -42,3 +42,9 @@ FUNCTIONS = {
     "storage": {"args": "StorageRequest", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "storage_function", "handler": "StorageHandler"},
     "storage_close": {"args": "", "ret": "()", "generic": None, "wrap": "storage_close_function", "handler": "StorageCloseHandler"},
 }
+
+
+def debug_field(name: str, member: dict) -> str:
+    """One member of a hand-made `Debug`: a secret one through `Redacted` (runtime.json debug_text)."""
+    value = f"crate::runtime::Redacted(&self.{name})" if member.get("secret") else f"self.{name}"
+    return f'            .field("{name}", &{value})\n'

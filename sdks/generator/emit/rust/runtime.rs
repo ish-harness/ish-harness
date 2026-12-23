@@ -238,6 +238,39 @@ pub(crate) mod serde_vec_f64 {
 }
 
 /// A plain member left out of the JSON when it is empty or zero: the checks `skip_serializing_if` names.
+/// A secret member as debug text shows it (api.json `secret`, runtime.json debug_text): its names, never a value.
+pub(crate) struct Redacted<'a, T>(pub &'a T);
+
+impl<T: Serialize> std::fmt::Debug for Redacted<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&redacted(&serde_json::to_value(self.0).unwrap_or(Json::Null)), f)
+    }
+}
+
+fn redacted(value: &Json) -> Json {
+    match value {
+        Json::Object(members) => members.keys().map(|key| (key.clone(), Json::from("<redacted>"))).collect::<serde_json::Map<_, _>>().into(),
+        Json::Array(items) => items.iter().map(redacted_item).collect::<Vec<_>>().into(),
+        _ => redacted_scalar(value),
+    }
+}
+
+fn redacted_scalar(value: &Json) -> Json {
+    match value {
+        Json::Null => Json::Null,
+        Json::String(text) if text.is_empty() => value.clone(),
+        _ => Json::from("<redacted>"),
+    }
+}
+
+fn redacted_item(item: &Json) -> Json {
+    // the only objects in a secret list are name-value pairs: the name is shown
+    match item {
+        Json::Object(pair) => serde_json::json!({"name": pair.get("name"), "value": "<redacted>"}),
+        _ => redacted(item),
+    }
+}
+
 pub(crate) fn is_false(value: &bool) -> bool {
     !*value
 }

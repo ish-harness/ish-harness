@@ -20,6 +20,7 @@ import io.github.ishharness.errors.IshError;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -67,6 +68,42 @@ public final class Wire {
     } catch (JacksonException error) {
       throw HostErrors.raise("decode_failed", Map.of(), error);
     }
+  }
+
+  /** A secret member as debug text shows it (runtime.json debug_text): names, never values. */
+  public static Object redacted(Object value) {
+    return switch (value) {
+      case null -> null;
+      case String text -> redactedText(text);
+      default -> redactedSet(value);
+    };
+  }
+
+  private static String redactedText(String text) {
+    return text.isEmpty() ? text : "<redacted>";
+  }
+
+  private static Object redactedSet(Object value) {
+    return switch (value) {
+      case Map<?, ?> map -> names(map.keySet().iterator());
+      case ObjectNode object -> names(object.fieldNames());
+      default -> redactedList(value);
+    };
+  }
+
+  private static Object redactedList(Object value) {
+    return value instanceof List<?> list ? list.stream().map(Wire::redactedItem).toList() : "<redacted>";
+  }
+
+  private static Object redactedItem(Object item) {
+    // a name-value pair hides its value in its own text
+    return item instanceof io.github.ishharness.types.NameValue ? item : redacted(item);
+  }
+
+  private static Map<Object, Object> names(Iterator<?> keys) {
+    Map<Object, Object> shown = new LinkedHashMap<>();
+    keys.forEachRemaining(key -> shown.put(key, "<redacted>"));
+    return shown;
   }
 
   public static String text(JsonNode node) {

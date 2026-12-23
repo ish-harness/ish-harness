@@ -3,6 +3,7 @@
 // description (sdks/generator/describe/runtime.json) exactly as the other SDKs do; nothing here knows an operation's shape.
 
 using System.Collections.Concurrent;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -17,21 +18,21 @@ using Ish.Harness.Native;
 
 namespace Ish.Harness;
 
-/// <summary>Writes a 64-bit float; a non-finite value is written as the bare token NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
-internal sealed class FloatConverter : JsonConverter<double>
+/// <summary>Writes a float of any width; a non-finite value is written as the bare token NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
+internal sealed class FloatConverter<T> : JsonConverter<T> where T : struct, IBinaryFloatingPointIeee754<T>
 {
-    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.GetDouble();
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => T.CreateChecked(reader.GetDouble());
 
     /// <summary>The shortest text that reads back as the same float; a whole float keeps its fraction part (150.0), so Rust reads a float.</summary>
-    private static string WholeFloat(double value)
+    private static string WholeFloat(T value)
     {
         var text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
         return text.AsSpan().IndexOfAny('.', 'E') < 0 ? text + ".0" : text;
     }
 
-    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
     {
-        writer.WriteRawValue(double.IsFinite(value) ? WholeFloat(value) : double.IsNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity", true);
+        writer.WriteRawValue(T.IsFinite(value) ? WholeFloat(value) : T.IsNaN(value) ? "NaN" : value > T.Zero ? "Infinity" : "-Infinity", true);
     }
 }
 
@@ -49,6 +50,11 @@ internal sealed class TextConverter : JsonConverter<string>
     {
         writer.WriteRawValue("\"" + string.Concat(value.Select(EscapedText)) + "\"", true);
     }
+
+    /// <summary>A member name cannot be written raw, so a name that is not valid Unicode is written as the shared mark, which becomes a lone
+    /// surrogate escape (Codec.NonFinite): Rust refuses it, as it refuses such a text.</summary>
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+        writer.WritePropertyName(string.Concat(value.EnumerateRunes()) == value ? value : "\0ish:invalid\0");
 }
 
 /// <summary>A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every
@@ -139,11 +145,11 @@ internal sealed class HandleListConverter<T> : JsonConverter<IReadOnlyList<T>> w
     }
 }
 
-/// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
 /// <summary>Marks a plain text member (`empty_unset` in api.json): the empty string is not set, so the codec leaves the member out.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 internal sealed class EmptyUnsetAttribute : Attribute;
 
+/// <summary>A JSON member that was never set is a JSON null, as it is in every other SDK.</summary>
 internal sealed class JsonValueConverter : JsonConverter<JsonElement>
 {
     public override JsonElement Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => JsonElement.ParseValue(ref reader);
@@ -295,12 +301,13 @@ internal static class Codec
     {
         var options = new JsonSerializerOptions
         {
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             MaxDepth = int.MaxValue,
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, WriteRecordedNulls } },
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, OmitUnsetOfOwnRecords, WriteRecordedNulls } },
         };
-        options.Converters.Add(new FloatConverter());
+        options.Converters.Add(new FloatConverter<double>());
+        options.Converters.Add(new FloatConverter<float>());
+        options.Converters.Add(new FloatConverter<Half>());
         options.Converters.Add(new TextConverter());
         options.Converters.Add(new JsonValueConverter());
         options.Converters.Add(new BytesConverter());
@@ -343,6 +350,20 @@ internal static class Codec
 
     private static bool EmptyUnset(JsonPropertyInfo property) =>
         property.AttributeProvider?.IsDefined(typeof(EmptyUnsetAttribute), false) == true;
+
+    /// <summary>The SDK's own records outside the data types leave their null members out; a caller's object is sent exactly as given, its nulls
+    /// included.</summary>
+    private static void OmitUnsetOfOwnRecords(JsonTypeInfo info)
+    {
+        if (!IsOwnRecord(info)) return;
+        foreach (var property in info.Properties)
+        {
+            property.ShouldSerialize = (_, value) => value is not null;
+        }
+    }
+
+    private static bool IsOwnRecord(JsonTypeInfo info) =>
+        info.Kind == JsonTypeInfoKind.Object && info.Type.Assembly == typeof(Codec).Assembly && info.Type.Namespace != "Ish.Harness.Types";
 
     private static void WriteRecordedNulls(JsonTypeInfo info)
     {
@@ -428,13 +449,14 @@ internal static class Codec
         }
     }
 
-    /// <summary>A non-finite number held in an untyped value (a JsonElement cannot hold one) is the marker text every SDK shares; it is written as the
-    /// bare token NaN, Infinity or -Infinity, which Rust refuses itself.</summary>
+    /// <summary>The marker texts every SDK shares, and what each is written as: a non-finite number held in an untyped value (a JsonElement cannot hold
+    /// one) becomes the bare token NaN, Infinity or -Infinity, and a member name that is not valid Unicode a lone surrogate escape; Rust refuses both.</summary>
     private static readonly (string Mark, string Token)[] NonFinite =
     {
         ("\"\\u0000ish:NaN\\u0000\"", "NaN"),
         ("\"\\u0000ish:+Inf\\u0000\"", "Infinity"),
         ("\"\\u0000ish:-Inf\\u0000\"", "-Infinity"),
+        ("\\u0000ish:invalid\\u0000", "\\ud800"),
     };
 
     /// <summary>The open enum `T` of a text (null stays null).</summary>
@@ -472,11 +494,11 @@ internal static class Codec
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
-    /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     /// <summary>A member of a JSON object value (none when the value is not an object or lacks it).</summary>
     internal static JsonElement? ParseMember(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var member) ? member : null;
 
+    /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     internal static JsonObject ParseArguments(JsonElement element) =>
         element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();
 

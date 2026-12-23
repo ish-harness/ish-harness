@@ -32,3 +32,18 @@ def snake_words(name: str) -> str:
 def doc(text: str, indent: str = "") -> str:
     lines = [ln.strip() for ln in (text or "").strip().splitlines() if ln.strip()]
     return "".join(f"{indent}// {ln}\n" for ln in lines)
+
+
+def redacting_format(name: str, secret: list[str], dropped: list[str] = []) -> str:
+    """The `fmt.Formatter` of a struct with secret fields: every verb shows their names, never their values (runtime.json debug_text)."""
+    if not secret:
+        return ""
+    hidden = "".join(f"\tshown.{f} = core.Redacted(shown.{f})\n" for f in secret)
+    hidden += "".join(f"\tshown.{f} = nil // the creator's answer: unexported, so fmt would not ask it to redact itself\n" for f in dropped)
+    return (f"// Format shows the names of the secret members of a {name}, never their values (every verb).\nfunc (v {name}) Format(s fmt.State, verb rune) {{\n"
+            f"\ttype plain {name}\n\tshown := plain(v)\n{hidden}\tfmt.Fprintf(s, fmt.FormatString(s, verb), shown)\n}}\n\n")
+
+
+def with_fmt(source: str) -> str:
+    """`source` with `fmt` imported where it uses it (the Format methods of the structs with secret members)."""
+    return source.replace("import (\n", 'import (\n\t"fmt"\n', 1) if "fmt." in source and '\t"fmt"\n' not in source else source

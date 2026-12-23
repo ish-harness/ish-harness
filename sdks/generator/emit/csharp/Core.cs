@@ -94,3 +94,25 @@ internal static partial class Core
     }
 
 }
+
+/// <summary>A secret member as debug text shows it (runtime.json debug_text): names, never values.</summary>
+internal static class Redacted
+{
+    internal static string Text(object? value) => Show(JsonSerializer.SerializeToElement(value));
+
+    private static string Show(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Object => Names(value),
+        JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(Item))}]",
+        _ => Scalar(value.ToString()),
+    };
+
+    private static string Scalar(string text) => text.Length == 0 ? text : "<redacted>";
+
+    // the only objects in a secret list are name-value pairs: the name is shown
+    private static string Item(JsonElement item) => item.ValueKind == JsonValueKind.Object ? $"{{name = {Named(item)}, value = <redacted>}}" : Show(item);
+
+    private static string Named(JsonElement pair) => pair.TryGetProperty("name", out var name) ? name.ToString() : "";
+
+    private static string Names(JsonElement value) => $"{{{string.Join(", ", value.EnumerateObject().Select(member => $"{member.Name} = <redacted>"))}}}";
+}

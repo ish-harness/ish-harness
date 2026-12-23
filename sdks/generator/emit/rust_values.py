@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 
-from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words
+from rust_util import BANNER, FUNCTIONS, debug_field, doc, ident, pascal_words
 
 
 class ValuesMixin:
@@ -27,7 +27,14 @@ class ValuesMixin:
             vis = "pub(crate)" if s["host"] and s["kind"] in ("function", "functions_by_name") else "pub"
             attrs = ", ".join(s["attrs"])
             fields.append(doc(m.get("doc", ""), "    ") + f"    #[serde({attrs})]\n    {vis} {ident(m['name'])}: {s['ty']},\n")
-        return (doc(c["doc"]) + f"#[derive(Clone, Debug, Default, Serialize, Deserialize)]\npub struct {n} {{\n{''.join(fields)}}}\n\n")
+        secret = any(m.get("secret") for m in c["members"])
+        derives = "Clone, Default, Serialize, Deserialize" if secret else "Clone, Debug, Default, Serialize, Deserialize"
+        text = doc(c["doc"]) + f"#[derive({derives})]\npub struct {n} {{\n{''.join(fields)}}}\n\n"
+        if secret:
+            shown = "".join(debug_field(ident(m["name"]), m) for m in c["members"])
+            text += (f"impl std::fmt::Debug for {n} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n"
+                     f"        f.debug_struct(\"{n}\")\n{shown}            .finish()\n    }}\n}}\n\n")
+        return text
 
     def value_setters(self, c: dict) -> str:
         out = []

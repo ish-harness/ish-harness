@@ -328,13 +328,50 @@ function decodeAttachExtra(out: JsonObject, extra: JsonObject, shape: StructShap
   return out;
 }
 
+/** The hook `util.inspect` (and so `console.log`) asks for a value's text. */
+export const INSPECT: unique symbol = Symbol.for("nodejs.util.inspect.custom") as never;
+
+/** A secret member as debug text shows it (runtime.json debug_text): names, never values. */
+function redacted(value: unknown): unknown {
+  return value === undefined || value === null || value === "" ? value : redactedSet(value);
+}
+
+function redactedSet(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactedItem);
+  return codecIsRecord(value) ? Object.fromEntries(Object.keys(value).map((key) => [key, "<redacted>"])) : "<redacted>";
+}
+
+/** The only objects in a secret list are name-value pairs: the name is shown. */
+function redactedItem(item: unknown): unknown {
+  return codecIsRecord(item) ? { name: item["name"], value: "<redacted>" } : redacted(item);
+}
+
+/** What `util.inspect` shows of a value with secret members: a copy under the same class name. `m` is where a class keeps its members. */
+export function shown(value: object, secret: readonly string[]): object {
+  const members = Object.entries(value).map(([key, item]) => [key, shownMember(key, item, secret)]);
+  const copy = Object.create(Object.getPrototypeOf(value) as object) as object;
+  Object.defineProperty(copy, INSPECT, { value: undefined }); // shadows the class's own hook: the copy is shown as it is
+  return Object.defineProperties(copy, Object.fromEntries(members.map(([key, item]) => [key as string, { value: item, enumerable: true }])));
+}
+
+function shownMember(key: string, item: unknown, secret: readonly string[]): unknown {
+  if (key === "m") return shown(item as object, secret);
+  return secret.includes(key) ? redacted(item) : item;
+}
+
+/** Gives a decoded value its redacted `util.inspect` text; the hook is not enumerable, so it is never serialised or compared. */
+function attachShown(out: JsonObject, secret: string[] | undefined): JsonObject {
+  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret), enumerable: false, configurable: true });
+  return out;
+}
+
 function decodeStruct(value: unknown, name: string): JsonObject {
   if (!codecIsRecord(value)) decodeError();
   const shape = SHAPES[name]!;
   const out: JsonObject = {};
   const extra: JsonObject = {};
   for (const [key, item] of Object.entries(value)) decodeMember(out, extra, key, item, shape);
-  return decodeAttachExtra(out, extra, shape);
+  return attachShown(decodeAttachExtra(out, extra, shape), shape.secret);
 }
 
 function decodeSum(value: unknown, name: string): JsonObject {
@@ -621,6 +658,8 @@ export class Host {
     if (this.shared === undefined) {
       this.shared = this.native.ish_ffi_pump_create();
       this.native.ish_ffi_pump_watch(this.shared, this.trampoline, 0);
+      // The environment that ends (a worker thread) releases its pump, and Rust the thread that watches it.
+      process.once("exit", () => this.native.ish_ffi_pump_release(this.shared));
     }
     return this.shared;
   }

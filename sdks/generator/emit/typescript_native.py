@@ -113,10 +113,16 @@ function isFile(path: string): boolean {{
   }}
 }}
 
+/** A fully qualified path (on Windows a drive or a share and a root): any other is completed from the current folder or drive. */
+function isQualified(path: string): boolean {{
+  const share = {json.dumps(list(lib.WINDOWS_SHARE_STARTS))}.includes(path.slice(0, 2));
+  const drive = {json.dumps(list(lib.WINDOWS_DRIVE_ROOTS))}.includes(path.slice(1, 3));
+  return process.platform === "win32" ? share || drive : isAbsolute(path);
+}}
+
 function mustBeFile(path: string): string {{
   if (path.includes("\\0")) throw hostError("nul_byte", {{}});
-  // An absolute path only: a relative one would be read from the current folder.
-  if (!isAbsolute(path) || !isFile(path)) throw hostError("library_not_found", {{ path }});
+  if (!isQualified(path) || !isFile(path)) throw hostError("library_not_found", {{ path }});
   return path;
 }}
 

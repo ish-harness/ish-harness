@@ -30,6 +30,66 @@ func init() {
 
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
+// Redacted is a secret member as debug text shows it (runtime.json debug_text): a copy that keeps the names and no value.
+func Redacted[T any](value T) T {
+	var out T
+	redact(reflect.ValueOf(&out).Elem(), reflect.ValueOf(&value).Elem())
+	return out
+}
+
+func redact(to, from reflect.Value) {
+	if from.IsZero() {
+		return
+	}
+	if show, ok := redactions()[from.Kind()]; ok {
+		show(to, from)
+	}
+}
+
+// redactions is how each kind of value is shown; any other kind stays zero.
+func redactions() map[reflect.Kind]func(to, from reflect.Value) {
+	return map[reflect.Kind]func(to, from reflect.Value){
+		reflect.String: func(to, _ reflect.Value) { to.SetString("<redacted>") },
+		reflect.Pointer: func(to, from reflect.Value) {
+			to.Set(reflect.New(from.Type().Elem()))
+			redact(to.Elem(), from.Elem())
+		},
+		reflect.Map: func(to, from reflect.Value) {
+			to.Set(reflect.MakeMapWithSize(from.Type(), from.Len()))
+			for _, key := range from.MapKeys() {
+				to.SetMapIndex(key, redactedEntry(from.MapIndex(key)))
+			}
+		},
+		reflect.Slice: func(to, from reflect.Value) {
+			to.Set(reflect.MakeSlice(from.Type(), from.Len(), from.Len()))
+			for i := range from.Len() {
+				redact(to.Index(i), from.Index(i))
+			}
+		},
+		reflect.Interface: func(to, from reflect.Value) {
+			if from.Elem().Kind() != reflect.Map {
+				to.Set(reflect.ValueOf("<redacted>"))
+				return
+			}
+			shown := reflect.New(from.Elem().Type()).Elem()
+			redact(shown, from.Elem())
+			to.Set(shown)
+		},
+		// a struct in a secret member is a NameValue: its own debug text hides its value
+		reflect.Struct: func(to, from reflect.Value) { to.Set(from) },
+	}
+}
+
+// redactedEntry is the value shown under one key of a secret map.
+func redactedEntry(from reflect.Value) reflect.Value {
+	if from.Kind() == reflect.Interface {
+		return reflect.ValueOf("<redacted>")
+	}
+	out := reflect.New(from.Type()).Elem()
+	redact(out, from)
+	return out
+}
+
 // Cancellation is the SDK cancellation primitive passed to cancelable calls and host handlers. The state lives in Rust: a Cancellation owns one
 // Rust token (made when it is first needed, released when it is collected), Cancel cancels it and IsCancelled reads it with
 // ish_ffi_cancellation_token_is_cancelled_id. A call given a Cancellation runs under that token; the Cancellation a handler receives owns the token of

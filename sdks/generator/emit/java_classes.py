@@ -118,7 +118,7 @@ class ClassesMixin(CallsMixin):
                         for s in c.get("shadowed_properties", []) for m in c["members"] if m["name"] == s["name"]}
             eager = self.eager(c)
             body.append(constructors(n, comps, positional, value_semantics=kind == "value" and not has_handle, enums=frozenset(k for k, v in self.T.items() if v["kind"] == "enum"), answered=answered,
-                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c)) + "\n")
+                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c), secret=frozenset(ident(m["name"]) for m in c["members"] if m.get("secret"))) + "\n")
         body.append(self.class_extras(c))
         if kind != "static":
             body.append(self.wire_method(c))

@@ -16,6 +16,7 @@ import facade_tests  # noqa: E402
 import typing_tests  # noqa: E402
 import close_tests  # noqa: E402
 import codec_tests  # noqa: E402
+import redaction_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import native_tests  # noqa: E402
 import typescript as emitter  # noqa: E402
@@ -46,6 +47,7 @@ def render(spec):
     files["test/generated-envelope.test.mjs"] = envelope_tests.typescript(description)
     files["test/generated-codec.test.mjs"] = codec_tests.typescript()
     files.update({"test/generated-warnings.test.mjs": text for text in [close_tests.typescript(description)] if text})
+    files["test/generated-redaction.test.mjs"] = redaction_tests.typescript()
     # The typing test is TypeScript, type-checked under the SDK's strict settings by `npm test` (typecheck:tests).
     files["test/generated-typing.ts"], files["test/tsconfig.json"] = typing_tests.typescript(emitter.Emitter(description), description)
     return files

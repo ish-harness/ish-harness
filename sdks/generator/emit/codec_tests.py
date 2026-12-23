@@ -48,6 +48,7 @@ def python() -> str:
     return f'''# {BANNER}
 """The rules of the JSON codec (describe/runtime.json json_codec), as every SDK tests them."""
 
+import dataclasses
 import datetime
 
 import pytest
@@ -107,6 +108,23 @@ def test_a_bytes_member_that_is_not_base64_is_decode_failed():
         with pytest.raises(IshError) as caught:
             _kernel.decode(types.DataBlobGetResponse, {{"data": text}})
         assert caught.value.code == "decode_failed", text
+
+
+def test_a_null_inside_a_callers_own_object_is_kept():
+    @dataclasses.dataclass
+    class Inner:
+        note: "str | None" = None
+
+    @dataclasses.dataclass
+    class Own:
+        name: str
+        inner: "Inner | None" = None
+        note: "str | None" = None
+
+    context = Context()
+    context.set("k", Own("a", Inner()))
+    assert context.get("k").value == {{"name": "a", "inner": {{"note": None}}, "note": None}}
+    context.close()
 
 
 def test_a_date_in_an_any_json_value_is_refused():
@@ -245,6 +263,13 @@ test("bytes in an any-JSON value are base64 text", () => {{
 
 test("a bytes member that is not base64 is decode_failed", () => {{
   for (const text of {json.dumps(NOT_BASE64)}) assert.throws(() => decodeShape({{ data: text }}, ["s", "DataBlobGetResponse"]), coded("decode_failed"), text);
+}});
+
+test("a null inside a caller's own object is kept", () => {{
+  const context = new ish.Context();
+  context.set("k", new (class {{ name = "a"; note = null; }})());
+  assert.deepEqual(context.get("k").value, {{ name: "a", note: null }});
+  context.close();
 }});
 
 test("a date in an any-JSON value is refused", () => {{
@@ -398,6 +423,21 @@ func TestABytesMemberThatIsNotBase64IsDecodeFailed(t *testing.T) {{
 	}}
 }}
 
+func TestANullInsideACallersOwnObjectIsKept(t *testing.T) {{
+	context := codecContext(t)
+	own := struct {{
+		Name string  `json:"name"`
+		Note *string `json:"note"`
+	}}{{Name: "a"}}
+	if _, err := context.Set("k", own); err != nil {{
+		t.Fatal(err)
+	}}
+	entry, err := context.Get("k")
+	if err != nil || entry == nil || !reflect.DeepEqual(entry.Value, map[string]any{{"name": "a", "note": nil}}) {{
+		t.Fatalf("get = %#v, %v", entry, err)
+	}}
+}}
+
 func TestADateInAnAnyJSONValueIsRefused(t *testing.T) {{
 	context := codecContext(t)
 	at := time.Unix(0, 0)
@@ -446,6 +486,25 @@ func TestAFailureWithNumbersIsReadByTheLibraryBeingAdopted(t *testing.T) {{
 	output, err := command.CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "READ=library_abi_mismatch\\n") {{
 		t.Fatalf("the child read %s, %v", output, err)
+	}}
+}}
+
+func TestANarrowerFloatFollowsTheSameRules(t *testing.T) {{
+	context := codecContext(t)
+	if _, err := context.Set("k", map[string]any{{"single": float32({WHOLE_FLOAT_TEXT})}}); err != nil {{
+		t.Fatal(err)
+	}}
+	entry, err := context.Get("k")
+	if err != nil || entry == nil {{
+		t.Fatalf("get = %#v, %v", entry, err)
+	}}
+	if stored, err := core.Encode(entry.Value); err != nil || stored != `{{"single":{WHOLE_FLOAT_TEXT}}}` {{
+		t.Fatalf("stored = %s, %v", stored, err)
+	}}
+	for _, value := range []any{{float32(math.NaN()), float32(math.Inf(1))}} {{
+		if _, err := context.Set("k", value); err == nil || codeOf(t, err) != "invalid_argument" {{
+			t.Fatalf("set %v = %v", value, err)
+		}}
 	}}
 }}
 
@@ -558,6 +617,14 @@ public static class GeneratedCodecTests
     }}
 
     [Test]
+    public static void ANullInsideACallersOwnObjectIsKept()
+    {{
+        using var context = new Context();
+        context.Set("k", new {{ name = "a", note = (string?)null }});
+        Check.Equal({json.dumps(json.dumps({"name": "a", "note": None}, separators=(",", ":")))}, Codec.Encode(context.Get("k")!.Value), "the value stored");
+    }}
+
+    [Test]
     public static void ADateInAnAnyJsonValueIsRefused()
     {{
         using var context = new Context();
@@ -575,6 +642,27 @@ public static class GeneratedCodecTests
         Check.Equal({json.dumps(json.dumps({"whole": WHOLE_FLOAT}, separators=(",", ":")))}, Codec.Encode(context.Get("k")!.Value), "the value stored");
         var typed = Codec.Encode(new ContextSetRequest {{ Timestamp = {WHOLE_FLOAT_TEXT} }});
         Check.That(typed.Contains({json.dumps('"timestamp":' + WHOLE_FLOAT_TEXT)}), $"a typed float member: {{typed}}");
+    }}
+
+    [Test]
+    public static void ANarrowerFloatFollowsTheSameRules()
+    {{
+        using var context = new Context();
+        context.Set("k", new Dictionary<string, object> {{ ["single"] = 150f, ["half"] = (Half)150 }});
+        Check.Equal({json.dumps(json.dumps({"single": WHOLE_FLOAT, "half": WHOLE_FLOAT}, separators=(",", ":")))}, Codec.Encode(context.Get("k")!.Value), "the value stored");
+        foreach (var value in new object[] {{ float.NaN, float.PositiveInfinity, Half.NaN }})
+        {{
+            Check.Equal("invalid_argument", Code(() => context.Set("k", value), value.GetType().Name), "code");
+        }}
+    }}
+
+    [Test]
+    public static void AMemberNameThatIsNotUnicodeIsRefusedByRust()
+    {{
+        using var context = new Context();
+        Check.Equal("invalid_argument", Code(() => context.Set("k", new Dictionary<string, object> {{ ["a\\ud800"] = 1 }}), "a lone surrogate in a name"), "code");
+        context.Set("k", new Dictionary<string, object> {{ ["\\ud83d\\ude00"] = 1 }});
+        Check.That(Codec.ToElement(context.Get("k")!.Value).TryGetProperty("\\ud83d\\ude00", out _), "a paired surrogate is an ordinary name");
     }}
 
     [Test]
@@ -685,6 +773,19 @@ class GeneratedCodecTest {{
     }}
   }}
 
+  public record Own(String name, String note) {{}}
+
+  @Test
+  void aNullInsideACallersOwnObjectIsKept() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      context.set("k", new Own("a", null));
+      Map<String, Object> expected = new java.util.HashMap<>();
+      expected.put("name", "a");
+      expected.put("note", null);
+      assertEquals(expected, context.get("k").getValue());
+    }}
+  }}
+
   @Test
   void aDateInAnAnyJsonValueIsRefused() {{
     try (Context context = new Context(new ContextOptions())) {{
@@ -702,6 +803,17 @@ class GeneratedCodecTest {{
       assertTrue(value instanceof Double && (Double) value == {WHOLE_FLOAT_TEXT}, String.valueOf(value));
       String typed = Wire.text(ContextSetRequestCodec.encode(new ContextSetRequest().withTimestamp({WHOLE_FLOAT_TEXT})));
       assertTrue(typed.contains({json.dumps('"timestamp":' + WHOLE_FLOAT_TEXT)}), typed);
+    }}
+  }}
+
+  @Test
+  void aNarrowerFloatFollowsTheSameRules() {{
+    try (Context context = new Context(new ContextOptions())) {{
+      context.set("k", Map.of("single", {WHOLE_FLOAT_TEXT}f));
+      assertEquals(Map.of("single", {WHOLE_FLOAT_TEXT}), context.get("k").getValue());
+      for (float value : new float[] {{ Float.NaN, Float.POSITIVE_INFINITY }}) {{
+        assertEquals("invalid_argument", code(() -> context.set("k", value)), Float.toString(value));
+      }}
     }}
   }}
 
@@ -783,6 +895,19 @@ fn a_bytes_member_that_is_not_base64_is_decode_failed() {{
         let refused: Result<DataBlobGetResponse, errors::Error> = serde_json::from_value(json!({{"data": text}})).map_err(Into::into);
         assert_eq!(refused.unwrap_err().code(), Some("decode_failed"), "{{text}}");
     }}
+}}
+
+#[test]
+fn a_null_inside_a_callers_own_object_is_kept() {{
+    #[derive(serde::Serialize)]
+    struct Own {{
+        name: &'static str,
+        note: Option<&'static str>,
+    }}
+    let context = Context::new(ContextOptions::new()).unwrap();
+    let own = serde_json::to_value(Own {{ name: "a", note: None }}).unwrap();
+    context.set("k", own).unwrap();
+    assert_eq!(context.get("k").unwrap().unwrap().value, json!({{"name": "a", "note": null}}));
 }}
 
 #[test]

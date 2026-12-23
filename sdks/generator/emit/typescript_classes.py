@@ -186,7 +186,7 @@ class ClassesMixin(AgentMixin):
     def classes_ts(self) -> str:
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
-        head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, HandleCell, ModelChunks, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
+        head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
                 "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
                 "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
@@ -203,10 +203,19 @@ class ClassesMixin(AgentMixin):
         if kind == "static":
             return self.static_class_ts(c)
         if kind == "value":
-            return self.checked_class_ts(c, self.value_class_ts(c))
+            return self.inspected_class_ts(c, self.checked_class_ts(c, self.value_class_ts(c)))
         if kind == "stream":
             return self.stream_class_ts(c)
-        return self.checked_class_ts(c, self.handle_class_ts(c))
+        return self.inspected_class_ts(c, self.checked_class_ts(c, self.handle_class_ts(c)))
+
+    def inspected_class_ts(self, c: dict, text: str) -> str:
+        """A class with secret members gives `util.inspect` their names and never their values (runtime.json debug_text)."""
+        secret = [m["name"] for m in c.get("members", []) if m.get("secret")]
+        if not secret:
+            return text
+        head, tail = text.rsplit("\n}\n", 1)
+        return (f"{head}\n\n  /** What `util.inspect` shows: a secret member by its names only. */\n"
+                f"  [INSPECT](): object {{\n    return shown(this, {json.dumps(secret)});\n  }}\n}}\n{tail}")
 
     def checked_class_ts(self, c: dict, text: str) -> str:
         """An object made over handles keeps each handle member in its own field for its whole life: the description decides it, and a class
