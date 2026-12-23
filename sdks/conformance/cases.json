@@ -45547,6 +45547,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
       "description": "A project's settings file allows `ls` and rejects `rm`. Until the folder is trusted only the rejection counts; trust is an answer to the content that was shown. A folder is added and removed.",
       "operation_sequence": [
         {
