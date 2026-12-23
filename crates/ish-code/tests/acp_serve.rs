@@ -187,7 +187,7 @@ impl Client {
         (
             result["sessionId"]
                 .as_str()
-                .expect("a session id")
+                .unwrap_or_else(|| panic!("no session id: {answer}"))
                 .to_string(),
             result,
         )

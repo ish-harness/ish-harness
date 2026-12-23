@@ -6,7 +6,7 @@
 //! file system as it is at the time of the question.
 
 use crate::os_sandbox::{link_to_network_path, network_or_device_path, resolve_through_links};
-use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
+use ish_data_plane::paths::{canonicalize, simplify_windows_verbatim_path, strip_canonical_prefix};
 use std::path::{Component, Path, PathBuf};
 
 /// The most folders one session holds, the first included.
@@ -69,6 +69,8 @@ impl Folder {
         if !path.is_absolute() {
             return Err(format!("a folder must be an absolute path, not '{shown}'"));
         }
+        // `\\?\C:\work`, as programs that resolve a path pass it on, is the folder `C:\work`.
+        let path = &simplify_windows_verbatim_path(path.to_path_buf());
         if cfg!(windows) && network_or_device_path(&path.to_string_lossy(), path).is_some() {
             return Err(format!("'{shown}' is a device path, not a folder"));
         }
@@ -637,6 +639,26 @@ mod tests {
         assert!(set.locate("../outside/secret").is_err());
         // Still removable by the path it was given under.
         assert!(set.remove(&t.root.join("extra")).unwrap());
+    }
+
+    /// The folder of a session as a program names it that resolved its path itself.
+    #[cfg(windows)]
+    #[test]
+    fn a_resolved_drive_path_is_a_folder_and_a_device_is_not() {
+        let tree = tree();
+        let main = tree.root.join("main");
+        let resolved = std::fs::canonicalize(&main).unwrap();
+        assert!(resolved.to_str().unwrap().starts_with(r"\\?\"));
+        assert_eq!(Folder::open(&resolved), Folder::open(&main));
+        for device in [
+            r"\\.\C:\",
+            r"\\.\PhysicalDrive0",
+            r"\\?\GLOBALROOT\Device\Null",
+            r"\\?\C:",
+            r"\??\C:\Windows",
+        ] {
+            assert!(Folder::open(Path::new(device)).is_err(), "{device}");
+        }
     }
 
     /// A session in the home folder: ish's data folder is in it, and no tool reaches it.
