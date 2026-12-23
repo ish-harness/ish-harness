@@ -149,6 +149,7 @@ impl GatedTool {
                 tool: self.inner.name(),
                 arguments,
                 rule: self.rule,
+                file: self.inner.written_file(arguments),
             })
             .await
             .map_err(|refusal| ToolCallError::RecoverableObservation(refusal.message))
@@ -228,6 +229,7 @@ impl ToolBackend for GatedTool {
             tool: self.inner.name(),
             arguments,
             rule: self.rule,
+            file: self.inner.written_file(arguments),
         };
         session.before_policy(&call).await.is_ok()
     }

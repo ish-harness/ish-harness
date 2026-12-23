@@ -2,7 +2,7 @@
 //! and body become the members of the operation. A server's rules for its clients are asked here.
 
 use super::{bad, object_body, ok, query_pairs, ApiReply, ApiRequest, ClientLimits, SessionApi};
-use crate::session::{call, call_host};
+use crate::session::{call, call_host, reads_record};
 use ish_data_plane::events::UiError;
 use serde_json::{json, Map, Value};
 
@@ -14,8 +14,6 @@ enum Kind {
     /// A whole number, also below 0.
     Signed,
     Flag,
-    /// It may be given more than once, under the first name; the operation gets a list.
-    Texts(&'static str),
 }
 
 /// Where the members come from that are not in the path.
@@ -51,7 +49,6 @@ const fn route(
 
 const HISTORY: Input = Input::Query(&[("before", Kind::Number), ("limit", Kind::Number)]);
 const CHANGES: Input = Input::Query(&[("checkpoint_id", Kind::Text), ("diff", Kind::Flag)]);
-const PREVIEW: Input = Input::Query(&[("restore", Kind::Text), ("path", Kind::Texts("paths"))]);
 const OUTPUT: Input = Input::Query(&[("position", Kind::Signed), ("max_bytes", Kind::Number)]);
 const LIST: Input = Input::Query(&[
     ("cwd", Kind::Text),
@@ -123,10 +120,10 @@ const ROUTES: &[Route] = &[
         Input::OptionalBody,
     ),
     route(
-        "GET",
-        &["checkpoints", "{checkpoint_id}"],
+        "POST",
+        &["checkpoints", "{checkpoint_id}", "preview"],
         "session.preview_checkpoint",
-        PREVIEW,
+        Input::Body,
     ),
     route(
         "POST",
@@ -252,13 +249,6 @@ fn query_member(
             "false" => json!(false),
             _ => return Err(wrong(format!("'{name}' must be true or false"))),
         },
-        Kind::Texts(list) => {
-            let list = members.entry(list).or_insert_with(|| json!([]));
-            if let Value::Array(list) = list {
-                list.push(json!(value));
-            }
-            return Ok(());
-        }
     };
     members.insert(name, value);
     Ok(())
@@ -308,6 +298,23 @@ impl SessionApi {
         members: Map<String, Value>,
     ) -> Result<ApiReply, UiError> {
         refuse(self.limits, operation)?;
+        if reads_record(operation) && self.host.session(id).is_err() {
+            self.host.known(id)?;
+            // as a load without a body: within the limits of this server for a stored session
+            let load = ApiRequest {
+                method: "POST".into(),
+                path: String::new(),
+                query: None,
+                headers: Vec::new(),
+                body: Vec::new(),
+                // the caller's is in scope already
+                origin: None,
+            };
+            let loaded = self.load(id, &load).await?;
+            if !matches!(loaded, ApiReply::Json { status: 200, .. }) {
+                return Ok(loaded);
+            }
+        }
         let mut answer = call(&self.host, operation, id, members).await?;
         if operation == "session.jobs" {
             super::hide_log_paths(&mut answer["jobs"]);
@@ -367,12 +374,13 @@ mod tests {
                     json!({"path": "/", "decision": "trusted", "content_hash": "h"})
                 }
                 "session.add_folder" | "session.remove_folder" => json!({"path": "/"}),
-                "session.restore_checkpoint" => json!({"restore": "files"}),
+                "session.preview_checkpoint" | "session.restore_checkpoint" => {
+                    json!({"restore": "files"})
+                }
                 "session.set_title" => json!({"title": "a"}),
                 _ => Value::Null,
             };
             let query = match route.operation {
-                "session.preview_checkpoint" => Some("restore=files".to_string()),
                 "session.remove_folder" => Some("path=%2F".to_string()),
                 _ => None,
             };

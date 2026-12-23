@@ -1,5 +1,7 @@
 //! Paths as the journal stores them, and what their names say.
 
+use super::reasons::Why;
+use ish_data_plane::events::RecordReason;
 use std::path::{Component, Path, PathBuf};
 
 /// The stored form of an absolute path: its bytes on Unix; elsewhere its text with `/` between
@@ -40,6 +42,17 @@ pub(crate) fn below(top: &[u8], name: &[u8]) -> Vec<u8> {
     path
 }
 
+/// Whether `path` is the store file `store`, one SQLite keeps beside it, or lies in a folder ish
+/// has beside it: all are named as the file with something after it.
+pub(crate) fn of_store(path: &[u8], store: &[u8]) -> bool {
+    !store.is_empty()
+        && path.strip_prefix(store).is_some_and(|rest| {
+            let beside = |end: &&str| relative(rest, end.as_bytes()).is_some();
+            matches!(rest, b"" | b"-wal" | b"-shm" | b"-journal")
+                || [".open", ".mcp", ".copies"].iter().any(beside)
+        })
+}
+
 /// The part of the stored `path` below the stored `folder` (empty: the folder itself).
 pub(crate) fn relative<'a>(path: &'a [u8], folder: &[u8]) -> Option<&'a [u8]> {
     let rest = path.strip_prefix(folder)?;
@@ -64,8 +77,10 @@ pub(crate) fn in_git_folder(path: &[u8]) -> bool {
 }
 
 /// Why a file with such a name has no copy.
-pub(crate) const CREDENTIALS: &str =
-    "its name says that it holds credentials, which are never copied";
+pub(crate) const CREDENTIALS: Why = Why::known(
+    RecordReason::Secret,
+    "its name says that it holds credentials, which are never copied",
+);
 
 /// Whether the file's name says that it holds credentials: it is never copied nor shown.
 pub(crate) fn holds_credentials(path: &[u8]) -> bool {
@@ -237,7 +252,12 @@ pub(crate) fn plain(path: &Path) -> bool {
         .all(|part| !matches!(part, Component::CurDir | Component::ParentDir))
 }
 
-/// The path as text for people and for JSON.
+/// The absolute path as text for people and for JSON, as the system writes it.
 pub(crate) fn shown(path: &[u8]) -> String {
+    from_stored(path).display().to_string()
+}
+
+/// A path below a folder, as text with `/` between its parts on every system.
+pub(crate) fn shown_below(path: &[u8]) -> String {
     String::from_utf8_lossy(path).into_owned()
 }

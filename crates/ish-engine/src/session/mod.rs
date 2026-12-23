@@ -7,6 +7,9 @@
 
 // Not wired into the session yet: only its tests use it.
 mod call;
+mod checkpoints;
+#[cfg(test)]
+mod checkpoints_tests;
 mod delegate;
 pub mod gate;
 mod info;
@@ -39,6 +42,7 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
+pub(crate) use call::reads_record;
 pub use call::{call, call_host};
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
@@ -638,9 +642,15 @@ impl HostInner {
             ish_caps::LocalSandbox::remove_session_output_dir(id),
         ];
         let failed = removed.into_iter().filter_map(Result::err);
-        failed
+        let mut left: Vec<String> = failed
             .map(|error| format!("a stored output of session {id} could not be removed: {error}"))
-            .collect()
+            .collect();
+        if let Err(error) = crate::changes::remove_copies(&self.store, id) {
+            left.push(format!(
+                "the file copies of session {id} could not be removed: {error}"
+            ));
+        }
+        left
     }
 
     /// The last step of a delete: the log, and what says that the delete is not done, unless a file
@@ -683,13 +693,20 @@ impl HostInner {
             Err(error) if error.code == UiErrorCode::Conflict => return Ok(()),
             Err(error) => return Err(error),
         };
+        let mut restored = Ok(Vec::new());
         // looked at again, now that nobody else can change it
         let removed = self.store.summary(id).and_then(|found| match found {
             None => Ok(true),
-            Some(found) if found.closed_reason.as_deref() == Some(DELETED) => self
-                .store
-                .delete_record(id, &self.owner.host)
-                .map(|()| true),
+            Some(found) if found.closed_reason.as_deref() == Some(DELETED) => {
+                restored = self.end_restore(id);
+                match &restored {
+                    Ok(_) => self
+                        .store
+                        .delete_record(id, &self.owner.host)
+                        .map(|()| true),
+                    Err(_) => Ok(false),
+                }
+            }
             Some(_) => Ok(false),
         });
         if !matches!(removed, Ok(true)) {
@@ -697,10 +714,11 @@ impl HostInner {
             self.store
                 .release(id, &self.owner)
                 .map_err(ui_store_error)?;
+            restored?;
             return removed.map(drop).map_err(ui_store_error);
         }
         let left = self.remove_files(id);
-        for what in &left {
+        for what in restored?.iter().chain(&left) {
             report(format_args!("{what}"));
         }
         self.end_delete(id, mark, !left.is_empty());
@@ -821,6 +839,11 @@ impl SessionHost {
             }
         });
         inner.finish_deletes();
+        if let Err(error) = crate::changes::forget_left_files(&inner.store, owner_runs) {
+            report(format_args!(
+                "cannot remove what ended commands left: {error}"
+            ));
+        }
         Self {
             _life: life.expect("made with the host"),
             inner,
@@ -1295,6 +1318,9 @@ impl SessionHost {
             }
             Ok::<_, UiError>(())
         });
+        if !deleting {
+            session.recover_changes().await;
+        }
         session.adopt_jobs().await;
         session.spawn_job_listener();
         session.start_mcp_servers().await;
@@ -1517,21 +1543,30 @@ impl SessionHost {
         // closed). Only the log of a session that still has readers outlives this call, until
         // they have drained it (a bounded wait); nothing can load a session from a log alone.
         let host = &self.inner;
-        if let Err(error) = host.store.delete_record(id, &host.owner.host) {
-            // closed as any other: a later host must not finish a delete that was said to have failed
-            let state = {
-                let mut state = session.state.lock();
-                state.closed_reason = Some("closed".into());
-                state.clone()
-            };
-            match host.store.save_state(id, &state, &host.owner.host) {
-                Ok(()) | Err(store::StoreError::NotOwner) => {}
-                Err(error) => report(format_args!("cannot keep session {id}: {error}")),
+        let (store, of) = (host.clone(), id.to_string());
+        let removed = checkpoints::blocking(move || store.end_restore(&of)).await;
+        let removed = removed.and_then(|notes| {
+            let deleted = host.store.delete_record(id, &host.owner.host);
+            deleted.map(|()| notes).map_err(ui_store_error)
+        });
+        let notes = match removed {
+            Ok(notes) => notes,
+            Err(error) => {
+                // closed as any other: a later host must not finish a delete that was said to have failed
+                let state = {
+                    let mut state = session.state.lock();
+                    state.closed_reason = Some("closed".into());
+                    state.clone()
+                };
+                match host.store.save_state(id, &state, &host.owner.host) {
+                    Ok(()) | Err(store::StoreError::NotOwner) => {}
+                    Err(error) => report(format_args!("cannot keep session {id}: {error}")),
+                }
+                session.open_mark.lock().take();
+                host.give_back(id, &session.runtime);
+                return Err(error);
             }
-            session.open_mark.lock().take();
-            host.give_back(id, &session.runtime);
-            return Err(ui_store_error(error));
-        }
+        };
         let mark = session.open_mark.lock().take();
         // the files go once the rows are gone: a refused delete keeps both
         let (files, of) = (host.clone(), id.to_string());
@@ -1545,6 +1580,7 @@ impl SessionHost {
             report(format_args!("{what}"));
         }
         let files_left = !warnings.is_empty();
+        warnings.extend(notes);
         if !left.is_empty() {
             warnings.push(format!("processes could not be ended: {left:?}"));
         }
@@ -1755,6 +1791,8 @@ pub struct Session {
     pub(crate) pauses: Arc<Pauses>,
     pub(crate) in_flight: Mutex<Vec<InFlightCall>>,
     pub(crate) call_hooks: gate::CallHooks,
+    /// What the session changes in its folders.
+    recorder: checkpoints::Recorder,
     pub(crate) plan_arguments: Mutex<HashMap<String, Value>>,
     pub(crate) usage_streamed: AtomicBool,
     /// The running turn is to be built again at its next safe point ([`Session::rebuild_turn`]).
@@ -1898,6 +1936,7 @@ impl Session {
             clients: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
             call_hooks: gate::CallHooks::default(),
+            recorder: checkpoints::Recorder::default(),
             plan_arguments: Mutex::new(HashMap::new()),
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
@@ -2162,6 +2201,7 @@ impl Session {
         save_gate::after_write(&self.id, held);
         match recorded {
             Ok(events) => {
+                next.checkpoint_writes.0.clear();
                 *state = next;
                 Ok((out, events))
             }
@@ -2694,6 +2734,7 @@ impl Session {
             ));
             Ok::<_, UiError>(())
         });
+        self.job_ended();
     }
 
     /// The running turn's cancel token and the token that says it ended.
@@ -2852,6 +2893,7 @@ impl Session {
         }
         let connections = std::mem::take(&mut *self.mcp.lock().await);
         mcp::stop_all(connections).await;
+        self.close_record().await;
         // The state is held from the last save to `session_closed`: a control that meets the
         // close is written before both, or refused and not written.
         self.last_writes.store(true, Ordering::SeqCst);
@@ -2979,6 +3021,7 @@ impl Session {
             tool,
             arguments,
             rule,
+            ..
         } = *call;
         if !rule.always_ask && (self.mode() != Mode::Ask || rule.read_only) {
             return Ok(());

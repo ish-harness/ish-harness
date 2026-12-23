@@ -1159,6 +1159,21 @@ def mask_wall_clock(value):
             mask_wall_clock(item)
 
 
+def mask_case_folder(value, folder):
+    """Puts `<case folder>` in place of the case's own folder where a string of an operation_sequence answer begins with it, and `/` between the
+    names below it, so a case can state the paths an operation answers with: `$case:storage_path` of a payload, the other way round."""
+    if isinstance(value, dict):
+        return {key: mask_case_folder(item, folder) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mask_case_folder(item, folder) for item in value]
+    if isinstance(value, str):
+        # ish answers with the real path: a system's temporary folder may be a link
+        for spelling in (os.path.realpath(folder), str(folder)):
+            if value == spelling or value.startswith((spelling + os.sep, spelling + "/")):
+                return "<case folder>" + value[len(spelling):].replace(os.sep, "/")
+    return value
+
+
 TRACES = {}
 
 
@@ -1495,6 +1510,8 @@ def run_one(sdk, case):
         lines = [line for line in completed.stdout.splitlines() if line.strip()]
         output = json.loads(lines[-1])
         mask_wall_clock(output.get("operation_sequence_results"))
+        if case.get("storage_path") and "operation_sequence_results" in output:
+            output["operation_sequence_results"] = mask_case_folder(output["operation_sequence_results"], case["storage_path"])
         requests = state.requests
         abi = output["abi"]
         abi_schemas = abi["operations"]

@@ -933,7 +933,7 @@ impl SessionApi {
         Ok(ApiReply::Sse(SseStream::from_turn(turn)))
     }
 
-    async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
+    pub(super) async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let mut body = object_body(request, None, true)?;
         let servers = mcp_servers_member(&body)?;
         body.remove("mcp_servers");

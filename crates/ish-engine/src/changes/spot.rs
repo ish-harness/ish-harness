@@ -18,6 +18,25 @@ pub(crate) enum Kind {
     Other,
 }
 
+impl Kind {
+    pub(crate) fn of(found: &std::fs::Metadata) -> Self {
+        let kind = found.file_type();
+        #[cfg(windows)]
+        let folder = std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind);
+        #[cfg(not(windows))]
+        let folder = false;
+        if kind.is_symlink() {
+            Kind::Link(folder)
+        } else if kind.is_dir() {
+            Kind::Folder
+        } else if kind.is_file() {
+            Kind::File
+        } else {
+            Kind::Other
+        }
+    }
+}
+
 /// An open folder.
 pub(crate) struct Folder {
     #[cfg(unix)]
@@ -206,7 +225,19 @@ impl Folder {
             use std::os::windows::fs::OpenOptionsExt;
             options.share_mode(3).custom_flags(0x0220_0000);
         }
-        let _file = options.open(path)?;
+        let _file = options.open(path).map_err(|error| {
+            // Windows says so of a path below a file too
+            let mut above = path.ancestors().skip(1);
+            let there = above.find_map(|above| std::fs::metadata(above).ok());
+            match there {
+                Some(there) if !there.is_dir() => io::ErrorKind::NotADirectory.into(),
+                _ => error,
+            }
+        })?;
+        // it opens a file as well
+        if !_file.metadata()?.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
         // looked at once it is held: from now on it stays so
         if !super::paths::unlinked(path) {
             return Err(io::Error::other("it is a link now"));
@@ -276,22 +307,7 @@ impl Spot<'_> {
             };
             return Ok((kind, Seen::of_stat(&found)));
         }
-        let found = std::fs::symlink_metadata(&self.path)?;
-        let kind = found.file_type();
-        #[cfg(windows)]
-        let folder = std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind);
-        #[cfg(not(windows))]
-        let folder = false;
-        let kind = if kind.is_symlink() {
-            Kind::Link(folder)
-        } else if kind.is_dir() {
-            Kind::Folder
-        } else if kind.is_file() {
-            Kind::File
-        } else {
-            Kind::Other
-        };
-        Ok((kind, Seen::of(&found)))
+        Seen::at(&self.path)
     }
 
     /// Opens the file to read it, without following a link and without waiting for a pipe.
