@@ -789,6 +789,7 @@ impl CompletionHost {
                     registry.pending.lock().remove(&id);
                     if slot.refused.load(Ordering::SeqCst) {
                         self.notice_refused(id);
+                        super::test_pause::at("completion.refused_told", name);
                     }
                     self.inflight.ids.lock().remove(&id);
                     if outcome.is_err() && slot.host_failed.load(Ordering::SeqCst) {
@@ -1904,6 +1905,7 @@ mod tests {
         for (name, point) in [
             ("rf_waits", None),
             ("rf_closes", Some("completion.result_taken")),
+            ("rf_told", Some("completion.refused_told")),
             ("rf_late", Some("completion.giving_up")),
         ] {
             NOTICES.lock().clear();
@@ -1927,7 +1929,7 @@ mod tests {
                 there.recv_timeout(Duration::from_secs(30)).unwrap();
             }
             assert_eq!(ish_ffi_callback_reject_async(id), COMPLETION_OK);
-            if name == "rf_closes" {
+            if matches!(name, "rf_closes" | "rf_told") {
                 there.recv_timeout(Duration::from_secs(30)).unwrap();
                 refused.close();
             }
