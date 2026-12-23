@@ -734,9 +734,9 @@ def run_call(entry: str, request: Any, fallback: Route | None, routes: dict[str,
     return run_entry(entry, encode(request), Session(routes, fallback, loop), cancel, 0, mask)
 
 
-def open_call(entry: str, request: Any, fallback: Route | None, routes: dict[str, Route], closed: tuple[str, ...]) -> tuple[Any, Session]:
-    """Opens a retained session (async handlers of a retained session run to completion on their worker)."""
-    session = Session(routes, fallback, None, closed, True)
+def open_call(entry: str, request: Any, fallback: Route | None, routes: dict[str, Route], closed: tuple[str, ...], loop: asyncio.AbstractEventLoop | None = None) -> tuple[Any, Session]:
+    """Opens a retained session: its async handlers run on `loop` when one is given, or else to completion on their worker."""
+    session = Session(routes, fallback, loop, closed, True)
     return open_retained(entry, encode(request), session), session
 
 

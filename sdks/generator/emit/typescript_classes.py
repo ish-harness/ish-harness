@@ -187,8 +187,8 @@ class ClassesMixin(AgentMixin):
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
-                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openEnvelope, retain,\n"
-                "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
+                "  callWithHandlers, callWithHandlersAsync, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
+                "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withHandle, withHandleAsync, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
                 + self.type_imports(body) + "\n")

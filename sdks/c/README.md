@@ -185,6 +185,7 @@ The ABI does not expose Python objects. Host-language tools use the explicit `is
 | `ish_ffi_async_jobs_open_fleet` | Async delegation fleet |
 | `ish_ffi_http_server_open` and its `_completion` form | Agent HTTP server |
 | `ish_ffi_host_callback_open` and its `_completion` form | A host callback a handle keeps (a data policy's `policy_engine`) |
+| `ish_ffi_agent_host_open_completion` | An agent's own functions in the sessions it starts, loads or serves |
 
 ### Streaming
 
@@ -568,6 +569,15 @@ Handler deadline: when `handler_timeout_ms` is omitted, the request timeout (def
 `ish_ffi_async_jobs_open_fleet` opens an async delegation fleet whose job threads, cancellation and drain Rust owns. The host supplies the named subagent handlers and a `__ish_cancel` hook, then drives the fleet through the `async_fleet.*` operations.
 
 `ish_ffi_host_callback_open(options_json, handler, release, on_close, user_data)` registers a host callback that a handle keeps: `{"owner": handle, "handler": name}`. A data policy keeps its `policy_engine`, which the `data_policy.engine.*` operations ask whenever a call registers none; registering again replaces it, and `on_close` runs once after the policy is closed (or the callback replaced) and its last call returned. The `_completion` form uses completion requests and the `__ish_host_callback_closed` notice.
+
+### An agent's functions in sessions (`ish_ffi_agent_host_open_completion`)
+
+`ish_ffi_agent_host_open_completion(options_json, notify, user_data, callback_timeout_ms)` opens an agent's own tools, workflows, host subagents and handlers for sessions; `options_json` is `{"handlers"?: <bits>}`, the bits below. Name the returned `handle` as `agent_host` in `session.start`, `session.load`, `session.serve_acp` or `session.serve_http`, then close it with `handle.close`. Every turn of those sessions, several at once, asks `notify` exactly as a run in completion mode does. The functions stay in use until the last session or server that uses them is closed; Rust then sends `__ish_agent_host_closed` (id 0) once and never calls `notify` again.
+
+- In mode `ask` a session requests permission before a tool, workflow or subagent of the host that is not declared `read_only`; its name does not count. `readonly` does not offer it to the model; `auto` runs it. A tool with `requires_approval` requests permission in every mode, and the turn goes on with the answer.
+- `session.load` uses the functions its request names. A session that is already open keeps the functions it was opened with.
+- A failing `__ish_event` handler ends the turn, not the session, with `stream_handler_failed`.
+- `host_persistence`, and a host function in a request that names no `agent_host`, are refused with `invalid_argument` naming the member.
 
 ### Completion-mode handlers for `agent.run` (`ish_ffi_agent_*_completion_v2`)
 

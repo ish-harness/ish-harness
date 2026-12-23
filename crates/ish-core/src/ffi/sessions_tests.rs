@@ -307,25 +307,6 @@ fn modes_config_permissions_and_jobs_answer_through_rust() {
 }
 
 #[test]
-fn an_agent_with_host_functions_is_refused_by_every_session_operation() {
-    let model = Model::new("ok");
-    let dir = tempfile::tempdir().unwrap();
-    let persistence = store(&dir);
-    let mut agent = agent(&model, &persistence);
-    agent["tools"] = json!([{"name": "host_tool", "description": "runs in the host"}]);
-    for (op, payload) in [
-        ("session.start", json!({"agent": agent})),
-        ("session.load", json!({"agent": agent, "session_id": "x"})),
-        ("session.serve_acp", json!({"agent": agent})),
-        ("session.serve_http", json!({"agent": agent})),
-    ] {
-        let refused = failure(op, payload);
-        assert_eq!(refused["code"], "invalid_request", "{op}: {refused}");
-    }
-    data("handle.close", json!({"handle": persistence}));
-}
-
-#[test]
 fn the_http_server_listens_reports_its_address_and_closes() {
     let model = Model::new("ok");
     let dir = tempfile::tempdir().unwrap();
@@ -555,13 +536,13 @@ fn a_session_that_fails_to_start_leaves_no_pin() {
         .as_str()
         .unwrap()
         .to_string();
-    // A host function: refused after the definition was read.
+    // A host function nobody serves: refused after the definition was read.
     let refused = failure(
         "session.start",
         json!({"agent": {"name": "x", "context_handle": context,
                          "tools": [{"name": "host_tool", "description": "runs in the host"}]}}),
     );
-    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
     assert_eq!(super::handles::pin_count(&context), 0);
     // Nothing pins it: a release closes it at once.
     assert_eq!(

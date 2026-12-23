@@ -2953,12 +2953,18 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
     // the second call reaches the gate first
     let gate = {
         let session = session.clone();
-        tokio::spawn(
-            crate::subagents::CURRENT_CALL
-                .scope(crate::subagents::CallScope::new("c2"), async move {
-                    session.gate_call("bash", &json!({}), false).await
-                }),
-        )
+        tokio::spawn(crate::subagents::CURRENT_CALL.scope(
+            crate::subagents::CallScope::new("c2"),
+            async move {
+                session
+                    .gate_call(
+                        "bash",
+                        &json!({}),
+                        crate::session::gate::GateRule::plain(false),
+                    )
+                    .await
+            },
+        ))
     };
     let deadline = tokio::time::Instant::now() + WAIT;
     let requested = loop {
@@ -3874,6 +3880,7 @@ impl crate::session::SessionFactory for HeldTurns {
             tools: vec![],
             config: crate::RunnerConfig::default(),
             system_prompt: None,
+            host: None,
         })
     }
 }

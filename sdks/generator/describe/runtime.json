@@ -553,6 +553,12 @@
       "entry": "ish_ffi_agent_stream_completion_v2",
       "op": "agent.stream.open"
     },
+    "sessions": {
+      "entry": "ish_ffi_agent_host_open_completion",
+      "closed_notice": "__ish_agent_host_closed",
+      "host_key": "agent_host",
+      "doc": "start_session, load_session, serve_acp and serve_http compose the agent as a run does (agent.request.compose, no prompt), open its functions with this entry ({\"handlers\": the mask of the callback kinds}), send the operation with the composed request under members_key and the answered handle under host_key, and close that handle when the operation returned or failed. The routes stay retained until the closed notice."
+    },
     "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {layers}}: one layer for the agent's own host members and one for the run's own (lowest first), each listing the host members it carries (a member it does not carry is not listed) as {member: <the member's name>, primitives | model_arguments | persistence_hooks}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, per HostWorkflow {kind: workflow, ...} and per HostSubagent {kind: host_subagent, ...} in the member's order; a model/draft_model handler member carries {field: model_provider|draft_model_provider, host_provider: true}; the persistence hooks member carries the hook names. Rust chooses the layer that serves each member (the rule of agent.request.layer: the highest layer that carries it, whatever it holds) and answers host_members [{member, layer}] and host_primitives [{name, member, layer, index}]. The SDK keeps the callables of both layers, runs the request Rust returns and routes every callback by the layer, member and position Rust named; it never builds, merges, defaults, selects or validates a request member or a host member itself.",
     "host_facts": {
       "doc": "What the SDK reports to agent.request.compose under `host.layers[].members[]` for each host member a layer carries: facts about what the host provides, never what to do with it or which layer serves it.",

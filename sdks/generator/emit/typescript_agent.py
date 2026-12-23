@@ -98,9 +98,9 @@ const FUNCTIONS: [name: string, callback: string, mask: number, wrap: (fn: never
 /** The model argument each host model function provides. */
 const PROVIDERS: {{ [member: string]: string }} = {{ {providers} }};
 
-/** The host members the agent carries and the host members the run's options carry: the two layers of one run. */
-function hostLayers(agent: Agent, options: AgentRunOptions | undefined): Layer[] {{
-  return [agent, options].map((source) => {{
+/** The host members of each layer of a request: the agent's own, then for a run those its options carry. */
+function hostLayers(...sources: (Agent | AgentRunOptions | undefined)[]): Layer[] {{
+  return sources.map((source) => {{
     const given = (name: string): unknown => (source as JsonObject | undefined)?.[name];
     return new Map([listEntries(given), hookEntries(given), functionEntries(given)].flat());
   }});
@@ -237,12 +237,9 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         name = m["name"]
         if name not in ("run", "stream", "validate"):
             return self.session_method_body(c, m, is_async)
-        wire = f"{aw}agentWire{suffix}(this, {'prompt' if name != 'validate' else 'undefined'}, {'options' if name != 'validate' else '{}'})"
-        compose = (f"    const wire = {wire};\n"
-                   f"    const layers = hostLayers(this, {'options' if name != 'validate' else '{}'});\n"
-                   f"    const composed = composeAgent({aw}callOp{suffix}(\"agent.request.compose\", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);\n")
         if name == "validate":
-            return (f"    const wire = {wire};\n    {aw}callOp{suffix}({lit(self.validate_op(c, m))}, {{ {prop(m['call'].get('members_key') or 'options')}: wire }});\n")
+            return (f"    const wire = {aw}agentWire{suffix}(this, undefined, {{}});\n    {aw}callOp{suffix}({lit(self.validate_op(c, m))}, {{ {prop(m['call'].get('members_key') or 'options')}: wire }});\n")
+        compose = self.compose_lines("prompt", "options", is_async)
         if name == "run":
             entry = ra["run"]["entry"]
             if is_async:
@@ -254,24 +251,36 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         opened = f"    const opened = {aw}callOp{suffix}(\"agent.stream.open\", {{}}) as AgentStreamOpenResponse;\n"
         return (compose + opened + f"    return streamOf{suffix}(handleOf(opened.stream), composed, {lit(entry)}, options?.cancellation);\n")
 
+    def compose_lines(self, prompt: str, options: str, is_async: bool) -> str:
+        """The statements that build `composed`: the agent's request (`agent.request.layer`) composed by Rust from the host facts."""
+        aw = "await " if is_async else ""
+        suffix = "Async" if is_async else ""
+        return (f"    const wire = {aw}agentWire{suffix}(this, {prompt}, {options});\n"
+                f"    const layers = hostLayers({'this' if options == '{}' else f'this, {options}'});\n"
+                f"    const composed = composeAgent({aw}callOp{suffix}(\"agent.request.compose\", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);\n")
+
     def session_method_body(self, c: dict, m: dict, is_async: bool) -> str:
-        """`start_session`, `load_session`, `serve_acp`, `serve_http`: the agent wire as `validate` builds it, sent under the call's `members_key`
-        with the method's own parameters and options; a handle answer is adopted into its class."""
+        """`start_session`, `load_session`, `serve_acp`, `serve_http`: the agent composed as a run composes it (no per-run options, no prompt) under
+        the call's `members_key` and the handle of its functions under `host_key`, with the method's own parameters and options. The handle is
+        closed when the operation ends (the sessions keep the functions); a handle answer is adopted into its class."""
         aw = "await " if is_async else ""
         suffix = "Async" if is_async else ""
         call = m["call"]
         opts = m.get("options") or {}
         allowed = [o["name"] for o in opts.get("host", [])] + [o["name"] for o in opts.get("members", [])]
-        out = f"    const wire = {aw}agentWire{suffix}(this, undefined, {{}});\n    const request: JsonObject = {{}};\n"
+        sessions = self.d["runtime"]["agent"]["sessions"]
+        out = self.compose_lines("undefined", "{}", is_async) + "    const request: JsonObject = {};\n"
         for p in m["params"]:
             if p["kind"] == "member":
                 out += self.assign_member(p, self.ident(p["name"]), is_async, True)
         if allowed:
             out += f"    rejectUnknown(options, [{', '.join(lit(n) for n in allowed)}]);\n"
         out += self.assign_group(opts.get("members", []), "options", is_async)
-        out += f"    request[{lit(call.get('members_key') or 'agent')}] = wire;\n"
+        out += f"    request[{lit(call['members_key'])}] = composed.request;\n"
+        out += f"    const host = openAgentHost({lit(sessions['entry'])}, {lit(sessions['closed_notice'])}, composed.routes, composed.mask);\n"
+        out += f"    request[{lit(call['host_key'])}] = host;\n"
         ack = m["result"]["kind"] == "ack"
-        out += f"    {'' if ack else 'const response = '}{aw}callOp{suffix}({lit(call['op'])}, request);\n"
+        out += f"    {'' if ack else 'const response = '}{aw}withHandle{suffix}(host, () => callOp{suffix}({lit(call['op'])}, request));\n"
         return out + self.result_tail(m)
 
     def validate_op(self, c: dict, m: dict) -> str:

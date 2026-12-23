@@ -110,7 +110,7 @@ def wrapper(name: str, ret: str, ps: list, callbacks: dict) -> str:
 
 def native_cs(description: dict, header_text: str) -> str:
     callbacks, functions = parse_header(header_text)
-    entries = [c["creator"]["completion_entry"] for c in description["classes"].values() if c["creator"]["kind"] == "entry"] + [description["runtime"]["connector"]["entry"]]
+    entries = [c["creator"]["completion_entry"] for c in description["classes"].values() if c["creator"]["kind"] == "entry"] + [description["runtime"]["connector"]["entry"], description["runtime"]["agent"]["sessions"]["entry"]]
     used = CORE + entries
     for name in used:
         if name not in functions:

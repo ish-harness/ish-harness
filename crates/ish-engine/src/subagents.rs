@@ -1279,6 +1279,10 @@ impl ToolBackend for HostSubagentDispatchTool {
     fn return_direct(&self) -> bool {
         self.descriptors.len() == 1 && self.descriptors[0].return_direct
     }
+    /// No host subagent can be declared read-only.
+    fn host_function(&self) -> Option<bool> {
+        Some(false)
+    }
     fn requires_approval(&self) -> Result<bool, String> {
         Ok(self
             .descriptors

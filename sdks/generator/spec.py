@@ -107,6 +107,7 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_async_jobs_open_fleet_completion",
     "ish_ffi_http_server_open_completion",
     "ish_ffi_host_callback_open_completion",
+    "ish_ffi_agent_host_open_completion",
     "ish_ffi_spawn_completion",
     "ish_ffi_cancellation_token_create",
     "ish_ffi_cancellation_token_cancel_id",

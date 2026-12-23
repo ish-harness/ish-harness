@@ -1070,6 +1070,13 @@ impl Held {
     }
 }
 
+/// The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close.
+pub(crate) fn closing<T>(handle: &Held, work: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    let result = work();
+    let closed = handle.close();
+    result.and_then(|value| closed.map(|()| value))
+}
+
 impl Drop for Held {
     /// The finalizer: no object of this SDK refers to the handle any more; Rust closes it now, or when the last core user of it ends.
     fn drop(&mut self) {

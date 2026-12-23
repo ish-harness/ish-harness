@@ -3208,7 +3208,7 @@
               },
               "read_only": {
                 "type": "boolean",
-                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out."
               },
               "return_direct": {
                 "type": "boolean",
@@ -36463,7 +36463,7 @@
               },
               "read_only": {
                 "type": "boolean",
-                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out."
               },
               "return_direct": {
                 "type": "boolean",
@@ -42533,7 +42533,11 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "options": {
             "type": "object",
@@ -42700,7 +42704,11 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "session_id": {
             "type": "string",
@@ -43649,7 +43657,11 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "auth_env_names": {
             "type": "array",
@@ -43685,7 +43697,11 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "options": {
             "$ref": "#/$defs/session_http_server_options",

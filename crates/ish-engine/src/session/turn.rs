@@ -1,7 +1,7 @@
 //! One turn of a session: build the agent, run the loop with the session's cancellation token,
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
-use super::gate::{is_read_only, GatedTool};
+use super::gate::GatedTool;
 use super::{InFlightCall, Session, TurnBuild};
 use crate::types::{ChatMessage, MessagePart, StreamEvent};
 use crate::CoreRunner;
@@ -32,6 +32,10 @@ pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> boo
 pub struct SessionScope(Arc<Session>);
 
 impl SessionScope {
+    pub(super) fn session(&self) -> &Arc<Session> {
+        &self.0
+    }
+
     pub async fn run<F: std::future::Future>(&self, future: F) -> F::Output {
         let owner = Some(self.0.id.clone());
         CURRENT_SESSION
@@ -442,8 +446,10 @@ impl Session {
             agent: agent_options.as_ref(),
             client: self.client_backend(),
             closing: self.closing.clone(),
+            cancel: cancel.clone(),
         };
-        let agent = match self.host.factory.build_turn(&build) {
+        let factory = self.factory();
+        let agent = match factory.build_turn(&build) {
             Ok(agent) => agent,
             Err(error) => {
                 let mut failure = json!(error);
@@ -465,7 +471,7 @@ impl Session {
         // MCP tools get names that are unique and short enough for every provider
         let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
         tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
-        let delegation = if self.host.factory.wraps_client_tools() {
+        let delegation = if factory.wraps_client_tools() {
             self.client_backend()
                 .map(|client| super::delegate::Delegation {
                     client,
@@ -478,13 +484,8 @@ impl Session {
         let gated: Vec<Arc<dyn ToolBackend>> = tools
             .into_iter()
             .map(|inner| {
-                let read_only = is_read_only(&*inner);
-                Arc::new(GatedTool {
-                    inner,
-                    session: self.clone(),
-                    read_only,
-                    delegation: delegation.clone(),
-                }) as Arc<dyn ToolBackend>
+                Arc::new(GatedTool::new(inner, self.clone(), delegation.clone()))
+                    as Arc<dyn ToolBackend>
             })
             .collect();
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
@@ -515,7 +516,12 @@ impl Session {
         // the current attempt's chunks of the call in progress.
         let mut attempts = crate::turn_loop::ChunkAttempts::default();
         let mut call_start = 0usize;
+        let host = agent.host;
+        let told = host.clone();
         let mut on_event = move |event: StreamEvent| {
+            if let Some(host) = &told {
+                host.event(&event);
+            }
             let event = attempts.number(event);
             match event.event_type.as_str() {
                 "stream_retry" => sink_partial.lock().truncate(call_start),
@@ -552,6 +558,23 @@ impl Session {
             )
             .await;
         let text = partial.lock().clone();
+        // What the turn still asked of the host is over before its end is logged.
+        if let Some(host) = &host {
+            host.finish();
+        }
+        if let Some(failure) = host.as_ref().and_then(|host| host.failure()) {
+            self.end_open_calls("failed");
+            self.emit(kind::ERROR, failure.clone());
+            self.end_turn(
+                &turn_id,
+                StopReason::Error,
+                Some(failure),
+                None,
+                text,
+                false,
+            );
+            return;
+        }
         match outcome {
             Ok(result) => {
                 let mut json = serde_json::to_value(&result).unwrap_or(Value::Null);
@@ -586,7 +609,10 @@ impl Session {
                         crate::CoreRunnerError::ContextOverflow(_) => StopReason::ContextOverflow,
                         _ => StopReason::Error,
                     };
-                    let failure = error.event_payload();
+                    let mut failure = error.event_payload();
+                    if let Some(host) = &host {
+                        failure = host.error_payload(failure);
+                    }
                     self.emit(kind::ERROR, failure.clone());
                     self.end_turn(&turn_id, reason, Some(failure), None, text, false);
                 }
@@ -779,6 +805,7 @@ mod attempt_tests {
                 tools: vec![],
                 config: RunnerConfig::default(),
                 system_prompt: None,
+                host: None,
             })
         }
     }

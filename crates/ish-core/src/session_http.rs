@@ -1096,6 +1096,7 @@ mod tests {
                 tools: vec![Arc::new(Bash)],
                 config: RunnerConfig::default(),
                 system_prompt: None,
+                host: None,
             })
         }
     }

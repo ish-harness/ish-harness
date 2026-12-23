@@ -269,7 +269,7 @@ class CallsMixin:
                 "    int mask = 0;\n    for (JsonNode chosen : chosenMembers) {\n      Member member = byName.get(chosen.path(\"member\").asText());\n"
                 "      if (member.list()) {\n        continue;\n      }\n"
                 "      routes.put(member.callback(), member.routes().apply(layers.get(chosen.path(\"layer\").asInt())).get(0));\n      mask |= member.mask();\n    }\n    return mask;\n  }\n\n"
-                "  /** Asks Rust to compose the request (`agent.request.compose`) from what both layers carry (the agent's own, then the run's own), and serves the members Rust chose. */\n"
+                "  /** Asks Rust to compose the request (`agent.request.compose`) from what the layers carry (the agent's own, then for a run the run's own), and serves the members Rust chose. */\n"
                 "  static Composed compose(JsonNode request, List<Host> layers) {\n"
                 "    ObjectNode payload = Wire.object();\n    payload.set(\"request\", request);\n    ArrayNode described = payload.putObject(\"host\").putArray(\"layers\");\n"
                 "    layers.forEach(layer -> {\n      ArrayNode carried = described.addObject().putArray(\"members\");\n"
@@ -291,6 +291,7 @@ class CallsMixin:
         run_given = ", ".join(f"given.{getter(ident(x['name']))}()" for x in members)
         prompt_key = call.get("prompt_key") or "user_prompt"
         entry = call["entry"]
+        sessions = self.d["runtime"]["agent"]["sessions"]
         out = []
         if name == "run":
             out.append(
@@ -300,6 +301,13 @@ class CallsMixin:
                 f"    AgentRunRequest given = Wire.orNew(options, AgentRunRequest::new);\n"
                 f"    JsonNode request = Ish.layer(wire(), {self.encode_call({'k': 'type', 'name': 'AgentRunRequest'}, 'given')}, fixed);\n"
                 f"    return Agents.compose(request, List.of(new Agents.Host({own}), new Agents.Host({run_given})));\n  }}\n\n"
+                "  /** The agent composed as for a run, without a prompt or run options. */\n  private Agents.Composed composeOwn() {\n"
+                f"    return Agents.compose(Ish.layer(wire()), List.of(new Agents.Host({own})));\n  }}\n\n"
+                f"  /** Opens the functions of the composed agent (`{sessions['entry']}`) for the sessions of one call, which closes the handle; the session holds the routes until Rust's closed notice. */\n"
+                "  private static HandleCell openHost(Agents.Composed composed) {\n    ObjectNode opening = Wire.object();\n    opening.put(\"handlers\", composed.mask());\n"
+                f"    Session session = new Session(composed.routes(), null, true, List.of({lit(sessions['closed_notice'])}));\n"
+                f"    JsonNode opened = Calls.open({lit(sessions['entry'])}, opening, session);\n"
+                "    return HandleCell.of(Wire.handleOf(Wire.get(opened, \"handle\", Wire::asString)), \"Agent\");\n  }\n\n"
                 f"  private AgentRunResponse runWith(String prompt, AgentRunRequest options, Cancellation cancel, boolean allowAsync) {{\n"
                 "    Agents.Composed composed = compose(prompt, options);\n    Session session = new Session(composed.routes(), null, allowAsync, List.of());\n"
                 f"    return {self.dec_call({'k': 'type', 'name': 'AgentRunResponse'}, f'Calls.run({lit(entry)}, composed.request(), session, cancel, composed.mask())')};\n  }}\n\n"

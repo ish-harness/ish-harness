@@ -43,6 +43,29 @@ internal static partial class Core
         return Runtime.OpenEnvelope(await Runtime.RunEntryAsync(call.Entry, call.Payload, session, link.Cancellation, call.Mask).ConfigureAwait(false), session);
     }
 
+    /// <summary>Runs `call`, then closes the handle opened for it, whether it returned or failed: its own error wins over an error of the close.</summary>
+    internal static T Closing<T>(HandleCell opened, Func<T> call)
+    {
+        T answer;
+        try
+        {
+            answer = call();
+        }
+        catch
+        {
+            try
+            {
+                opened.Close();
+            }
+            catch
+            {
+            }
+            throw;
+        }
+        opened.Close();
+        return answer;
+    }
+
     private sealed record LayerReply
     {
         [JsonPropertyName("request")]

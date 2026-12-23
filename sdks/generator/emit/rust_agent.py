@@ -126,7 +126,7 @@ struct ChosenPrimitive {
 }
 
 /// Adds the route of each tool and workflow Rust named, under its name, and returns the host subagents Rust named by name.
-fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts; 2], routes: &mut HashMap<String, Route>) -> BTreeMap<String, ToolHandler> {
+fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts], routes: &mut HashMap<String, Route>) -> BTreeMap<String, ToolHandler> {
     let mut hosted: BTreeMap<String, ToolHandler> = BTreeMap::new();
     for item in chosen {
         if let Some(handler) = primitive_handler(&layers[item.layer], &item.member, item.index) {
@@ -141,7 +141,7 @@ fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts; 2], routes: &
 }
 
 /// Adds the route of each function or hook member Rust chose under its callback name, and returns the handler mask of those members.
-fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts; 2], routes: &mut HashMap<String, Route>) -> u32 {
+fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts], routes: &mut HashMap<String, Route>) -> u32 {
     let mut mask = 0;
     for item in chosen {
         if let Some((bit, callback, route)) = member_route(&layers[item.layer], &item.member) {
@@ -152,8 +152,8 @@ fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts; 2], routes: &mut Ha
     mask
 }
 
-/// Reports the host members of both layers to `agent.request.compose` and builds the table of handlers of the members Rust chose.
-fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, Route>, u32), Error> {
+/// Reports the host members of each layer to `agent.request.compose` and builds the table of handlers of the members Rust chose.
+fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Route>, u32), Error> {
     let described = layers.iter().map(layer_facts).collect::<Result<Vec<_>, _>>()?;
     let composed: Json = native_call("agent.request.compose", &encode(&serde_json::json!({"request": request, "host": {"layers": described}}))?)?;
     let mut routes: HashMap<String, Route> = HashMap::new();
@@ -169,6 +169,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
         c = self.d["classes"]["Agent"]
         run = self.d["runtime"]["agent"]["run"]
         stream = self.d["runtime"]["agent"]["stream"]
+        sessions = self.d["runtime"]["agent"]["sessions"]
         validate = next((m for m in c["methods"] if m["name"] == "validate"), None)
         prompt_key = next(m["params"][0]["key"] for m in c["methods"] if m["name"] == "run")
         out = [self.value_struct(c), self.value_new(c), self.hosts_fn(c["members"]), self.members_wire_fn(c["members"])]
@@ -187,6 +188,15 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
     pub(crate) fn own_request(&self) -> Result<Json, Error> {{
         let layers = serde_json::json!({{"layers": [self.wire()?]}});
         Ok(native_call(crate::ops::AGENT_REQUEST_LAYER, &encode(&layers)?)?["request"].take())
+    }}
+
+    /// The agent composed as a run composes it, without per-run options and prompt, and the handle of its functions, which Rust keeps for the
+    /// sessions of the one call that names them until its closed notice.
+    fn session_parts(&self) -> Result<(Json, Held), Error> {{
+        let (composed, routes, mask) = compose(self.own_request()?, &[self.hosts()])?;
+        let session = Session::new(routes, None, true, vec![{json.dumps(sessions["closed_notice"])}.to_string()]);
+        let opened = open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?;
+        Ok((composed, Held::of_subject(handle_in(&opened)?, "handle")))
     }}
 
     pub(crate) fn run_impl(&self, prompt: Option<String>, request: AgentRunRequest, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentRunResponse, Error> {{

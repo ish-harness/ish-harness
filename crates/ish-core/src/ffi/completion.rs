@@ -700,6 +700,10 @@ pub(crate) const FLEET_CLOSED_NOTICE: &str = "__ish_fleet_closed";
 /// is released (its owner closed or the callback replaced, and its last call returned).
 pub(crate) const HOST_CALLBACK_CLOSED_NOTICE: &str = "__ish_host_callback_closed";
 
+/// Reserved name (id 0) sent once when the functions of `ish_ffi_agent_host_open_completion` are
+/// released (their handle closed and the last session or server using them gone).
+pub(crate) const AGENT_HOST_CLOSED_NOTICE: &str = "__ish_agent_host_closed";
+
 /// The subagent handlers of a completion-mode async delegation fleet. A job is one request whose
 /// wait the job's cancellation token abandons (the host receives the `__ish_cancel` notice with
 /// its id); the fleet's own `__ish_cancel` call therefore needs no host round trip.
@@ -841,6 +845,31 @@ pub const HANDLER_EVENT: u32 = 32;
 /// Route model calls to the host, from an `async_model_handler` (the same route as [`HANDLER_MODEL`]). A run takes one model
 /// handler: both bits together are `invalid_argument`.
 pub const HANDLER_ASYNC_MODEL: u32 = 64;
+/// The callback kinds a host's `handlers` mask announces, with [`HANDLER_ASYNC_MODEL`] folded into
+/// [`HANDLER_MODEL`]. Refuses an unknown bit and both kinds of model handler together.
+pub(super) fn handler_kinds(handlers: u32) -> Result<u32, String> {
+    let known = HANDLER_POLICY_DECISION
+        | HANDLER_LIFECYCLE
+        | HANDLER_MODEL
+        | HANDLER_TOOL_STAGES
+        | HANDLER_DRAFT_MODEL
+        | HANDLER_EVENT
+        | HANDLER_ASYNC_MODEL;
+    if handlers & !known != 0 {
+        return Err(format!("unknown completion handler bits in {handlers:#x}"));
+    }
+    if handlers & HANDLER_MODEL != 0 && handlers & HANDLER_ASYNC_MODEL != 0 {
+        return Err(super::invalid_argument(
+            "model_handler and async_model_handler were both given: an agent takes one model handler",
+        ));
+    }
+    Ok(if handlers & HANDLER_ASYNC_MODEL != 0 {
+        handlers & !HANDLER_ASYNC_MODEL | HANDLER_MODEL
+    } else {
+        handlers
+    })
+}
+
 /// Reserved name of a stream event requested from the host ([`HANDLER_EVENT`]); its arguments are
 /// the event, its completion text is ignored.
 pub(crate) const EVENT_HANDLER: &str = "__ish_event";
@@ -856,24 +885,34 @@ pub(super) struct CompletionRun {
     pub(super) events: Option<super::RunCancellation>,
 }
 
-pub(super) unsafe extern "C" fn run_event_trampoline(event: *const c_char, user_data: *mut c_void) {
-    if event.is_null() || user_data.is_null() {
-        return;
-    }
-    let run = &*(user_data as *const CompletionRun);
-    if let Some(cancellation) = &run.events {
+impl CompletionRun {
+    /// Ask the host's event function ([`HANDLER_EVENT`]) to handle `event` and wait for it. A failure
+    /// is recorded and cancels the run; a cancelled run delivers nothing.
+    pub(super) fn deliver_event(&self, event: &Value) {
+        let Some(cancellation) = &self.events else {
+            return;
+        };
         if cancellation.token.is_cancelled() {
             return;
         }
-        let text = std::ffi::CStr::from_ptr(event).to_string_lossy();
-        let event = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if let Err(error) = run.host.request_text(EVENT_HANDLER, &event) {
+        if let Err(error) = self.host.request_text(EVENT_HANDLER, event) {
             if error != CANCELLED {
                 let message = super::host_failure::record("handler", Some(EVENT_HANDLER), error);
                 cancellation.failure.lock().get_or_insert(message);
                 cancellation.token.cancel();
             }
         }
+    }
+}
+
+pub(super) unsafe extern "C" fn run_event_trampoline(event: *const c_char, user_data: *mut c_void) {
+    if event.is_null() || user_data.is_null() {
+        return;
+    }
+    let run = &*(user_data as *const CompletionRun);
+    if run.events.is_some() {
+        let text = std::ffi::CStr::from_ptr(event).to_string_lossy();
+        run.deliver_event(&serde_json::from_str(&text).unwrap_or(Value::Null));
     } else if let Some(callback) = run.on_event {
         callback(event, run.event_user_data as *mut c_void);
     }

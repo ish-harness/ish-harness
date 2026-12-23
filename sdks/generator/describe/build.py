@@ -425,11 +425,18 @@ def build() -> dict:
     # The agent definition a call sends under `members_key` (Agent.start_session) is the class itself: the SDK fills it from the Agent.
     agent_sent = {me["request"]: me["call"]["members_key"] for c in classes.values() for me in c["methods"]
                   if me.get("request") and me["call"].get("members_key")}
+    host_sent = {me["request"]: me["call"]["host_key"] for c in classes.values() for me in c["methods"] if me.get("request") and me["call"].get("host_key")}
     for n, t in M.types.items():
         if t["kind"] != "struct":
             continue
         for f in t["fields"]:
             k = f.get("key") or ""
+            if host_sent.get(n) == k:
+                f["render"] = "filled"
+                f["filled"] = True
+                f["shown"] = False
+                f["filled_by"] = "the functions of the agent the class holds"
+                continue
             if agent_sent.get(n) == k and k not in exposed.get(n, set()):
                 f["render"] = "filled"
                 f["filled"] = True
