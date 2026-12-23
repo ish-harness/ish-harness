@@ -11167,16 +11167,32 @@
               "type": "string"
             },
             "content": {
-              "type": "string"
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/ContentPart"
+              },
+              "description": "The message's parts; null for an assistant message that only calls tools."
             },
             "name": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "tool_call_id": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "tool_calls": {
-              "type": "array",
+              "type": [
+                "array",
+                "null"
+              ],
               "items": {
                 "type": "object",
                 "properties": {
@@ -11186,21 +11202,107 @@
                   "name": {
                     "type": "string"
                   },
-                  "arguments": {}
+                  "arguments": {
+                    "type": "object",
+                    "x-ish-type": "json_object"
+                  }
                 },
                 "required": [
                   "id",
                   "name",
                   "arguments"
                 ],
-                "additionalProperties": true
+                "additionalProperties": false,
+                "title": "ToolCall"
               }
             }
           },
           "required": [
             "role"
           ],
-          "additionalProperties": true
+          "additionalProperties": false,
+          "title": "ChatMessage"
+        },
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "required_order": [],
