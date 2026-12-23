@@ -606,7 +606,7 @@ impl SessionFactory for ServerSessionFactory {
         let model = self.model_for(build, &options, &model_name)?;
         let tools = self.tools_for(build, &options)?;
         // Opening the log waits for the database, and a turn is built on an async worker.
-        let wal_logger = crate::ssrf::off_the_worker(|| {
+        let wal_logger = ish_engine::blocking::off_the_worker(|| {
             ish_storage::wal::SqliteWalLogger::new(&self.db_path).ok()
         });
         let config = RunnerConfig {

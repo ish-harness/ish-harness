@@ -1302,7 +1302,7 @@ impl Drop for CStorageConnector {
         let user_data = self.user_data;
         // The wait for the host is made off the worker (when this is one): the worker's queued
         // tasks move to another thread first, so none of them waits behind the host.
-        super::off_runtime_worker(|| {
+        super::off_the_worker(|| {
             match std::thread::Builder::new()
                 .name("ish-storage-close-callback".into())
                 .spawn(move || unsafe { callback(user_data as *mut c_void) })
@@ -1322,7 +1322,7 @@ impl CStorageConnector {
         let release_result = self.release_result;
         let user_data = self.user_data;
         // As in `drop`: a store written from a runtime worker waits for the host off the worker.
-        super::off_runtime_worker(move || {
+        super::off_the_worker(move || {
             std::thread::Builder::new()
                 .name("ish-storage-callback".into())
                 .spawn(move || {

@@ -49,7 +49,7 @@ use tokio_util::sync::CancellationToken;
 use ish_data_plane::events::{
     kind, limits, payload, CoreEvent, QueueChange, QueueChanged, SessionForked, TitleSource,
 };
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -442,11 +442,10 @@ impl SessionStore {
         let mut outputs = ForkedOutputs::of_session(id, new_id, self.path(), kept)?;
         // the source as it is now: what it gets from here on is not of the copy
         let (plan, last) = {
-            let conn = self.conn.lock();
+            let conn = self.connection();
             // what a writer of another process is just committing is part of the source: wait for it,
             // and read without holding the lock
-            rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?
-                .commit()?;
+            self.begin_write(&conn)?.commit()?;
             let tx = conn.unchecked_transaction()?;
             (
                 Self::plan(&tx, id, point)?,
@@ -469,7 +468,7 @@ impl SessionStore {
         let before = before.min(last.saturating_add(1));
         // Bringing files can take long, so it is done before the store is written.
         let mut looked = Looked::default();
-        while looked.page(&self.conn.lock(), id, before, &outputs)? {}
+        while looked.page(&self.connection(), id, before, &outputs)? {}
         #[cfg(test)]
         tests::files_ahead();
         let brought = looked
@@ -477,7 +476,7 @@ impl SessionStore {
             .and_then(|named| outputs.take(&named).map_err(Into::into));
         if let Err(error) = brought {
             // a delete that finished meanwhile took the files with it
-            let source = Self::load_state_on(&self.conn.lock(), id)?;
+            let source = Self::load_state_on(&self.connection(), id)?;
             return match source {
                 Some(source) if source.closed_reason.as_deref() != Some("deleted") => Err(error),
                 _ => Ok(Copied::NoSession),
@@ -515,11 +514,11 @@ impl SessionStore {
             self.copy_events((id, new_id), before, logged, &outputs, &renames, stop)?;
         let indexed = self.copy_index((id, new_id), before, stop)?;
 
-        let conn = self.conn.lock();
+        let conn = self.connection();
         // The write lock first (waiting up to the busy timeout): a deferred transaction that reads and
         // then writes fails at once with "database is locked" when another connection commits between
         // the read and the write.
-        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        let tx = self.begin_write(&conn)?;
         // the last look: from the commit on, the copy is there whether or not somebody waits
         #[cfg(test)]
         tests::all_copied();
@@ -616,11 +615,8 @@ impl SessionStore {
             while rows.peek().is_some() {
                 let started = Instant::now();
                 {
-                    let conn = self.conn.lock();
-                    let tx = rusqlite::Transaction::new_unchecked(
-                        &conn,
-                        TransactionBehavior::Immediate,
-                    )?;
+                    let conn = self.connection();
+                    let tx = self.begin_write(&conn)?;
                     let mut bytes = 0;
                     while bytes < FORK_PIECE_BYTES {
                         let Some((event, mut text)) = rows.next() else {
@@ -662,9 +658,8 @@ impl SessionStore {
         loop {
             let started = Instant::now();
             {
-                let conn = self.conn.lock();
-                let tx =
-                    rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+                let conn = self.connection();
+                let tx = self.begin_write(&conn)?;
                 let piece = self.index_fork_piece(&tx, (id, new_id), before, after);
                 match piece {
                     Ok(Some((last, count))) => (after, copied) = (last, copied + count),

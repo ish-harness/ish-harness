@@ -179,7 +179,7 @@ impl TurnHost {
     pub(super) fn event(&self, event: &Value) {
         let run = self.run();
         if run.events.is_some() {
-            super::off_runtime_worker(|| run.deliver_event(event));
+            super::off_the_worker(|| run.deliver_event(event));
         }
     }
 
@@ -190,7 +190,7 @@ impl TurnHost {
 
     /// End every request of the turn the host still has and make no other.
     pub(super) fn close(&self) {
-        super::off_runtime_worker(|| self.run().host.close());
+        super::off_the_worker(|| self.run().host.close());
     }
 }
 

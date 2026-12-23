@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicUsize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 
-fn host_on(store: &Arc<SessionStore>, factory: Arc<dyn SessionFactory>) -> SessionHost {
+pub(super) fn host_on(store: &Arc<SessionStore>, factory: Arc<dyn SessionFactory>) -> SessionHost {
     SessionHost::new(SessionHostConfig {
         store: store.clone(),
         factory,

@@ -129,7 +129,7 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 	case "start":
 		options := types.AgentSessionOptions{Cwd: text("cwd")}
 		if interactive, ok := call["interactive"].(bool); ok {
-			options.Interactive = &interactive
+			options.Interactive = interactive
 		}
 		return c.opened(c.agent.StartSessionWith(options))
 	case "load":
