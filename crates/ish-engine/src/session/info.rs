@@ -90,12 +90,12 @@ pub(super) fn folders_view(state: &SessionState) -> FoldersView {
 }
 
 fn usage(state: &SessionState) -> SessionUsage {
+    let meter = state.meter();
     SessionUsage {
-        session_cost_usd: state.meter().cost_usd(),
-        context_used: state.meter().used,
-        // the number is the one the model reported
-        context_estimated: false,
-        context_window: state.meter().window,
+        session_cost_usd: meter.cost_usd(),
+        context_used: meter.used,
+        context_estimated: meter.estimated,
+        context_window: meter.window,
         ..SessionUsage::default()
     }
 }
@@ -135,7 +135,9 @@ impl SessionHost {
         let summary = self.summary(id)?;
         let (state, live, options, sandbox) = match &session {
             Some(session) => {
-                let state = session.state.lock().clone();
+                let mut state = session.state.lock().clone();
+                // what is stored leaves out what a running turn may still add
+                state.set_meter(session.meter.read());
                 let sandbox = session.sandbox_state();
                 (state, session.live(), session.config(), sandbox)
             }

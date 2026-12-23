@@ -133,18 +133,22 @@ trait SystemStore: std::fmt::Debug + Send + Sync {
 }
 
 /// Runs `work` on a thread of its own and waits for it at most `limit`: a store can wait for a
-/// password prompt nobody sees. The caller's runtime goes on with its other tasks meanwhile.
+/// password prompt nobody sees.
 fn within<T: Send + 'static>(
     limit: Duration,
     work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
-    let wait = move || {
+    unblocked(move || {
         let (done, result) = std::sync::mpsc::channel();
         std::thread::spawn(move || done.send(work()));
         result
             .recv_timeout(limit)
             .unwrap_or(Err(Refusal::NoAnswer(limit)))
-    };
+    })
+}
+
+/// Runs `wait`, which blocks its thread, so that the caller's runtime goes on with its other tasks.
+pub(crate) fn unblocked<T>(wait: impl FnOnce() -> T) -> T {
     let runtime = tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor());
     if matches!(runtime, Ok(tokio::runtime::RuntimeFlavor::MultiThread)) {
         tokio::task::block_in_place(wait)

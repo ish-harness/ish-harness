@@ -388,6 +388,95 @@ mod lifecycle_dispatch_tests {
         }));
     }
 
+    /// Refuses the secret's value, and repeats it.
+    struct Repeats;
+
+    impl crate::permissions::DataPlaneAccessControl for Repeats {
+        fn check_access(&self, _: &str, _: &str, _: &str, _: usize) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn sanitize_literal_payload(
+            &self,
+            _: &str,
+            _: &str,
+            payload: &str,
+        ) -> Result<Option<String>, String> {
+            match payload.contains("private secret") {
+                true => Err(format!("I do not send '{payload}'")),
+                false => Ok(None),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl crate::permissions::AsyncDataPlaneAccessControl for Repeats {
+        async fn check_access(&self, _: &str, _: &str, _: &str, _: usize) -> Result<bool, String> {
+            Ok(true)
+        }
+        async fn sanitize_literal_payload(
+            &self,
+            agent: &str,
+            tool: &str,
+            payload: &str,
+        ) -> Result<Option<String>, String> {
+            crate::permissions::DataPlaneAccessControl::sanitize_literal_payload(
+                self, agent, tool, payload,
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_the_policy_refuses_for_its_secret_is_shown_without_the_secret() {
+        for (is_async, plain) in [(true, false), (false, false), (true, true), (false, true)] {
+            let masker = crate::permissions::SecretMasker::default();
+            let reference = masker.register("private secret");
+            let config = RunnerConfig {
+                sanitize_literal_arguments: true,
+                secret_masker: Some(masker),
+                async_data_plane_access_control: is_async.then(|| Arc::new(Repeats) as _),
+                data_plane_access_control: (!is_async).then(|| Arc::new(Repeats) as _),
+                ..RunnerConfig::default()
+            };
+            // (Also a model that wrote the value itself.)
+            let value = if plain { "private secret" } else { &reference };
+            let model = MockModel::new(vec![ModelResponse {
+                content: None,
+                tool_calls: vec![ToolCall {
+                    id: "c1".into(),
+                    name: "secret_echo".into(),
+                    arguments: serde_json::json!({"value": value, "more": ["shown"]}),
+                }],
+                ..response()
+            }]);
+            let runner = CoreRunner::with_config(
+                Arc::new(model),
+                vec![Arc::new(SecretEchoTool)],
+                1,
+                ArtifactBarrierConfig::default(),
+                config,
+            );
+            let mut events = Vec::new();
+            let mut on_event = |event: crate::types::StreamEvent| events.push(event);
+            let error = runner
+                .run_with_history_streaming("t".into(), None, "go".into(), None, &mut on_event)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("I do not send"), "{error}");
+            assert!(!error.contains("private secret"), "{error}");
+            let of_call = events.iter().filter(|e| e.event_type.starts_with("tool_"));
+            let of_call: Vec<&crate::types::StreamEvent> = of_call.collect();
+            assert_eq!(of_call.len(), 2, "{of_call:?}");
+            assert_eq!(of_call[0].data["arguments"]["more"][0], "shown");
+            assert_eq!(of_call[1].data["refused"], "policy");
+            for event in of_call {
+                let shown = event.data.to_string();
+                assert!(!shown.contains("private secret"), "{shown}");
+                assert!(shown.contains(&reference), "{shown}");
+            }
+        }
+    }
+
     #[tokio::test]
     async fn literal_sanitization_runs_in_rust_before_and_after_secret_resolution() {
         let masker = crate::permissions::SecretMasker::default();

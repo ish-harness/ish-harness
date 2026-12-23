@@ -28959,7 +28959,7 @@
         "model_calls": 3,
         "last_request_contains": [
           "call_bash",
-          "The call was cancelled before it finished: it may not have run, or may have run in part. Check its effects before you rely on them."
+          "The call was cancelled before it finished: it may not have run, or may have run in part or in full. Check its effects before you rely on them."
         ],
         "operation_sequence_results": {
           "e0": {
@@ -29943,6 +29943,2695 @@
           "turn_result": {
             "content": "written",
             "stop_reason": "end_turn"
+          }
+        }
+      }
+    },
+    {
+      "id": "session_plan_mode_asks_the_user_and_starts_an_approved_plan",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "In plan mode the model asks the user a question and presents a plan. An answer that says nothing, an option that was not offered and an approval without a mode are invalid_argument and leave the request open; a request of the other kind and one that is settled are item_not_found. Changes the user asks for bring the next revision; an approval changes the mode in the same turn, and the plan is there after a load. Same answers, events and codes in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "plan",
+              "interactive": true,
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "write the note"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "question",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.question",
+            "event.data.options.0.id",
+            "event.data.options.1.label",
+            "event.data.multiple",
+            "event.data.allow_text"
+          ]
+        },
+        {
+          "key": "neither",
+          "operation": "session.answer_question",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:question.event.data.request_id"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "unknown_option",
+          "operation": "session.answer_question",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:question.event.data.request_id",
+            "selected": [
+              "o9"
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "no_plan_of_that_id",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:question.event.data.request_id",
+            "decision": "rejected"
+          },
+          "expect_error": true,
+          "record": false
+        },
+        {
+          "key": "answered",
+          "operation": "session.answer_question",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:question.event.data.request_id",
+            "selected": [
+              "o2"
+            ],
+            "text": "and soon"
+          }
+        },
+        {
+          "key": "answered_again",
+          "operation": "session.answer_question",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:question.event.data.request_id",
+            "selected": [
+              "o2"
+            ]
+          },
+          "expect_error": true,
+          "record": false
+        },
+        {
+          "key": "a0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:question.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "a1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:a0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "a2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:a1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "a3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:a2.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "plan",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:a3.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.revision",
+            "event.data.text",
+            "event.data.options.0.option_id"
+          ]
+        },
+        {
+          "key": "approved_without_a_mode",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:plan.event.data.request_id",
+            "decision": "approved"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "changes",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:plan.event.data.request_id",
+            "decision": "changes_requested",
+            "text": "shorter"
+          }
+        },
+        {
+          "key": "b0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:plan.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "b1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:b0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "b2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:b1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "b3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:b2.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "plan2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:b3.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.revision",
+            "event.data.text",
+            "event.data.options.0.option_id"
+          ]
+        },
+        {
+          "key": "approved",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:plan2.event.data.request_id",
+            "decision": "approved",
+            "mode": "auto"
+          }
+        },
+        {
+          "key": "c0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:plan2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c0.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c1.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c3.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c4.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c5.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.outcome",
+            "event.data.selected",
+            "event.data.text",
+            "event.data.mode",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "stop_reason",
+            "content"
+          ]
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "session_id": "$ref:started.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "mode",
+            "plan.state",
+            "plan.mode",
+            "plan.revision",
+            "plan.text"
+          ]
+        },
+        {
+          "key": "late",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:loaded.handle",
+            "request_id": "$ref:plan2.event.data.request_id",
+            "decision": "rejected"
+          },
+          "expect_error": true,
+          "record": false
+        },
+        {
+          "key": "close_loaded",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "q1",
+                      "type": "function",
+                      "function": {
+                        "name": "ask_user",
+                        "arguments": "{\"question\": \"When?\", \"options\": [{\"label\": \"later\"}, {\"label\": \"now\"}]}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "p1",
+                      "type": "function",
+                      "function": {
+                        "name": "present_plan",
+                        "arguments": "{\"plan\": \"1. think\\n2. write\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "p2",
+                      "type": "function",
+                      "function": {
+                        "name": "present_plan",
+                        "arguments": "{\"plan\": \"1. write\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 5,
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start"
+          },
+          "question": {
+            "event.event_type": "question_requested",
+            "event.data.question": "When?",
+            "event.data.options.0.id": "o1",
+            "event.data.options.1.label": "now",
+            "event.data.multiple": false,
+            "event.data.allow_text": true
+          },
+          "neither": {
+            "error": "the answer is empty",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "unknown_option": {
+            "error": "there is no option 'o9'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "answered": {
+            "outcome": "answered"
+          },
+          "a0": {
+            "event.event_type": "question_resolved",
+            "event.data.outcome": "answered",
+            "event.data.selected": [
+              "o2"
+            ],
+            "event.data.text": "and soon"
+          },
+          "a1": {
+            "event.event_type": "tool_end"
+          },
+          "a2": {
+            "event.event_type": "usage"
+          },
+          "a3": {
+            "event.event_type": "tool_start"
+          },
+          "plan": {
+            "event.event_type": "plan_presented",
+            "event.data.revision": 1,
+            "event.data.text": "1. think\n2. write",
+            "event.data.options.0.option_id": "approve_ask"
+          },
+          "approved_without_a_mode": {
+            "error": "an approval names the mode to start in",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "changes": {
+            "outcome": "changes_requested"
+          },
+          "b0": {
+            "event.event_type": "plan_resolved",
+            "event.data.outcome": "changes_requested",
+            "event.data.text": "shorter"
+          },
+          "b1": {
+            "event.event_type": "tool_end"
+          },
+          "b2": {
+            "event.event_type": "usage"
+          },
+          "b3": {
+            "event.event_type": "tool_start"
+          },
+          "plan2": {
+            "event.event_type": "plan_presented",
+            "event.data.revision": 2,
+            "event.data.text": "1. write",
+            "event.data.options.0.option_id": "approve_ask"
+          },
+          "approved": {
+            "outcome": "approved"
+          },
+          "c0": {
+            "event.event_type": "plan_resolved",
+            "event.data.outcome": "approved",
+            "event.data.mode": "auto"
+          },
+          "c1": {
+            "event.event_type": "mode_changed",
+            "event.data.mode": "auto",
+            "event.data.reason": "plan_approved"
+          },
+          "c2": {
+            "event.event_type": "tool_end"
+          },
+          "c3": {
+            "event.event_type": "token",
+            "event.data.text": "done"
+          },
+          "c4": {
+            "event.event_type": "usage"
+          },
+          "c5": {
+            "event.event_type": "turn_end"
+          },
+          "c6": {},
+          "turn_result": {
+            "stop_reason": "end_turn",
+            "content": "done"
+          },
+          "info": {
+            "mode": "auto",
+            "plan.state": "approved",
+            "plan.mode": "auto",
+            "plan.revision": 2,
+            "plan.text": "1. write"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_running_command_shows_its_output_before_it_ends",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events"
+      ],
+      "description": "A command prints a line and waits for a file; the line comes as a tool_update while the command still runs. Once the file is there the rest comes, in order and before the call's tool_end, and the model reads the whole output. Same events in every SDK.",
+      "temperature": null,
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "catalog",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:catalog.tools"
+            },
+            "options": {
+              "mode": "auto",
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "run it"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.tool_name"
+          ]
+        },
+        {
+          "key": "first",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "goes_on",
+          "operation": "context.file.write",
+          "payload": {
+            "storage_dir": "$case:storage_path",
+            "filename": "go.txt",
+            "content": "go"
+          },
+          "record": false
+        },
+        {
+          "key": "o0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:first.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o0.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o1.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o3.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "stop_reason",
+            "content"
+          ]
+        },
+        {
+          "key": "turn_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "\"role\": \"tool\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        },
+        {
+          "match": "run it",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "c1",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo one; until [ -f go.txt ]; do sleep 0.1; done; echo two\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "last_request_contains": [
+          "one\ntwo"
+        ],
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start"
+          },
+          "first": {
+            "event.event_type": "tool_update",
+            "event.data.output.text": "one\n",
+            "event.data.output.offset": 0
+          },
+          "o0": {
+            "event.event_type": "tool_update",
+            "event.data.output.text": "two\n",
+            "event.data.output.offset": 4
+          },
+          "o1": {
+            "event.event_type": "tool_end"
+          },
+          "o2": {
+            "event.event_type": "token"
+          },
+          "o3": {
+            "event.event_type": "usage"
+          },
+          "o4": {
+            "event.event_type": "turn_end"
+          },
+          "turn_result": {
+            "stop_reason": "end_turn",
+            "content": "done"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_plan_that_waited_at_a_close_is_undecided_after_a_load",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A session is closed while its plan waits for the user. Loaded again it is still in plan mode and holds the plan, undecided, with no request open; an approval that names the old request is item_not_found and changes no mode. Same answers and codes in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "plan",
+              "interactive": true,
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "plan it"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "plan",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.revision",
+            "event.data.text"
+          ]
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "session_id": "$ref:started.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "mode",
+            "pending.plan",
+            "plan.state",
+            "plan.reason",
+            "plan.revision",
+            "plan.text"
+          ]
+        },
+        {
+          "key": "late",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:loaded.handle",
+            "request_id": "$ref:plan.event.data.request_id",
+            "decision": "approved",
+            "mode": "auto"
+          },
+          "expect_error": true,
+          "record": false
+        },
+        {
+          "key": "mode",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "mode"
+          ]
+        },
+        {
+          "key": "close_loaded",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "p1",
+                      "type": "function",
+                      "function": {
+                        "name": "present_plan",
+                        "arguments": "{\"plan\": \"1. look\\n2. write\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start"
+          },
+          "plan": {
+            "event.event_type": "plan_presented",
+            "event.data.revision": 1,
+            "event.data.text": "1. look\n2. write"
+          },
+          "info": {
+            "mode": "plan",
+            "plan.state": "undecided",
+            "plan.reason": "interrupted",
+            "plan.revision": 1,
+            "plan.text": "1. look\n2. write"
+          },
+          "mode": {
+            "mode": "plan"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_steer_reaches_the_model_during_the_turn",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A message sent with delivery `steer` while a tool call of the turn waits is delivered after the call's result and before the next model request: the model reads it in the same turn, the events say that it was delivered, and nothing is left in the queue. Same answers and events in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "auto",
+              "interactive": true,
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "paint it"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "question",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.question"
+          ]
+        },
+        {
+          "key": "steer",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "and make it shine"
+              }
+            ],
+            "delivery": "steer",
+            "message_id": "m1"
+          }
+        },
+        {
+          "key": "answered",
+          "operation": "session.answer_question",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:question.event.data.request_id",
+            "selected": [
+              "o1"
+            ]
+          }
+        },
+        {
+          "key": "s0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:question.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:s0.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:s1.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:s2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:s3.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:s4.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:s5.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "stop_reason",
+            "content"
+          ]
+        },
+        {
+          "key": "queue",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:started.handle"
+          }
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "and make it shine",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "shining red"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        },
+        {
+          "match": "paint it",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "q1",
+                      "type": "function",
+                      "function": {
+                        "name": "ask_user",
+                        "arguments": "{\"question\": \"Which colour?\", \"options\": [{\"label\": \"red\"}, {\"label\": \"blue\"}]}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "last_request_contains": [
+          "paint it",
+          "red",
+          "and make it shine"
+        ],
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start"
+          },
+          "question": {
+            "event.event_type": "question_requested",
+            "event.data.question": "Which colour?"
+          },
+          "steer": {
+            "message_id": "m1",
+            "state": "waiting",
+            "held": false,
+            "position": 0
+          },
+          "answered": {
+            "outcome": "answered"
+          },
+          "s0": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "added",
+            "event.data.message_id": "m1"
+          },
+          "s1": {
+            "event.event_type": "question_resolved"
+          },
+          "s2": {
+            "event.event_type": "tool_end"
+          },
+          "s3": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "delivered",
+            "event.data.message_id": "m1"
+          },
+          "s4": {
+            "event.event_type": "token"
+          },
+          "s5": {
+            "event.event_type": "usage"
+          },
+          "s6": {
+            "event.event_type": "turn_end"
+          },
+          "turn_result": {
+            "stop_reason": "end_turn",
+            "content": "shining red"
+          },
+          "queue": {
+            "held": false,
+            "messages": []
+          }
+        }
+      }
+    },
+    {
+      "id": "session_messages_wait_are_changed_and_run_after_the_turn",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "While a turn runs, messages are left with ids of the client's own: a repeat adds nothing, the same id with other words is a conflict, a bad id and an empty message are invalid_argument. A waiting message is edited, moved and removed. A cancel ends the turn and holds the queue, also in the session loaded again; resumed, the message runs as a turn that names it. Same answers, events and codes in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "ask",
+              "interactive": true,
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "write the note"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e0.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e1.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "e3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e2.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "first",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "first"
+              }
+            ],
+            "delivery": "queue",
+            "message_id": "m1"
+          }
+        },
+        {
+          "key": "second",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second"
+              }
+            ],
+            "message_id": "m2"
+          }
+        },
+        {
+          "key": "second_again",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second"
+              }
+            ],
+            "message_id": "m2"
+          }
+        },
+        {
+          "key": "second_with_other_words",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "other"
+              }
+            ],
+            "message_id": "m2"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "bad_id",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ],
+            "message_id": "m 3"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "nothing_said",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": []
+          },
+          "expect_error": true
+        },
+        {
+          "key": "moved_and_edited",
+          "operation": "session.update_queued",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "message_id": "m2",
+            "parts": [
+              {
+                "type": "text",
+                "text": "second, edited"
+              }
+            ],
+            "position": 0
+          },
+          "fields": [
+            "message_id",
+            "position",
+            "delivery",
+            "parts.0.text"
+          ]
+        },
+        {
+          "key": "waiting",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "held",
+            "messages.0.message_id",
+            "messages.0.position",
+            "messages.0.delivery",
+            "messages.0.parts.0.text",
+            "messages.1.message_id"
+          ]
+        },
+        {
+          "key": "removed",
+          "operation": "session.remove_queued",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "message_id": "m1"
+          }
+        },
+        {
+          "key": "removed_again",
+          "operation": "session.remove_queued",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "message_id": "m1"
+          },
+          "expect_error": true,
+          "fields": [
+            "details.kind"
+          ]
+        },
+        {
+          "key": "cancelled",
+          "operation": "session.cancel",
+          "payload": {
+            "handle": "$ref:started.handle"
+          }
+        },
+        {
+          "key": "c0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e3.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c0.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c1.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c2.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c3.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c4.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c5.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "c7",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c6.sequence"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.held",
+            "event.data.reason"
+          ]
+        },
+        {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:c7.sequence"
+          },
+          "fields": [
+            "event"
+          ]
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "held",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "held",
+            "reason",
+            "messages.0.message_id",
+            "messages.0.position",
+            "messages.0.delivery",
+            "messages.0.parts.0.text",
+            "messages.1.message_id"
+          ]
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "session_id": "$ref:started.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "held_after_a_load",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "held",
+            "reason",
+            "messages.0.message_id",
+            "messages.0.position",
+            "messages.0.delivery",
+            "messages.0.parts.0.text",
+            "messages.1.message_id"
+          ]
+        },
+        {
+          "key": "log",
+          "operation": "session.events",
+          "payload": {
+            "handle": "$ref:loaded.handle",
+            "after_sequence": "$ref:loaded.last_sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "resumed",
+          "operation": "session.resume_queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "held"
+          ]
+        },
+        {
+          "key": "l0",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l1",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l0.sequence"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l2",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l1.sequence"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l3",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l2.sequence"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l4",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l3.sequence"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "l5",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l4.sequence"
+          },
+          "fields": [
+            "event.kind",
+            "event.payload.change",
+            "event.payload.delivered_as",
+            "event.payload.source",
+            "event.payload.message_id",
+            "event.payload.prompt.0.text",
+            "event.payload.stop_reason"
+          ]
+        },
+        {
+          "key": "empty",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          }
+        },
+        {
+          "key": "resumed_with_nothing",
+          "operation": "session.resume_queue",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          }
+        },
+        {
+          "key": "close_log",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:log.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "close_loaded",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_write_1",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"filename\": \"note.txt\", \"content\": \"hello\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "written"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "first": {
+            "message_id": "m1",
+            "state": "waiting",
+            "held": false,
+            "position": 0
+          },
+          "second": {
+            "message_id": "m2",
+            "state": "waiting",
+            "held": false,
+            "position": 1
+          },
+          "second_again": {
+            "message_id": "m2",
+            "state": "waiting",
+            "held": false,
+            "position": 1
+          },
+          "second_with_other_words": {
+            "error": "the message 'm2' was sent already with other content",
+            "code": "conflict",
+            "error_type": "Conflict"
+          },
+          "bad_id": {
+            "error": "a message id has 1 to 128 characters of A-Z, a-z, 0-9, '.', '_' and '-'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "nothing_said": {
+            "error": "a message needs at least one content part",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "moved_and_edited": {
+            "message_id": "m2",
+            "position": 0,
+            "delivery": "queue",
+            "parts.0.text": "second, edited"
+          },
+          "waiting": {
+            "held": false,
+            "messages.0.message_id": "m2",
+            "messages.0.position": 0,
+            "messages.0.delivery": "queue",
+            "messages.0.parts.0.text": "second, edited",
+            "messages.1.message_id": "m1"
+          },
+          "removed": {},
+          "removed_again": {
+            "error": "no queued message 'm1'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "queued_message"
+          },
+          "cancelled": {},
+          "c0": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "added",
+            "event.data.message_id": "m1",
+            "event.data.held": false
+          },
+          "c1": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "added",
+            "event.data.message_id": "m2",
+            "event.data.held": false
+          },
+          "c2": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "updated",
+            "event.data.message_id": "m2",
+            "event.data.held": false
+          },
+          "c3": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "removed",
+            "event.data.message_id": "m1",
+            "event.data.held": false
+          },
+          "c4": {
+            "event.event_type": "permission_resolved"
+          },
+          "c5": {
+            "event.event_type": "tool_end"
+          },
+          "c6": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "held",
+            "event.data.held": true,
+            "event.data.reason": "cancelled"
+          },
+          "c7": {
+            "event.event_type": "turn_end"
+          },
+          "end_of_stream": {},
+          "turn_result": {
+            "stop_reason": "cancelled"
+          },
+          "held": {
+            "held": true,
+            "reason": "cancelled",
+            "messages.0.message_id": "m2",
+            "messages.0.position": 0,
+            "messages.0.delivery": "queue",
+            "messages.0.parts.0.text": "second, edited"
+          },
+          "held_after_a_load": {
+            "held": true,
+            "reason": "cancelled",
+            "messages.0.message_id": "m2",
+            "messages.0.position": 0,
+            "messages.0.delivery": "queue",
+            "messages.0.parts.0.text": "second, edited"
+          },
+          "resumed": {
+            "held": false
+          },
+          "l0": {
+            "event.kind": "queue_changed",
+            "event.payload.change": "released"
+          },
+          "l1": {
+            "event.kind": "queue_changed",
+            "event.payload.change": "delivered",
+            "event.payload.delivered_as": "prompt",
+            "event.payload.message_id": "m2"
+          },
+          "l2": {
+            "event.kind": "turn_start",
+            "event.payload.source": "queue",
+            "event.payload.message_id": "m2",
+            "event.payload.prompt.0.text": "second, edited"
+          },
+          "l3": {
+            "event.kind": "token"
+          },
+          "l4": {
+            "event.kind": "usage"
+          },
+          "l5": {
+            "event.kind": "turn_end",
+            "event.payload.stop_reason": "end_turn"
+          },
+          "empty": {
+            "held": false,
+            "messages": []
+          },
+          "resumed_with_nothing": {
+            "held": false
           }
         }
       }
@@ -39910,72 +42599,6 @@
           ]
         },
         {
-          "key": "enqueue",
-          "operation": "session.enqueue",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "parts": [
-              {
-                "type": "text",
-                "text": "later"
-              }
-            ],
-            "delivery": "queue",
-            "message_id": "message-1"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "queue",
-          "operation": "session.queue",
-          "payload": {
-            "handle": "$ref:session.handle"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "update_queued",
-          "operation": "session.update_queued",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "message_id": "message-1",
-            "position": 0
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "remove_queued",
-          "operation": "session.remove_queued",
-          "payload": {
-            "handle": "$ref:session.handle",
-            "message_id": "message-1"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
-          "key": "resume_queue",
-          "operation": "session.resume_queue",
-          "payload": {
-            "handle": "$ref:session.handle"
-          },
-          "expect_error": true,
-          "fields": [
-            "details.reason"
-          ]
-        },
-        {
           "key": "answer_question",
           "operation": "session.answer_question",
           "payload": {
@@ -39987,7 +42610,7 @@
           },
           "expect_error": true,
           "fields": [
-            "details.reason"
+            "details.kind"
           ]
         },
         {
@@ -40000,7 +42623,7 @@
           },
           "expect_error": true,
           "fields": [
-            "details.reason"
+            "details.kind"
           ]
         },
         {
@@ -40472,47 +43095,17 @@
           "turn_result": {
             "content": "ok"
           },
-          "enqueue": {
-            "error": "session.enqueue is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "queue": {
-            "error": "session.queue is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "update_queued": {
-            "error": "session.update_queued is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "remove_queued": {
-            "error": "session.remove_queued is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
-          "resume_queue": {
-            "error": "session.resume_queue is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
-          },
           "answer_question": {
-            "error": "session.answer_question is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error": "no question 'req_missing'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "question"
           },
           "answer_plan": {
-            "error": "session.answer_plan is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error": "no plan 'req_missing'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "plan"
           },
           "rules": {
             "rules": []
@@ -40616,14 +43209,14 @@
             "details.reason": "not_built"
           },
           "info": {
+            "mode": "ask",
             "last_sequence": 5,
+            "turn_running": false,
+            "queue_held": false,
             "folders": [],
             "pending.permissions": [],
             "pending.questions": [],
             "sandbox.mode": "workspace_network",
-            "mode": "ask",
-            "turn_running": false,
-            "queue_held": false,
             "options.interactive": true,
             "options.commands": false,
             "options.settings_files": false,
@@ -41284,6 +43877,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "check_stock",
             "lookup_order"
           ],
@@ -42420,6 +45014,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "bash",
             "http",
             "search",
@@ -42533,6 +45128,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "refund_order"
           ],
           "tool_results": [
@@ -43052,6 +45648,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "bash"
           ],
           "tool_results": [

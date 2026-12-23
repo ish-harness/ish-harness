@@ -1,24 +1,17 @@
 {
   "schema_version": 1,
   "pending": [
-    "session.answer_plan",
-    "session.answer_question",
     "session.changes",
     "session.checkpoints",
     "session.clear_checkpoint_files",
     "session.compact",
-    "session.enqueue",
     "session.fork",
     "session.history",
     "session.job_output",
     "session.preview_checkpoint",
-    "session.queue",
-    "session.remove_queued",
     "session.restore_checkpoint",
-    "session.resume_queue",
     "session.search",
-    "session.set_title",
-    "session.update_queued"
+    "session.set_title"
   ],
   "cases": []
 }

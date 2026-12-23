@@ -15,7 +15,7 @@
 //! all read), and a body must be `application/json`. So a web page in the user's browser cannot reach the API, by a plain
 //! cross-site request or by DNS rebinding, with or without a token.
 //!
-//! Not here: the webhook of a waiting permission (`ffi::webhook`).
+//! Not here: the webhook of a request that waits for the user (`ffi::webhook`).
 
 use crate::http_head::{
     asks_head, HeadScanner, LineRefusal, LineScanner, Refusal, RequestHead, BARE_LINE_BREAK,
@@ -857,6 +857,7 @@ async fn serve_connection(
             query,
             headers: head.headers,
             body: bytes,
+            origin: None,
         };
         // a stream takes a stream slot before it starts (a prompt's turn is not run without one)
         let stream_slot = if shared.api.opens_stream(&request) {

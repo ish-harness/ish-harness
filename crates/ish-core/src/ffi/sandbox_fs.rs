@@ -144,10 +144,11 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
     // The call runs on the shared runtime: it keeps what the session gives its tools, the owner (the session) and the
-    // run of the jobs it starts.
+    // run of the jobs it starts, and whoever watches what its command prints.
     let reach = crate::caps::session_reach::carried();
     let owner = crate::caps::jobs::current_job_owner();
     let run = crate::caps::jobs::current_job_run();
+    let live = crate::caps::live_output::current();
     if tool == "read" {
         let call = async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {
@@ -186,7 +187,12 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
     }
     let call = crate::caps::jobs::with_job_owner(
         owner,
-        crate::caps::jobs::with_job_run(run, async move { backend.call(arguments).await }),
+        crate::caps::jobs::with_job_run(
+            run,
+            crate::caps::live_output::with_live_output(live, async move {
+                backend.call(arguments).await
+            }),
+        ),
     );
     let call = crate::caps::session_reach::within(reach, call);
     let output = super::run_on_shared_ffi_runtime_no_enter(call)??;

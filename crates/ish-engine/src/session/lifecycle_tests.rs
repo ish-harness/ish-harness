@@ -996,7 +996,7 @@ async fn calls_that_ended_before_a_crash_keep_their_results() {
     let expected = [
         pair("c1", "wrote a"),
         pair("c2", "wrote b"),
-        pair("c3", INTERRUPTED_CALL),
+        pair("c3", &interrupted_call()),
     ];
     assert_eq!(results, expected);
 }

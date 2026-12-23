@@ -36,6 +36,8 @@ struct CodingSessionFactory {
     folders: std::sync::Mutex<std::collections::HashMap<String, PathBuf>>,
     /// The key the last turn was built with, which may come from the credential store.
     turn_key: std::sync::Mutex<Option<crate::credentials::Secret>>,
+    /// Set once the key was asked for ahead of the turns: one time only, whatever came of it.
+    asked: std::sync::OnceLock<()>,
 }
 
 /// The `--mode` a server's sessions start in.
@@ -207,20 +209,17 @@ impl SessionFactory for CodingSessionFactory {
     /// a title or a waiting message may hold the key before any turn runs.
     fn secrets(&self) -> Vec<String> {
         let read = |name: String| (self.env)(&name);
-        let asked = self
-            .turn_key
-            .lock()
-            .unwrap_or_else(|held| held.into_inner())
-            .is_some();
-        if !asked {
+        let ask = || {
             // a store that cannot be read is the first turn's error
             if let Ok(settings) = self.settings(&Default::default()) {
-                *self
-                    .turn_key
+                self.turn_key
                     .lock()
-                    .unwrap_or_else(|held| held.into_inner()) = Some(settings.api_key);
+                    .unwrap_or_else(|held| held.into_inner())
+                    .get_or_insert(settings.api_key);
             }
-        }
+        };
+        // a second session that opens meanwhile waits for the same answer
+        crate::credentials::unblocked(|| self.asked.get_or_init(ask));
         let mut keys: Vec<String> = self.auth_env_names().into_iter().filter_map(read).collect();
         let turn_key = self
             .turn_key
@@ -467,6 +466,7 @@ fn host(
             mode,
             model,
             turn_key: Default::default(),
+            asked: Default::default(),
         }),
         jobs,
     }))
@@ -613,6 +613,7 @@ mod tests {
     #[test]
     fn a_session_works_in_the_folder_it_was_opened_in() {
         let factory = CodingSessionFactory {
+            asked: Default::default(),
             options: crate::cli::parse_options_from(["serve-acp".to_string()].into_iter()).unwrap(),
             env: Arc::new(|_| None),
             jobs: None,
@@ -652,6 +653,7 @@ mod tests {
     #[tokio::test]
     async fn a_sessions_folder_is_settled_before_its_first_turn() {
         let factory = Arc::new(CodingSessionFactory {
+            asked: Default::default(),
             options: crate::cli::parse_options_from(["serve-acp".to_string()].into_iter()).unwrap(),
             env: Arc::new(|_| None),
             jobs: None,
@@ -703,6 +705,7 @@ mod tests {
         ] {
             let args = args.iter().map(|arg| arg.to_string());
             let factory = CodingSessionFactory {
+                asked: Default::default(),
                 folders: Default::default(),
                 turn_key: Default::default(),
                 options: crate::cli::parse_options_from(args).unwrap(),
@@ -923,6 +926,7 @@ mod tests {
             model: None,
             turn_key: Default::default(),
             folders: Default::default(),
+            asked: Default::default(),
         };
         let known = factory.secrets();
         for key in ["key-of-this-agent-1", "key-of-the-provider-2"] {
@@ -948,9 +952,9 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            asked: Default::default(),
         };
         let key = "key-from-the-store-3".to_string();
-        assert!(!factory.secrets().contains(&key));
         let settings = factory.started().unwrap();
         store
             .store(settings.provider_api.provider(), &settings.base_url, &key)
@@ -958,6 +962,50 @@ mod tests {
         let known = factory.secrets();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(known.contains(&key));
+    }
+
+    #[test]
+    fn a_credential_store_that_cannot_be_read_is_asked_once_ahead_of_the_turns() {
+        let dir = std::env::temp_dir().join(format!("ish-acp-unread-{}", std::process::id()));
+        // a folder in the place of the key file
+        std::fs::create_dir_all(dir.join("credentials.json")).unwrap();
+        let arguments = ["serve-acp", "--config-dir", &dir.to_string_lossy()];
+        let options = parse_options_from(arguments.into_iter().map(str::to_string)).unwrap();
+        // this variable is read each time the store is
+        let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = reads.clone();
+        let factory = Arc::new(CodingSessionFactory {
+            folders: Default::default(),
+            options,
+            env: Arc::new(move |name| match name {
+                "HOME" => Some("/nowhere".into()),
+                "ISH_CREDENTIAL_STORE" => {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Some("file".into())
+                }
+                _ => None,
+            }),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            turn_key: Default::default(),
+            asked: Default::default(),
+        });
+        let opened: Vec<_> = (0..4)
+            .map(|_| {
+                let factory = factory.clone();
+                std::thread::spawn(move || factory.secrets())
+            })
+            .collect();
+        for session in opened {
+            assert!(session.join().unwrap().is_empty());
+        }
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // the turn asks for itself, and says why it has no key
+        let error = factory.settings(&Default::default()).unwrap_err();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(error.message.contains("credentials.json"), "{error:?}");
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]
@@ -982,6 +1030,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            asked: Default::default(),
         };
         let names = factory.auth_env_names();
         assert!(names.iter().any(|n| n == "ANTHROPIC_API_KEY"), "{names:?}");
@@ -997,6 +1046,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            asked: Default::default(),
         };
         let default_names = default_factory.auth_env_names();
         assert!(
@@ -1026,6 +1076,7 @@ mod tests {
                 mode: Mode::Auto,
                 model: None,
                 turn_key: Default::default(),
+                asked: Default::default(),
             }
         };
         let key = [("OPENAI_API_KEY", "fake-key-for-the-test")];
@@ -1084,6 +1135,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            asked: Default::default(),
         };
         let mut bad_effort = std::collections::BTreeMap::new();
         bad_effort.insert("effort".into(), json!("extreme"));
@@ -1126,6 +1178,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            asked: Default::default(),
         };
         let session_id = format!("acp-test-{unique}");
         let config = std::collections::BTreeMap::new();

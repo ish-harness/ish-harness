@@ -136,6 +136,11 @@ callbacks Rust calls, under its native cancellation, and serves stream producers
 
 The optional `ish-server` binary is a separate Control Plane service rather than an agent HTTP server.
 
+## Sessions while a turn runs
+
+`AgentSession` queues and steers messages, answers the model's questions, decides on plans and shows live output and
+usage: see [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md) for each operation in its SDK, HTTP and ACP form.
+
 ## Shared output helpers
 
 Output offload and the prompt-cache text block are internal to the Rust agent loop in 0.2.1: neither is a public class or method in any SDK.

@@ -696,6 +696,107 @@ async fn a_sandbox_that_the_settings_change_is_told_to_the_sandbox() {
     );
 }
 
+/// The sandbox is told of the client's own choice of it.
+#[tokio::test]
+async fn a_sandbox_the_client_chooses_is_told_to_the_sandbox() {
+    let options = vec![ConfigOption {
+        key: "sandbox".into(),
+        name: "Sandbox".into(),
+        description: String::new(),
+        value_type: "enum".into(),
+        value: json!("workspace"),
+        allowed_values: vec![json!("workspace"), json!("workspace_network")],
+        category: None,
+    }];
+    let work = work_with(Vec::new(), options);
+    let session = work.start(Some("auto"), false).await;
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    joined();
+    session
+        .set_config("sandbox", json!("workspace_network"))
+        .unwrap();
+    assert_eq!(joined(), ["sandbox changed"]);
+}
+
+/// The sandbox is told when trust in a folder makes its file's sandbox count.
+#[tokio::test]
+async fn a_sandbox_that_trust_brings_is_told_to_the_sandbox() {
+    let work = work();
+    work.write(
+        "main/.ish/settings.json",
+        &json!({"sandbox": "workspace_network"}),
+    );
+    let session = work.start(Some("auto"), true).await;
+    work.bash(&session, "ls", "allow_once").await;
+    let joined = || std::mem::take(&mut *session.settings.joined.lock());
+    joined();
+    work.trust(&session, "trusted").await;
+    assert_eq!(joined(), ["sandbox changed"]);
+    assert_eq!(
+        session.sandbox_of_settings(true),
+        Some(SandboxMode::WorkspaceNetwork)
+    );
+}
+
+/// An application's function that ends its turn with a panic.
+struct Panics;
+
+#[async_trait]
+impl ToolBackend for Panics {
+    fn name(&self) -> &str {
+        "boom"
+    }
+    fn description(&self) -> &str {
+        "panics"
+    }
+    async fn call(&self, _: Value) -> Result<String, String> {
+        panic!("a bug in the function")
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+/// While a turn runs, its own sandbox counts. What the files say meanwhile counts when it is over, and the sandbox is
+/// told then too: a receiver that asked during the turn was given the turn's value.
+#[tokio::test]
+async fn a_sandbox_that_changes_during_a_turn_is_told_again_at_its_end() {
+    for end in ["a reply", "a cancel", "a panic"] {
+        let work = work_with(vec![Arc::new(Panics)], Vec::new());
+        work.write(
+            "data/settings.json",
+            &json!({"sandbox": "workspace_network"}),
+        );
+        let session = work.start(Some("ask"), true).await;
+        let joined = || std::mem::take(&mut *session.settings.joined.lock());
+        *work.factory.model.lock() = ScriptModel::new(vec![
+            response(None, vec![call("c1", "boom", json!({}))]),
+            response(Some("done"), vec![]),
+        ]);
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        while let Some(event) = turn.next().await {
+            if event.kind != "permission_requested" {
+                continue;
+            }
+            joined();
+            work.write("data/settings.json", &json!({"sandbox": "workspace"}));
+            session.read_settings().unwrap();
+            assert_eq!(joined(), ["sandbox changed"], "{end}");
+            let during = session.sandbox_of_settings(true);
+            assert_eq!(during, Some(SandboxMode::WorkspaceNetwork), "{end}");
+            let id = event.payload_str("request_id").unwrap();
+            match end {
+                "a reply" => session.answer_permission(id, "reject_once").unwrap(),
+                "a panic" => session.answer_permission(id, "allow_once").unwrap(),
+                _ => session.cancel(),
+            }
+        }
+        assert_eq!(joined(), ["sandbox changed"], "{end}");
+        let after = session.sandbox_of_settings(true);
+        assert_eq!(after, Some(SandboxMode::Workspace), "{end}");
+    }
+}
+
 #[tokio::test]
 async fn the_request_for_a_change_shows_the_change_and_writes_nothing() {
     let work = work();
@@ -2368,4 +2469,46 @@ async fn a_command_does_not_change_ishs_own_files_in_a_folder_of_the_session() {
     } else {
         assert_eq!(after, before, "{}", turn.result());
     }
+}
+
+/// A folder added during a turn: its commands write where its file tools do, which is not there yet, and do from the
+/// next turn.
+#[tokio::test]
+async fn a_folder_added_during_a_turn_is_for_commands_when_it_is_for_the_file_tools() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_folder_added_during_a_turn_is_for_commands");
+        return;
+    }
+    let work = work();
+    let added = work.path("added");
+    std::fs::create_dir(&added).unwrap();
+    let session = work.start(Some("ask"), false).await;
+    let touch = |name: &str| json!({"command": format!("touch '{added}/{name}'")});
+    let write = |name: &str| json!({"path": format!("{added}/{name}"), "content": "x"});
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", touch("one"))]),
+        response(None, vec![call("c2", "bash", touch("two"))]),
+        response(None, vec![call("c3", "write", write("three"))]),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut asked = 0;
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            asked += 1;
+            if asked == 1 {
+                session.add_folder(&added).await.unwrap();
+            }
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "allow_once").unwrap();
+        }
+    }
+    let there = |name: &str| std::path::Path::new(&added).join(name).exists();
+    assert_eq!(
+        (there("one"), there("two"), there("three")),
+        (false, false, false)
+    );
+    work.turn(&session, "bash", touch("four"), "allow_once")
+        .await;
+    assert!(there("four"));
 }

@@ -280,7 +280,7 @@ impl SessionState {
         if later.is_empty() {
             return;
         }
-        self.answer_open_calls(super::INTERRUPTED_CALL);
+        self.answer_open_calls(&super::interrupted_call());
         let is_system = |message: Option<&Value>| message.is_some_and(|m| m["role"] == "system");
         let twice = is_system(self.history.first()) && is_system(later.first());
         let mut history = std::mem::take(&mut self.history);
@@ -486,11 +486,13 @@ CREATE TABLE IF NOT EXISTS ui_queue(
     message_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     delivery TEXT NOT NULL,
-    parts_json TEXT NOT NULL,
     content_hash TEXT NOT NULL,
     origin_json TEXT,
     state TEXT NOT NULL,
     created_ms INTEGER NOT NULL,
+    -- Last: a row is compared at every write of the state, and a column behind a large value
+    -- is read through all of it.
+    parts_json TEXT NOT NULL,
     PRIMARY KEY(session_id, message_id)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ui_checkpoints(
@@ -690,6 +692,7 @@ impl SessionState {
     pub(crate) fn meter(&self) -> super::meter::Meter {
         super::meter::Meter {
             used: self.context.used,
+            estimated: self.context.estimated,
             window: self.context.size,
             cost: self.cost,
         }
@@ -697,6 +700,7 @@ impl SessionState {
 
     pub(crate) fn set_meter(&mut self, meter: super::meter::Meter) {
         self.context.used = meter.used;
+        self.context.estimated = meter.estimated;
         self.context.size = meter.window;
         self.cost = meter.cost;
     }
@@ -1334,8 +1338,8 @@ impl SessionStore {
     }
 
     /// The results of the calls that ended in the last turn of `id`, by call id (those of its
-    /// subagents left out). With `settled`, only those of the calls that ran to their end or were
-    /// refused, not of the ones the turn's own end stopped.
+    /// subagents left out). With `settled`, not those of the calls that were cancelled or
+    /// interrupted: such a call may have run.
     pub(crate) fn results_of_last_turn(
         &self,
         id: &str,
@@ -1351,7 +1355,7 @@ impl SessionStore {
         let mut results = BTreeMap::new();
         for end in ends {
             let end: Value = serde_json::from_str(&end?)?;
-            if settled && end["status"] != "completed" && end["refused"].is_null() {
+            if settled && (end["status"] == "cancelled" || end["status"] == "interrupted") {
                 continue;
             }
             let result = match &end["result"] {

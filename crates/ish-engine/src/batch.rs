@@ -157,6 +157,28 @@ fn finished_through_cancel(
     }
 }
 
+/// [`call_tool_parts_with_cancellation`] of the model's call that runs now: what it prints is shown
+/// while it runs.
+pub(crate) async fn call_tool_parts_live(
+    tool: Arc<dyn ToolBackend>,
+    arguments: serde_json::Value,
+    source_data: Option<&HashMap<String, String>>,
+    cancellation: Option<&CancellationToken>,
+    trace_id: Option<&str>,
+    parent_span_id: Option<&str>,
+) -> ToolPartsCompletion {
+    let live = crate::session::live_output::of_current_call();
+    let call = call_tool_parts_with_cancellation(
+        tool,
+        arguments,
+        source_data,
+        cancellation,
+        trace_id,
+        parent_span_id,
+    );
+    ish_caps::live_output::with_live_output(live, call).await
+}
+
 /// Run one tool call that the policy of the task ([`crate::access`]) lets through, which may ask the user first.
 pub(crate) async fn call_tool_parts_with_cancellation(
     tool: Arc<dyn ToolBackend>,
@@ -277,13 +299,15 @@ async fn run_admitted(
                         tool.discard_invocation(&invocation).await;
                         ToolPartsCompletion::Cancelled { started: true }
                     }
-                    result = call => match result {
-                        // The cancel came while the call ended in the same poll: a failure is
-                        // the cancel's.
-                        Err(_) if cancellation.is_cancelled() => {
-                            ToolPartsCompletion::Cancelled { started: true }
+                    result = call => if cancellation.is_cancelled() {
+                        // The cancel came while the call ended in the same poll: it wins, as in
+                        // a call without stages. (A call that failed is discarded already.)
+                        if result.is_ok() {
+                            tool.discard_invocation(&invocation).await;
                         }
-                        result => ToolPartsCompletion::Completed(result.map(text_parts)),
+                        ToolPartsCompletion::Cancelled { started: true }
+                    } else {
+                        ToolPartsCompletion::Completed(result.map(text_parts))
                     },
                 };
             }
@@ -329,8 +353,10 @@ async fn run_admitted(
                     biased;
                     _ = cancellation.cancelled() => ToolPartsCompletion::Cancelled { started: true },
                     result = call => if cancellation.is_cancelled() {
-                        // The cancel came while the call ended in the same poll.
-                        finished_through_cancel(tool.as_ref(), Some(result))
+                        // The cancel came while the call ended in the same poll. It wins, as it
+                        // does a moment earlier: what the model reads does not hang on which of
+                        // the two was faster.
+                        ToolPartsCompletion::Cancelled { started: true }
                     } else {
                         ToolPartsCompletion::Completed(result)
                     },
@@ -390,17 +416,37 @@ pub(crate) fn emit_refused_end(
 }
 
 /// The application's policy handler refused `call`, or failed, which refuses it too. That ends the
-/// run with `error`; before it the call gets its two events.
+/// run with `error`; before it the call gets its two events. The handler may have been given the
+/// values of the call's secrets, so what it says is masked.
 pub(crate) fn refused_by_policy<'a>(
     on_event: &mut Option<&'a mut (dyn FnMut(crate::types::StreamEvent) + Send + 'a)>,
+    masker: Option<&ish_data_plane::masking::SecretMasker>,
     call: &ToolCall,
     error: String,
 ) -> CoreRunnerError {
+    let mask = |text: &str| masker.map_or_else(|| text.to_string(), |masker| masker.mask(text));
+    let error = mask(&error);
     if let Some(callback) = on_event.as_deref_mut() {
-        emit_start(callback, call, &call.arguments);
+        let mut arguments = call.arguments.clone();
+        mask_texts(&mut arguments, &mask);
+        emit_start(callback, call, &arguments);
         emit_refused_end(callback, call, RefusedBy::Policy, &error);
     }
     CoreRunnerError::DataPlane(error)
+}
+
+/// `mask` every text in `value`.
+pub(crate) fn mask_texts(value: &mut serde_json::Value, mask: &impl Fn(&str) -> String) {
+    match value {
+        serde_json::Value::String(text) => *text = mask(text),
+        serde_json::Value::Array(items) => {
+            items.iter_mut().for_each(|item| mask_texts(item, mask));
+        }
+        serde_json::Value::Object(members) => {
+            members.values_mut().for_each(|item| mask_texts(item, mask));
+        }
+        _ => {}
+    }
 }
 
 /// Result of checking one model-written call against the tools mounted.
@@ -820,7 +866,7 @@ impl CoreRunner {
                             crate::subagents::CURRENT_CALL
                                 .scope(
                                     scope,
-                                    call_tool_parts_with_cancellation(
+                                    call_tool_parts_live(
                                         tool,
                                         arguments,
                                         Some(registers),
@@ -1177,6 +1223,10 @@ mod tests {
             StagedFinishesAfterCancel,
             /// A staged host call whose invocation never returns.
             StagedHang,
+            /// May be interrupted, and returns in the very poll in which it cancels the run.
+            CancelsAndReturns,
+            /// The same, invoked in stages.
+            StagedCancelsAndReturns,
         }
 
         /// The trace id, the parent span id and the seeded register a call got.
@@ -1227,7 +1277,9 @@ mod tests {
             fn uses_staged_invocation(&self) -> bool {
                 matches!(
                     self.behaviour,
-                    Behaviour::StagedHang | Behaviour::StagedFinishesAfterCancel
+                    Behaviour::StagedHang
+                        | Behaviour::StagedFinishesAfterCancel
+                        | Behaviour::StagedCancelsAndReturns
                 )
             }
             async fn call_parts(
@@ -1246,7 +1298,12 @@ mod tests {
                 match self.behaviour {
                     Behaviour::Record
                     | Behaviour::StagedHang
-                    | Behaviour::StagedFinishesAfterCancel => Ok(ToolOutput::text("recorded")),
+                    | Behaviour::StagedFinishesAfterCancel
+                    | Behaviour::StagedCancelsAndReturns => Ok(ToolOutput::text("recorded")),
+                    Behaviour::CancelsAndReturns => {
+                        self.run_token.cancel();
+                        Ok(ToolOutput::text("just in time"))
+                    }
                     Behaviour::Command => {
                         let token = context.cancellation.cloned();
                         let ended = self.command_ended.clone();
@@ -1293,6 +1350,9 @@ mod tests {
             ) -> Result<String, ToolCallError> {
                 self.log.lock().push("invoke".into());
                 self.run_token.cancel();
+                if self.behaviour == Behaviour::StagedCancelsAndReturns {
+                    return Ok("just in time".into());
+                }
                 if self.behaviour == Behaviour::StagedFinishesAfterCancel {
                     self.run_token.cancelled().await;
                     return Ok("written in stages".into());
@@ -1383,6 +1443,32 @@ mod tests {
             );
             assert_eq!(result_of(&result, "c1"), UNFINISHED_CALL_RESULT);
             assert_eq!(result_of(&result, "c2"), UNFINISHED_CALL_RESULT);
+        }
+
+        /// The model is told that the call may have done its work.
+        fn assert_told_it_may_have_run(result: &AgentResult) {
+            assert_eq!(result.stop_reason, StopReason::Cancelled);
+            assert_eq!(result_of(result, "c1"), UNFINISHED_CALL_RESULT);
+            assert!(UNFINISHED_CALL_RESULT.contains("may have run in part or in full"));
+        }
+
+        #[tokio::test]
+        async fn a_cancel_wins_over_a_call_that_returns_at_the_same_moment() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::CancelsAndReturns, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_told_it_may_have_run(&result);
+            assert_eq!(*probe.log.lock(), vec!["start", "finish false"]);
+        }
+
+        #[tokio::test]
+        async fn a_cancel_wins_over_a_staged_call_that_returns_at_the_same_moment() {
+            let token = CancellationToken::new();
+            let probe = Probe::new(Behaviour::StagedCancelsAndReturns, &token);
+            let result = run_two_calls(probe.clone(), token).await;
+            assert_told_it_may_have_run(&result);
+            let expected = vec!["prepare", "invoke", "discard", "finish false"];
+            assert_eq!(*probe.log.lock(), expected);
         }
 
         #[tokio::test]

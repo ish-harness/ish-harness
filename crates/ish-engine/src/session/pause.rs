@@ -3,10 +3,13 @@
 //!
 //! The call opens a request and awaits its [`Waiter`]; the turn goes on in the same task when the
 //! request is settled. Every opened request is settled exactly once, by whichever comes first: an
-//! answer, a refusal to answer, a withdrawal (cancel, close, no client left), its time limit, or
+//! answer, a refusal to answer, a withdrawal (cancel, close), its time limit, or
 //! the end of the call that waits (its waiter is dropped). The [`PauseObserver`] records both
 //! ends; it is told of the settling before the call goes on, so a log never shows what the answer
 //! led to before the answer.
+//!
+//! Secrets are masked here, in what is asked and in the texts of an answer: nobody is shown one,
+//! none is stored, and the model reads what is stored.
 //!
 //! Answers are checked here, not by an adapter. One that does not fit leaves the request open and
 //! says what would.
@@ -19,7 +22,7 @@ use ish_data_plane::events::{
     kind, payload, rfc3339, CoreEvent, Mode, PermissionAsk, PermissionOutcome, PermissionResolved,
     PlanOutcome, PlanResolved, QuestionOutcome, QuestionResolved,
 };
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -197,6 +200,38 @@ impl Ask {
         }
     }
 
+    /// With its texts masked.
+    fn masked(mut self, mask: &dyn Fn(&str) -> String) -> Self {
+        match &mut self {
+            Ask::Question(question) => {
+                question.question = mask(&question.question);
+                for option in &mut question.options {
+                    option.label = mask(&option.label);
+                    option.description = option.description.as_deref().map(mask);
+                }
+            }
+            Ask::Plan(ask) => ask.text = mask(&ask.text),
+            Ask::Permission(ask) => {
+                let given = ask.clone();
+                ask.title = mask(&ask.title);
+                crate::batch::mask_texts(&mut ask.arguments, &mask);
+                for location in &mut ask.locations {
+                    crate::batch::mask_texts(location, &mask);
+                }
+                if let Some(diff) = &mut ask.diff {
+                    diff.path = mask(&diff.path);
+                    diff.old_text = diff.old_text.as_deref().map(mask);
+                    diff.new_text = mask(&diff.new_text);
+                }
+                if let Some(unconfined) = &mut ask.unconfined {
+                    unconfined.reason = mask(&unconfined.reason);
+                }
+                ask.masked |= *ask != given;
+            }
+        }
+        self
+    }
+
     /// What an answer may be, for the error of one that does not fit.
     pub(crate) fn allowed(&self) -> Value {
         match self {
@@ -205,11 +240,10 @@ impl Ask {
                 "multiple": question.multiple,
                 "text": question.allow_text,
             }),
-            Ask::Plan(_) => json!([
-                {"decision": "approved", "mode": ["auto", "ask"]},
-                {"decision": "rejected", "text": "optional"},
-                {"decision": "changes_requested", "text": "required"},
-            ]),
+            Ask::Plan(_) => json!({
+                "decision": ["approved", "rejected", "changes_requested"],
+                "mode": ["auto", "ask"],
+            }),
             Ask::Permission(ask) => {
                 json!({"option_id": ask.options.iter().map(|o| &o.option_id).collect::<Vec<_>>()})
             }
@@ -341,6 +375,25 @@ pub(crate) enum Answer {
     },
 }
 
+impl Answer {
+    fn masked(self, mask: &dyn Fn(&str) -> String) -> Self {
+        let masked = |text: Option<String>| text.as_deref().map(mask);
+        match self {
+            Answer::Question { selected, text } => Answer::Question {
+                selected,
+                text: masked(text),
+            },
+            Answer::Plan(PlanDecision::Rejected { text }) => {
+                Answer::Plan(PlanDecision::Rejected { text: masked(text) })
+            }
+            Answer::Plan(PlanDecision::Changes { text }) => {
+                Answer::Plan(PlanDecision::Changes { text: mask(&text) })
+            }
+            other => other,
+        }
+    }
+}
+
 /// How a request ended.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "outcome", content = "answer", rename_all = "snake_case")]
@@ -353,8 +406,6 @@ pub(crate) enum Settled {
     /// The session was closed.
     Closed,
     TimedOut,
-    /// Nobody can answer: the client is gone, or cannot show the request.
-    Unanswerable,
 }
 
 /// Why open requests are taken back.
@@ -362,7 +413,6 @@ pub(crate) enum Settled {
 pub(crate) enum Withdrawal {
     Cancelled,
     Closed,
-    Unanswerable,
 }
 
 impl From<Withdrawal> for Settled {
@@ -370,7 +420,6 @@ impl From<Withdrawal> for Settled {
         match why {
             Withdrawal::Cancelled => Settled::Cancelled,
             Withdrawal::Closed => Settled::Closed,
-            Withdrawal::Unanswerable => Settled::Unanswerable,
         }
     }
 }
@@ -461,9 +510,7 @@ impl PauseRequest {
                         let selected = Some(selected.clone());
                         (QuestionOutcome::Answered, selected, text.clone())
                     }
-                    Settled::Declined | Settled::Unanswerable => {
-                        (QuestionOutcome::Declined, None, None)
-                    }
+                    Settled::Declined => (QuestionOutcome::Declined, None, None),
                     Settled::Closed => (QuestionOutcome::Interrupted, None, None),
                     Settled::TimedOut => (QuestionOutcome::TimedOut, None, None),
                     _ => (QuestionOutcome::Cancelled, None, None),
@@ -558,13 +605,24 @@ impl PauseRequest {
     }
 }
 
+/// How long a request opened now waits; `None`: until it is answered or taken back.
+pub(crate) type AnswerLimit = Arc<dyn Fn() -> Option<Duration> + Send + Sync>;
+
+/// Whether the running call is one of a subagent, in the turn or in the background.
+pub(crate) fn in_subagent() -> bool {
+    crate::subagents::current_delegation().is_some_and(|state| state.depth > 1)
+}
+
 /// Records both ends of a request. Called without the registry locked.
 pub(crate) trait PauseObserver: Send + Sync {
     /// `request` is open. False when that could not be stored: the request is then refused, and
     /// [`Self::settled`] is not called for it.
     fn opened(&self, request: &PauseRequest) -> bool;
     /// `request` ended; called once, after [`Self::opened`] returned, before its call goes on.
-    fn settled(&self, request: &PauseRequest, how: &Settled);
+    /// False when that could not be stored: an answer then counts for nothing.
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool;
+    /// `text` with the secrets in it masked.
+    fn mask(&self, text: &str) -> String;
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -586,8 +644,8 @@ pub(crate) enum PauseError {
 struct Open {
     request: PauseRequest,
     tx: oneshot::Sender<Settled>,
-    /// The observer has not returned from `opened` yet. A settling that comes meanwhile is kept
-    /// here, so the two are recorded in order.
+    /// The observer has not returned from `opened` yet. An answer waits for that; a withdrawal
+    /// that comes meanwhile is kept here, so the two are recorded in order.
     announcing: bool,
     early: Option<Settled>,
 }
@@ -600,6 +658,8 @@ struct Registry {
 
 pub(crate) struct Pauses {
     registry: Mutex<Registry>,
+    /// Told when a request is announced.
+    announced: Condvar,
     observer: Arc<dyn PauseObserver>,
 }
 
@@ -607,12 +667,19 @@ impl Pauses {
     pub(crate) fn new(observer: Arc<dyn PauseObserver>) -> Arc<Self> {
         Arc::new(Self {
             registry: Mutex::default(),
+            announced: Condvar::new(),
             observer,
         })
     }
 
-    pub(crate) fn open(self: &Arc<Self>, request: PauseRequest) -> Result<Waiter, PauseError> {
+    /// `text` as a request or an answer holds it.
+    pub(crate) fn mask(&self, text: &str) -> String {
+        self.observer.mask(text)
+    }
+
+    pub(crate) fn open(self: &Arc<Self>, mut request: PauseRequest) -> Result<Waiter, PauseError> {
         request.ask.check().map_err(PauseError::InvalidRequest)?;
+        request.ask = request.ask.masked(&|text| self.mask(text));
         let id = request.id.clone();
         let (tx, rx) = oneshot::channel();
         {
@@ -646,6 +713,7 @@ impl Pauses {
                 .iter()
                 .position(|open| open.request.id == id)
                 .expect("a request stays registered while it is announced");
+            self.announced.notify_all();
             if !stored {
                 registry.open.remove(at);
                 return Err(PauseError::Unstored);
@@ -666,21 +734,28 @@ impl Pauses {
 
     /// Settle `id`; false when it is not open (any more).
     fn settle(&self, id: &str, how: Settled) -> bool {
-        self.settle_with(id, |_| Ok(how)).is_ok()
+        self.settle_with(id, false, |_| Ok(how)).is_ok()
     }
 
+    /// `told`: the caller is told that it is stored, so it waits until the request itself is.
     fn settle_with(
         &self,
         id: &str,
+        told: bool,
         how: impl FnOnce(&Ask) -> Result<Settled, PauseError>,
     ) -> Result<(), PauseError> {
         let (open, how) = {
             let mut registry = self.registry.lock();
-            let at = registry
-                .open
-                .iter()
-                .position(|open| open.request.id == id && open.early.is_none())
-                .ok_or_else(|| PauseError::Unknown(id.to_string()))?;
+            let at = loop {
+                let mut open = registry.open.iter();
+                let at = open
+                    .position(|open| open.request.id == id && open.early.is_none())
+                    .ok_or_else(|| PauseError::Unknown(id.to_string()))?;
+                if !(told && registry.open[at].announcing) {
+                    break at;
+                }
+                self.announced.wait(&mut registry);
+            };
             let how = how(&registry.open[at].request.ask)?;
             if registry.open[at].announcing {
                 registry.open[at].early = Some(how);
@@ -688,18 +763,25 @@ impl Pauses {
             }
             (registry.open.remove(at), how)
         };
-        self.observer.settled(&open.request, &how);
+        let stored = self.observer.settled(&open.request, &how);
+        // An answer the store does not have was not given.
+        let lost = !stored && matches!(how, Settled::Answered(_));
         // Nobody waits any more when the call was dropped just now.
-        let _ = open.tx.send(how);
-        Ok(())
+        let _ = open.tx.send(if lost { Settled::Closed } else { how });
+        if stored {
+            Ok(())
+        } else {
+            Err(PauseError::Unstored)
+        }
     }
 
     /// Answer request `id`. A question takes `{selected: [option ids], text?}`, a plan
-    /// `{decision: approved|rejected|changes, mode?, text?}`, a permission request `{option_id}`.
+    /// `{decision: approved|rejected|changes_requested, mode?, text?}`, a permission request
+    /// `{option_id}`. Returned without an error, the answer is stored.
     pub(crate) fn answer(&self, id: &str, answer: &Value) -> Result<(), PauseError> {
-        self.settle_with(id, |ask| {
+        self.settle_with(id, true, |ask| {
             ask.read(answer)
-                .map(Settled::Answered)
+                .map(|answer| Settled::Answered(answer.masked(&|text| self.mask(text))))
                 .map_err(|message| PauseError::InvalidAnswer {
                     message,
                     allowed: ask.allowed(),
@@ -707,13 +789,15 @@ impl Pauses {
         })
     }
 
-    /// The user does not want to answer request `id`.
+    /// The user does not want to answer the question `id`.
     pub(crate) fn decline(&self, id: &str) -> Result<(), PauseError> {
-        self.settle_with(id, |_| Ok(Settled::Declined))
-    }
-
-    pub(crate) fn withdraw(&self, id: &str, why: Withdrawal) -> Result<(), PauseError> {
-        self.settle_with(id, |_| Ok(why.into()))
+        self.settle_with(id, true, |ask| match ask {
+            Ask::Question(_) => Ok(Settled::Declined),
+            _ => Err(PauseError::InvalidAnswer {
+                message: "only a question can be declined".into(),
+                allowed: ask.allowed(),
+            }),
+        })
     }
 
     /// Take back every open request. After a close no request can be opened any more.
@@ -727,6 +811,25 @@ impl Pauses {
         for id in ids {
             self.settle(&id, why.into());
         }
+    }
+
+    /// Take back the open questions: nobody is left who could be shown one.
+    pub(crate) fn withdraw_questions(&self) {
+        for request in self.pending() {
+            if matches!(request.ask, Ask::Question(_)) {
+                self.settle(&request.id, Settled::Cancelled);
+            }
+        }
+    }
+
+    /// Take back request `id`, doing `also` in the same step; false, and nothing is done, when it
+    /// is not open any more.
+    pub(crate) fn withdraw(&self, id: &str, also: impl FnOnce()) -> bool {
+        let taken = self.settle_with(id, false, |_| {
+            also();
+            Ok(Settled::Cancelled)
+        });
+        !matches!(taken, Err(PauseError::Unknown(_)))
     }
 
     /// The open requests, oldest first.

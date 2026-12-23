@@ -1928,10 +1928,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "a waiting request inside Rust and in the store",
     ),
     (
-        "ish-engine::PlanStatus",
-        "a waiting request inside Rust and in the store",
-    ),
-    (
         "ish-engine::PlannedFile",
         "part of a session's stored record of changes",
     ),
@@ -1990,10 +1986,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     (
         "ish-engine::State",
         "part of a session's stored record of changes",
-    ),
-    (
-        "ish-engine::StoredPlan",
-        "a waiting request inside Rust and in the store",
     ),
     (
         "ish-engine::TitleSource",

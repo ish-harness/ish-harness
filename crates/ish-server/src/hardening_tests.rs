@@ -3188,6 +3188,17 @@ async fn a_closed_mock_session_leaves_no_script_behind_and_a_prompt_takes_eight_
     assert_eq!(stream.status(), 200);
     read_until(&mut stream, "turn_end").await;
     drop(stream);
+    // ...and so is one that is queued, or changes one that waits (here none does)...
+    let queue = format!("{base}/api/sessions/{id}/queue");
+    let large = json!({"parts": [{"type": "text", "text": text}]});
+    for (request, expected) in [
+        (client.post(&queue), 200),
+        (client.patch(format!("{queue}/gone")), 404),
+    ] {
+        let sent = request.bearer_auth(ADMIN).json(&large).send().await;
+        let sent = sent.unwrap();
+        assert_eq!(sent.status(), expected, "{}", sent.text().await.unwrap());
+    }
     // ...and refused on every other route (1 MiB), the other session routes included, from the
     // declared length alone
     let address = base.trim_start_matches("http://").to_string();
@@ -3284,13 +3295,14 @@ fn a_session_turn_gets_the_server_key_only_when_its_prompts_caller_may_use_it() 
     };
     let config = std::collections::BTreeMap::new();
     let agent = json!({"provider": "openai"});
-    let build = |id: &'static str| {
+    let build = |origin: Option<&Value>| {
         use ish_engine::session::SessionFactory;
         factory
             .build_turn(&ish_engine::session::TurnBuild {
                 agent: Some(&agent),
+                origin,
                 ..ish_engine::session::TurnBuild::new(
-                    id,
+                    "s1",
                     ish_data_plane::events::Mode::Auto,
                     &config,
                 )
@@ -3298,26 +3310,25 @@ fn a_session_turn_gets_the_server_key_only_when_its_prompts_caller_may_use_it() 
             .map(|_| ())
             .map_err(|error| error.message)
     };
-    // no prompt yet, then one from each kind of caller
-    assert_eq!(build("s1").unwrap_err(), KeyRefusal::SERVER_KEY_NOT_ALLOWED);
+    // a turn nobody is known to have asked for, then one from each kind of caller
+    let refused = Err(KeyRefusal::SERVER_KEY_NOT_ALLOWED.to_string());
+    assert_eq!(build(None), refused);
     for (auth, allowed) in [
         (identity("default", UserRole::Developer), false),
         (identity("a", UserRole::Auditor), false),
         (identity("other", UserRole::Admin), false),
         (identity("default", UserRole::Admin), true),
+        // it follows the message, not the session: the one before was an administrator's
+        (identity("default", UserRole::Developer), false),
     ] {
-        factory.note_prompt_caller("s1", may_use_server_key(&auth));
-        assert_eq!(build("s1").is_ok(), allowed, "{}", auth.tenant);
+        assert_eq!(may_use_server_key(&auth), allowed, "{}", auth.tenant);
+        let outcome = build(Some(&auth.origin()));
+        assert_eq!(outcome.is_ok(), allowed, "{}", auth.tenant);
     }
-    // the permission is the session's own, follows its latest prompt and ends with the session
-    assert!(build("s2").is_err());
-    factory.note_prompt_caller("s1", false);
-    assert!(build("s1").is_err());
-    factory.note_prompt_caller("s1", true);
-    assert_eq!(factory.kept_sessions(), 1);
-    ish_engine::session::SessionFactory::session_deleted(&factory, "s1");
+    for unreadable in [json!(null), json!({"tenant": "default"}), json!("Admin")] {
+        assert_eq!(build(Some(&unreadable)), refused, "{unreadable}");
+    }
     assert_eq!(factory.kept_sessions(), 0);
-    assert!(build("s1").is_err());
 }
 
 /// A close that passes no route of the server (the idle expiry) drops what the factory keeps.
@@ -3341,7 +3352,10 @@ async fn an_idle_close_drops_what_the_factory_keeps_for_the_session() {
         })
         .await
         .unwrap();
-    factory.note_prompt_caller(session.id(), true);
+    let text = ish_data_plane::events::ContentPart::Text { text: "hi".into() };
+    let mut turn = session.prompt(vec![text]).await.unwrap();
+    while turn.next().await.is_some() {}
+    drop(turn);
     assert_eq!(factory.kept_sessions(), 1);
     assert!(session.close_if_idle(Duration::ZERO).await);
     assert_eq!(factory.kept_sessions(), 0);

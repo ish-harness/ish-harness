@@ -514,24 +514,7 @@ fn a_waiting_permission_is_posted_to_the_servers_webhook() {
     let prompt = format!("/api/sessions/{id}/prompt");
     let turn = std::thread::spawn(move || ask("POST", &prompt, r#"{"text":"go"}"#));
 
-    let (mut socket, _) = hook.accept().unwrap();
-    let mut raw = Vec::new();
-    let posted: Value = loop {
-        let mut buffer = [0u8; 4096];
-        let read = socket.read(&mut buffer).unwrap();
-        assert!(read > 0, "the webhook ended early");
-        raw.extend_from_slice(&buffer[..read]);
-        let text = String::from_utf8_lossy(&raw);
-        if let Some(body) = text.split_once("\r\n\r\n").map(|(_, body)| body) {
-            if let Ok(body) = serde_json::from_str(body) {
-                break body;
-            }
-        }
-    };
-    socket
-        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
-        .unwrap();
-    let raw = String::from_utf8_lossy(&raw);
+    let (raw, posted) = next_webhook(&hook);
     assert!(raw.starts_with("POST /hook?key=k1 "), "{raw}");
     assert!(
         !raw.contains(secret) && !raw.contains("server-token"),
@@ -553,6 +536,104 @@ fn a_waiting_permission_is_posted_to_the_servers_webhook() {
     assert!(turn.join().unwrap().contains("turn_end"));
     let made = std::fs::read_to_string(root.path().join("made.txt")).unwrap();
     assert_eq!(made.trim(), secret, "the call itself has the real value");
+    for handle in [&served["handle"], &json!(persistence), &sandbox["handle"]] {
+        data("handle.close", json!({"handle": handle}));
+    }
+}
+
+/// The next request `hook` gets, whole and its JSON body, answered with 200.
+fn next_webhook(hook: &std::net::TcpListener) -> (String, Value) {
+    let (mut socket, _) = hook.accept().unwrap();
+    let mut raw = Vec::new();
+    let posted: Value = loop {
+        let mut buffer = [0u8; 4096];
+        let read = socket.read(&mut buffer).unwrap();
+        assert!(read > 0, "the webhook ended early");
+        raw.extend_from_slice(&buffer[..read]);
+        let text = String::from_utf8_lossy(&raw);
+        if let Some(body) = text.split_once("\r\n\r\n").map(|(_, body)| body) {
+            if let Ok(body) = serde_json::from_str(body) {
+                break body;
+            }
+        }
+    };
+    socket
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    (String::from_utf8_lossy(&raw).into_owned(), posted)
+}
+
+/// Turns that begin from the queue, one at once and one after the turn before it: each permission,
+/// question and plan they wait for is posted once, with the address that takes its answer.
+#[test]
+fn every_request_of_a_turn_from_the_queue_is_posted_to_the_webhook() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let root_dir = root.path().to_str().unwrap();
+    let sandbox = data("sandbox.create", json!({"root_dir": root_dir}));
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("bash", &json!({"command": "echo a > made.txt"})),
+        chat_reply("done", 3, 2),
+        chat_tool_call_reply("ask_user", &json!({"question": "Which?"})),
+        chat_reply("done", 3, 2),
+        chat_tool_call_reply("present_plan", &json!({"plan": "1. look"})),
+        chat_reply("done", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = data("sandbox.tools", json!({"handle": sandbox["handle"]}))["tools"].clone();
+    let hook = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let options = json!({"auth_token": "server-token", "allow_private_webhooks": true,
+                         "webhook_url": format!("http://{}/hook", hook.local_addr().unwrap())});
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": options}),
+    );
+    let port = served["port"].as_u64().unwrap();
+    let ask = |method: &str, path: &str, body: Value| -> Value {
+        let answer = authorized_request(port, "server-token", method, path, &body.to_string());
+        let answer = answer.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200"), "{path}: {answer}");
+        serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    let options = json!({"options": {"mode": "ask", "interactive": true}});
+    let id = ask("POST", "/api/sessions", options)["session_id"].clone();
+    let session = format!("/api/sessions/{}", id.as_str().unwrap());
+    let queue = format!("{session}/queue");
+    let message = |text: &str| json!({"parts": [{"type": "text", "text": text}]});
+
+    // A test server that is told of nothing fails here, not at the end of the test run's time.
+    let (told, requests) = std::sync::mpsc::channel();
+    std::thread::spawn(move || while told.send(next_webhook(&hook).1).is_ok() {});
+    let next = |kind: &str, route: &str| -> String {
+        let posted = requests.recv_timeout(std::time::Duration::from_secs(30));
+        let posted = posted.unwrap_or_else(|_| panic!("no webhook of {kind}"));
+        assert_eq!(
+            (&posted["event"], &posted["session_id"]),
+            (&json!(kind), &id)
+        );
+        let path = format!(
+            "{session}/{route}/{}",
+            posted["request_id"].as_str().unwrap()
+        );
+        let url = format!("{}{path}", served["url"].as_str().unwrap());
+        assert_eq!(posted["resume_url"], url);
+        path
+    };
+
+    assert_eq!(ask("POST", &queue, message("one"))["state"], "started");
+    let permission = next("permission_requested", "permissions");
+    assert_eq!(ask("POST", &queue, message("two"))["state"], "waiting");
+    ask("POST", &permission, json!({"option_id": "allow_once"}));
+    let question = next("question_requested", "questions");
+    ask("PUT", &format!("{session}/mode"), json!({"mode": "plan"}));
+    ask("POST", &queue, message("three"));
+    ask("POST", &question, json!({"text": "this"}));
+    let plan = next("plan_presented", "plans");
+    ask("POST", &plan, json!({"decision": "rejected"}));
+    ask("DELETE", &session, json!({}));
+    assert!(requests.try_recv().is_err(), "a request was posted twice");
     for handle in [&served["handle"], &json!(persistence), &sandbox["handle"]] {
         data("handle.close", json!({"handle": handle}));
     }
@@ -1632,6 +1713,56 @@ fn sessions_closed_during_a_sandbox_bash_call_leave_nothing_running() {
     data("handle.close", json!({"handle": persistence}));
     data("handle.close", json!({"handle": sandbox}));
     drop(model);
+}
+
+/// The sandbox's `bash` runs on a task of its own: what it prints is shown all the same, while it runs.
+#[test]
+fn a_command_of_an_sdk_sandbox_shows_its_output_while_it_runs() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let shell = crate::caps::shell::resolve_shell();
+    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
+        assert!(std::env::var_os("CI").is_none(), "bash is missing");
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .clone();
+    let command = "echo one; until [ -f go ]; do sleep 0.1; done; echo two";
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("bash", &json!({"command": command, "timeout": 20})),
+        chat_reply("done", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = data("sandbox.tools", json!({"handle": sandbox}))["tools"].clone();
+    let handle = data("session.start", json!({"agent": agent}))["handle"].clone();
+    let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+    let mut shown = String::new();
+    loop {
+        let stream = turn["stream"].as_str().unwrap();
+        let next = data("agent.stream.advance", crate::ffi::stream::behind(stream));
+        let event = &next["event"];
+        assert!(
+            !event.is_null(),
+            "the turn ended without the end of the call"
+        );
+        if event["event_type"] == "tool_update" {
+            shown.push_str(event["data"]["output"]["text"].as_str().unwrap());
+            // The command waits for this file, so the line was shown while it ran.
+            std::fs::write(root.path().join("go"), "").unwrap();
+        }
+        if event["event_type"] == "tool_end" {
+            break;
+        }
+    }
+    assert_eq!(shown, "one\ntwo\n");
+    for open in [&handle, &persistence.into(), &sandbox] {
+        data("handle.close", json!({"handle": open}));
+    }
 }
 
 #[test]

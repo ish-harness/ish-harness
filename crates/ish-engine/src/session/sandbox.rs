@@ -61,6 +61,8 @@ pub(super) struct Sandbox {
     commands: Arc<SessionSandbox>,
     /// Where each folder lay when the session first had it. A later look could find a link that a command put there.
     settled: Mutex<BTreeMap<PathBuf, PathBuf>>,
+    /// The working folder and added folders of the running turn, which its file tools keep to its end.
+    turn_places: Mutex<Option<(Option<String>, Vec<String>)>>,
     /// What the log says last. Held while a change is made known, so changes are logged in their order.
     announced: Mutex<Option<SandboxState>>,
     /// The running turn's tools that are ish's `bash`, by name, with the confinement that is their sandbox's own.
@@ -207,6 +209,7 @@ impl Sandbox {
             commands: Arc::new(commands),
             settled: Mutex::new(settled),
             announced: Mutex::new(last_announced(store, id)),
+            turn_places: Mutex::default(),
             bash: Mutex::default(),
         }
     }
@@ -226,6 +229,15 @@ impl Session {
         // (a running turn keeps the value it began with; a new one holds from its end)
         let of_settings = self.sandbox_of_settings(state.unconfined_allowed);
         let own_files = self.settings_own_files();
+        // A command of a running turn writes where its file tools do.
+        let mut state = state.clone();
+        let running = self.settings.turn_id.lock().is_some();
+        let kept = self.sandbox.turn_places.lock().clone();
+        if let Some((cwd, folders)) = kept.filter(|_| running) {
+            state.cwd = cwd;
+            state.folders = folders;
+        }
+        let state = &state;
         let mut settled = self.sandbox.settled.lock();
         let mut wanted = wanted(
             &*self.factory(),
@@ -282,6 +294,11 @@ impl Session {
     pub(crate) fn say_sandbox_again(&self) {
         *self.sandbox.announced.lock() = None;
         self.sandbox_look();
+    }
+
+    /// The turn that starts now works in `cwd` and the added `folders` until it ends.
+    pub(super) fn sandbox_turn_starts(&self, cwd: Option<String>, folders: Vec<String>) {
+        *self.sandbox.turn_places.lock() = Some((cwd, folders));
     }
 
     /// The turn that starts now has `tools`.
@@ -345,6 +362,7 @@ impl Session {
 
     /// The turn is over: what was let out and has not run does not run outside later.
     pub(super) fn sandbox_turn_ended(&self) {
+        *self.sandbox.turn_places.lock() = None;
         self.sandbox.commands.turn_ended();
     }
 }

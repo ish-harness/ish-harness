@@ -64,8 +64,15 @@ impl Sent {
     }
 
     pub(crate) async fn answer(self) -> Result<Value, RpcError> {
-        let outcome = self.answer.await;
-        outcome.unwrap_or_else(|_| Err(connection_closed()))
+        self.reply()
+            .await
+            .unwrap_or_else(|| Err(connection_closed()))
+    }
+
+    /// What the client answered; `None` when it did not: the connection ended, or the request was
+    /// taken back.
+    pub(crate) async fn reply(self) -> Option<Result<Value, RpcError>> {
+        self.answer.await.ok()
     }
 }
 
@@ -205,10 +212,7 @@ impl Link {
 
     /// Fail every request still waiting (the connection ended).
     pub fn fail_all(&self) {
-        let drained: Vec<_> = self.waiting.lock().drain().collect();
-        for (_, tx) in drained {
-            let _ = tx.send(Err(connection_closed()));
-        }
+        self.waiting.lock().clear();
     }
 }
 

@@ -379,7 +379,7 @@ impl Session {
         self.learn_secrets(&read);
         let read = Arc::new(read);
         let sandbox = |read: &InForce| read.effective.as_ref().map(|e| e.sandbox);
-        let mut confinement = earlier.is_some_and(|earlier| sandbox(&earlier) != sandbox(&read));
+        let confinement = earlier.is_some_and(|earlier| sandbox(&earlier) != sandbox(&read));
         *self.settings.latest.lock() = Some(read.clone());
         let options = factory.config_options(&self.context_of(&state));
         if !read
@@ -397,8 +397,6 @@ impl Session {
                 }
                 Ok(())
             })?;
-            // (the mode is one of them)
-            confinement = true;
         }
         drop(_reading);
         if confinement {
@@ -537,6 +535,18 @@ impl Session {
     pub(super) async fn reaching<F: std::future::Future>(&self, future: F) -> F::Output {
         // (Boxed: a turn is several layers of calls, and its future is large.)
         ish_caps::session_reach::within(self.settings.reach.clone(), Box::pin(future)).await
+    }
+
+    /// The turn is over: what was read last counts again. A receiver that was told of a change while the turn ran has
+    /// read the turn's value, so it is told once more where that differs.
+    pub(super) fn settings_turn_over(&self) {
+        *self.settings.turn_id.lock() = None;
+        let sandbox = |read: Option<Arc<InForce>>| read?.effective.as_ref().map(|e| e.sandbox);
+        let turn = sandbox(self.settings.turn.lock().clone());
+        let latest = sandbox(self.settings.latest.lock().clone());
+        if turn.is_some() && turn != latest {
+            self.sandbox_changed();
+        }
     }
 
     /// The sandbox that the settings files of the running turn want; `None`: they are not read.
