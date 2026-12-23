@@ -2644,3 +2644,107 @@ pub(super) fn answer_to_a_client_that_may_not() -> Value {
     data("handle.close", json!({"handle": persistence}));
     answer
 }
+
+/// A close that returned leaves the session free: another host opens it at once. Two agents over one store have two
+/// hosts, and every session goes from one to the other.
+#[test]
+fn a_session_can_be_opened_elsewhere_as_soon_as_a_close_returned() {
+    const ROUNDS: usize = 200;
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agents: Vec<Value> = ["one", "two"]
+        .iter()
+        .map(|name| {
+            let mut agent = agent(&model, &persistence);
+            agent["name"] = json!(name);
+            agent
+        })
+        .collect();
+    // each keeps its host for the whole test: what a close leaves behind is not freed with the host
+    let kept: Vec<Value> = agents
+        .iter()
+        .map(|agent| data("session.start", json!({ "agent": agent }))["handle"].clone())
+        .collect();
+    // more work than there are processors: a task that is only nearly done is seen
+    let stop = Arc::new(AtomicBool::new(false));
+    let busy: Vec<_> = (0..2 * std::thread::available_parallelism().map_or(4, usize::from))
+        .map(|_| {
+            let stop = stop.clone();
+            std::thread::spawn(move || while !stop.load(Ordering::Relaxed) {})
+        })
+        .collect();
+    let elsewhere = |round: usize, id: &str, closed: &str| {
+        let loaded = call(
+            "session.load",
+            json!({"agent": agents[(round + 1) % 2], "session_id": id}),
+        );
+        assert_eq!(loaded["ok"], true, "round {round}, {closed}: {loaded}");
+        data("handle.close", json!({"handle": loaded["data"]["handle"]}));
+    };
+    for round in 0..ROUNDS {
+        let agent = &agents[round % 2];
+        let opened = data("session.start", json!({"agent": agent}));
+        data("handle.close", json!({"handle": opened["handle"]}));
+        elsewhere(round, opened["session_id"].as_str().unwrap(), "a session");
+
+        let served = data(
+            "session.serve_http",
+            json!({"agent": agent, "options": {"port": 0}}),
+        );
+        let port = served["port"].as_u64().unwrap();
+        let (status, made) = plain_request(port, "POST", "/api/sessions", &json!({}));
+        assert_eq!(status, 200, "{made}");
+        data("handle.close", json!({"handle": served["handle"]}));
+        elsewhere(
+            round,
+            made["session_id"].as_str().unwrap(),
+            "an HTTP server",
+        );
+
+        let id = serve_acp_once(agent);
+        elsewhere(round, &id, "an ACP server");
+    }
+    stop.store(true, Ordering::Relaxed);
+    busy.into_iter().for_each(|thread| thread.join().unwrap());
+    for handle in kept {
+        data("handle.close", json!({ "handle": handle }));
+    }
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// `session.serve_acp` for a client that makes one session and leaves; the session's id.
+fn serve_acp_once(agent: &Value) -> String {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let host = super::sessions::host_of(agent, None).unwrap();
+    super::run_on_shared_ffi_runtime_no_enter(async move {
+        let (client, server) = tokio::io::duplex(1 << 16);
+        let (server_read, server_write) = tokio::io::split(server);
+        let (read, mut write) = tokio::io::split(client);
+        let client = tokio::spawn(async move {
+            let asked = [
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": "/", "mcpServers": []}}),
+            ];
+            for message in asked {
+                let line = format!("{message}\n");
+                write.write_all(line.as_bytes()).await.unwrap();
+            }
+            let mut lines = tokio::io::BufReader::new(read).lines();
+            let mut made = None;
+            while let Some(line) = lines.next_line().await.unwrap() {
+                let message: Value = serde_json::from_str(&line).unwrap();
+                if message["id"] == 2 {
+                    made = message["result"]["sessionId"].as_str().map(str::to_string);
+                    write.shutdown().await.unwrap();
+                }
+            }
+            made.expect("no session was made")
+        });
+        super::sessions::serve_acp_on(host, None, Vec::new(), server_read, server_write)
+            .await
+            .unwrap();
+        client.await.unwrap()
+    })
+    .unwrap()
+}

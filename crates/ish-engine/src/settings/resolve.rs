@@ -1141,7 +1141,7 @@ mod tests {
     /// Whether the hook before a tool call blocks it, started where the sandbox protects files, and why it did not start.
     #[cfg(unix)]
     async fn started(setup: &Setup, layers: &Layers) -> (bool, Option<String>) {
-        use crate::user_settings::hooks::{
+        use crate::session::user_hooks::{
             HookInput, HookPhase, HookRunner, HookStatus, HookTool, HookVerdict,
         };
         let confinement = Confinement::On {

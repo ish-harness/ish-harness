@@ -1828,9 +1828,36 @@ async fn concurrent_load_session_after_restart_is_serialized() {
     );
 }
 
+/// The task of a start or load holds nothing any more once its caller has the answer. One thread: that task has not run
+/// again when the caller goes on.
+#[tokio::test]
+async fn a_start_and_a_load_that_returned_hold_neither_the_host_nor_the_lock() {
+    let host = lock_test_host();
+    let owner = host.inner.owner.host.clone();
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let store = host.store().clone();
+    drop(host);
+    assert!(!live_hosts().lock().contains(&owner), "after a start");
+
+    let host = SessionHost::new(SessionHostConfig {
+        store,
+        ..lock_test_config()
+    });
+    let owner = host.inner.owner.host.clone();
+    let _loaded = host.load_session(&id, None).await.unwrap();
+    assert!(host.inner.load_locks.lock().is_empty());
+    drop(host);
+    assert!(!live_hosts().lock().contains(&owner), "after a load");
+}
+
 /// A host over an in-memory store with no live session, for tests of the load lock itself.
 fn lock_test_host() -> SessionHost {
-    SessionHost::new(SessionHostConfig {
+    SessionHost::new(lock_test_config())
+}
+
+fn lock_test_config() -> SessionHostConfig {
+    SessionHostConfig {
         store: Arc::new(SessionStore::open_in_memory().unwrap()),
         factory: Arc::new(TestFactory {
             model: ScriptModel::new(vec![]),
@@ -1838,7 +1865,7 @@ fn lock_test_host() -> SessionHost {
             max_turns: 1,
         }),
         jobs: Arc::new(NoJobs),
-    })
+    }
 }
 
 /// A load that stops waiting after the holder has handed it the lock (a client gone mid-load) leaves

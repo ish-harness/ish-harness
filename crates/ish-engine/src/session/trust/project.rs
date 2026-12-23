@@ -38,7 +38,7 @@ pub struct ProgramFile {
 impl ProgramFile {
     /// Makes sure that the file is what it was: the same name still leads to the same path and, where the answer
     /// covers it, to the same content. That content is returned. `since`: when it was read, for the error.
-    pub(super) fn check(&self, since: &str) -> Result<Option<Vec<u8>>, String> {
+    pub(crate) fn check(&self, since: &str) -> Result<Option<Vec<u8>>, String> {
         let same_place = canonicalize(&self.name).is_ok_and(|now| now == self.path);
         let bytes = match &self.content {
             Some(content) => read(&self.path)
