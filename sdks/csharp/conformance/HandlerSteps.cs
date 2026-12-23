@@ -11,7 +11,7 @@ namespace Ish.Harness.Conformance;
 
 internal static class HandlerSteps
 {
-    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory", "close_warnings", "failing_model_stream"];
+    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory", "close_warnings", "failing_model_stream", "typed_history"];
 
     /// <summary>The answer of a handler step, or null when `step` is not one.</summary>
     public static JsonNode? Run(JsonNode? step)
@@ -29,6 +29,7 @@ internal static class HandlerSteps
                 "storage_directory" => StorageDirectory(),
                 "close_warnings" => CloseWarnings(),
                 "failing_model_stream" => FailingModelStream(),
+                "typed_history" => TypedHistory(),
                 _ => TokenRelease(spec),
             };
         }
@@ -284,6 +285,21 @@ internal static class HandlerSteps
         return Js.Obj(("first_close_ok", first), ("use_code", use), ("second_close_ok", second));
     }
 
+    /// <summary>A run whose history, built from the SDK's own message type, holds a user message with its content never set.</summary>
+    private static JsonNode TypedHistory()
+    {
+        var asked = false;
+        var code = "none";
+        var agent = new Agent(modelHandler: (_, _) =>
+        {
+            asked = true;
+            return new ModelResponse { Content = "answered" };
+        });
+        try { agent.Run("next", history: [new ChatMessage { Role = "user" }]); }
+        catch (IshException error) { code = error.Code; }
+        return Js.Obj(("code", code), ("model_asked", asked));
+    }
+
     /// <summary>A streamed run whose model handler fails ends the event loop normally, and Result() reports the failure.</summary>
     private static JsonNode FailingModelStream()
     {
@@ -298,7 +314,7 @@ internal static class HandlerSteps
         catch (IshException error) { loopCode = error.Code; }
         try { stream.Result(); }
         catch (IshException error) { resultCode = error.Code; }
-        return Js.Obj(("loop_code", loopCode), ("result_code", resultCode));
+        return Js.Obj(("loop_ended", loopCode is null), ("loop_code", loopCode ?? "none"), ("result_code", resultCode));
     }
 
     /// <summary>A sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.</summary>

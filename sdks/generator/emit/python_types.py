@@ -108,7 +108,8 @@ class TypesMixin:
                 t = self.T[name]
                 if t["kind"] == "struct":
                     for f in t["fields"]:
-                        todo.extend(refs(f["type"]))
+                        if not f.get("answer"):
+                            todo.extend(refs(f["type"]))
                 elif t["kind"] == "union":
                     todo.extend(t["variants"])
             self._reach = seen

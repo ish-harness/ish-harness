@@ -266,7 +266,7 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
 
 ''')
         for m in c["methods"]:
-            if m["call"]["kind"] == "self_request" and m["call"]["op"].startswith("session."):
+            if m["call"]["kind"] == "self_request" and m["name"] != "validate":
                 out.append(self.method_rs(c, m))
         out.append("}\n\n")
         return "".join(out)

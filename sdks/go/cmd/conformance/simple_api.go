@@ -285,10 +285,10 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"mailbox_path":                simpleMailboxPath,
 	"store_warnings":              simpleStoreWarnings,
 	"public_surface":              publicSurface,
+	"public_runs":                 simplePublicRuns,
 	"side_effect_idempotency":     simpleSideEffectIdempotency,
 	"workflow_run_graph":          simpleWorkflowRunGraph,
 	"optional_function_option":    simpleOptionalFunctionOption,
-	"sandbox_call_of_a_host_tool": simpleSandboxCallOfAHostTool,
 	"first_use_error":             simpleFirstUseError,
 	"filled_members":              simpleFilledMembers,
 	"host_subagent_usage":         simpleHostSubagentUsage,
@@ -296,6 +296,7 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"stream_attempts":             simpleStreamAttempts,
 	"chunk_refused":               simpleChunkRefused,
 	"pinned_close":                simplePinnedClose,
+	"sandbox_call_of_a_host_tool": simpleSandboxCallOfAHostTool,
 }
 
 // ---- the kinds --------------------------------------------------------------------------------------------------------

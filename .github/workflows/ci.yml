@@ -424,6 +424,16 @@ jobs:
       - name: Verify publishable crate packages without publishing
         if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/conformance/check_rust_packages.py
+      - name: Install ish and use the Rust SDK from the packed crate archives
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          python3 sdks/conformance/check_crate_install.py --target-dir "$RUNNER_TEMP/crate-install"
+          rm -rf "$RUNNER_TEMP/crate-install"
+      - name: Check that ish contacts only its model address
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          cargo build -p ish-cli --locked
+          python3 sdks/conformance/check_network_isolation.py --ish target/debug/ish
       - name: Report Rust compiler cache statistics
         run: sccache --show-stats
 

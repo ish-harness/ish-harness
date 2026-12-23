@@ -48,7 +48,7 @@
 //! buffer, it ends) and for the consumer to take the end. No pull is needed for a cancelled run to end.
 
 use super::RunCancellation;
-use parking_lot::{Condvar, Mutex as ParkingMutex};
+use parking_lot::{Condvar, Mutex as ParkingMutex, MutexGuard};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -98,7 +98,15 @@ struct State {
     /// The entry-point run that took the stream ([`NamedStreams::run`]); 0 for a run no entry point
     /// owns.
     owner: u64,
+    /// The operations that wait on the stream and block an event loop ([`super::loops`]): each change of
+    /// the stream ends them, and an operation that still has to wait says so again.
+    waits: Vec<u64>,
+    /// Whether the producer of the stream has more for it already (a session's turn: its log is ahead).
+    behind: Option<Behind>,
 }
+
+/// See [`State::behind`].
+type Behind = Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl State {
     /// The attached run's token fired (the call was cancelled, or the stream closed).
@@ -194,13 +202,18 @@ fn open() -> Value {
 /// A stream whose producer is a Rust task of its own (a session's prompt: a pump over the turn's events), not an
 /// agent run named in a request: it is taken and started at once. Closing it stops the pump's delivery and
 /// cancels nothing.
-pub(crate) fn open_attached() -> (String, Arc<AgentStream>) {
+/// `behind` says whether the producer has something for the stream it has not delivered yet; it calls
+/// [`AgentStream::delivered`] when that may have changed.
+pub(crate) fn open_attached(
+    behind: impl Fn() -> bool + Send + Sync + 'static,
+) -> (String, Arc<AgentStream>) {
     let handle = format!("{STREAM_HANDLE_PREFIX}{}", uuid::Uuid::new_v4().simple());
     let stream = Arc::new(AgentStream::default());
     {
         let mut state = stream.state.lock();
         state.attached = true;
         state.started = true;
+        state.behind = Some(Arc::new(behind));
     }
     streams().lock().insert(handle.clone(), stream.clone());
     (handle, stream)
@@ -215,14 +228,16 @@ enum Look<T> {
     Wait,
 }
 
-/// One pull: starts an attached run, then waits until `look` answers, or the call's token fires. A host whose
-/// call was cancelled gets its thread back, and takes nothing: the token is read before the state each time.
-fn pull<T>(stream: &AgentStream, mut look: impl FnMut(&mut State) -> Look<T>) -> Result<T, String> {
+/// One pull of the stream `handle`: starts an attached run, then waits until `look` answers, or the call's token
+/// fires. A host whose call was cancelled gets its thread back, and takes nothing: the token is read before the
+/// state each time.
+fn pull<T>(handle: &str, mut look: impl FnMut(&mut State) -> Look<T>) -> Result<T, String> {
+    let stream = lookup(handle)?;
     let cancellation = super::call_cancellation();
     let mut state = stream.state.lock();
     if !state.started {
         state.started = true;
-        stream.changed.notify_all();
+        stream.wake(&mut state);
     }
     loop {
         if cancellation
@@ -232,14 +247,14 @@ fn pull<T>(stream: &AgentStream, mut look: impl FnMut(&mut State) -> Look<T>) ->
             return Err("operation cancelled".to_owned());
         }
         if let Look::Answer(answer) = look(&mut state) {
-            stream.changed.notify_all();
+            stream.wake(&mut state);
             return answer;
         }
-        if cancellation.is_some() {
-            stream.changed.wait_for(&mut state, CANCEL_CHECK);
-        } else {
-            stream.changed.wait(&mut state);
-        }
+        stream.wait(
+            &mut state,
+            handle,
+            cancellation.is_some().then_some(CANCEL_CHECK),
+        );
     }
 }
 
@@ -275,8 +290,7 @@ impl State {
 
 /// The next event of the stream for a pump that forwards it to its host; `None` at the end.
 pub(crate) fn next(handle: &str) -> Result<Option<Value>, String> {
-    let stream = lookup(handle)?;
-    pull(&stream, State::next)
+    pull(handle, State::next)
 }
 
 /// The `after` of a pull: the sequence of the last event its caller handed out, 0 for none.
@@ -329,8 +343,7 @@ fn advance(args: &Value) -> Result<Value, String> {
         Some(Value::Bool(demanded)) => *demanded,
         Some(_) => return Err(super::invalid_argument("demanded must be a boolean")),
     };
-    let stream = lookup(handle)?;
-    pull(&stream, |state| {
+    pull(handle, |state| {
         let answer = |state: &State, event: Option<&Value>| {
             let sequence = event.map_or(after, |_| state.taken);
             let mut answer = json!({"event": event, "sequence": named(sequence)});
@@ -387,8 +400,9 @@ fn demand(args: &Value) -> Result<Value, String> {
 /// `agent.stream.advance` would have.
 pub(crate) fn take_current(handle: &str, event: Option<Value>) {
     if let Ok(stream) = lookup(handle) {
-        stream.state.lock().take(event);
-        stream.changed.notify_all();
+        let mut state = stream.state.lock();
+        state.take(event);
+        stream.wake(&mut state);
     }
 }
 
@@ -396,8 +410,9 @@ pub(crate) fn take_current(handle: &str, event: Option<Value>) {
 /// event stays: the host may still read the last event it took.
 pub(crate) fn reach_end(handle: &str) {
     if let Ok(stream) = lookup(handle) {
-        stream.state.lock().ended = true;
-        stream.changed.notify_all();
+        let mut state = stream.state.lock();
+        state.ended = true;
+        stream.wake(&mut state);
     }
 }
 
@@ -411,7 +426,8 @@ fn current_event(args: &Value) -> Result<Value, String> {
 }
 
 fn result(args: &Value) -> Result<Value, String> {
-    let stream = lookup(stream_field(args)?)?;
+    let handle = stream_field(args)?;
+    let stream = lookup(handle)?;
     let mut state = stream.state.lock();
     // The result is the run's response: asked for before the stream's end, or of a stream no run ever took, there is none.
     if (!state.ended && !state.closed && state.outcome.is_none())
@@ -423,7 +439,7 @@ fn result(args: &Value) -> Result<Value, String> {
         ));
     }
     while state.outcome.is_none() && !state.released {
-        stream.changed.wait(&mut state);
+        stream.wait(&mut state, handle, None);
     }
     // The run's response itself: the stream's result is the `agent.run` response type, not a wrapper around it.
     match &state.outcome {
@@ -614,8 +630,10 @@ pub(crate) fn close_handle(handle: &str) -> bool {
     match removed {
         Some(stream) => {
             stream.close(None);
-            stream.state.lock().released = true;
-            stream.changed.notify_all();
+            let mut state = stream.state.lock();
+            state.released = true;
+            stream.wake(&mut state);
+            drop(state);
             super::uses::forget(handle);
             true
         }
@@ -624,6 +642,39 @@ pub(crate) fn close_handle(handle: &str) -> bool {
 }
 
 impl AgentStream {
+    /// The stream changed: whoever waits on it looks again.
+    fn wake(&self, state: &mut State) {
+        super::loops::withdraw(state.waits.drain(..));
+        self.changed.notify_all();
+    }
+
+    /// An operation on the stream `handle` waits for its next change, for `limit` at most.
+    fn wait(
+        &self,
+        state: &mut MutexGuard<'_, State>,
+        handle: &str,
+        limit: Option<std::time::Duration>,
+    ) {
+        let behind = state.behind.clone();
+        let waiting = super::loops::wait(
+            super::loops::current(),
+            &[handle],
+            super::loops::Until::Answered,
+            move || behind.as_ref().is_some_and(|behind| behind()),
+        );
+        state.waits.extend(waiting.id());
+        match limit {
+            None => self.changed.wait(state),
+            Some(limit) => drop(self.changed.wait_for(state, limit)),
+        }
+        state.waits.retain(|id| Some(*id) != waiting.id());
+    }
+
+    /// The producer of an [`open_attached`] stream delivered what it had.
+    pub(crate) fn delivered(&self) {
+        self.wake(&mut self.state.lock());
+    }
+
     fn close(&self, failure: Option<String>) {
         let mut state = self.state.lock();
         state.events.clear();
@@ -647,7 +698,7 @@ impl AgentStream {
         for token in &state.linked {
             token.cancel();
         }
-        self.changed.notify_all();
+        self.wake(&mut state);
     }
 
     /// Closing the stream also cancels `token` (at once when it is closed already).
@@ -685,7 +736,7 @@ impl AgentStream {
             return;
         }
         state.events.push_back(event);
-        self.changed.notify_all();
+        self.wake(&mut state);
     }
 
     /// Record the outcome of the run that took this stream (the first one recorded is kept).
@@ -693,7 +744,7 @@ impl AgentStream {
         let mut state = self.state.lock();
         if state.outcome.is_none() {
             state.outcome = Some(outcome.clone());
-            self.changed.notify_all();
+            self.wake(&mut state);
         }
         self.watch.cancel();
     }
@@ -702,7 +753,7 @@ impl AgentStream {
     pub(crate) fn finish(&self) {
         let mut state = self.state.lock();
         state.done = true;
-        self.changed.notify_all();
+        self.wake(&mut state);
     }
 
     /// The attached run ended: mark the stream done, then wait until the consumer has taken every
@@ -712,7 +763,7 @@ impl AgentStream {
     pub(crate) fn finish_and_wait_drained(&self) {
         let mut state = self.state.lock();
         state.done = true;
-        self.changed.notify_all();
+        self.wake(&mut state);
         while !state.drained && !state.closed && !state.run_cancelled() {
             self.changed.wait(&mut state);
         }
@@ -731,7 +782,7 @@ pub(crate) fn abandon_unattached_in(payload: &str) -> Vec<Arc<AgentStream>> {
             // The run that failed on its request (if this is one) records its error on the stream.
             state.owner = RUN_OWNER.with(std::cell::Cell::get);
             state.done = true;
-            stream.changed.notify_all();
+            stream.wake(&mut state);
             drop(state);
             abandoned.push(stream);
         }
@@ -800,8 +851,8 @@ fn watch_cancellation(stream: &Arc<AgentStream>, token: CancellationToken) {
         tokio::select! {
             () = token.cancelled() => {
                 if let Some(stream) = watched.upgrade() {
-                    let _state = stream.state.lock();
-                    stream.changed.notify_all();
+                    let mut state = stream.state.lock();
+                    stream.wake(&mut state);
                 }
             }
             () = stop.cancelled() => {}

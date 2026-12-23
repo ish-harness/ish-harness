@@ -14,8 +14,11 @@ pub use super::context_archive::{
     CONTEXT_ARCHIVE_TOOL_NAME,
 };
 
-use crate::counting::{message_text_bytes, message_upper_bound, Framing, Layout, TokenLedger};
-use crate::types::{ChatMessage, ModelUsage, Warning};
+use crate::counting::{
+    message_text_bytes, message_upper_bound, messages_upper_bound, Entry, Framing, Layout,
+    TokenLedger,
+};
+use crate::types::{ChatMessage, MessagePart, ModelUsage, Warning};
 use crate::window::{self, WindowParams};
 use async_trait::async_trait;
 
@@ -58,7 +61,7 @@ pub fn join_instruction(text_budget_tokens: i64) -> String {
     format!(
         "Above are summaries of consecutive parts of one conversation. Merge them into one summary \
 with the same sections, keeping paths, symbols, commands and error messages verbatim, in at most \
-about {text_budget_tokens} tokens. Reply with the merged summary only."
+about {text_budget_tokens} tokens. Do not call tools. Reply with the merged summary only."
     )
 }
 
@@ -223,6 +226,8 @@ pub struct CompactionOutcome {
     pub archive: Option<(String, String)>,
     /// The first request's `C` after the compaction (upper bound).
     pub first_request_count: i64,
+    /// The kept turns as the ledger records them.
+    pub kept_entries: Vec<Entry>,
     pub usages: Vec<ModelUsage>,
     pub warnings: Vec<Warning>,
     pub removed_messages: usize,
@@ -240,7 +245,7 @@ pub enum CompactionError {
     NoSummary(String),
 }
 
-fn render_message(m: &ChatMessage) -> String {
+fn render_message(m: &ChatMessage, image_path: Option<&str>) -> String {
     let mut s = String::new();
     let role = m.name.as_deref().filter(|_| m.role == "tool");
     match role {
@@ -253,8 +258,9 @@ fn render_message(m: &ChatMessage) -> String {
         s.push('\n');
     }
     for part in &m.content {
-        if let crate::types::MessagePart::Image { media_type, .. } = part {
-            s.push_str(&format!("[image: {media_type}]\n"));
+        if let MessagePart::Image { media_type, .. } = part {
+            let file = image_path.map_or(String::new(), |path| format!(", file {path}"));
+            s.push_str(&format!("[image: {media_type}{file}]\n"));
         }
     }
     for call in m.tool_calls.iter().flatten() {
@@ -308,6 +314,16 @@ fn archive_id(messages: &[ChatMessage]) -> String {
     crate::crypto::hash_sha256(&bytes)
 }
 
+/// The file of each message's image, when known.
+fn image_paths(messages: &[ChatMessage]) -> Vec<Option<String>> {
+    crate::models::images::image_paths(
+        messages,
+        |message| message.tool_calls.as_deref().unwrap_or_default(),
+        |message| message.tool_call_id.as_deref(),
+        |message| crate::counting::message_image_count(message) as usize,
+    )
+}
+
 /// Images the new prefix keeps after a compaction.
 pub const KEPT_IMAGES: usize = 10;
 
@@ -315,14 +331,15 @@ pub const KEPT_IMAGES: usize = 10;
 /// images are never replaced between compactions, only by one).
 fn keep_latest_images(messages: &mut [ChatMessage], keep: usize) {
     let mut seen = 0usize;
-    for message in messages.iter_mut().rev() {
+    let paths = image_paths(messages);
+    for (message, path) in messages.iter_mut().zip(paths).rev() {
         for part in message.content.iter_mut().rev() {
-            if let crate::types::MessagePart::Image { media_type, data } = part {
+            if let MessagePart::Image { media_type, data } = part {
                 seen += 1;
                 if seen > keep {
-                    let bytes = data.len() / 4 * 3;
-                    *part = crate::types::MessagePart::text(format!(
-                        "[image removed by compaction: {media_type}, about {bytes} bytes]"
+                    *part = MessagePart::text(format!(
+                        "[image removed by compaction: {}]",
+                        crate::models::images::describe_image(media_type, data, path.as_deref())
                     ));
                 }
             }
@@ -334,24 +351,61 @@ fn first_kept_is_valid(m: &ChatMessage) -> bool {
     m.role != "tool"
 }
 
+/// The bytes a kept tool result is cut to at least; a turn that needs less is not kept.
+const MIN_CUT_RESULT_BYTES: usize = 1_024;
+
+/// The latest turns a compaction keeps.
+struct KeptTurns {
+    /// Index into the turns of the first kept one.
+    first: usize,
+    entries: Vec<Entry>,
+    /// Messages (by index in the history) whose text is cut to so many bytes, in order.
+    cuts: Vec<(usize, usize)>,
+}
+
 /// Choose the latest turns whose recorded counts (plus the framing margin) fit
-/// `budget`, cutting only at turn boundaries. Returns the index into
-/// `turns` of the first kept turn.
+/// `budget`, cutting only at turn boundaries. A turn whose tool results alone make
+/// it larger than the whole budget is kept with those results cut to fit `cut_budget`.
 fn choose_kept(
     turns: &[(usize, usize, i64)],
     history: &[ChatMessage],
     budget: i64,
-    margin: i64,
-) -> usize {
+    cut_budget: i64,
+    framing: &Framing,
+) -> KeptTurns {
+    let margin = framing.per_message;
     let mut used = 0;
     let mut first = turns.len();
-    for (i, (start, _end, tokens)) in turns.iter().enumerate().rev() {
-        let cost = tokens + margin;
-        if used + cost > budget {
-            break;
+    let mut entries = Vec::new();
+    let mut cuts = Vec::new();
+    for (i, &(start, end, tokens)) in turns.iter().enumerate().rev() {
+        let mut entry = Entry {
+            messages: end - start,
+            tokens,
+            bounded: false,
+        };
+        let room = budget - used - margin;
+        if tokens > room {
+            // A turn that fits the budget by itself is kept whole or not at all.
+            if tokens + margin <= budget {
+                break;
+            }
+            let Some((limit, bound)) =
+                result_limit(&history[start..end], room.min(cut_budget), framing)
+            else {
+                break;
+            };
+            entry.tokens = bound;
+            entry.bounded = true;
+            cuts.extend(
+                (start..end)
+                    .filter(|m| result_bytes(&history[*m]) > limit)
+                    .map(|m| (m, limit)),
+            );
         }
-        used += cost;
-        if first_kept_is_valid(&history[*start]) {
+        used += entry.tokens + margin;
+        entries.push(entry);
+        if first_kept_is_valid(&history[start]) {
             first = i;
         }
     }
@@ -359,7 +413,85 @@ fn choose_kept(
     while first < turns.len() && !first_kept_is_valid(&history[turns[first].0]) {
         first += 1;
     }
-    first
+    entries.reverse();
+    entries.drain(..entries.len() - (turns.len() - first));
+    cuts.sort_unstable();
+    cuts.retain(|(m, _)| turns.get(first).is_some_and(|turn| *m >= turn.0));
+    KeptTurns {
+        first,
+        entries,
+        cuts,
+    }
+}
+
+/// The bytes of a tool result's text, 0 for any other message.
+fn result_bytes(message: &ChatMessage) -> usize {
+    if message.role != "tool" {
+        return 0;
+    }
+    message
+        .content
+        .iter()
+        .map(|part| match part {
+            MessagePart::Text { text } => text.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The most bytes each tool result of `turn` can keep so that the turn's byte bound is at most
+/// `room`, and that bound. `None` when it takes less than [`MIN_CUT_RESULT_BYTES`].
+fn result_limit(turn: &[ChatMessage], room: i64, framing: &Framing) -> Option<(usize, i64)> {
+    let results: Vec<usize> = turn.iter().map(result_bytes).collect();
+    let rest = messages_upper_bound(turn, framing) - results.iter().sum::<usize>() as i64;
+    let bound = |limit: usize| {
+        rest + results
+            .iter()
+            .map(|bytes| *bytes.min(&limit) as i64)
+            .sum::<i64>()
+    };
+    let (mut low, mut high) = (MIN_CUT_RESULT_BYTES, CAP_CHARS);
+    if bound(low) > room {
+        return None;
+    }
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if bound(middle) <= room {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    Some((low, bound(low)))
+}
+
+/// `message` with its text cut head and tail to at most `limit` bytes; the marker says where the
+/// full text is: message `offset` of the archive `key`.
+fn cut_result(message: &ChatMessage, limit: usize, key: &str, offset: usize) -> ChatMessage {
+    let text = message.text();
+    let marker = |omitted: usize| {
+        format!(
+            "\n[… {omitted} characters omitted by compaction; for the full text call `{CONTEXT_ARCHIVE_TOOL_NAME}` with `archive_id` set to `$SOURCE_DATA:{key}`, `offset` {offset} and `char_offset` to start further on]\n"
+        )
+    };
+    let total = text.chars().count();
+    let keep = limit.saturating_sub(marker(total).len());
+    let mut head = keep / 3;
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = text.len() - (keep - keep / 3);
+    while !text.is_char_boundary(tail) {
+        tail += 1;
+    }
+    let omitted = text[head..tail].chars().count();
+    let cut = format!("{}{}{}", &text[..head], marker(omitted), &text[tail..]);
+    let mut message = message.clone();
+    message
+        .content
+        .retain(|part| !matches!(part, MessagePart::Text { .. }));
+    message.content.insert(0, MessagePart::text(cut));
+    message
 }
 
 const SUMMARY_HEAD: &str = "[Summary of earlier work]\n";
@@ -423,7 +555,7 @@ pub async fn compact(
     // P counts the tool schemas too (the request carries them); a ledger without a count
     // yet (the first request failed) adds their bytes to the system prompt and the task.
     let p = ledger.mandatory().unwrap_or_else(|| {
-        crate::counting::messages_upper_bound(&system, &framing)
+        messages_upper_bound(&system, &framing)
             + message_upper_bound(&task, &framing)
             + input.tools_bytes.max(0)
     });
@@ -440,11 +572,7 @@ pub async fn compact(
     let covered = turns.last().map_or(layout.task_index + 1, |t| t.1);
     if covered < history.len() {
         let tail = &history[covered..];
-        turns.push((
-            covered,
-            history.len(),
-            crate::counting::messages_upper_bound(tail, &framing),
-        ));
+        turns.push((covered, history.len(), messages_upper_bound(tail, &framing)));
     }
 
     // T (or the failed request's count standing in for it).
@@ -509,15 +637,16 @@ pub async fn compact(
             let cap = window_bound
                 .map(|w| w - window::compaction_request_reserve(reserve, chunk_limit))
                 .unwrap_or(i64::MAX / 4);
-            let base = p.saturating_sub(message_upper_bound(&task, &framing))
-                + instruction_tokens
-                + framing.per_message * 2;
-            let pieces: Vec<String> = history[layout.system_len..]
+            // What these requests share with the run's own: the system prompt and the tools.
+            let shared = p.min(messages_upper_bound(&system, &framing) + input.tools_bytes.max(0));
+            let base = shared + instruction_tokens + framing.per_message * 2;
+            let pieces: Vec<String> = history
                 .iter()
-                .map(render_message)
+                .zip(image_paths(history))
+                .skip(layout.system_len)
+                .map(|(message, path)| render_message(message, path.as_deref()))
                 .collect();
-            let system_count = crate::counting::messages_upper_bound(&system, &framing);
-            let join_overhead = system_count
+            let join_overhead = shared
                 + (join_instruction(sizes.text).len() + wishes.len()) as i64
                 + framing.per_message * 2;
             let chunks = (cap - base - framing.per_message * 2 >= MIN_CHUNK_BYTES)
@@ -553,7 +682,7 @@ pub async fn compact(
                         n + 1,
                         summary_instruction(part_text)
                     )));
-                    let count = crate::counting::messages_upper_bound(&messages, &framing);
+                    let count = shared + messages_upper_bound(&messages[system.len()..], &framing);
                     let reply = summarizer
                         .summarize(SummaryCall {
                             role: SummaryRole::Chunk { n: n + 1, of },
@@ -661,9 +790,13 @@ pub async fn compact(
 
     // Provisional archive covering every non-kept message: its id depends on
     // the cut, so compute the cut first from a size estimate of the summary.
-    let draft_archive_key = |cut: usize| -> Option<(String, String, usize)> {
+    // The full text of a kept result that is cut goes to the archive too.
+    let draft_archive_key = |cut: usize,
+                             cuts: &[(usize, usize)]|
+     -> Option<(String, String, usize)> {
         let mut archived: Vec<ChatMessage> = history[layout.system_len..layout.task_index].to_vec();
         archived.extend_from_slice(&history[layout.task_index + 1..cut]);
+        archived.extend(cuts.iter().map(|(index, _)| history[*index].clone()));
         if archived.is_empty() {
             return None;
         }
@@ -703,29 +836,39 @@ pub async fn compact(
         None => kept_budget,
     };
 
-    let first_kept = choose_kept(&turns, history, kept_budget, framing.per_message);
+    // The budget of a deterministic compaction reaches to the trigger: a turn cut to fill it would
+    // leave the next request nothing to grow into.
+    let cut_budget = if deterministic {
+        kept_budget / 2
+    } else {
+        kept_budget
+    };
+    let KeptTurns {
+        first: first_kept,
+        entries: kept_entries,
+        cuts,
+    } = choose_kept(&turns, history, kept_budget, cut_budget, &framing);
     let cut = turns.get(first_kept).map_or(history.len(), |t| t.0);
-    let archive = draft_archive_key(cut);
+    let archive = draft_archive_key(cut, &cuts);
     let archive_key = archive.as_ref().map(|(k, _, _)| k.as_str());
-    let removed = archive.as_ref().map_or(0, |(_, _, n)| *n);
+    let archived = archive.as_ref().map_or(0, |(_, _, n)| *n);
     let summary = match summary_text.as_deref() {
-        Some(text) => summary_message(text, archive_key, removed),
-        None => pointer_message(archive_key, removed),
+        Some(text) => summary_message(text, archive_key, archived),
+        None => pointer_message(archive_key, archived),
     };
 
     let mut new_history = system.clone();
     new_history.push(task.clone());
     new_history.push(summary.clone());
+    let kept_from = new_history.len();
     new_history.extend_from_slice(&history[cut..]);
+    if let Some(key) = archive_key {
+        for (n, (index, limit)) in cuts.iter().enumerate() {
+            new_history[kept_from + index - cut] =
+                cut_result(&history[*index], *limit, key, archived - cuts.len() + n);
+        }
+    }
     keep_latest_images(&mut new_history[system.len() + 2..], KEPT_IMAGES);
-    let kept_entries: Vec<crate::counting::Entry> = turns[first_kept..]
-        .iter()
-        .map(|(s, e, tokens)| crate::counting::Entry {
-            messages: e - s,
-            tokens: *tokens,
-            bounded: false,
-        })
-        .collect();
     let new_layout = Layout {
         system_len: layout.system_len,
         task_index: layout.system_len,
@@ -753,9 +896,10 @@ pub async fn compact(
         kind,
         archive: archive.map(|(k, j, _)| (k, j)),
         first_request_count,
+        kept_entries,
         usages,
         warnings,
-        removed_messages: removed,
+        removed_messages: archived - cuts.len(),
         summary_calls,
     })
 }
@@ -801,7 +945,7 @@ mod tests {
     fn m(role: &str, text: &str) -> ChatMessage {
         ChatMessage {
             role: role.into(),
-            content: vec![crate::types::MessagePart::text(text)],
+            content: vec![MessagePart::text(text)],
             name: None,
             tool_calls: None,
             tool_call_id: None,
@@ -1317,6 +1461,140 @@ mod tests {
         assert!(json.contains(&"z".repeat(1_000)));
     }
 
+    fn call(id: &str, path: &str) -> ChatMessage {
+        ChatMessage {
+            tool_calls: Some(vec![crate::types::ToolCall {
+                id: id.into(),
+                name: "read".into(),
+                arguments: serde_json::json!({ "path": path }),
+            }]),
+            ..ChatMessage::assistant("")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_large_result_of_a_kept_turn_is_cut_and_its_full_text_archived() {
+        for deterministic in [false, true] {
+            let (mut h, mut l, lay) = conversation(3, 2_000);
+            let big = format!("HEAD{}TAIL", "é".repeat(60_000));
+            h.push(call("big", "big.txt"));
+            h.push(ChatMessage::tool(big.clone(), "big", Some("read".into())));
+            h.push(ChatMessage::tool("small", "other", Some("read".into())));
+            l.observe(&h, lay, Some(31_000));
+            h.push(m("assistant", "latest"));
+            h.push(m("tool", "latest result"));
+            l.observe(&h, lay, Some(31_010));
+            let window = WindowParams::new(Some(32_768), Some(1_024), None);
+            let mut request = input(&h, lay, window, 31_010);
+            request.deterministic_only = deterministic;
+            let out = compact(request, &l, &Fake::ok("s")).await.unwrap();
+            // the turn with the large result is kept, and so is every turn after it
+            let kept = &out.history[3..];
+            let at = kept.iter().position(|m| m.tool_calls.is_some()).unwrap();
+            assert_eq!(kept[at + 2..], h[h.len() - 3..], "the rest is verbatim");
+            let text = kept[at + 1].text();
+            assert!(text.len() <= CAP_CHARS, "{}", text.len());
+            assert!(text.starts_with("HEAD") && text.ends_with("TAIL"));
+            assert!(out.first_request_count < window.trigger(true).unwrap());
+            let bytes = messages_upper_bound(&out.history[2..], l.framing());
+            assert!(out.first_request_count <= 1_000 + bytes);
+            // the marker's call answers the full text
+            let (key, json) = out.archive.clone().unwrap();
+            let id = key.clone();
+            assert!(text.contains(&id), "{text}");
+            let offset: u64 = text
+                .split("`offset` ")
+                .nth(1)
+                .and_then(|rest| rest.split(' ').next())
+                .unwrap()
+                .parse()
+                .unwrap();
+            let archives = std::collections::HashMap::from([(key, json)]);
+            let (mut read, mut from) = (String::new(), Some(0));
+            while let Some(char_offset) = from {
+                let page = read_context_archive(
+                    &serde_json::json!({
+                        "archive_id": id, "offset": offset, "char_offset": char_offset
+                    }),
+                    &archives,
+                )
+                .unwrap();
+                let page: serde_json::Value = serde_json::from_str(&page).unwrap();
+                read.push_str(page["messages"][0]["content"][0]["text"].as_str().unwrap());
+                from = page["next_char_offset"].as_u64();
+            }
+            assert_eq!(read, big);
+            assert_eq!(
+                out.removed_messages + out.kept_messages + 2,
+                h.len(),
+                "a cut message is kept, not removed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn results_that_cannot_be_cut_to_fit_are_not_kept() {
+        // The reply itself is larger than the budget: cutting its result does not help.
+        let (mut h, mut l, lay) = conversation(1, 400);
+        h.push(m("assistant", &"r".repeat(60_000)));
+        h.push(m("tool", &"x".repeat(60_000)));
+        l.observe(&h, lay, Some(28_000));
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        let out = compact(input(&h, lay, window, 28_000), &l, &Fake::ok("s"))
+            .await
+            .unwrap();
+        assert_eq!(out.kept_messages, 0);
+        assert!(out.kept_entries.is_empty());
+    }
+
+    #[tokio::test]
+    async fn chunk_and_join_requests_leave_room_for_the_tools() {
+        let (h, l, lay) = conversation(6, 20_000);
+        let window = WindowParams::new(Some(32_768), Some(1_024), None);
+        let run = |tools_bytes: i64| {
+            let (h, l) = (&h, &l);
+            async move {
+                let fake = Fake::ok("part summary");
+                let mut request = input(h, lay, window, 40_000);
+                request.tools_bytes = tools_bytes;
+                compact(request, l, &fake).await.unwrap();
+                fake.calls.into_inner().unwrap()
+            }
+        };
+        let (none, some) = (run(0).await, run(700).await);
+        assert_eq!(none.len(), some.len());
+        let join = some.last().unwrap();
+        assert_eq!(join.role, SummaryRole::Join);
+        assert_eq!(join.prompt_tokens - none.last().unwrap().prompt_tokens, 700);
+        for call in &some {
+            let bytes = messages_upper_bound(&call.messages, l.framing());
+            if call.role != SummaryRole::Join {
+                assert_eq!(call.prompt_tokens, bytes + 700);
+            }
+            assert!(bytes + 700 + call.limit <= 32_768);
+        }
+    }
+
+    #[test]
+    fn an_image_note_names_the_file_of_the_call() {
+        let mut messages = vec![
+            call("c1", "shots/a.png"),
+            ChatMessage::tool_parts(
+                vec![MessagePart::image("image/png", "AAAA")],
+                "c1".to_string(),
+                Some("read".into()),
+            ),
+        ];
+        let paths = image_paths(&messages);
+        assert!(render_message(&messages[1], paths[1].as_deref())
+            .contains("[image: image/png, file shots/a.png]"));
+        keep_latest_images(&mut messages, 0);
+        assert_eq!(
+            messages[1].text(),
+            "[image removed by compaction: image/png, about 3 bytes, file shots/a.png]"
+        );
+    }
+
     #[test]
     fn head_tail_follows_the_output_cap() {
         let text: String = (0..13_000)
@@ -1350,8 +1628,8 @@ mod tests {
             .map(|i| {
                 ChatMessage::tool_parts(
                     vec![
-                        crate::types::MessagePart::text(format!("r{i}")),
-                        crate::types::MessagePart::image("image/png", "AAAA"),
+                        MessagePart::text(format!("r{i}")),
+                        MessagePart::image("image/png", "AAAA"),
                     ],
                     format!("c{i}"),
                     Some("read".into()),
@@ -1362,7 +1640,7 @@ mod tests {
         let images = |m: &ChatMessage| {
             m.content
                 .iter()
-                .filter(|p| matches!(p, crate::types::MessagePart::Image { .. }))
+                .filter(|p| matches!(p, MessagePart::Image { .. }))
                 .count()
         };
         assert_eq!(messages.iter().map(images).sum::<usize>(), 10);

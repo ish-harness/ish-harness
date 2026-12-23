@@ -338,6 +338,9 @@ pub(crate) struct ServerProcess {
     /// only reach processes this client started.
     #[cfg(unix)]
     group: Option<i32>,
+    /// Ends the group when this process dies, where the system has no death signal.
+    #[cfg(unix)]
+    watcher: Option<tokio::process::Child>,
     #[cfg(windows)]
     job: Option<windows::Job>,
     /// The server's program: ending it while it starts holds a shell of its installation
@@ -347,10 +350,27 @@ pub(crate) struct ServerProcess {
     ended: bool,
 }
 
+/// Whether the system can end a child when its parent dies (Linux's `PR_SET_PDEATHSIG`). Elsewhere on Unix a
+/// watcher process does it ([`watch_for_host_death`]).
+#[cfg(unix)]
+const HAS_DEATH_SIGNAL: bool = cfg!(target_os = "linux");
+
 impl ServerProcess {
-    /// Spawns `command` in a new process group (Unix) or Job Object (Windows). On Linux the
-    /// server is also killed when this process dies, even by SIGKILL (see [`spawn_child`]).
-    pub(crate) async fn spawn(mut command: tokio::process::Command) -> std::io::Result<Self> {
+    /// Spawns `command` in a new process group (Unix) or Job Object (Windows). The server also
+    /// ends when this process dies, however it does (Ctrl-C, SIGKILL): by the death signal on Linux
+    /// ([`spawn_child`]), by a watcher process elsewhere on Unix ([`watch_for_host_death`]), by the
+    /// job on Windows.
+    pub(crate) async fn spawn(command: tokio::process::Command) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        return Self::spawn_with(command, HAS_DEATH_SIGNAL).await;
+        #[cfg(windows)]
+        Self::spawn_with(command, false).await
+    }
+
+    async fn spawn_with(
+        mut command: tokio::process::Command,
+        death_signal: bool,
+    ) -> std::io::Result<Self> {
         // On Windows the Job Object ends the server, in `drop` too: ended by the standard drop of its
         // child, a starting shell would not be held first.
         command.kill_on_drop(!cfg!(windows));
@@ -365,7 +385,23 @@ impl ServerProcess {
         refuse_unresolved(command.as_std().get_program())?;
         #[cfg(windows)]
         let job = windows::Job::new();
-        let child = spawn_child(command).await?;
+        #[cfg(target_os = "linux")]
+        let child = if death_signal {
+            spawn_child(command).await?
+        } else {
+            command.spawn()?
+        };
+        #[cfg(not(target_os = "linux"))]
+        let child = command.spawn()?;
+        #[cfg(unix)]
+        let group = child.id().and_then(|pid| i32::try_from(pid).ok());
+        // A watcher that cannot be started leaves the server to end when its stdin closes.
+        #[cfg(unix)]
+        let watcher = group
+            .filter(|_| !death_signal)
+            .and_then(|group| watch_for_host_death(group).ok());
+        #[cfg(windows)]
+        let _ = death_signal;
         #[cfg(windows)]
         let job = job.and_then(|job| {
             child
@@ -374,7 +410,9 @@ impl ServerProcess {
         });
         Ok(Self {
             #[cfg(unix)]
-            group: child.id().and_then(|pid| i32::try_from(pid).ok()),
+            group,
+            #[cfg(unix)]
+            watcher,
             #[cfg(windows)]
             job,
             #[cfg(windows)]
@@ -540,6 +578,11 @@ impl ServerProcess {
             // This ends members that ignored SIGTERM or outlived the grace.
             self.signal_group(group, libc::SIGKILL);
         }
+        // Before the server is reaped, so the watcher never signals an id that was given out again.
+        #[cfg(unix)]
+        if let Some(mut watcher) = self.watcher.take() {
+            let _ = watcher.kill().await;
+        }
         // Held until the server has ended. The job stays with `self` meanwhile, so a `terminate` that is
         // dropped here still ends the server.
         #[cfg(windows)]
@@ -573,6 +616,9 @@ impl Drop for ServerProcess {
         if let Some(group) = self.group {
             // `kill_on_drop` and tokio reap the leader after this, unless the system already did.
             self.signal_group(group, libc::SIGKILL);
+            if let Some(watcher) = self.watcher.as_mut() {
+                let _ = watcher.start_kill();
+            }
         }
         // Dropping the job handle (KILL_ON_JOB_CLOSE) ends its processes on Windows: here when the server has
         // exited, else on a thread that first holds a shell, as the server may still be starting. When no
@@ -607,8 +653,7 @@ impl Drop for ServerProcess {
 /// whose parent died between the fork and the `prctl` sees a different parent and does not start.
 /// Only the server itself is covered; what it starts sees its stdin close and normally exits.
 ///
-/// macOS and the BSDs have no such mechanism: a server outlives a host killed with SIGKILL there
-/// unless it exits when its stdin closes, which MCP servers are expected to do.
+/// macOS and the BSDs have no such mechanism: see [`watch_for_host_death`].
 #[cfg(target_os = "linux")]
 async fn spawn_child(
     mut command: tokio::process::Command,
@@ -669,10 +714,28 @@ async fn spawn_child(
         .map_err(|_| std::io::Error::other("the MCP server spawner thread is gone"))?
 }
 
-#[cfg(not(target_os = "linux"))]
-async fn spawn_child(
-    mut command: tokio::process::Command,
-) -> std::io::Result<tokio::process::Child> {
+/// Starts the process that kills the server's process group `group` once this process is gone. A server leads a
+/// group of its own, so a Ctrl-C at the terminal ends the host and never reaches the server; one that does not
+/// exit when its stdin closes would run on. The watcher waits for the end of a pipe whose other end only this
+/// process holds, so it acts however this process ends. It is in a group of its own and ignores the terminal's
+/// signals. Ending the server ends it first.
+#[cfg(unix)]
+fn watch_for_host_death(group: i32) -> std::io::Result<tokio::process::Child> {
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command
+        .args([
+            "-c",
+            "trap '' HUP INT TERM; while read -r _; do :; done; kill -s KILL -- \"-$1\"",
+            "ish-mcp-watcher",
+            &group.to_string(),
+        ])
+        .env_clear()
+        .current_dir("/")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(0)
+        .kill_on_drop(true);
     command.spawn()
 }
 
@@ -829,6 +892,88 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((group, signal));
+    }
+
+    /// Where there is no death signal (macOS), a server that ignores the end of its input, and what it started,
+    /// end with a host that Ctrl-C ended. The test runs itself again as that host, with the watcher in place of
+    /// Linux's death signal. Closing the server ends the watcher.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_ends_with_an_interrupted_host_where_there_is_no_death_signal() {
+        use std::time::{Duration, Instant};
+        const HOST: &str = "ISH_TEST_MCP_WATCHER_HOST";
+        let server_command = |pids: &std::path::Path| {
+            let mut command = tokio::process::Command::new("sh");
+            command
+                .args([
+                    "-c",
+                    "sleep 63 & echo \"$$ $!\" > \"$1.new\"; mv \"$1.new\" \"$1\"; while :; do sleep 1; done",
+                    "server",
+                ])
+                .arg(pids)
+                .stdin(std::process::Stdio::piped());
+            command
+        };
+        let started = |pids: &std::path::Path| -> Vec<(u32, u64)> {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                if let Ok(text) = std::fs::read_to_string(pids) {
+                    let pids = text.split_whitespace().map(|pid| pid.parse().unwrap());
+                    return pids
+                        .map(|pid| (pid, crate::jobs::procid::start_time(pid).unwrap()))
+                        .collect();
+                }
+                assert!(Instant::now() < deadline, "the server did not start");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        if let Some(pids) = std::env::var_os(HOST) {
+            let _server = super::ServerProcess::spawn_with(server_command(pids.as_ref()), false)
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+
+        let pids = folder.path().join("closed");
+        let mut server = super::ServerProcess::spawn_with(server_command(&pids), false)
+            .await
+            .unwrap();
+        let watcher = server.watcher.as_ref().and_then(|child| child.id());
+        let watcher = watcher.expect("a watcher runs");
+        let watcher = (watcher, crate::jobs::procid::start_time(watcher).unwrap());
+        started(&pids);
+        server.terminate().await;
+        assert!(!crate::jobs::procid::may_be_alive(watcher.0, watcher.1));
+
+        let pids = folder.path().join("interrupted");
+        let mut host = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "mcp::process::tests::a_server_ends_with_an_interrupted_host_where_there_is_no_death_signal",
+            ])
+            .env(HOST, &pids)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let processes = started(&pids);
+        // SAFETY: the host is this test's own unreaped child.
+        unsafe { libc::kill(host.id() as i32, libc::SIGINT) };
+        host.wait().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let left = loop {
+            let mut left = processes.clone();
+            left.retain(|(pid, start)| crate::jobs::procid::may_be_alive(*pid, *start));
+            if left.is_empty() || Instant::now() >= deadline {
+                break left;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        for (pid, start) in &left {
+            crate::jobs::procid::signal_if_same(*pid, *start, libc::SIGKILL);
+        }
+        assert!(left.is_empty(), "outlived the interrupted host: {left:?}");
     }
 
     /// A server whose leader the system reaped (a host that ignores `SIGCHLD`) and whose group

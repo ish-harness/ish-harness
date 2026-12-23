@@ -3,6 +3,7 @@
 // driven; every runner reports the same observation.
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using Ish.Harness.Errors;
@@ -16,6 +17,9 @@ internal sealed class ObservedAgent
     /// <summary>The longest any wait takes before the case fails.</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
+    /// <summary>What a function of the case does; `answer` when it names none.</summary>
+    private static readonly string[] Behaviours = { "answer", "meet", "wait_for_cancel", "throw", "call_session" };
+
     private readonly JsonNode _spec;
     private readonly object _gate = new();
     private readonly List<string> _calls = new();
@@ -28,10 +32,19 @@ internal sealed class ObservedAgent
 
     public JsonArray Events { get; } = new();
     public JsonArray Policy { get; } = new();
+    public JsonArray SessionCalls { get; } = new();
+
+    /// <summary>The session the function of `call_session` calls.</summary>
+    public AgentSession? Session { get; set; }
 
     public JsonArray Calls()
     {
         lock (_gate) return Js.Arr(_calls.ToArray<object?>());
+    }
+
+    public int RequestCount()
+    {
+        lock (_gate) return _requests.Count;
     }
 
     public void AwaitStart()
@@ -41,7 +54,14 @@ internal sealed class ObservedAgent
 
     public bool AwaitCancellation() => Calls().Count > 0 && _cancelled.Wait(Wait);
 
-    private Func<JsonObject, Cancellation, object> Function(string name, string? behaviour) => (arguments, cancellation) =>
+    private Func<JsonObject, Cancellation, object> Function(JsonNode item)
+    {
+        var (name, behaviour) = (Js.Str(item["name"])!, Js.Str(item["behaviour"]) ?? "answer");
+        if (!Behaviours.Contains(behaviour)) throw new InvokeError($"unknown behaviour '{behaviour}' of '{name}'");
+        return (arguments, cancellation) => Call(item, name, behaviour, arguments, cancellation);
+    }
+
+    private string Call(JsonNode item, string name, string behaviour, JsonObject arguments, Cancellation cancellation)
     {
         var given = Js.Str(arguments["order"] ?? arguments["prompt"]);
         lock (_gate) _calls.Add($"{name} {given}");
@@ -55,8 +75,17 @@ internal sealed class ObservedAgent
             _started.Set();
             if (cancellation.Wait(Wait.TotalSeconds)) _cancelled.Set();
         }
+        if (behaviour == "throw") throw new InvalidOperationException($"{name} failed on {given}");
+        if (behaviour == "call_session")
+        {
+            foreach (var call in SessionCases.Items(item["session_calls"]))
+            {
+                var answer = SessionCases.CallSession(Session!, call!);
+                lock (_gate) SessionCalls.Add((JsonNode)answer);
+            }
+        }
         return $"{name} handled {given}";
-    };
+    }
 
     /// <summary>The first entry of `model` whose `match` (and `requires`, when it has one) is in the messages answers.</summary>
     private ModelResponse Model(HostModelRequest request, ModelChunks chunks)
@@ -65,6 +94,7 @@ internal sealed class ObservedAgent
         lock (_gate) _requests.Add(request);
         var reply = SessionCases.Items(_spec["model"]).First(entry => text.Contains(Js.Str(entry!["match"])!, StringComparison.Ordinal)
             && text.Contains(Js.Str(entry["requires"]) ?? "", StringComparison.Ordinal))!;
+        if (Js.Str(reply["throw"]) is { } failure) throw new InvalidOperationException(failure);
         return new ModelResponse
         {
             Content = Js.Str(reply["content"]),
@@ -83,6 +113,7 @@ internal sealed class ObservedAgent
             Policy.Add((JsonNode)Js.Obj(("action", asked["action"]?.DeepClone()), ("target_tool", asked["target_tool"]?.DeepClone()),
                 ("payload", asked["payload"]?.DeepClone())));
         }
+        if (Js.Str(_spec["policy_throws"]) is { } failure) throw new InvalidOperationException(failure);
         var denied = SessionCases.Items(_spec["policy_denies"]).Any(item => JsonNode.DeepEquals(item, asked["payload"]));
         return new { allowed = !denied, reason = "denied by the policy" };
     }
@@ -97,7 +128,7 @@ internal sealed class ObservedAgent
     }
 
     private List<Tool> Tools(JsonNode? items) => SessionCases.Items(items).Select(item => new Tool(Js.Str(item!["name"])!, Js.Str(item["description"])!,
-        "order: string", Function(Js.Str(item["name"])!, Js.Str(item["behaviour"])), readOnly: item["read_only"]?.GetValue<bool>(),
+        "order: string", Function(item), readOnly: item["read_only"]?.GetValue<bool>(),
         requiresApproval: item["requires_approval"]?.GetValue<bool>())).ToList();
 
     /// <summary>The agent of the case, built from public values only.</summary>
@@ -111,7 +142,7 @@ internal sealed class ObservedAgent
             Tools = Tools(tools),
             Workflows = Tools(_spec["workflows"]),
             Subagents = SessionCases.Items(_spec["subagents"]).Select(item => new Subagent(Js.Str(item!["name"])!, Js.Str(item["description"])!,
-                Function(Js.Str(item["name"])!, null))).ToList(),
+                Function(item))).ToList(),
         };
         if (_spec["model"] is not null) agent.ModelHandler = Model;
         else
@@ -122,7 +153,7 @@ internal sealed class ObservedAgent
                 BaseUrl = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MOCK_URL"),
             };
         }
-        if (_spec["policy_denies"] is not null)
+        if (_spec["policy_denies"] is not null || _spec["policy_throws"] is not null)
         {
             agent.PolicyHandler = Decide;
             agent.SanitizeLiteralArguments = true;
@@ -135,22 +166,34 @@ internal sealed class ObservedAgent
         return agent;
     }
 
-    /// <summary>What the functions saw: the calls in order, the policy requests, the tools offered with the first model request and the
-    /// tool results the last one carried.</summary>
+    /// <summary>The tool results of its own turn (after the last user message) each model request carried.</summary>
+    public JsonArray ResultsRead()
+    {
+        lock (_gate)
+        {
+            return Js.Arr(_requests.Select(request => (object?)ToolResults(SessionCases.Items(Host.ToJson(request.Messages)).Reverse()
+                .TakeWhile(message => Js.Str(message!["role"]) != "user").Reverse())).ToArray());
+        }
+    }
+
+    private static JsonArray ToolResults(IEnumerable<JsonNode?> messages) => Js.Arr(messages.Where(message => Js.Str(message!["role"]) == "tool")
+        .Select(message => (object?)string.Concat(SessionCases.Items(message!["content"]).Select(part => Js.Str(part!["text"])))).ToArray());
+
+    /// <summary>What the functions saw: the calls in order, the policy requests, the tools offered with the first model request, the tool
+    /// results the last one carried, and what the session answered a function that called it.</summary>
     public JsonObject Report()
     {
         lock (_gate)
         {
             var offered = SessionCases.Items(Host.ToJson(_requests.FirstOrDefault()?.Tools)).Select(tool => Js.Str(tool!["function"]!["name"]))
                 .Order(StringComparer.Ordinal);
-            var results = SessionCases.Items(Host.ToJson(_requests.LastOrDefault()?.Messages)).Where(message => Js.Str(message!["role"]) == "tool")
-                .Select(message => string.Concat(SessionCases.Items(message!["content"]).Select(part => Js.Str(part!["text"]))));
             return Js.Obj(
                 ("calls", Js.Arr(_calls.ToArray<object?>())),
                 ("policy", Policy.DeepClone()),
                 ("offered", Js.Arr(offered.ToArray<object?>())),
-                ("tool_results", Js.Arr(results.ToArray<object?>())),
-                ("event_types", Js.Arr(Events.Select(item => (object?)item!["type"]!.DeepClone()).ToArray())));
+                ("tool_results", ToolResults(SessionCases.Items(Host.ToJson(_requests.LastOrDefault()?.Messages)))),
+                ("event_types", Js.Arr(Events.Select(item => (object?)item!["type"]!.DeepClone()).ToArray())),
+                ("session_calls", SessionCalls.DeepClone()));
         }
     }
 }
@@ -230,10 +273,35 @@ internal static class SessionCases
         }
     }
 
-    /// <summary>One turn of a session read to its end; each permission request is recorded and gets the next of `answers`. With `cancel`,
-    /// the turn is cancelled while its function runs.</summary>
+    /// <summary>What the session answers one call of a function that runs in its turn: a value, or the code of the error.</summary>
+    public static JsonObject CallSession(AgentSession session, JsonNode call)
+    {
+        try
+        {
+            switch (Js.Str(call["call"]))
+            {
+                case "config":
+                    return Js.Obj(("config", Js.Arr(session.Config().Select(option =>
+                        (object?)Js.Obj(("key", option.Key), ("value", Host.ToJson(option.Value)))).ToArray())));
+                case "set_mode":
+                    return Js.Obj(("mode", session.SetMode(new SessionMode(Js.Str(call["mode"])!)).Value));
+                case "prompt":
+                    session.Prompt(Js.Str(call["text"])!);
+                    return Js.Obj(("prompt", "started"));
+                default:
+                    throw new InvokeError($"unknown session call '{Js.Str(call["call"])}'");
+            }
+        }
+        catch (IshException error)
+        {
+            return Js.Obj(("code", error.Code));
+        }
+    }
+
+    /// <summary>One turn of a session read to its end; each permission request is recorded and gets the next of `answers`. `stop` is
+    /// called while its function runs.</summary>
     private static JsonObject Turn(ObservedAgent observed, AgentSession session, JsonNode? prompt, Queue<string>? answers = null,
-        JsonArray? permissions = null, bool cancel = false)
+        JsonArray? permissions = null, Action? stop = null)
     {
         var stream = session.Prompt(Js.Str(prompt)!);
         foreach (var item in stream)
@@ -246,14 +314,19 @@ internal static class SessionCases
                     ("options", Js.Arr(Items(data["options"]).Select(option => (object?)Js.Str(option!["option_id"])).ToArray()))));
                 session.AnswerPermission(Js.Str(data["request_id"])!, new PermissionOptionId(answers!.Dequeue()));
             }
-            if (cancel && item.EventType == "tool_start")
+            if (stop is not null && item.EventType == "tool_start")
             {
                 observed.AwaitStart();
-                session.Cancel();
+                stop();
             }
         }
         return Outcome(stream.Result);
     }
+
+    /// <summary>A session of a new agent of the case, of which the caller keeps no reference.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static AgentSession StartSession(ObservedAgent observed, Persistence store, JsonNode spec) =>
+        StartSession(observed.Agent(store, spec["tools"]), spec);
 
     /// <summary>A session of the agent with the options the case gives, none by default.</summary>
     private static AgentSession StartSession(Agent agent, JsonNode spec) =>
@@ -265,10 +338,17 @@ internal static class SessionCases
         var observed = new ObservedAgent(spec);
         var permissions = new JsonArray();
         var answers = new Queue<string>(Items(spec["answers"]).Select(answer => Js.Str(answer)!));
-        var session = StartSession(observed.Agent(store, spec["tools"]), spec);
+        var session = StartSession(observed, store, spec);
+        observed.Session = session;
         var turns = new JsonArray();
         try
         {
+            if (spec["drop_agent"] is not null) // the session alone keeps the agent's functions
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+            }
             foreach (var prompt in Items(spec["prompts"])) turns.Add((JsonNode)Turn(observed, session, prompt, answers, permissions));
         }
         finally
@@ -285,28 +365,35 @@ internal static class SessionCases
             var runs = new JsonArray();
             foreach (var prompt in Items(spec["prompts"])) runs.Add((JsonNode)Outcome(() => agent.Run(Js.Str(prompt)!)));
             output["as_in_run"] = Js.Obj(("turns", JsonNode.DeepEquals(runs, turns)), ("calls", JsonNode.DeepEquals(run.Calls(), observed.Calls())),
-                ("policy", JsonNode.DeepEquals(run.Policy, observed.Policy)), ("events", JsonNode.DeepEquals(run.Events, observed.Events)));
+                ("policy", JsonNode.DeepEquals(run.Policy, observed.Policy)), ("events", JsonNode.DeepEquals(run.Events, observed.Events)),
+                ("tool_results", JsonNode.DeepEquals(run.ResultsRead(), observed.ResultsRead())));
         }
         output["turns"] = turns;
         return output;
     }
 
-    /// <summary>The first prompt is cancelled while its function runs; the session then answers the others.</summary>
-    private static JsonObject DriveCancel(JsonNode spec, Persistence store)
+    /// <summary>The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other
+    /// prompts.</summary>
+    private static JsonObject DriveStopped(JsonNode spec, Persistence store)
     {
         var observed = new ObservedAgent(spec);
         var session = observed.Agent(store, spec["tools"]).StartSession();
+        var closes = Js.Str(spec["drive"]) == "close";
+        Action stop = closes ? session.Close : session.Cancel;
         var turns = new JsonArray();
-        bool cancelled;
-        try
+        foreach (var prompt in Items(spec["prompts"]))
         {
-            foreach (var prompt in Items(spec["prompts"])) turns.Add((JsonNode)Turn(observed, session, prompt, cancel: turns.Count == 0));
-            cancelled = observed.AwaitCancellation();
+            try
+            {
+                turns.Add((JsonNode)Turn(observed, session, prompt, stop: turns.Count == 0 ? stop : null));
+            }
+            catch (IshException error)
+            {
+                turns.Add((JsonNode)Js.Obj(("code", error.Code)));
+            }
         }
-        finally
-        {
-            session.Close();
-        }
+        var cancelled = observed.AwaitCancellation();
+        if (!closes) session.Close();
         var output = observed.Report();
         // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
         output.Remove("tool_results");
@@ -331,9 +418,9 @@ internal static class SessionCases
         return Js.Obj(("turns", Js.Arr(turns)), ("calls", Js.Arr(calls.ToArray<object?>())));
     }
 
-    /// <summary>A session started by the first of `agents` (each a list of tools) and loaded by every later one from the store reopened on the
-    /// same file; one prompt per agent.</summary>
-    private static JsonObject DriveLoad(JsonNode spec, Persistence store, string path)
+    /// <summary>A session started by the first of `agents` (each a list of tools) and loaded by every later one, each with a
+    /// store of its own on the same file; one prompt per agent.</summary>
+    private static JsonObject DriveLoad(JsonNode spec, string path)
     {
         var (turns, permissions, calls, offered, ids) = (new JsonArray(), new JsonArray(), new JsonArray(), new JsonArray(), new List<string?>());
         var answers = new Queue<string>(Items(spec["answers"]).Select(answer => Js.Str(answer)!));
@@ -341,8 +428,8 @@ internal static class SessionCases
         foreach (var tools in Items(spec["agents"]))
         {
             var observed = new ObservedAgent(spec);
-            using var opened = ids.Count == 0 ? store : new Persistence(path: path);
-            var agent = observed.Agent(opened, tools);
+            using var store = new Persistence(path: path);
+            var agent = observed.Agent(store, tools);
             using var session = ids.Count == 0 ? StartSession(agent, spec) : agent.LoadSession(ids[0]!);
             turns.Add((JsonNode)Turn(observed, session, spec["prompts"]![ids.Count], answers, permissions));
             ids.Add(session.Id());
@@ -353,6 +440,97 @@ internal static class SessionCases
         }
         return Js.Obj(("turns", turns), ("permissions", permissions), ("same_session", ids.Distinct().Count() == 1), ("calls", calls), ("offered", offered),
             ("tool_results", results));
+    }
+
+    /// <summary>The folder of the case's sandbox, with its `files`.</summary>
+    private static string WriteFiles(JsonNode spec, string folder)
+    {
+        var root = Path.Combine(folder, "work");
+        foreach (var (name, text) in spec["files"]!.AsObject())
+        {
+            var path = Path.Combine(root, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, Js.Str(text));
+        }
+        return root;
+    }
+
+    /// <summary>The text of each of the case's `files` now, null for one that is gone.</summary>
+    private static JsonObject ReadFiles(JsonNode spec, string root)
+    {
+        var files = new JsonObject();
+        foreach (var (name, _) in spec["files"]!.AsObject())
+        {
+            var path = Path.Combine(root, name);
+            files[name] = File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        return files;
+    }
+
+    /// <summary>A session started in the folder `cwd`, which is then removed; each of `loads` loads it, with a `cwd` or none, and prompts it
+    /// or is refused.</summary>
+    private static JsonObject DriveMovedFolder(JsonNode spec, string folder)
+    {
+        var (observed, root, loads) = (new ObservedAgent(spec), WriteFiles(spec, folder), new JsonArray());
+        var moved = Path.Combine(root, Js.Str(spec["cwd"])!);
+        using (var store = new Persistence(path: Path.Combine(folder, "sessions.db")))
+        using (var sandbox = new Sandbox(rootDir: root))
+        {
+            var agent = observed.Agent(store, spec["tools"]);
+            agent.Sandbox = sandbox;
+            string started;
+            using (var first = agent.StartSession(cwd: Js.Str(spec["cwd"]))) started = first.Id()!;
+            Directory.Delete(moved, recursive: true);
+            foreach (var load in Items(spec["loads"]))
+            {
+                AgentSession session;
+                try
+                {
+                    session = Js.Str(load!["cwd"]) is { } cwd ? agent.LoadSession(started, cwd: cwd) : agent.LoadSession(started);
+                }
+                catch (IshException error)
+                {
+                    var saysWhy = Js.Str(load!["refusal"]) is { } refusal && error.Message.Contains(refusal, StringComparison.Ordinal);
+                    loads.Add((JsonNode)Js.Obj(("refused", error.Code), ("says_why", saysWhy)));
+                    continue;
+                }
+                using (session)
+                {
+                    var answered = Turn(observed, session, load["prompt"]);
+                    loads.Add((JsonNode)Js.Obj(("same_session", session.Id() == started), ("turn", answered), ("files", ReadFiles(spec, root))));
+                }
+            }
+        }
+        return Js.Obj(("loads", loads), ("folder_came_back", Directory.Exists(moved)), ("model_requests", observed.RequestCount()));
+    }
+
+    /// <summary>An agent with a sandbox that holds `files`; for each of `cwds` a session with that folder and the prompt, or the refusal of
+    /// its start.</summary>
+    private static JsonObject DriveFolders(JsonNode spec, string folder)
+    {
+        var (observed, root, sessions) = (new ObservedAgent(spec), WriteFiles(spec, folder), new JsonArray());
+        using (var store = new Persistence(path: Path.Combine(folder, "sessions.db")))
+        using (var sandbox = new Sandbox(rootDir: root))
+        {
+            var agent = observed.Agent(store, spec["tools"]);
+            agent.Sandbox = sandbox;
+            foreach (var cwd in Items(spec["cwds"]).Select(item => Js.Str(item)!))
+            {
+                AgentSession session;
+                try
+                {
+                    session = agent.StartSession(cwd: cwd);
+                }
+                catch (IshException error)
+                {
+                    sessions.Add((JsonNode)Js.Obj(("refused", error.Code), ("names_the_cwd", error.Message.Contains($"'{cwd}'", StringComparison.Ordinal))));
+                    continue;
+                }
+                using (session) sessions.Add((JsonNode)Turn(observed, session, spec["prompts"]![0]));
+            }
+        }
+        return Js.Obj(("sessions", sessions), ("files", ReadFiles(spec, root)), ("model_requests", observed.RequestCount()),
+            ("tool_results", observed.Report()["tool_results"]!.DeepClone()));
     }
 
     /// <summary>The session API of ServeHttp, driven by a plain HTTP client.</summary>
@@ -410,31 +588,40 @@ internal static class SessionCases
             ("exit_code", exitCode));
     }
 
-    /// <summary>The observation of a session_functions case; an agent the SDK or Rust refuses gives the refusal's code and whether it names
-    /// the member.</summary>
+    private static JsonObject Drive(JsonNode spec, string folder)
+    {
+        var path = Path.Combine(folder, "sessions.db");
+        var name = Js.Str(spec["drive"]);
+        if (name == "acp") return DriveAcp(spec, folder);
+        if (name == "load") return DriveLoad(spec, path);
+        if (name == "folders") return DriveFolders(spec, folder);
+        if (name == "moved_folder") return DriveMovedFolder(spec, folder);
+        Func<JsonNode, Persistence, JsonObject> drive = name switch
+        {
+            "session" => DriveSession,
+            "cancel" or "close" => DriveStopped,
+            "two_sessions" => DriveTwoSessions,
+            "http" => DriveHttp,
+            _ => throw new InvokeError($"unknown drive '{name}'"),
+        };
+        using var store = new Persistence(path: path);
+        return drive(spec, store);
+    }
+
+    /// <summary>The observation of a session_functions case; an agent the SDK or Rust refuses gives the refusal's code and whether its
+    /// message begins with the name of the case's `refused_member`.</summary>
     public static JsonObject Results(JsonNode testCase)
     {
         var (spec, folder) = (testCase["session"]!, Js.Str(testCase["storage_path"])!);
         Directory.CreateDirectory(folder);
-        var drive = Js.Str(spec["drive"]);
-        if (drive == "acp") return DriveAcp(spec, folder);
-        var path = Path.Combine(folder, "sessions.db");
-        using var store = new Persistence(path: path);
         try
         {
-            return drive switch
-            {
-                "two_sessions" => DriveTwoSessions(spec, store),
-                "load" => DriveLoad(spec, store, path),
-                "http" => DriveHttp(spec, store),
-                "cancel" => DriveCancel(spec, store),
-                _ => DriveSession(spec, store),
-            };
+            return Drive(spec, folder);
         }
         catch (IshException error)
         {
-            return Js.Obj(("refused", error.Code), ("names_the_member",
-                error.Message.Contains("persistence_hooks", StringComparison.Ordinal) || error.Message.Contains("host_persistence", StringComparison.Ordinal)));
+            var named = Js.Str(spec["refused_member"]) is { } member && error.Message.StartsWith($"{member}: ", StringComparison.Ordinal);
+            return Js.Obj(("refused", error.Code), ("names_the_member", named));
         }
     }
 }

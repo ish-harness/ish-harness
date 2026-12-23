@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -36,6 +37,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /** The case kind {@code session_functions}: an agent's own functions in its sessions, through the public surface of the SDK
  * (Agent.startSession, loadSession, serveHttp, serveAcp). The member {@code session} of a case says what the agent has, what its
@@ -46,6 +48,9 @@ final class SessionFunctions {
 
   /** The longest any wait takes before the case fails, in seconds. */
   private static final long WAIT = 30;
+
+  /** What a function of the case does; {@code answer} when it names none. */
+  private static final List<String> BEHAVIOURS = List.of("answer", "meet", "wait_for_cancel", "throw", "call_session");
 
   private SessionFunctions() {}
 
@@ -64,6 +69,9 @@ final class SessionFunctions {
     final ArrayNode events = arr();
     final ArrayNode policy = arr();
     final List<HostModelRequest> requests = new ArrayList<>();
+    final ArrayNode sessionCalls = arr();
+    /** The session the function of {@code call_session} calls. */
+    volatile AgentSession session;
     final CountDownLatch started = new CountDownLatch(1);
     final CountDownLatch cancelled = new CountDownLatch(1);
     final CountDownLatch meeting = new CountDownLatch(2);
@@ -76,7 +84,12 @@ final class SessionFunctions {
       return List.copyOf(calls);
     }
 
-    BiFunction<ObjectNode, Cancellation, Object> function(String name, String behaviour) {
+    BiFunction<ObjectNode, Cancellation, Object> function(JsonNode item) {
+      String name = item.path("name").asText();
+      String behaviour = item.path("behaviour").asText("answer");
+      if (!BEHAVIOURS.contains(behaviour)) {
+        throw new IllegalArgumentException("unknown behaviour '" + behaviour + "' of '" + name + "'");
+      }
       return (arguments, cancellation) -> {
         String given = arguments.path("order").asText(arguments.path("prompt").asText());
         synchronized (this) {
@@ -94,6 +107,17 @@ final class SessionFunctions {
             cancelled.countDown();
           }
         }
+        if (behaviour.equals("throw")) {
+          throw new IllegalStateException(name + " failed on " + given);
+        }
+        if (behaviour.equals("call_session")) {
+          for (JsonNode call : item.path("session_calls")) {
+            ObjectNode answer = callSession(session, call);
+            synchronized (this) {
+              sessionCalls.add(answer);
+            }
+          }
+        }
         return name + " handled " + given;
       };
     }
@@ -107,6 +131,9 @@ final class SessionFunctions {
       for (JsonNode entry : idx(spec, "model")) {
         if (!text.contains(entry.path("match").asText()) || !text.contains(entry.path("requires").asText())) {
           continue;
+        }
+        if (entry.has("throw")) {
+          throw new IllegalStateException(entry.get("throw").asText());
         }
         List<ToolCall> toolCalls = new ArrayList<>();
         for (JsonNode call : entry.path("tool_calls")) {
@@ -122,6 +149,9 @@ final class SessionFunctions {
     synchronized Object decide(Object request) {
       JsonNode asked = Host.toJson(request);
       policy.add(obj("action", asked.get("action"), "target_tool", asked.get("target_tool"), "payload", asked.get("payload")));
+      if (spec.has("policy_throws")) {
+        throw new IllegalStateException(spec.get("policy_throws").asText());
+      }
       boolean denied = false;
       for (JsonNode payload : idx(spec, "policy_denies")) {
         denied |= payload.equals(asked.get("payload"));
@@ -148,7 +178,7 @@ final class SessionFunctions {
       List<Tool> tools = new ArrayList<>();
       for (JsonNode item : items) {
         String name = item.path("name").asText();
-        Tool tool = new Tool(name, item.path("description").asText(), "order: string", function(name, item.path("behaviour").asText()))
+        Tool tool = new Tool(name, item.path("description").asText(), "order: string", function(item))
             .withRequiresApproval(item.path("requires_approval").asBoolean());
         tools.add(item.has("read_only") ? tool.withReadOnly(item.get("read_only").asBoolean()) : tool);
       }
@@ -160,7 +190,7 @@ final class SessionFunctions {
       List<Subagent> subagents = new ArrayList<>();
       for (JsonNode item : idx(spec, "subagents")) {
         String name = item.path("name").asText();
-        subagents.add(new Subagent(name, item.path("description").asText(), function(name, "")));
+        subagents.add(new Subagent(name, item.path("description").asText(), function(item)));
       }
       Agent agent = new Agent().withName("clerk").withInstructions("Answer briefly.").withTools(tools(tools))
           .withWorkflows(tools(idx(spec, "workflows"))).withSubagents(subagents);
@@ -173,7 +203,7 @@ final class SessionFunctions {
         agent = agent.withModelConfig(Map.of("provider", "openai_chat", "name", "gpt-4.1", "api_key", "conformance-test-key",
             "base_url", System.getenv("ISH_CONFORMANCE_MOCK_URL")));
       }
-      if (spec.has("policy_denies")) {
+      if (spec.has("policy_denies") || spec.has("policy_throws")) {
         agent = agent.withPolicyHandler(this::decide).withSanitizeLiteralArguments(true);
       }
       if (spec.has("on_event")) {
@@ -185,8 +215,31 @@ final class SessionFunctions {
       return agent;
     }
 
-    /** What the functions saw: the calls in order, the policy requests, the tools offered with the first model request and the tool
-     * results the last one carried. */
+    /** The tool results of its own turn (after the last user message) each model request carried. */
+    synchronized List<List<String>> resultsRead() {
+      List<List<String>> read = new ArrayList<>();
+      for (HostModelRequest request : requests) {
+        List<String> results = new ArrayList<>();
+        for (JsonNode message : Host.toJson(request.getMessages())) {
+          switch (message.path("role").asText()) {
+            case "user" -> results.clear();
+            case "tool" -> results.add(messageText(message));
+            default -> { }
+          }
+        }
+        read.add(results);
+      }
+      return read;
+    }
+
+    private static String messageText(JsonNode message) {
+      StringBuilder text = new StringBuilder();
+      message.path("content").forEach(part -> text.append(part.path("text").asText()));
+      return text.toString();
+    }
+
+    /** What the functions saw: the calls in order, the policy requests, the tools offered with the first model request, the tool
+     * results the last one carried, and what the session answered a function that called it. */
     synchronized ObjectNode report() {
       TreeSet<String> offered = new TreeSet<>();
       List<String> results = new ArrayList<>();
@@ -196,16 +249,38 @@ final class SessionFunctions {
         }
         for (JsonNode message : Host.toJson(requests.getLast().getMessages())) {
           if (message.path("role").asText().equals("tool")) {
-            StringBuilder text = new StringBuilder();
-            message.path("content").forEach(part -> text.append(part.path("text").asText()));
-            results.add(text.toString());
+            results.add(messageText(message));
           }
         }
       }
       ArrayNode eventTypes = arr();
       events.forEach(event -> eventTypes.add(event.get("type")));
       return obj("calls", arr(calls.toArray()), "policy", policy.deepCopy(), "offered", arr(offered.toArray()),
-          "tool_results", arr(results.toArray()), "event_types", eventTypes);
+          "tool_results", arr(results.toArray()), "event_types", eventTypes,
+          "session_calls", sessionCalls.deepCopy());
+    }
+  }
+
+  /** What the session answers one call of a function that runs in its turn: a value, or the code of the error. */
+  private static ObjectNode callSession(AgentSession session, JsonNode call) {
+    try {
+      switch (call.path("call").asText()) {
+        case "config" -> {
+          ArrayNode options = arr();
+          session.config().forEach(option -> options.add(obj("key", option.getKey(), "value", Host.toJson(option.getValue()))));
+          return obj("config", options);
+        }
+        case "set_mode" -> {
+          return obj("mode", session.setMode(SessionMode.of(call.path("mode").asText())).value());
+        }
+        case "prompt" -> {
+          session.prompt(call.path("text").asText());
+          return obj("prompt", "started");
+        }
+        default -> throw new IllegalArgumentException("unknown session call '" + call.path("call").asText() + "'");
+      }
+    } catch (IshError error) {
+      return obj("code", error.getCode());
     }
   }
 
@@ -238,9 +313,9 @@ final class SessionFunctions {
       idx(observed.spec, "answers").forEach(answer -> answers.add(answer.asText()));
     }
 
-    /** One turn read to its end; each permission request is recorded and gets the next answer. With {@code cancel}, the turn is
-     * cancelled while its function runs. */
-    ObjectNode turn(JsonNode prompt, boolean cancel) {
+    /** One turn read to its end; each permission request is recorded and gets the next answer. {@code stop}, when
+     * not null, is called while its function runs. */
+    ObjectNode turn(JsonNode prompt, Runnable stop) {
       AgentStream stream = session.prompt(prompt.asText());
       for (StreamEvent event : stream) {
         if (event.getEventType().equals("permission_requested")) {
@@ -251,21 +326,21 @@ final class SessionFunctions {
               "calls_before", arr(observed.callsSoFar().toArray()), "options", options));
           session.answerPermission(data.path("request_id").asText(), PermissionOptionId.of(answers.remove()));
         }
-        if (cancel && event.getEventType().equals("tool_start")) {
+        if (stop != null && event.getEventType().equals("tool_start")) {
           if (!reached(observed.started)) {
             throw new IllegalStateException("the function never started");
           }
-          session.cancel();
+          stop.run();
         }
       }
       return outcome(stream::result);
     }
 
-    /** The prompts one after the other; with {@code cancelFirst} the first turn is cancelled while its function runs. */
-    ArrayNode all(JsonNode prompts, boolean cancelFirst) {
+    /** The prompts one after the other. */
+    ArrayNode all(JsonNode prompts) {
       ArrayNode turns = arr();
       for (JsonNode prompt : prompts) {
-        turns.add(turn(prompt, cancelFirst && turns.isEmpty()));
+        turns.add(turn(prompt, null));
       }
       return turns;
     }
@@ -289,8 +364,12 @@ final class SessionFunctions {
     ObjectNode out;
     ArrayNode answered;
     try (AgentSession session = observed.agent(store, spec.path("tools")).startSession(sessionOptions(spec))) {
+      observed.session = session;
+      if (spec.path("drop_agent").asBoolean()) { // the session alone keeps the agent's functions
+        System.gc();
+      }
       Turns turns = new Turns(observed, session);
-      answered = turns.all(spec.get("prompts"), false);
+      answered = turns.all(spec.get("prompts"));
       out = observed.report();
       out.set("permissions", turns.permissions);
     }
@@ -302,19 +381,30 @@ final class SessionFunctions {
       ArrayNode runs = arr();
       spec.get("prompts").forEach(prompt -> runs.add(outcome(() -> agent.run(prompt.asText()))));
       out.set("as_in_run", obj("turns", runs.equals(answered), "calls", run.calls.equals(observed.calls),
-          "policy", run.policy.equals(observed.policy), "events", run.events.equals(observed.events)));
+          "policy", run.policy.equals(observed.policy), "events", run.events.equals(observed.events),
+          "tool_results", run.resultsRead().equals(observed.resultsRead())));
     }
     return out;
   }
 
-  /** The first prompt is cancelled while its function runs; the session then answers the others. */
-  private static JsonNode driveCancel(JsonNode spec, Persistence store) {
+  /** The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other prompts. */
+  private static JsonNode driveStopped(JsonNode spec, Persistence store) {
     Observed observed = new Observed(spec);
-    ArrayNode answered;
-    boolean cancelled;
-    try (AgentSession session = observed.agent(store, spec.path("tools")).startSession()) {
-      answered = new Turns(observed, session).all(spec.get("prompts"), true);
-      cancelled = !observed.callsSoFar().isEmpty() && reached(observed.cancelled);
+    ArrayNode answered = arr();
+    AgentSession session = observed.agent(store, spec.path("tools")).startSession();
+    boolean closes = spec.get("drive").asText().equals("close");
+    Runnable stop = closes ? session::close : session::cancel;
+    Turns turns = new Turns(observed, session);
+    for (JsonNode prompt : spec.get("prompts")) {
+      try {
+        answered.add(turns.turn(prompt, answered.isEmpty() ? stop : null));
+      } catch (IshError error) {
+        answered.add(obj("code", error.getCode()));
+      }
+    }
+    boolean cancelled = !observed.callsSoFar().isEmpty() && reached(observed.cancelled);
+    if (!closes) {
+      session.close();
     }
     ObjectNode out = observed.report();
     // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
@@ -339,7 +429,7 @@ final class SessionFunctions {
       for (int index = 0; index < sessions.size(); index++) {
         JsonNode prompt = spec.get("prompts").get(index);
         Turns session = new Turns(observed, sessions.get(index));
-        running.add(threads.submit(() -> session.turn(prompt, false)));
+        running.add(threads.submit(() -> session.turn(prompt, null)));
       }
       for (Future<ObjectNode> turn : running) {
         turns.add(turn.get());
@@ -349,9 +439,9 @@ final class SessionFunctions {
     return obj("turns", turns, "calls", arr(observed.callsSoFar().stream().sorted().toArray()));
   }
 
-  /** A session started by the first of {@code agents} (each a list of tools) and loaded by every later one from the store reopened on the
-   * same file; one prompt per agent. */
-  private static JsonNode driveLoad(JsonNode spec, Persistence store, String path) {
+  /** A session started by the first of {@code agents} (each a list of tools) and loaded by every later one, each with a store
+   * of its own on the same file; one prompt per agent. */
+  private static JsonNode driveLoad(JsonNode spec, String path) {
     ArrayNode turns = arr();
     ArrayNode permissions = arr();
     ArrayNode calls = arr();
@@ -362,10 +452,10 @@ final class SessionFunctions {
     JsonNode results = null;
     for (JsonNode tools : spec.get("agents")) {
       Observed observed = new Observed(spec);
-      try (Persistence opened = ids.isEmpty() ? store : new Persistence(new PersistenceOptions().withPath(path));
-          AgentSession session = ids.isEmpty() ? observed.agent(opened, tools).startSession(sessionOptions(spec))
-              : observed.agent(opened, tools).loadSession(ids.getFirst())) {
-        turns.add(new Turns(observed, session, answers, permissions).turn(spec.get("prompts").get(ids.size()), false));
+      try (Persistence store = new Persistence(new PersistenceOptions().withPath(path));
+          AgentSession session = ids.isEmpty() ? observed.agent(store, tools).startSession(sessionOptions(spec))
+              : observed.agent(store, tools).loadSession(ids.getFirst())) {
+        turns.add(new Turns(observed, session, answers, permissions).turn(spec.get("prompts").get(ids.size()), null));
         ids.add(session.id());
       }
       ObjectNode report = observed.report();
@@ -375,6 +465,98 @@ final class SessionFunctions {
     }
     return obj("turns", turns, "permissions", permissions, "same_session", ids.stream().distinct().count() == 1, "calls", calls,
         "offered", offered, "tool_results", results);
+  }
+
+  /** The folder of the case's sandbox, with its {@code files}. */
+  private static Path writeFiles(JsonNode spec, String folder) throws IOException {
+    Path root = Path.of(folder, "work");
+    for (Map.Entry<String, JsonNode> file : spec.get("files").properties()) {
+      Path path = root.resolve(file.getKey());
+      Files.createDirectories(path.getParent());
+      Files.writeString(path, file.getValue().asText());
+    }
+    return root;
+  }
+
+  /** The text of each of the case's {@code files} now, null for one that is gone. */
+  private static ObjectNode readFiles(JsonNode spec, Path root) throws IOException {
+    ObjectNode files = obj();
+    for (Map.Entry<String, JsonNode> file : spec.get("files").properties()) {
+      Path path = root.resolve(file.getKey());
+      files.put(file.getKey(), Files.exists(path) ? Files.readString(path) : null);
+    }
+    return files;
+  }
+
+  private static void removeTree(Path folder) throws IOException {
+    List<Path> paths;
+    try (Stream<Path> found = Files.walk(folder)) {
+      paths = found.sorted(Comparator.reverseOrder()).toList();
+    }
+    for (Path path : paths) {
+      Files.delete(path);
+    }
+  }
+
+  /** A session started in the folder {@code cwd}, which is then removed; each of {@code loads} loads it, with a {@code cwd} or none, and
+   * prompts it or is refused. */
+  private static JsonNode driveMovedFolder(JsonNode spec, String folder) throws IOException {
+    Observed observed = new Observed(spec);
+    Path root = writeFiles(spec, folder);
+    String startedIn = spec.get("cwd").asText();
+    ArrayNode loads = arr();
+    try (Persistence store = new Persistence(new PersistenceOptions().withPath(Path.of(folder, "sessions.db").toString()));
+        Sandbox sandbox = new Sandbox(new SandboxOptions().withRootDir(root.toString()))) {
+      Agent agent = observed.agent(store, spec.path("tools")).withSandbox(sandbox);
+      String started;
+      try (AgentSession first = agent.startSession(new SessionStartRequest().withOptions(new AgentSessionOptions().withCwd(startedIn)))) {
+        started = first.id();
+      }
+      removeTree(root.resolve(startedIn));
+      for (JsonNode load : spec.get("loads")) {
+        AgentSession loaded;
+        try {
+          loaded = load.has("cwd") ? agent.loadSession(started, new SessionLoadRequest().withCwd(load.get("cwd").asText()))
+              : agent.loadSession(started);
+        } catch (IshError error) {
+          boolean saysWhy = load.has("refusal") && error.getMessage().contains(load.get("refusal").asText());
+          loads.add(obj("refused", error.getCode(), "says_why", saysWhy));
+          continue;
+        }
+        try (AgentSession session = loaded) {
+          ObjectNode answered = new Turns(observed, session).turn(load.get("prompt"), null);
+          loads.add(obj("same_session", session.id().equals(started), "turn", answered, "files", readFiles(spec, root)));
+        }
+      }
+    }
+    return obj("loads", loads, "folder_came_back", Files.exists(root.resolve(startedIn)), "model_requests", observed.requests.size());
+  }
+
+  /** An agent with a sandbox that holds {@code files}; for each of {@code cwds} a session with that folder and the prompt, or the refusal of
+   * its start. */
+  private static JsonNode driveFolders(JsonNode spec, String folder) throws IOException {
+    Observed observed = new Observed(spec);
+    Path root = writeFiles(spec, folder);
+    ArrayNode sessions = arr();
+    try (Persistence store = new Persistence(new PersistenceOptions().withPath(Path.of(folder, "sessions.db").toString()));
+        Sandbox sandbox = new Sandbox(new SandboxOptions().withRootDir(root.toString()))) {
+      Agent agent = observed.agent(store, spec.path("tools")).withSandbox(sandbox);
+      for (JsonNode item : spec.get("cwds")) {
+        String cwd = item.asText();
+        AgentSession started;
+        try {
+          started = agent.startSession(new SessionStartRequest().withOptions(new AgentSessionOptions().withCwd(cwd)));
+        } catch (IshError error) {
+          sessions.add(obj("refused", error.getCode(), "names_the_cwd", error.getMessage().contains("'" + cwd + "'")));
+          continue;
+        }
+        try (AgentSession session = started) {
+          sessions.add(new Turns(observed, session).turn(spec.get("prompts").get(0), null));
+        }
+      }
+    }
+    return obj("sessions", sessions, "files", readFiles(spec, root), "model_requests", observed.requests.size(), "tool_results",
+        observed.report().get("tool_results"));
   }
 
   private static HttpResponse<String> post(HttpClient client, String url, JsonNode body) throws IOException, InterruptedException {
@@ -494,30 +676,49 @@ final class SessionFunctions {
         "stop_reason", idx(idx(answered, "result"), "stopReason"), "error", idx(idx(answered, "error"), "message"), "exit_code", exitCode);
   }
 
+  private interface Drive {
+    JsonNode run(JsonNode spec, Persistence store) throws Exception;
+  }
+
   private static JsonNode drive(JsonNode spec, String folder) throws Exception {
     String path = Path.of(folder, "sessions.db").toString();
+    String name = spec.path("drive").asText();
+    Drive drive;
+    switch (name) {
+      case "acp" -> {
+        return driveAcp(spec, folder);
+      }
+      case "load" -> {
+        return driveLoad(spec, path);
+      }
+      case "folders" -> {
+        return driveFolders(spec, folder);
+      }
+      case "moved_folder" -> {
+        return driveMovedFolder(spec, folder);
+      }
+      case "session" -> drive = SessionFunctions::driveSession;
+      case "cancel", "close" -> drive = SessionFunctions::driveStopped;
+      case "two_sessions" -> drive = SessionFunctions::driveTwoSessions;
+      case "http" -> drive = SessionFunctions::driveHttp;
+      default -> throw new IllegalArgumentException("unknown drive '" + name + "'");
+    }
     try (Persistence store = new Persistence(new PersistenceOptions().withPath(path))) {
-      return switch (spec.get("drive").asText()) {
-        case "two_sessions" -> driveTwoSessions(spec, store);
-        case "load" -> driveLoad(spec, store, path);
-        case "http" -> driveHttp(spec, store);
-        case "cancel" -> driveCancel(spec, store);
-        default -> driveSession(spec, store);
-      };
+      return drive.run(spec, store);
     }
   }
 
-  /** The observation of a session_functions case; an agent the SDK or Rust refuses gives the refusal's code and whether it names the
-   * member. */
+  /** The observation of a session_functions case; an agent the SDK or Rust refuses gives the refusal's code and whether its message begins
+   * with the name of the case's {@code refused_member}. */
   static JsonNode results(JsonNode testCase) {
     JsonNode spec = testCase.get("session");
     String folder = testCase.get("storage_path").asText();
     try {
       Files.createDirectories(Path.of(folder));
-      return spec.get("drive").asText().equals("acp") ? driveAcp(spec, folder) : drive(spec, folder);
+      return drive(spec, folder);
     } catch (IshError error) {
-      String message = error.getMessage();
-      return obj("refused", error.getCode(), "names_the_member", message.contains("persistence_hooks") || message.contains("host_persistence"));
+      boolean named = spec.has("refused_member") && error.getMessage().startsWith(spec.get("refused_member").asText() + ": ");
+      return obj("refused", error.getCode(), "names_the_member", named);
     } catch (RuntimeException error) {
       throw error;
     } catch (Exception error) {

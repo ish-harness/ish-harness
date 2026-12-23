@@ -309,7 +309,7 @@
               "tiered",
               "disk_sync"
             ],
-            "description": "Unknown strings fall back to disk_sync",
+            "description": "How writes reach the disk. Another name is refused.",
             "title": "WalMode"
           },
           "overflow_policy": {

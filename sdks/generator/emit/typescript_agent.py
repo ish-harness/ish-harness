@@ -156,7 +156,11 @@ function composeAgent(composed: JsonObject, layers: Layer[]): {{ request: JsonOb
   for (const member of carried) {{
     if (member.callback !== undefined) routes[member.callback] = member.handler!;
   }}
-  routes[{lit(subagents['callback'])}] = routed(selectedRoute(primitiveRoutes(composed, layers, true), {lit(subagents['select'])}, {lit(subagents['select'].removesuffix('_name'))}));
+  const hosted = primitiveRoutes(composed, layers, true);
+  const subagent = routed(selectedRoute(hosted, {lit(subagents['select'])}, {lit(subagents['select'].removesuffix('_name'))}));
+  // Rust asks for each of them through the one callback that names it; an agent without one has no such route.
+  const [anyHosted] = Object.keys(hosted);
+  if (anyHosted !== undefined) routes[{lit(subagents['callback'])}] = subagent;
   return {{ request: composed["request"] as JsonObject, routes, mask: carried.reduce((mask, member) => mask | member.bit, 0) }};
 }}
 
@@ -258,7 +262,9 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         """The statements that build `composed`: the agent's request (`agent.request.layer`) composed by Rust from the host facts."""
         aw = "await " if is_async else ""
         suffix = "Async" if is_async else ""
-        return (f"    const wire = {aw}agentWire{suffix}(this, {prompt}, {options});\n"
+        # a session, a server: the agent's own members are the one layer, as in every SDK
+        wire = f"layerAlone({aw}agentOwn{suffix}(this))" if options == "{}" else f"{aw}agentWire{suffix}(this, {prompt}, {options})"
+        return (f"    const wire = {wire};\n"
                 f"    const layers = hostLayers({'this' if options == '{}' else f'this, {options}'});\n"
                 f"    const composed = composeAgent({aw}callOp{suffix}(\"agent.request.compose\", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);\n")
 
@@ -283,8 +289,11 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         out += f"    const host = openAgentHost({lit(sessions['entry'])}, {lit(sessions['closed_notice'])}, composed.routes, composed.mask);\n"
         out += f"    request[{lit(call['host_key'])}] = host;\n"
         ack = m["result"]["kind"] == "ack"
-        out += f"    {'' if ack else 'const response = '}{aw}withHandle{suffix}(host, () => callOp{suffix}({lit(call['op'])}, request));\n"
-        return out + self.result_tail(m)
+        answer = f"callOp{suffix}({lit(call['op'])}, request)"
+        if ack:
+            return out + f"    {aw}withHandle{suffix}(host, () => {answer});\n"
+        # the answer becomes its class before the handle is closed: when only the close fails, `withHandle` closes that object too
+        return out + f"    return withHandle{suffix}(host, {'async ' if is_async else ''}() => {{\n      const response = {aw}{answer};\n  {self.result_tail(m)}    }});\n"
 
     def validate_op(self, c: dict, m: dict) -> str:
         return m["call"].get("op") or "agent.options.validate"

@@ -1,10 +1,12 @@
-// What a session, a server and a validation send: one `agent.request.layer` over the agent's own members and nothing else, as every SDK does.
+// What a session, a server and a validation send: one `agent.request.layer` over the agent's own members and nothing else, as
+// every SDK does; a session then gets the agent Rust composed of it and the handle of the agent's functions.
 package tests
 
 import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -36,12 +38,19 @@ func TestASessionIsStartedAndLoadedWithTheRequestsEverySDKSends(t *testing.T) {
 		operation, request, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		sent[operation] = append(sent[operation], request)
 	}
+	handle := regexp.MustCompile(`agent_host_[0-9a-f]+`)
+	for _, operation := range []string{"session.start", "session.load"} {
+		for index, request := range sent[operation] {
+			sent[operation][index] = handle.ReplaceAllString(request, "FUNCTIONS")
+		}
+	}
+	composed := `{"agent":{"session_id":"traced","instructions":"You are a helpful AI assistant.","tools":[],"subagents":[],"registered_tools":[]},"agent_host":"FUNCTIONS"`
 	one := `{"layers":[{"session_id":"traced"}]}`
 	for operation, want := range map[string][]string{
 		"agent.request.layer":    {one, one, one, one},
 		"agent.options.validate": {`{"options":{"session_id":"traced"}}`},
-		"session.start":          {`{"agent":{"session_id":"traced"}}`, `{"agent":{"session_id":"traced"},"options":{"mode":"ask"}}`},
-		"session.load":           {`{"agent":{"session_id":"traced"},"mcp_servers":[],"session_id":"stored"}`},
+		"session.start":          {composed + "}", composed + `,"options":{"mode":"ask"}}`},
+		"session.load":           {composed + `,"mcp_servers":[],"session_id":"stored"}`},
 	} {
 		if !slices.Equal(sent[operation], want) {
 			t.Errorf("%s was sent %q, want %q", operation, sent[operation], want)

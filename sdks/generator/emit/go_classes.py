@@ -695,16 +695,18 @@ class ClassesMixin:
         zero = "return result, err" if result else "return err"
         build = None
         if call["op"] == "agent.options.validate":
-            # one layer, the class's own members as Rust answers them, beside the options and the call's members, as in every SDK
-            build = f"core.AlonePayload(c, c.objects, {json.dumps(call["members_key"])}, {'request' if with_options else 'nil'}, top)"
+            # one layer, the agent's own members as Rust answers them (`agent.request.layer`), as in every SDK
+            build = f"core.AlonePayload(c, c.objects, {json.dumps(call['members_key'])}, nil, top)"
         elif own_members:
             # the composed agent and the handle of its functions under their request members (`openHost`); the parameters and options stand beside them
+            build = None
             if parent:
                 beside = [f"\tcore.SetMember(top, {json.dumps(parent)}, options)\n"]
                 layer = []
             else:
                 beside = [f"\tcore.SetMember(top, {json.dumps(o['key'])}, request.{self.fname(request, o['key'])})\n" for o in m["options"]["members"]] if with_options else []
-            body = ("".join(layer) + f"\ttop, host, err := c.openHost()\n\tif err != nil {{\n\t\t{zero}\n\t}}\n\tdefer core.CloseAfter(host, &err)\n"
+            closing = "core.CloseAfterMaking(host, &result, &err)" if result and m["result"]["kind"] != "whole" else "core.CloseAfter(host, &err)"
+            body = ("".join(layer) + f"\ttop, host, err := c.openHost()\n\tif err != nil {{\n\t\t{zero}\n\t}}\n\tdefer {closing}\n"
                     + "".join(top + beside) + "\tpayload := any(top)\n")
         else:
             build = f"core.SelfPayload(c, c.objects, {'layer' if with_options else 'nil'}, top)"

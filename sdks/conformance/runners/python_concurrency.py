@@ -11,6 +11,7 @@ from typing import Any
 
 from ish import Agent, Cancellation, Context, Metrics, Sandbox, _kernel
 from ish.errors import IshError
+from ish.types import ChatMessage
 
 import python_host
 from python_host import AgentHandlers, ToolHandler, WorkflowOver, invoke
@@ -250,9 +251,23 @@ def failing_model_stream(spec: dict) -> dict:
     loop_code = _code_of(lambda: [None for _ in stream])
     result_code = _code_of(stream.result)
     stream.close()
-    return {"loop_code": loop_code, "result_code": result_code}
+    return {"loop_ended": loop_code is None, "loop_code": loop_code or "none", "result_code": result_code}
+
+
+def typed_history(spec: dict) -> dict:
+    """`typed_history`: a run whose history, built from the SDK's own message type, holds a user message with its content never set."""
+    asked = []
+
+    def model(*_args: Any) -> Any:
+        asked.append(True)
+        return {"content": "answered"}
+
+    message: ChatMessage = {"role": "user"}
+    code = _code_of(lambda: Agent(model_handler=model).run("next", history=[message]))
+    return {"code": code or "none", "model_asked": bool(asked)}
 
 
 STEPS = {"handler_overlap": handler_overlap, "handler_cancel_poll": handler_cancel_poll, "async_handler_refusal": async_handler_refusal,
          "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close,
-         "storage_directory": storage_directory, "close_warnings": close_warnings, "failing_model_stream": failing_model_stream}
+         "storage_directory": storage_directory, "close_warnings": close_warnings, "failing_model_stream": failing_model_stream,
+         "typed_history": typed_history}

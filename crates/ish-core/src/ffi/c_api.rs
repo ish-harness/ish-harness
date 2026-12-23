@@ -4336,12 +4336,42 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
     callback_timeout_ms: u32,
     handlers: u32,
 ) -> i32 {
+    // The thread that makes a blocking call waits for it, and its event loop with it.
+    let event_loop = match handlers & super::completion::SPAWN_BLOCKING_CALL {
+        0 => 0,
+        _ => super::loops::current(),
+    };
+    spawn_completion(
+        entry,
+        payload_json,
+        on_event,
+        notify,
+        user_data,
+        token_id,
+        callback_timeout_ms,
+        handlers,
+        event_loop,
+    )
+}
+
+/// `ish_ffi_spawn_completion` of a call that blocks the event loop `event_loop` (0: none).
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn spawn_completion(
+    entry: *const c_char,
+    payload_json: *const c_char,
+    on_event: Option<IshStreamEventCallback>,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    token_id: u64,
+    callback_timeout_ms: u32,
+    handlers: u32,
+    event_loop: u64,
+) -> i32 {
     super::pin::pin_library();
     catch_unwind(AssertUnwindSafe(|| {
         let (Some(notify), false, false) = (notify, entry.is_null(), payload_json.is_null()) else {
             return super::completion::COMPLETION_INVALID_ARGUMENT;
         };
-        super::pin::pin_callback(notify);
         let Ok(entry) = CStr::from_ptr(entry).to_str() else {
             return super::completion::COMPLETION_INVALID_ARGUMENT;
         };
@@ -4377,11 +4407,18 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             |_| Vec::new(),
             |value| super::handles::handles_named(&value),
         );
-        super::uses::spawned((notify as usize, user_data as usize), named);
+        let host = (notify as usize, user_data as usize);
+        super::uses::spawned(host, named);
+        // Last before the thread: from here on `quiesce_hosts` ends the call.
+        let Some(number) = super::completion::begin_call(notify, user_data as usize) else {
+            super::uses::served(host);
+            return super::completion::SPAWN_HOSTS_QUIESCED;
+        };
         let spawned = std::thread::Builder::new()
             .name("ish-spawned-call".into())
             .stack_size(8 << 20)
             .spawn(move || {
+                super::loops::set_current(event_loop);
                 let call = call;
                 let pins = pins;
                 let bound = blocking.then(|| {
@@ -4397,19 +4434,12 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
                 // The call's pins drop before the host hears it is done: a handle the host
                 // releases right after the done notice closes at once.
                 drop(pins);
-                let done = CString::new("__ish_done").expect("static name");
-                // Through the pump a routed session's notices queue in, after the ones the call
-                // itself queued there (`__ish_cancel`), never past them.
-                let text = CStr::from_ptr(response).to_string_lossy();
-                if !super::pump::routed(call.notify, call.user_data, 0, "__ish_done", &text) {
-                    super::completion::notify_host(|| {
-                        (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void)
-                    });
-                }
+                super::completion::end_call(number, CStr::from_ptr(response));
                 super::uses::served((call.notify as usize, call.user_data));
                 ish_ffi_free(response);
             });
-        if spawned.is_ok() {
+        // A call the quiesce already ended answers 0: its host heard `__ish_done`.
+        if spawned.is_ok() || !super::completion::drop_call(number) {
             0
         } else {
             4
@@ -4481,11 +4511,38 @@ pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
+/// Tells Rust which event loop the calling thread runs, until it is told another: `event_loop` is a
+/// nonzero number of the host's choice for the loop, 0 for none (a thread runs none until it says so). A
+/// blocking operation made on the thread (`ish_ffi_call`, `ish_ffi_pump_spawn` and an
+/// `ish_ffi_spawn_completion` with bit 31 of `handlers`) blocks that loop until it ends. A host that serves
+/// a request on that loop (`ish_ffi_callback_on_loop`) then gets the request refused, instead of a
+/// hang, when the operation waits for something that needs the answer.
+#[no_mangle]
+pub extern "C" fn ish_ffi_thread_loop(event_loop: u64) {
+    super::loops::set_current(event_loop);
+}
+
+/// Tells Rust that the host serves the pending completion-mode callback `id` on the event loop
+/// `event_loop` (a number given to `ish_ffi_thread_loop`; 0: on no loop, which also ends an earlier
+/// placement). While a blocking operation made on that loop's thread waits for something it cannot get before
+/// the callback is answered (by the handles the operation names and what they use), Rust fails the
+/// callback as `ish_ffi_callback_reject_async` does and sends its `__ish_cancel` notice. It does not
+/// matter which came first, and an operation that can end without the answer refuses nothing. The host
+/// calls it before it starts its function on the loop. Same return codes as `ish_ffi_callback_complete` (3 never
+/// occurs); 2 also when the callback was refused now: the host then does not start the function.
+#[no_mangle]
+pub extern "C" fn ish_ffi_callback_on_loop(id: u64, event_loop: u64) -> i32 {
+    catch_unwind(|| super::loops::place(id, event_loop))
+        .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
+}
+
 /// Stops Rust calling into the host, for a host runtime that is shutting down (an interpreter that is
 /// exiting while a run, a stream or a retained session is still alive): waits for every `notify` call
-/// running now and makes none after it returns, in the whole process and for good. A request Rust
-/// would send from then on fails as cancelled and a notice (`__ish_done` and the closed notices
-/// included) is dropped, so the host must not wait for one. Every other entry point stays callable.
+/// running now and makes none after it returns, in the whole process and for good. Its last calls are
+/// made before it returns, on this thread: each spawned call that is still open gets its `__ish_done`
+/// notice, with the error `spawn_failed` (status 6) as a call spawned later gets it. A request Rust
+/// would send from then on fails as cancelled and a closed notice is dropped, so the host must not
+/// wait for one. Every other entry point stays callable.
 #[no_mangle]
 pub extern "C" fn ish_ffi_host_quiesce() {
     let _ = catch_unwind(super::completion::quiesce_hosts);

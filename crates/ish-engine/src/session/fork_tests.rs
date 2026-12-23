@@ -480,6 +480,10 @@ async fn a_copy_hides_what_a_restore_hid() {
         assert_eq!(found, shown);
         let loaded = host.load_session(&copy, None).await.unwrap().session;
         turn(&loaded, "go on").await;
+        // what a later restore hides in the source are other events in the copy
+        assert_eq!(prompts(&copy).len(), shown.len() + 1);
+        let page = host.history(&copy, Default::default()).unwrap();
+        assert!(page.events.iter().any(|e| e.kind == "session_forked"));
         let seen = model.seen.lock().last().unwrap().history.clone();
         for text in ["needle one", "needle two", "needle three", "needle four"] {
             assert_eq!(seen.contains(text), sent.contains(&text), "{text}: {seen}");

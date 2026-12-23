@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -54,14 +55,22 @@ type observedAgent struct {
 	cancelled  chan struct{}
 	meeting    chan struct{}
 	inMeetings int
+	// session is the session the function of `call_session` calls.
+	session      *ish.AgentSession
+	sessionCalls []any
 }
 
 func newObservedAgent(spec map[string]any) *observedAgent {
-	return &observedAgent{spec: spec, calls: []string{}, events: []any{}, policy: []any{},
+	return &observedAgent{spec: spec, calls: []string{}, events: []any{}, policy: []any{}, sessionCalls: []any{},
 		started: make(chan struct{}), cancelled: make(chan struct{}), meeting: make(chan struct{})}
 }
 
-func (o *observedAgent) function(name, behaviour string) func(map[string]any, *ish.Cancellation) (any, error) {
+// function is the function of a tool or subagent of the case; its `behaviour` says what it does besides answering.
+func (o *observedAgent) function(item map[string]any) func(map[string]any, *ish.Cancellation) (any, error) {
+	name, behaviour := asString(item["name"]), asString(item["behaviour"])
+	if !slices.Contains([]string{"", "answer", "meet", "wait_for_cancel", "throw", "call_session"}, behaviour) {
+		panic(fmt.Sprintf("unknown behaviour '%s' of '%s'", behaviour, name))
+	}
 	return func(arguments map[string]any, cancellation *ish.Cancellation) (any, error) {
 		given, ok := arguments["order"]
 		if !ok {
@@ -89,9 +98,52 @@ func (o *observedAgent) function(name, behaviour string) func(map[string]any, *i
 			if fired {
 				close(o.cancelled)
 			}
+		case "throw":
+			return nil, fmt.Errorf("%s failed on %v", name, given)
+		case "call_session":
+			for _, call := range asSlice(item["session_calls"]) {
+				answer, err := callSession(o.session, asMap(call))
+				if err != nil {
+					return nil, err
+				}
+				o.mu.Lock()
+				o.sessionCalls = append(o.sessionCalls, answer)
+				o.mu.Unlock()
+			}
 		}
 		return fmt.Sprintf("%s handled %v", name, given), nil
 	}
+}
+
+// callSession is what the session answers one call of a function that runs in its turn: a value, or the code of the error.
+func callSession(session *ish.AgentSession, call map[string]any) (any, error) {
+	var err error
+	switch call["call"] {
+	case "config":
+		var options []types.ConfigOption
+		if options, err = session.Config(); err == nil {
+			config := []any{}
+			for _, option := range options {
+				config = append(config, map[string]any{"key": option.Key, "value": option.Value})
+			}
+			return map[string]any{"config": config}, nil
+		}
+	case "set_mode":
+		var mode types.SessionMode
+		if mode, err = session.SetMode(types.SessionMode(asString(call["mode"]))); err == nil {
+			return map[string]any{"mode": string(mode)}, nil
+		}
+	case "prompt":
+		if _, err = session.Prompt(asString(call["text"])); err == nil {
+			return map[string]any{"prompt": "started"}, nil
+		}
+	default:
+		return nil, fmt.Errorf("unknown session call '%v'", call["call"])
+	}
+	if code := errorCode(err); code != nil {
+		return map[string]any{"code": code}, nil
+	}
+	return nil, err
 }
 
 // model answers with the first entry of `model` whose `match` (and `requires`, when it has one) is in the messages.
@@ -107,6 +159,9 @@ func (o *observedAgent) model(request types.HostModelRequest, _ *ish.ModelChunks
 		entry := asMap(item)
 		if !strings.Contains(raw, asString(entry["match"])) || !strings.Contains(raw, asString(entry["requires"])) {
 			continue
+		}
+		if failure, ok := entry["throw"].(string); ok {
+			return types.ModelResponse{}, errors.New(failure)
 		}
 		answer := types.ModelResponse{}
 		if content, ok := entry["content"].(string); ok {
@@ -128,6 +183,9 @@ func (o *observedAgent) decide(request any) (any, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.policy = append(o.policy, map[string]any{"action": asked["action"], "target_tool": asked["target_tool"], "payload": asked["payload"]})
+	if failure, ok := o.spec["policy_throws"].(string); ok {
+		return nil, errors.New(failure)
+	}
 	return map[string]any{"allowed": !slices.Contains(asSlice(o.spec["policy_denies"]), asked["payload"]), "reason": "denied by the policy"}, nil
 }
 
@@ -155,7 +213,7 @@ func (o *observedAgent) tools(items []any) []ish.Tool {
 	for _, item := range items {
 		entry := asMap(item)
 		tool := ish.Tool{Name: asString(entry["name"]), Description: asString(entry["description"]), Parameters: "order: string",
-			Function: o.function(asString(entry["name"]), asString(entry["behaviour"]))}
+			Function: o.function(entry)}
 		if readOnly, ok := entry["read_only"].(bool); ok {
 			tool.ReadOnly = &readOnly
 		}
@@ -172,7 +230,7 @@ func (o *observedAgent) agent(store *ish.Persistence, tools []any) ish.Agent {
 	for _, item := range asSlice(o.spec["subagents"]) {
 		entry := asMap(item)
 		agent.Subagents = append(agent.Subagents, ish.Subagent{Name: asString(entry["name"]), Description: asString(entry["description"]),
-			Function: o.function(asString(entry["name"]), "")})
+			Function: o.function(entry)})
 	}
 	if o.spec["model"] != nil {
 		agent.ModelHandler = o.model
@@ -180,7 +238,7 @@ func (o *observedAgent) agent(store *ish.Persistence, tools []any) ish.Agent {
 		agent.ModelConfig = map[string]any{"provider": "openai_chat", "name": "gpt-4.1", "base_url": os.Getenv("ISH_CONFORMANCE_MOCK_URL"),
 			"api_key": "conformance-test-key"}
 	}
-	if o.spec["policy_denies"] != nil {
+	if o.spec["policy_denies"] != nil || o.spec["policy_throws"] != nil {
 		agent.PolicyHandler, agent.SanitizeLiteralArguments = o.decide, true
 	}
 	if o.spec["on_event"] != nil {
@@ -200,8 +258,26 @@ func (o *observedAgent) callsSoFar() []string {
 	return append([]string{}, o.calls...)
 }
 
-// report is what the functions saw: the calls in order, the policy requests, the tools offered with the first model request and the
-// tool results the last one carried.
+// resultsRead is the tool results of its own turn (after the last user message) each model request carried.
+func (o *observedAgent) resultsRead() [][]string {
+	read := [][]string{}
+	for _, request := range o.requests {
+		results := []string{}
+		for _, message := range request.Messages {
+			switch message.Role {
+			case "user":
+				results = []string{}
+			case "tool":
+				results = append(results, messageText(message))
+			}
+		}
+		read = append(read, results)
+	}
+	return read
+}
+
+// report is what the functions saw: the calls in order, the policy requests, the tools offered with the first model request, the tool
+// results the last one carried, and what the session answered a function that called it.
 func (o *observedAgent) report() map[string]any {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -212,23 +288,16 @@ func (o *observedAgent) report() map[string]any {
 		}
 		sort.Strings(offered)
 		for _, message := range o.requests[len(o.requests)-1].Messages {
-			if message.Role != "tool" || message.Content == nil {
-				continue
+			if message.Role == "tool" {
+				results = append(results, messageText(message))
 			}
-			text := ""
-			for _, part := range *message.Content {
-				if textPart, ok := part.(types.TextPart); ok {
-					text += textPart.Text
-				}
-			}
-			results = append(results, text)
 		}
 	}
 	for _, event := range o.events {
 		eventTypes = append(eventTypes, asMap(event)["type"])
 	}
 	return map[string]any{"calls": append([]string{}, o.calls...), "policy": append([]any{}, o.policy...), "offered": offered,
-		"tool_results": results, "event_types": eventTypes}
+		"tool_results": results, "event_types": eventTypes, "session_calls": o.sessionCalls}
 }
 
 // sessionOutcome is the answer of a run or a turn, or the code of the error it ended with.
@@ -247,9 +316,9 @@ type sessionTurns struct {
 	permissions []any
 }
 
-// turn is one turn read to its end; each permission request is recorded and gets the next answer. With cancel, the turn is cancelled
-// while its function runs.
-func (t *sessionTurns) turn(prompt string, cancel bool) (map[string]any, error) {
+// turn is one turn read to its end; each permission request is recorded and gets the next answer. A given stop is
+// called while its function runs.
+func (t *sessionTurns) turn(prompt string, stop func() error) (map[string]any, error) {
 	stream, err := t.session.Prompt(prompt)
 	if err != nil {
 		return nil, err
@@ -275,11 +344,11 @@ func (t *sessionTurns) turn(prompt string, cancel bool) (map[string]any, error) 
 			if err := t.session.AnswerPermission(asString(data["request_id"]), answer); err != nil {
 				return nil, err
 			}
-		case cancel && event.EventType == "tool_start":
+		case stop != nil && event.EventType == "tool_start":
 			if err := reached(t.observed.started, "the function's start"); err != nil {
 				return nil, err
 			}
-			if err := t.session.Cancel(); err != nil {
+			if err := stop(); err != nil {
 				return nil, err
 			}
 		}
@@ -306,8 +375,12 @@ func driveSession(spec map[string]any, store *ish.Persistence) (_ any, err error
 	if err != nil {
 		return nil, err
 	}
+	observed.session = session
+	if spec["drop_agent"] == true { // the session alone keeps the agent's functions
+		runtime.GC()
+	}
 	turns := &sessionTurns{observed: observed, session: session, answers: asSlice(spec["answers"]), permissions: []any{}}
-	answered, err := turns.all(asSlice(spec["prompts"]), false)
+	answered, err := turns.all(asSlice(spec["prompts"]))
 	if err = errors.Join(err, session.Close()); err != nil {
 		return nil, err
 	}
@@ -321,16 +394,17 @@ func driveSession(spec map[string]any, store *ish.Persistence) (_ any, err error
 			runs = append(runs, sessionOutcome(agent.Run(asString(prompt))))
 		}
 		out["as_in_run"] = map[string]any{"turns": reflect.DeepEqual(runs, answered), "calls": reflect.DeepEqual(run.calls, observed.calls),
-			"policy": reflect.DeepEqual(run.policy, observed.policy), "events": reflect.DeepEqual(run.events, observed.events)}
+			"policy": reflect.DeepEqual(run.policy, observed.policy), "events": reflect.DeepEqual(run.events, observed.events),
+			"tool_results": reflect.DeepEqual(run.resultsRead(), observed.resultsRead())}
 	}
 	return out, nil
 }
 
-// all sends the prompts one after the other; with cancelFirst the first turn is cancelled while its function runs.
-func (t *sessionTurns) all(prompts []any, cancelFirst bool) ([]any, error) {
+// all sends the prompts one after the other.
+func (t *sessionTurns) all(prompts []any) ([]any, error) {
 	turns := []any{}
-	for index, prompt := range prompts {
-		answered, err := t.turn(asString(prompt), cancelFirst && index == 0)
+	for _, prompt := range prompts {
+		answered, err := t.turn(asString(prompt), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -339,18 +413,34 @@ func (t *sessionTurns) all(prompts []any, cancelFirst bool) ([]any, error) {
 	return turns, nil
 }
 
-// driveCancel cancels the first turn while its function runs; the session then answers the other prompts.
-func driveCancel(spec map[string]any, store *ish.Persistence) (any, error) {
+// driveStopped stops the first turn while its function runs, by a cancel or a close of the session (the drive's name); then the other
+// prompts.
+func driveStopped(spec map[string]any, store *ish.Persistence) (any, error) {
 	observed := newObservedAgent(spec)
 	session, err := observed.agent(store, asSlice(spec["tools"])).StartSession()
 	if err != nil {
 		return nil, err
 	}
+	stop, closes := session.Cancel, spec["drive"] == "close"
+	if closes {
+		stop = session.Close
+	}
 	turns := &sessionTurns{observed: observed, session: session, permissions: []any{}}
-	answered, err := turns.all(asSlice(spec["prompts"]), true)
-	cancelled := err == nil && len(observed.callsSoFar()) > 0 && reached(observed.cancelled, "the function's cancellation") == nil
-	if err = errors.Join(err, session.Close()); err != nil {
-		return nil, err
+	answered := []any{}
+	for _, prompt := range asSlice(spec["prompts"]) {
+		turn, err := turns.turn(asString(prompt), stop)
+		if code := errorCode(err); code != nil {
+			turn = map[string]any{"code": code}
+		} else if err != nil {
+			return nil, errors.Join(err, session.Close())
+		}
+		answered, stop = append(answered, turn), nil
+	}
+	cancelled := len(observed.callsSoFar()) > 0 && reached(observed.cancelled, "the function's cancellation") == nil
+	if !closes {
+		if err := session.Close(); err != nil {
+			return nil, err
+		}
 	}
 	out := observed.report()
 	out["turns"], out["permissions"], out["function_cancelled"] = answered, turns.permissions, cancelled
@@ -376,7 +466,7 @@ func driveTwoSessions(spec map[string]any, store *ish.Persistence) (any, error) 
 	var running sync.WaitGroup
 	for index, prompt := range prompts {
 		running.Go(func() {
-			turns[index], failures[index] = (&sessionTurns{observed: observed, session: sessions[index]}).turn(asString(prompt), false)
+			turns[index], failures[index] = (&sessionTurns{observed: observed, session: sessions[index]}).turn(asString(prompt), nil)
 		})
 	}
 	running.Wait()
@@ -388,21 +478,21 @@ func driveTwoSessions(spec map[string]any, store *ish.Persistence) (any, error) 
 	return map[string]any{"turns": turns, "calls": calls}, errors.Join(failures...)
 }
 
-// driveLoad starts a session by the first of `agents` (each a list of tools) and loads it by every later one from the store reopened on the
-// same file; one prompt per agent.
-func driveLoad(spec map[string]any, store *ish.Persistence, path string) (any, error) {
+// driveLoad starts a session by the first of `agents` (each a list of tools) and loads it by every later one, each with a store
+// of its own on the same file; one prompt per agent.
+func driveLoad(spec map[string]any, path string) (any, error) {
 	turns, permissions, answers := []any{}, []any{}, asSlice(spec["answers"])
 	calls, offered, results, first, same := []any{}, []any{}, any(nil), "", true
 	for index, tools := range asSlice(spec["agents"]) {
 		observed := newObservedAgent(spec)
+		store, err := ish.NewPersistence(ish.PersistenceOptions{Path: path})
+		if err != nil {
+			return nil, err
+		}
 		var session *ish.AgentSession
-		var err error
 		if index == 0 {
 			session, err = observed.agent(store, asSlice(tools)).StartSessionWith(sessionOptions(spec))
 		} else {
-			if store, err = ish.NewPersistence(ish.PersistenceOptions{Path: path}); err != nil {
-				return nil, err
-			}
 			session, err = observed.agent(store, asSlice(tools)).LoadSession(first)
 		}
 		if err != nil {
@@ -414,7 +504,7 @@ func driveLoad(spec map[string]any, store *ish.Persistence, path string) (any, e
 		}
 		same = same && id == first
 		driven := &sessionTurns{observed: observed, session: session, answers: answers, permissions: permissions}
-		answered, err := driven.turn(asString(asSlice(spec["prompts"])[index]), false)
+		answered, err := driven.turn(asString(asSlice(spec["prompts"])[index]), nil)
 		if err = errors.Join(idErr, err, session.Close(), store.Close()); err != nil {
 			return nil, err
 		}
@@ -423,6 +513,138 @@ func driveLoad(spec map[string]any, store *ish.Persistence, path string) (any, e
 		turns, calls, offered, results = append(turns, answered), append(calls, report["calls"]), append(offered, report["offered"]), report["tool_results"]
 	}
 	return map[string]any{"turns": turns, "permissions": permissions, "same_session": same, "calls": calls, "offered": offered, "tool_results": results}, nil
+}
+
+// writeFiles makes the folder of the case's sandbox, with its `files`.
+func writeFiles(spec map[string]any, folder string) (string, error) {
+	root := filepath.Join(folder, "work")
+	for name, text := range asMap(spec["files"]) {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(path, []byte(asString(text)), 0o644); err != nil {
+			return "", err
+		}
+	}
+	return root, nil
+}
+
+// readFiles is the text of each of the case's `files` now, nil for one that is gone.
+func readFiles(spec map[string]any, root string) (map[string]any, error) {
+	files := map[string]any{}
+	for name := range asMap(spec["files"]) {
+		text, err := os.ReadFile(filepath.Join(root, name))
+		switch {
+		case err == nil:
+			files[name] = string(text)
+		case errors.Is(err, os.ErrNotExist):
+			files[name] = nil
+		default:
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// driveMovedFolder starts a session in the folder `cwd`, which is then removed; each of `loads` loads it, with a `cwd` or none, and prompts
+// it or is refused.
+func driveMovedFolder(spec map[string]any, folder string) (_ any, err error) {
+	observed, loads := newObservedAgent(spec), []any{}
+	root, err := writeFiles(spec, folder)
+	if err != nil {
+		return nil, err
+	}
+	store, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, "sessions.db")})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: &root})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, sandbox.Close()) }()
+	agent := observed.agent(store, asSlice(spec["tools"]))
+	agent.Sandbox = sandbox
+	first, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: asString(spec["cwd"])})
+	if err != nil {
+		return nil, err
+	}
+	started, err := first.ID()
+	moved := filepath.Join(root, asString(spec["cwd"]))
+	if err = errors.Join(err, first.Close(), os.RemoveAll(moved)); err != nil {
+		return nil, err
+	}
+	for _, item := range asSlice(spec["loads"]) {
+		load := asMap(item)
+		var session *ish.AgentSession
+		if cwd, given := load["cwd"].(string); given {
+			session, err = agent.LoadSessionWith(started, types.SessionLoadRequest{Cwd: cwd})
+		} else {
+			session, err = agent.LoadSession(started)
+		}
+		if code := errorCode(err); code != nil {
+			refusal, given := load["refusal"].(string)
+			loads = append(loads, map[string]any{"refused": code, "says_why": given && strings.Contains(err.Error(), refusal)})
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		id, idErr := session.ID()
+		turns := &sessionTurns{observed: observed, session: session}
+		answered, turnErr := turns.turn(asString(load["prompt"]), nil)
+		files, filesErr := readFiles(spec, root)
+		if err = errors.Join(idErr, turnErr, filesErr, session.Close()); err != nil {
+			return nil, err
+		}
+		loads = append(loads, map[string]any{"same_session": id == started, "turn": answered, "files": files})
+	}
+	_, gone := os.Stat(moved)
+	return map[string]any{"loads": loads, "folder_came_back": !errors.Is(gone, os.ErrNotExist), "model_requests": len(observed.requests)}, nil
+}
+
+// driveFolders is an agent with a sandbox that holds `files`; for each of `cwds` a session with that folder and the prompt, or the refusal
+// of its start.
+func driveFolders(spec map[string]any, folder string) (_ any, err error) {
+	observed, sessions := newObservedAgent(spec), []any{}
+	root, err := writeFiles(spec, folder)
+	if err != nil {
+		return nil, err
+	}
+	store, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, "sessions.db")})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: &root})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, sandbox.Close()) }()
+	agent := observed.agent(store, asSlice(spec["tools"]))
+	agent.Sandbox = sandbox
+	for _, item := range asSlice(spec["cwds"]) {
+		cwd := asString(item)
+		session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: cwd})
+		if code := errorCode(err); code != nil {
+			sessions = append(sessions, map[string]any{"refused": code, "names_the_cwd": strings.Contains(err.Error(), "'"+cwd+"'")})
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		turns := &sessionTurns{observed: observed, session: session}
+		answered, err := turns.turn(asString(asSlice(spec["prompts"])[0]), nil)
+		if err = errors.Join(err, session.Close()); err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, answered)
+	}
+	files, err := readFiles(spec, root)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessions": sessions, "files": files, "model_requests": len(observed.requests), "tool_results": observed.report()["tool_results"]}, nil
 }
 
 // driveHTTP drives the session API of ServeHttp with a plain HTTP client.
@@ -586,37 +808,46 @@ func driveACP(spec map[string]any, folder string) (any, error) {
 		"stop_reason": asMap(answered["result"])["stopReason"], "error": asMap(answered["error"])["message"], "exit_code": child.ProcessState.ExitCode()}, nil
 }
 
-// sessionFunctionsResults is the observation of a session_functions case; an agent the SDK or Rust refuses gives the refusal's code and
-// whether it names the member.
-func sessionFunctionsResults(testCase map[string]any) (out any, err error) {
-	spec, folder := asMap(testCase["session"]), asString(testCase["storage_path"])
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return nil, err
-	}
-	if spec["drive"] == "acp" {
+// sessionDrives is how a case that needs one open store is driven.
+var sessionDrives = map[string]func(map[string]any, *ish.Persistence) (any, error){
+	"session": driveSession, "cancel": driveStopped, "close": driveStopped, "two_sessions": driveTwoSessions, "http": driveHTTP,
+}
+
+func driveSessions(spec map[string]any, folder string) (out any, err error) {
+	path, name := filepath.Join(folder, "sessions.db"), asString(spec["drive"])
+	switch name {
+	case "acp":
 		return driveACP(spec, folder)
+	case "load":
+		return driveLoad(spec, path)
+	case "folders":
+		return driveFolders(spec, folder)
+	case "moved_folder":
+		return driveMovedFolder(spec, folder)
 	}
-	path := filepath.Join(folder, "sessions.db")
+	drive, known := sessionDrives[name]
+	if !known {
+		return nil, fmt.Errorf("unknown drive '%s'", name)
+	}
 	store, err := ish.NewPersistence(ish.PersistenceOptions{Path: path})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	switch spec["drive"] {
-	case "two_sessions":
-		out, err = driveTwoSessions(spec, store)
-	case "load":
-		out, err = driveLoad(spec, store, path)
-	case "http":
-		out, err = driveHTTP(spec, store)
-	case "cancel":
-		out, err = driveCancel(spec, store)
-	default:
-		out, err = driveSession(spec, store)
+	return drive(spec, store)
+}
+
+// sessionFunctionsResults is the observation of a session_functions case; an agent the SDK or Rust refuses gives the refusal's code and
+// whether its message begins with the name of the case's `refused_member`.
+func sessionFunctionsResults(testCase map[string]any) (any, error) {
+	spec, folder := asMap(testCase["session"]), asString(testCase["storage_path"])
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return nil, err
 	}
-	if code := errorCode(err); err != nil && code != nil {
-		names := strings.Contains(err.Error(), "persistence_hooks") || strings.Contains(err.Error(), "host_persistence")
-		return map[string]any{"refused": code, "names_the_member": names}, nil
+	out, err := driveSessions(spec, folder)
+	if code := errorCode(err); code != nil {
+		member, named := spec["refused_member"].(string)
+		return map[string]any{"refused": code, "names_the_member": named && strings.HasPrefix(err.Error(), member+": ")}, nil
 	}
 	return out, err
 }

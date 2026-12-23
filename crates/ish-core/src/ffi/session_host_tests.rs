@@ -1031,6 +1031,22 @@ fn what_a_session_cannot_serve_is_refused_by_name() {
         json!({"host_subagents": [{"name": "s", "description": "s"}]}),
         None,
     );
+    // An empty member asks for nothing, whatever its shape: what is wrong with it is not that a session cannot serve it.
+    for member in [
+        "workflows",
+        "registered_tools",
+        "host_subagents",
+        "host_persistence",
+    ] {
+        for empty in [json!({}), json!([]), json!(null)] {
+            let agent = Agent::new(json!({member: empty}));
+            let out = call("session.start", json!({"agent": agent.definition}));
+            if out["ok"] == true {
+                data("handle.close", json!({"handle": out["data"]["handle"]}));
+            }
+            assert!(!out.to_string().contains(member), "{member}: {out}");
+        }
+    }
     app.release();
     app.gone();
     let unknown = call(
