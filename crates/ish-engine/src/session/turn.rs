@@ -482,7 +482,7 @@ fn mask_message(message: &mut ChatMessage, masker: &Hider) {
         }
     }
     for call in message.tool_calls.iter_mut().flatten() {
-        mask_value(&mut call.arguments, masker);
+        crate::runner::batch::mask_texts(&mut call.arguments, &|text| masker.mask(text));
     }
 }
 
@@ -502,17 +502,6 @@ fn drop_secret_reasoning(message: &mut ChatMessage, masker: &Hider) {
         }
         _ => true,
     });
-}
-
-fn mask_value(value: &mut Value, masker: &Hider) {
-    match value {
-        Value::String(text) => *text = masker.mask(text),
-        Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
-        Value::Object(members) => members
-            .values_mut()
-            .for_each(|member| mask_value(member, masker)),
-        _ => {}
-    }
 }
 
 fn built(agent: Built) -> Result<TurnAgent, UiError> {

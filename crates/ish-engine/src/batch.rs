@@ -366,17 +366,37 @@ pub(crate) fn emit_refused_end(
 }
 
 /// The application's policy handler refused `call`, or failed, which refuses it too. That ends the
-/// run with `error`; before it the call gets its two events.
+/// run with `error`; before it the call gets its two events. The handler may have been given the
+/// values of the call's secrets, so what it says is masked.
 pub(crate) fn refused_by_policy<'a>(
     on_event: &mut Option<&'a mut (dyn FnMut(crate::types::StreamEvent) + Send + 'a)>,
+    masker: Option<&ish_data_plane::masking::SecretMasker>,
     call: &ToolCall,
     error: String,
 ) -> CoreRunnerError {
+    let mask = |text: &str| masker.map_or_else(|| text.to_string(), |masker| masker.mask(text));
+    let error = mask(&error);
     if let Some(callback) = on_event.as_deref_mut() {
-        emit_start(callback, call, &call.arguments);
+        let mut arguments = call.arguments.clone();
+        mask_texts(&mut arguments, &mask);
+        emit_start(callback, call, &arguments);
         emit_refused_end(callback, call, RefusedBy::Policy, &error);
     }
     CoreRunnerError::DataPlane(error)
+}
+
+/// `mask` every text in `value`.
+pub(crate) fn mask_texts(value: &mut serde_json::Value, mask: &impl Fn(&str) -> String) {
+    match value {
+        serde_json::Value::String(text) => *text = mask(text),
+        serde_json::Value::Array(items) => {
+            items.iter_mut().for_each(|item| mask_texts(item, mask));
+        }
+        serde_json::Value::Object(members) => {
+            members.values_mut().for_each(|item| mask_texts(item, mask));
+        }
+        _ => {}
+    }
 }
 
 /// Result of checking one model-written call against the tools mounted.

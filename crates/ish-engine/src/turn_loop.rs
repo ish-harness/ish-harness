@@ -2434,7 +2434,12 @@ impl CoreRunner {
                             .await
                         );
                         tool_call_arguments = sanitized.map_err(|error| {
-                            crate::runner::batch::refused_by_policy(&mut on_event, &tc, error)
+                            crate::runner::batch::refused_by_policy(
+                                &mut on_event,
+                                self.config.secret_masker.as_ref(),
+                                &tc,
+                                error,
+                            )
                         })?;
                     } else if let Some(control) = self.config.data_plane_access_control.as_deref() {
                         tool_call_arguments = sanitize_literal_tool_arguments(
@@ -2444,7 +2449,12 @@ impl CoreRunner {
                             &canonical_target_tool,
                         )
                         .map_err(|error| {
-                            crate::runner::batch::refused_by_policy(&mut on_event, &tc, error)
+                            crate::runner::batch::refused_by_policy(
+                                &mut on_event,
+                                self.config.secret_masker.as_ref(),
+                                &tc,
+                                error,
+                            )
                         })?;
                     }
                 }
@@ -2701,6 +2711,7 @@ impl CoreRunner {
                                     args = sanitized.map_err(|error| {
                                         crate::runner::batch::refused_by_policy(
                                             &mut on_event,
+                                            self.config.secret_masker.as_ref(),
                                             &tc,
                                             error,
                                         )
@@ -2718,6 +2729,7 @@ impl CoreRunner {
                                     .map_err(|error| {
                                         crate::runner::batch::refused_by_policy(
                                             &mut on_event,
+                                            self.config.secret_masker.as_ref(),
                                             &tc,
                                             error,
                                         )
