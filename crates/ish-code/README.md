@@ -191,7 +191,8 @@ exit statuses.
 
 `ish code login` asks for the provider (default: the configured one) and its API key, which is typed without echo, and
 stores it; nothing is called. `ish code logout` removes the stored key of the configured provider, and `ish code status`
-says which key a run uses and which keys the file holds.
+says which key a run uses and names every stored key, also one of another provider or address. Neither it nor
+`ish code settings` asks the system's store for a key, so no prompt opens.
 
 The key is kept in the macOS Keychain or the Windows Credential Manager, elsewhere in `credentials.json` in ish code's
 folder (`--config-dir`, else the `ish` folder of your data folder). `ISH_CREDENTIAL_STORE=file` uses the file on every

@@ -101,6 +101,13 @@ fn account(provider: &str, base_url: &str) -> Option<String> {
     ))
 }
 
+/// The provider and address of a stored key's name, as a person reads them. `None` for a name
+/// [`account`] does not give, as in a file someone edited.
+fn readable(name: &str) -> Option<String> {
+    let (provider, at) = name.split_once(' ')?;
+    (account(provider, at)? == name).then(|| format!("{provider} at {at}"))
+}
+
 /// Why a system store did not do what it was asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Refusal {
@@ -130,6 +137,9 @@ trait SystemStore: std::fmt::Debug + Send + Sync {
     fn read(&self, account: &str) -> Result<Option<String>, Refusal>;
     fn write(&self, account: &str, key: &str) -> Result<(), Refusal>;
     fn remove(&self, account: &str) -> Result<bool, Refusal>;
+    /// The names of the keys ish code stored in it. No key is asked for, so it asks the person
+    /// nothing.
+    fn accounts(&self) -> Result<Vec<String>, Refusal>;
 }
 
 /// Runs `work` on a thread of its own and waits for it at most `limit`: a store can wait for a
@@ -191,6 +201,27 @@ impl Credentials {
 
     /// The key stored for `provider` at the address of `base_url`, and where it is.
     pub fn read(&self, provider: &str, base_url: &str) -> Result<Option<(Secret, Place)>, String> {
+        self.find(provider, base_url, |system, account| {
+            Ok(system.read(account)?.map(Secret::new))
+        })
+    }
+
+    /// Where the key stored for `provider` at the address of `base_url` is. The system's store is
+    /// asked for the names of its keys only: it never asks the person for leave to give one.
+    pub fn place(&self, provider: &str, base_url: &str) -> Result<Option<Place>, String> {
+        let found = self.find(provider, base_url, |system, account| {
+            let known = system.accounts()?.iter().any(|name| name == account);
+            Ok(known.then(Secret::default))
+        })?;
+        Ok(found.map(|(_, place)| place))
+    }
+
+    fn find(
+        &self,
+        provider: &str,
+        base_url: &str,
+        ask: fn(&dyn SystemStore, &str) -> Result<Option<Secret>, Refusal>,
+    ) -> Result<Option<(Secret, Place)>, String> {
         let Some(account) = account(provider, base_url) else {
             return Ok(None);
         };
@@ -198,8 +229,8 @@ impl Credentials {
         let mut found = None;
         if let Some(system) = self.system {
             let asked = account.clone();
-            match within(READ_LIMIT, move || system.read(&asked)) {
-                Ok(key) => found = key.map(|key| (Secret::new(key), Place::System(system.name()))),
+            match within(READ_LIMIT, move || ask(system, &asked)) {
+                Ok(key) => found = key.map(|key| (key, Place::System(system.name()))),
                 Err(error) => {
                     refused = Some(format!("the {} could not be read: {error}", system.name()));
                 }
@@ -214,7 +245,9 @@ impl Credentials {
         }
         match (found, refused) {
             (Some((key, place)), _) => {
-                ish_caps::shell::withhold_provider_key(&key);
+                if !key.is_empty() {
+                    ish_caps::shell::withhold_provider_key(&key);
+                }
                 Ok(Some((key, place)))
             }
             (None, Some(error)) => Err(error),
@@ -272,10 +305,11 @@ impl Credentials {
             .ok_or("there is nowhere to store the key: set HOME or --config-dir")?;
         make_folder(&path)?;
         let _lock = lock(&path)?;
+        let warning = remove_unfinished(&path).err();
         let mut keys = read_file(&path, Others::Read)?;
         keys.insert(account, key.to_string());
         write_file(&path, &keys)?;
-        Ok((Place::File(path), None))
+        Ok((Place::File(path), warning))
     }
 
     /// Removes the key of `provider` at the address of `base_url` from everywhere it is stored;
@@ -329,10 +363,12 @@ impl Credentials {
         };
         if std::fs::symlink_metadata(&path)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            && unfinished(&path)?.is_empty()
         {
             return Ok(false);
         }
         let _lock = lock(&path)?;
+        remove_unfinished(&path)?;
         let mut keys = read_file(&path, Others::Read)?;
         if keys.remove(account).is_none() {
             return Ok(false);
@@ -353,13 +389,24 @@ impl Credentials {
             return Ok(None);
         };
         let accounts: Vec<String> = read_file(&path, Others::None)?
-            .into_keys()
-            .filter_map(|name| {
-                let (provider, at) = name.split_once(' ')?;
-                (account(provider, at)? == name).then(|| format!("{provider} at {at}"))
-            })
+            .keys()
+            .filter_map(|name| readable(name))
             .collect();
         Ok((!accounts.is_empty()).then_some((path, accounts)))
+    }
+
+    /// The providers and addresses the system's store holds a key for, with its name. Never a key.
+    pub fn in_system(&self) -> Result<Option<(&'static str, Vec<String>)>, String> {
+        let Some(system) = self.system else {
+            return Ok(None);
+        };
+        let mut accounts: Vec<String> = within(READ_LIMIT, move || system.accounts())
+            .map_err(|error| format!("the {} could not be asked: {error}", system.name()))?
+            .iter()
+            .filter_map(|name| readable(name))
+            .collect();
+        accounts.sort();
+        Ok((!accounts.is_empty()).then_some((system.name(), accounts)))
     }
 }
 
@@ -462,6 +509,51 @@ fn read_file(path: &Path, others: Others) -> Result<BTreeMap<String, String>, St
     serde_json::from_str(&text).map_err(|_| {
         format!("the key file {shown} is not valid: remove it and run `ish code login` again")
     })
+}
+
+/// What a process killed while it wrote the key file at `path` left beside it: files of exactly the
+/// name [`write_file`] gives. Each holds every key.
+fn unfinished(path: &Path) -> Result<Vec<PathBuf>, String> {
+    let number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let ours = |name: &std::ffi::OsStr| {
+        name.to_str()
+            .and_then(|name| {
+                name.strip_prefix('.')?
+                    .strip_prefix(FILE)?
+                    .strip_prefix('.')
+            })
+            .and_then(|rest| rest.split_once('-'))
+            .is_some_and(|(pid, nanos)| number(pid) && number(nanos))
+    };
+    let folder = path.parent().ok_or("the key file has no folder")?;
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(format!(
+                "could not look for unfinished key files in {}: {error}",
+                folder.display()
+            ))
+        }
+    };
+    Ok(entries
+        .flatten()
+        .filter(|entry| ours(&entry.file_name()) && entry.file_type().is_ok_and(|t| t.is_file()))
+        .map(|entry| entry.path())
+        .collect())
+}
+
+/// Removes them. The lock of the key file is held: no process is writing one.
+fn remove_unfinished(path: &Path) -> Result<(), String> {
+    for left in unfinished(path)? {
+        std::fs::remove_file(&left).map_err(|error| {
+            format!(
+                "could not remove {}, which holds keys: {error}",
+                left.display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 /// Writes the file whole, for its owner only: beside it, then renamed over it.
@@ -593,7 +685,10 @@ fn new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
 #[cfg(target_os = "macos")]
 mod system {
     use super::{Refusal, SystemStore};
+    use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
+    use security_framework::os::macos::keychain::SecKeychain;
     use security_framework::passwords;
+    use std::sync::{PoisonError, RwLock};
 
     const SERVICE: &str = "ish code";
     /// `errSecItemNotFound`.
@@ -602,6 +697,10 @@ mod system {
     fn refused(error: security_framework::base::Error) -> Refusal {
         Refusal::Refused(error.to_string())
     }
+
+    /// Whether the Keychain may ask the person is one setting of the whole process: written while it
+    /// is off, read while a key is asked for.
+    static PROMPTS: RwLock<()> = RwLock::new(());
 
     #[derive(Debug)]
     struct Keychain;
@@ -616,6 +715,7 @@ mod system {
         }
 
         fn read(&self, account: &str) -> Result<Option<String>, Refusal> {
+            let _asks = PROMPTS.read().unwrap_or_else(PoisonError::into_inner);
             match passwords::get_generic_password(SERVICE, account) {
                 Ok(bytes) => String::from_utf8(bytes)
                     .map(Some)
@@ -626,13 +726,37 @@ mod system {
         }
 
         fn write(&self, account: &str, key: &str) -> Result<(), Refusal> {
+            let _asks = PROMPTS.read().unwrap_or_else(PoisonError::into_inner);
             passwords::set_generic_password(SERVICE, account, key.as_bytes()).map_err(refused)
         }
 
         fn remove(&self, account: &str) -> Result<bool, Refusal> {
+            let _asks = PROMPTS.read().unwrap_or_else(PoisonError::into_inner);
             match passwords::delete_generic_password(SERVICE, account) {
                 Ok(()) => Ok(true),
                 Err(error) if error.code() == NOT_FOUND => Ok(false),
+                Err(error) => Err(refused(error)),
+            }
+        }
+
+        /// Attributes only, which the Keychain gives without leave. With its prompts off it fails
+        /// where it would ask.
+        fn accounts(&self) -> Result<Vec<String>, Refusal> {
+            let _alone = PROMPTS.write().unwrap_or_else(PoisonError::into_inner);
+            let _silent = SecKeychain::disable_user_interaction().map_err(refused)?;
+            let found = ItemSearchOptions::new()
+                .class(ItemClass::generic_password())
+                .service(SERVICE)
+                .load_attributes(true)
+                .limit(Limit::All)
+                .search();
+            match found {
+                // `kSecAttrAccount` is "acct"
+                Ok(items) => Ok(items
+                    .iter()
+                    .filter_map(|item| item.simplify_dict()?.remove("acct"))
+                    .collect()),
+                Err(error) if error.code() == NOT_FOUND => Ok(Vec::new()),
                 Err(error) => Err(refused(error)),
             }
         }
@@ -644,16 +768,18 @@ mod system {
     use super::{Refusal, SystemStore};
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND, FILETIME};
     use windows_sys::Win32::Security::Credentials::{
-        CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
-        CRED_TYPE_GENERIC,
+        CredDeleteW, CredEnumerateW, CredFree, CredReadW, CredWriteW, CREDENTIALW,
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
     };
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
     }
 
+    const PREFIX: &str = "ish code/";
+
     fn target(account: &str) -> Vec<u16> {
-        wide(&format!("ish code/{account}"))
+        wide(&format!("{PREFIX}{account}"))
     }
 
     fn last_error() -> Refusal {
@@ -744,6 +870,38 @@ mod system {
             }
             Ok(true)
         }
+
+        fn accounts(&self) -> Result<Vec<String>, Refusal> {
+            let filter = target("*");
+            let mut count = 0;
+            let mut found: *mut *mut CREDENTIALW = std::ptr::null_mut();
+            // SAFETY: `filter` is NUL-terminated; `found` receives an allocation freed below.
+            if unsafe { CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut found) } == 0 {
+                // SAFETY: reads the calling thread's error code.
+                return match unsafe { GetLastError() } {
+                    ERROR_NOT_FOUND => Ok(Vec::new()),
+                    _ => Err(last_error()),
+                };
+            }
+            // SAFETY: CredEnumerateW succeeded: `found` points to `count` pointers to credentials,
+            // whose names are NUL-terminated.
+            let names: Vec<String> = unsafe {
+                let names = std::slice::from_raw_parts(found, count as usize)
+                    .iter()
+                    .map(|credential| {
+                        let name = (**credential).TargetName;
+                        let length = (0..).take_while(|at| *name.add(*at) != 0).count();
+                        String::from_utf16_lossy(std::slice::from_raw_parts(name, length))
+                    })
+                    .collect();
+                CredFree(found.cast());
+                names
+            };
+            Ok(names
+                .iter()
+                .filter_map(|name| Some(name.strip_prefix(PREFIX)?.to_string()))
+                .collect())
+        }
     }
 }
 
@@ -797,6 +955,8 @@ mod tests {
     struct FakeStore {
         keys: Mutex<BTreeMap<String, String>>,
         refusal: Mutex<Option<Refusal>>,
+        /// How often it was asked for a key.
+        reads: std::sync::atomic::AtomicUsize,
     }
 
     impl FakeStore {
@@ -819,6 +979,7 @@ mod tests {
             "test keyring"
         }
         fn read(&self, account: &str) -> Result<Option<String>, Refusal> {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(self.asked()?.get(account).cloned())
         }
         fn write(&self, account: &str, key: &str) -> Result<(), Refusal> {
@@ -827,6 +988,9 @@ mod tests {
         }
         fn remove(&self, account: &str) -> Result<bool, Refusal> {
             Ok(self.asked()?.remove(account).is_some())
+        }
+        fn accounts(&self) -> Result<Vec<String>, Refusal> {
+            Ok(self.asked()?.keys().cloned().collect())
         }
     }
 
@@ -1132,6 +1296,119 @@ mod tests {
     }
 
     #[test]
+    fn where_a_key_is_and_which_there_are_is_told_without_asking_for_a_key() {
+        let folder = Folder::new("names");
+        let system = FakeStore::new(None);
+        let store = folder.with(system);
+        assert!(store.in_system().unwrap().is_none());
+        store.store("openai_chat", OPENAI, KEY).unwrap();
+        store
+            .store("anthropic", "https://gateway.test/v1", KEY)
+            .unwrap();
+        // a name ish code does not give is not shown
+        system.write("someone else's", KEY).unwrap();
+        let there = Place::System("test keyring");
+        assert_eq!(
+            store.place("openai_responses", OPENAI).unwrap(),
+            there.clone()
+        );
+        assert_eq!(store.place("gemini", OPENAI).unwrap(), None);
+        assert_eq!(
+            store.in_system().unwrap(),
+            Some((
+                "test keyring",
+                vec![
+                    "anthropic at https://gateway.test".to_string(),
+                    "openai at https://api.openai.com".to_string()
+                ]
+            ))
+        );
+        // what `ish code status` and `ish code settings` say comes from the names too
+        assert_eq!(
+            crate::login::listed(&store),
+            "\nKeys in the test keyring:\n  anthropic at https://gateway.test\n  \
+             openai at https://api.openai.com"
+        );
+        let settings = crate::config::RunSettings::resolve(
+            &Default::default(),
+            &|_| None,
+            Path::new("/"),
+            false,
+        )
+        .unwrap();
+        let source = crate::login::stored(&settings, &store).unwrap();
+        assert_eq!(
+            source.unwrap().to_string(),
+            crate::config::KeySource::Stored(there).to_string()
+        );
+        assert_eq!(system.reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+        *system.refusal.lock().unwrap() = locked();
+        assert!(store.in_system().unwrap_err().contains("it is locked"));
+        assert!(store.place("openai_chat", OPENAI).is_err());
+        // a key of the file is found where the system's store refuses
+        folder.store().store("openai_chat", OPENAI, KEY).unwrap();
+        assert_eq!(
+            store.place("openai_chat", OPENAI).unwrap(),
+            Some(Place::File(folder.0.join(FILE)))
+        );
+    }
+
+    #[test]
+    fn a_login_or_logout_removes_what_a_killed_one_left() {
+        let folder = Folder::new("unfinished");
+        let store = folder.store();
+        let left = [
+            folder.0.join(".credentials.json.41-1700000000000000000"),
+            folder.0.join(".credentials.json.7-1"),
+        ];
+        let others = [
+            ".credentials.json.41",
+            ".credentials.json.41-",
+            ".credentials.json.-17",
+            ".credentials.json.41-17.bak",
+            ".credentials.json.4a-17",
+            ".credentials.json.41-17-3",
+            "credentials.json.41-17",
+        ];
+        let leave = || {
+            std::fs::create_dir_all(&folder.0).unwrap();
+            for path in &left {
+                std::fs::write(
+                    path,
+                    format!(r#"{{"openai https://api.openai.com":"{KEY}"}}"#),
+                )
+                .unwrap();
+            }
+        };
+        leave();
+        for name in others {
+            std::fs::write(folder.0.join(name), "kept").unwrap();
+        }
+        std::fs::create_dir(folder.0.join(".credentials.json.1-1")).unwrap();
+        // a logout with no key file, a login, a login into the system's store, a logout
+        let actions: [&dyn Fn(); 4] = [
+            &|| assert!(store.remove("openai_chat", OPENAI).unwrap().is_empty()),
+            &|| assert_eq!(store.store("anthropic", ANTHROPIC, KEY).unwrap().1, None),
+            &|| {
+                let system = folder.with(FakeStore::new(None));
+                assert_eq!(system.store("openai_chat", OPENAI, KEY).unwrap().1, None);
+            },
+            &|| assert_eq!(store.remove("anthropic", ANTHROPIC).unwrap().len(), 1),
+        ];
+        for (at, action) in actions.iter().enumerate() {
+            leave();
+            action();
+            for path in &left {
+                assert!(!path.exists(), "action {at} left {}", path.display());
+            }
+        }
+        for name in others {
+            assert!(folder.0.join(name).exists(), "{name}");
+        }
+        assert!(folder.0.join(".credentials.json.1-1").is_dir());
+    }
+
+    #[test]
     fn without_a_home_or_a_folder_nothing_is_read() {
         let store = Credentials::of(None, &|_| None);
         assert!(store.read("openai_chat", OPENAI).unwrap().is_none());
@@ -1154,12 +1431,15 @@ mod tests {
             .write(&account, "not-a-real-key-111111111111")
             .unwrap();
         let read = system.read(&account);
+        let names = system.accounts();
         let removed = system.remove(&account);
         assert_eq!(
             read.unwrap().as_deref(),
             Some("not-a-real-key-111111111111")
         );
+        assert!(names.unwrap().contains(&account));
         assert!(removed.unwrap());
+        assert!(!system.accounts().unwrap().contains(&account));
         assert_eq!(system.read(&account).unwrap(), None);
         assert!(!system.remove(&account).unwrap());
     }
