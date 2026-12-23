@@ -1,13 +1,20 @@
 package tests
 
 import (
+	"fmt"
 	"runtime"
 	"runtime/cgo"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
+
+// neverIssued is an id no request of Rust has: a request that is over is not started.
+const neverIssued = uint64(1) << 62
 
 // A __ish_cancel notice delivered right after the request it names (before the worker goroutine has run) reaches the handler: the request
 // is registered on the dispatching thread, not by the worker.
@@ -29,8 +36,8 @@ func TestACancelNoticeDeliveredRightAfterTheRequestReachesTheHandler(t *testing.
 	session := core.NewSession(nil, map[string]core.Route{"work": route}, nil, true, nil)
 	handle := cgo.NewHandle(session)
 	defer handle.Delete()
-	core.Dispatch(uintptr(handle), 7, "work", "{}")
-	core.Dispatch(uintptr(handle), 0, "__ish_cancel", `{"id":7}`)
+	core.Dispatch(uintptr(handle), neverIssued, "work", "{}")
+	core.Dispatch(uintptr(handle), 0, "__ish_cancel", fmt.Sprintf(`{"id":%d}`, neverIssued))
 	select {
 	case <-cancelled:
 	case <-time.After(5 * time.Second):
@@ -58,12 +65,12 @@ func TestASlowOnCancelCallbackDoesNotDelayAnotherRequest(t *testing.T) {
 	session := core.NewSession(nil, map[string]core.Route{"slow": slow, "quick": quick}, nil, true, nil)
 	handle := cgo.NewHandle(session)
 	defer handle.Delete()
-	core.Dispatch(uintptr(handle), 7, "slow", "{}")
+	core.Dispatch(uintptr(handle), neverIssued, "slow", "{}")
 	<-registered
 	notified := make(chan struct{})
 	go func() {
-		core.Dispatch(uintptr(handle), 0, "__ish_cancel", `{"id":7}`)
-		core.Dispatch(uintptr(handle), 8, "quick", "{}")
+		core.Dispatch(uintptr(handle), 0, "__ish_cancel", fmt.Sprintf(`{"id":%d}`, neverIssued))
+		core.Dispatch(uintptr(handle), neverIssued+1, "quick", "{}")
 		close(notified)
 	}()
 	select {
@@ -122,7 +129,7 @@ func TestAHandlersWaitAndOnCancelSeeACallThatIsAlreadyCancelled(t *testing.T) {
 	session := core.NewSession(call, map[string]core.Route{"work": route}, nil, true, nil)
 	handle := cgo.NewHandle(session)
 	defer handle.Delete()
-	core.Dispatch(uintptr(handle), 7, "work", "{}")
+	core.Dispatch(uintptr(handle), neverIssued, "work", "{}")
 	select {
 	case got := <-result:
 		if !got.woke || got.elapsed >= 5*time.Second {
@@ -133,5 +140,39 @@ func TestAHandlersWaitAndOnCancelSeeACallThatIsAlreadyCancelled(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the handler never finished")
+	}
+}
+
+// Rust can give a request up before its goroutine runs: its function is not started.
+func TestARequestThatIsOverBeforeItsGoroutineRunsStartsNoHandler(t *testing.T) {
+	load(t)
+	var calls atomic.Int64
+	if _, err := (&ish.Agent{Tools: []ish.Tool{echoTool(func(map[string]any) (any, error) { return "x", nil })}, ModelHandler: hostModel(&calls)}).Run("x"); err != nil {
+		t.Fatal(err)
+	}
+	if native.Loaded().CallbackOnLoop(1, 0) != 2 {
+		t.Fatal("request 1 is not over: the test proves nothing")
+	}
+	var started atomic.Bool
+	served := make(chan struct{})
+	route := func(string, []byte, uint64, *core.Cancellation) core.Work {
+		started.Store(true)
+		return core.Done(nil, nil)
+	}
+	last := func(string, []byte, uint64, *core.Cancellation) core.Work {
+		close(served)
+		return core.Done(nil, nil)
+	}
+	session := core.NewSession(nil, map[string]core.Route{"work": route, "last": last}, nil, true, nil)
+	handle := cgo.NewHandle(session)
+	defer handle.Delete()
+	for range 50 {
+		core.Dispatch(uintptr(handle), 1, "work", "{}")
+	}
+	core.Dispatch(uintptr(handle), neverIssued, "last", "{}")
+	<-served
+	time.Sleep(50 * time.Millisecond)
+	if started.Load() {
+		t.Fatal("the function of a request that is over was started")
 	}
 }

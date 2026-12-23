@@ -1,10 +1,76 @@
 using System.Text.Json;
+using Ish.Harness.Native;
+using Ish.Harness.Types;
 
 namespace Ish.Harness.Tests;
 
 /// <summary>A `__ish_cancel` notice delivered right after the request it names reaches the handler: the request is registered on the notifying thread, not by its worker.</summary>
 public static class CancelNoticeTests
 {
+    /// <summary>An id no request of Rust has: a request that is over is not started.</summary>
+    private const ulong NeverIssued = 1UL << 62;
+
+    /// <summary>A task that a blocking call refuses runs on: the notice still finds its Cancellation, once, until the task ends.</summary>
+    [Test]
+    public static void ATaskRefusedInABlockingCallKeepsItsCancellationUntilItEnds()
+    {
+        var told = 0;
+        var work = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var refused = new ManualResetEventSlim();
+        using var woke = new ManualResetEventSlim();
+        Pending Work(string name, JsonElement arguments, Cancellation cancel, ulong id)
+        {
+            cancel.OnCancel(() =>
+            {
+                Interlocked.Increment(ref told);
+                woke.Set();
+            });
+            return new Pending(false, () =>
+            {
+                refused.Set();
+                return work.Task;
+            });
+        }
+        var session = new Session(new Dictionary<string, Route> { ["work"] = Work }, null, false);
+        session.Receive(NeverIssued, "work", "{}");
+        Check.That(refused.Wait(10_000), "the function never ran");
+        Thread.Sleep(200); // the worker has refused it by now
+        session.Receive(0, "__ish_cancel", $"{{\"id\":{NeverIssued}}}");
+        session.Receive(0, "__ish_cancel", $"{{\"id\":{NeverIssued}}}");
+        Check.That(woke.Wait(10_000), "the running task was not told");
+        work.SetResult("null");
+        Thread.Sleep(100);
+        Check.Equal(1, Volatile.Read(ref told), "told once");
+        session.Release();
+    }
+
+    /// <summary>Rust can give a request up before its worker runs: its function is not started.</summary>
+    [Test]
+    public static void ARequestThatIsOverBeforeItsWorkerRunsStartsNoHandler()
+    {
+        new Agent(modelHandler: (_, _) => new ModelResponse { Content = "done" }).Run("x");
+        Check.Equal(2, Library.CallbackOnLoop(1, 0), "request 1 is over");
+        var started = 0;
+        using var served = new ManualResetEventSlim();
+        Pending Work(string name, JsonElement arguments, Cancellation cancel, ulong id)
+        {
+            Interlocked.Increment(ref started);
+            return new Pending(false, () => Task.FromResult("null"));
+        }
+        Pending Last(string name, JsonElement arguments, Cancellation cancel, ulong id)
+        {
+            served.Set();
+            return new Pending(false, () => Task.FromResult("null"));
+        }
+        var session = new Session(new Dictionary<string, Route> { ["work"] = Work, ["last"] = Last }, null, true);
+        for (var i = 0; i < 20; i++) session.Receive(1, "work", "{}");
+        session.Receive(NeverIssued, "last", "{}");
+        Check.That(served.Wait(10_000), "no worker ran");
+        Thread.Sleep(100);
+        Check.Equal(0, Volatile.Read(ref started), "the function of a request that is over was started");
+        session.Release();
+    }
+
     [Test]
     public static void ACancelNoticeDeliveredRightAfterTheRequestReachesTheHandler()
     {
@@ -15,8 +81,8 @@ public static class CancelNoticeTests
             return new Pending(false, () => Task.FromResult("null"));
         }
         var session = new Session(new Dictionary<string, Route> { ["work"] = Work }, null, true);
-        session.Receive(7, "work", "{}");
-        session.Receive(0, "__ish_cancel", "{\"id\":7}");
+        session.Receive(NeverIssued, "work", "{}");
+        session.Receive(0, "__ish_cancel", $"{{\"id\":{NeverIssued}}}");
         Check.That(seen.Task.Wait(TimeSpan.FromSeconds(10)) && seen.Task.Result, "the handler's Cancellation was not cancelled by a notice delivered right after its request");
         session.Release();
     }
@@ -69,12 +135,12 @@ public static class CancelNoticeTests
         var session = new Session(new Dictionary<string, Route> { ["slow"] = Slow, ["quick"] = Quick }, null, true);
         try
         {
-            session.Receive(7, "slow", "{}");
+            session.Receive(NeverIssued, "slow", "{}");
             Check.That(registered.Wait(TimeSpan.FromSeconds(5)), "the slow handler never ran");
             var notifying = Task.Run(() =>
             {
-                session.Receive(0, "__ish_cancel", "{\"id\":7}");
-                session.Receive(8, "quick", "{}");
+                session.Receive(0, "__ish_cancel", $"{{\"id\":{NeverIssued}}}");
+                session.Receive(NeverIssued + 1, "quick", "{}");
             });
             Check.That(other.Wait(TimeSpan.FromSeconds(2)), "the next request waited for a slow on-cancel callback on Rust's notifying thread");
         }

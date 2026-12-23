@@ -1123,35 +1123,40 @@ test("every cancelled run wakes a tool that waits without limit", { timeout: TES
   assert.equal(woke, runs);
 });
 
-test("a tool that already runs when Rust gives its request up is told of the cancel once", { timeout: TEST_TIMEOUT_MS }, async () => {
-  // A cancel drops the request of a read-only tool at once. Here Rust has done so before the event loop says that it serves the request,
-  // and the request's cancel notice comes only after that: the function runs already, so the notice must still find its Cancellation.
+/**
+ * Runs an agent whose tool `hold` runs already when Rust has given its request up, before the event loop says that it serves the request:
+ * the request's cancel notice comes only after that, and must still find the function's Cancellation. `over` ends the request.
+ */
+async function told_after_the_request_is_over({ over, tool, settle, timeout_ms = 0 }) {
   const native = core().native;
-  const { ish_ffi_callback_on_loop: onLoop } = native;
+  const { ish_ffi_callback_on_loop: onLoop, ish_ffi_spawn_completion: spawn } = native;
   const cell = new Int32Array(new SharedArrayBuffer(4));
   const answers = [];
   native.ish_ffi_callback_on_loop = (id, loop) => {
+    over(native, id, cancellation);
     for (const deadline = Date.now() + 10_000; onLoop(id, 0) === 0 && Date.now() < deadline; ) Atomics.wait(cell, 0, 0, 1);
     answers.push(onLoop(id, loop) !== 0);
     return onLoop(id, loop);
   };
+  native.ish_ffi_spawn_completion = (entry, payload, event, notify, user, token, _timeout, mask) => spawn(entry, payload, event, notify, user, token, timeout_ms, mask);
   const cancellation = new ish.Cancellation();
   let told = 0;
+  let turns = 0;
   let wake;
   const woke = new Promise((resolve) => (wake = resolve));
+  const work = woke.then(settle);
   const wait = (_args, request) => {
     request.onCancel(() => {
       told += 1;
       wake("woke");
     });
-    cancellation.cancel();
-    return woke;
+    return work;
   };
-  const hold = new ish.Tool("hold", "d", "text: string", wait, { read_only: true });
-  const model_handler = () => ({ tool_calls: [{ id: "c1", name: "hold", arguments: { text: "x" } }] });
+  const hold = new ish.Tool("hold", "d", "text: string", wait, tool);
+  const model_handler = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "hold", arguments: { text: "x" } }] } : { content: "done" });
+  const kept = core().host.failures.size;
   try {
-    const response = await new ish.Agent({ model_handler, tools: [hold] }).runAsync("x", { cancellation });
-    assert.equal(response.stop_reason, "cancelled");
+    const answer = await new ish.Agent({ model_handler, tools: [hold], tool_errors: "raise" }).runAsync("x", { cancellation }).then((response) => response.stop_reason, (error) => error.code);
     assert.deepEqual(answers, [true], "the request was not over when the event loop took it: the test proves nothing");
     let timer;
     const late = new Promise((resolve) => (timer = setTimeout(resolve, 10_000, "never told")));
@@ -1159,8 +1164,79 @@ test("a tool that already runs when Rust gives its request up is told of the can
     clearTimeout(timer);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(told, 1);
+    await work.catch(() => undefined);
+    await new Promise((resolve) => setImmediate(resolve)); // an unhandled rejection would fail the test here
+    assert.equal(core().host.failures.size, kept, "a late failure was kept");
+    return answer;
   } finally {
     native.ish_ffi_callback_on_loop = onLoop;
+    native.ish_ffi_spawn_completion = spawn;
+  }
+}
+
+test("a tool that already runs when Rust gives its request up is told of the cancel once", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A cancel drops the request of a read-only tool at once.
+  const answer = await told_after_the_request_is_over({ tool: { read_only: true }, settle: (value) => value, over: (_native, _id, cancellation) => cancellation.cancel() });
+  assert.equal(answer, "cancelled");
+});
+
+test("a tool that already runs and fails after its request is over is told once, and its late failure is nobody's", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const settle = () => {
+    throw new Error("late");
+  };
+  const answer = await told_after_the_request_is_over({ tool: { read_only: true }, settle, over: (_native, _id, cancellation) => cancellation.cancel() });
+  assert.equal(answer, "cancelled");
+});
+
+test("a tool that is not read-only and already runs when its request times out is told once", { timeout: TEST_TIMEOUT_MS }, async () => {
+  assert.equal(await told_after_the_request_is_over({ tool: {}, settle: (value) => value, over: () => undefined, timeout_ms: 2_000 }), "host_callback_failed");
+});
+
+test("a tool that already runs when Rust refuses its request for the event loop is told once", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const over = (native, id) => native.ish_ffi_callback_reject_async(id);
+  assert.equal(await told_after_the_request_is_over({ tool: {}, settle: (value) => value, over }), "async_handler_in_sync_call");
+});
+
+test("a function refused for its promise in a blocking call is told once and keeps its Cancellation until the promise ends", { timeout: TEST_TIMEOUT_MS }, async () => {
+  let told = 0;
+  let request;
+  let end;
+  const work = new Promise((_resolve, reject) => (end = reject));
+  const wait = (_args, cancellation) => {
+    request = cancellation;
+    cancellation.onCancel(() => (told += 1));
+    return work;
+  };
+  const model_handler = () => ({ tool_calls: [{ id: "c1", name: "hold", arguments: { text: "x" } }] });
+  const agent = new ish.Agent({ model_handler, tools: [new ish.Tool("hold", "d", "text: string", wait)], tool_errors: "raise" });
+  assert.throws(() => agent.run("x"), { code: "async_handler_in_sync_call" });
+  assert.equal(told, 1);
+  assert.ok(request.isCancelled(), "the request was forgotten while its promise runs");
+  end(new Error("late")); // nobody's failure: an unhandled rejection would fail the test
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(told, 1);
+});
+
+test("a tool whose request timed out while the event loop was busy never starts", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const native = core().native;
+  const { ish_ffi_callback_complete: complete, ish_ffi_spawn_completion: spawn } = native;
+  let started = 0;
+  let turns = 0;
+  native.ish_ffi_spawn_completion = (entry, payload, event, notify, user, token, _timeout, mask) => spawn(entry, payload, event, notify, user, token, 2_000, mask);
+  native.ish_ffi_callback_complete = (id, text) => {
+    const status = complete(id, text);
+    // The model's answer makes Rust ask for the tool; the thread is busy until that request has timed out.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 4_000);
+    return status;
+  };
+  const tool = new ish.Tool("work", "d", "text: string", () => String((started += 1)));
+  const model_handler = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "work", arguments: { text: "x" } }] } : { content: "done" });
+  try {
+    await assert.rejects(new ish.Agent({ model_handler, tools: [tool], tool_errors: "raise" }).runAsync("x"), { code: "host_callback_failed", message: /HandlerTimeout.*2000 ms/ });
+    assert.equal(started, 0);
+  } finally {
+    native.ish_ffi_callback_complete = complete;
+    native.ish_ffi_spawn_completion = spawn;
   }
 });
 

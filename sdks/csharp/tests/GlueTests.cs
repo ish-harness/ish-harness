@@ -434,6 +434,21 @@ public static class GlueTests
         Check.Throws<IshException>(() => session.SetMode(new SessionMode(given!)), "no mode");
     }
 
+    /// <summary>A caller's struct whose converter cannot be made fails the call with encode_failed, also as an optional argument, where the SDK first
+    /// asks whether it is set.</summary>
+    [Test]
+    public static void AStructWithABrokenConverterIsEncodeFailed()
+    {
+        using var context = new Context();
+        Check.Equal("encode_failed", Check.Throws<IshException>(() => context.Delete("k", snapshot: new Odd()), "an optional argument").Code, "code");
+        Check.Equal("encode_failed", Check.Throws<IshException>(() => context.Set("k", new Odd()), "a required argument").Code, "code");
+        using var agui = new AguiStream();
+        Check.Equal("encode_failed", Check.Throws<IshException>(() => agui.Emit(AguiEventType.Token, data: new Odd()), "a member of an event").Code, "code");
+    }
+
+    [System.Text.Json.Serialization.JsonConverter(typeof(string))]
+    private readonly struct Odd;
+
     /// <summary>An agent reports its host members in the order of the runtime's description, as every SDK does.</summary>
     [Test]
     public static void AnAgentReportsItsHostMembersInTheOrderOfEverySdk()

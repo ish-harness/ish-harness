@@ -1,6 +1,8 @@
 //! What Rust receives: the request of a call, read from the core's ABI trace (`ISH_ABI_TRACE_FILE`, one `operation<TAB>json` line per call).
 
-use ish_harness::types::{RemoteAgentRunRequest, ScratchpadSetRequest, SubagentDefinition};
+use ish_harness::types::{
+    AgentRunRequest, RemoteAgentRunRequest, ScratchpadSetRequest, SubagentDefinition,
+};
 use ish_harness::*;
 use serde_json::json;
 
@@ -28,6 +30,17 @@ fn the_request_rust_receives_holds_the_argument_and_the_class_not_the_requests_o
         .name("helper")
         .instructions("Help.")]);
     let _ = agent.run("hello");
+
+    // an empty list or map a call gives is the call's own value: it lies over the agent's, as in every SDK
+    let carrying = Agent::new()
+        .model_config(json!({"provider": "openai_chat", "name": "carrying", "base_url": "http://127.0.0.1:9/v1", "api_key": "fixture"}))
+        .known_secrets(["agent-secret-1"])
+        .initial_source_data([("note", "agent")]);
+    let none = AgentRunRequest::new()
+        .known_secrets(Vec::<String>::new())
+        .initial_source_data(Vec::<(String, String)>::new());
+    let _ = carrying.run_with("hello", none);
+    let _ = carrying.run("hello");
 
     // a session, its load and a validation layer the agent's own members alone: no prompt and no run option
     let alone = Agent::new()
@@ -62,6 +75,25 @@ fn the_request_rust_receives_holds_the_argument_and_the_class_not_the_requests_o
         "the definition did not reach Rust as `subagents`:\n{seen}"
     );
     assert!(!sent.contains("subagent_definitions"), "{sent}");
+    let composed: Vec<serde_json::Value> = seen
+        .lines()
+        .filter_map(|line| line.strip_prefix("agent.request.compose\t"))
+        .filter(|sent| sent.contains("\"carrying\""))
+        .map(|sent| serde_json::from_str::<serde_json::Value>(sent).unwrap()["request"].take())
+        .collect();
+    let given = |run: usize| {
+        (
+            &composed[run]["known_secrets"],
+            &composed[run]["initial_source_data"],
+        )
+    };
+    assert_eq!(composed.len(), 2, "{seen}");
+    assert_eq!(given(0), (&json!([]), &json!({})), "{seen}");
+    assert_eq!(
+        given(1),
+        (&json!(["agent-secret-1"]), &json!({"note": "agent"})),
+        "{seen}"
+    );
     let layers: Vec<usize> = seen
         .lines()
         .filter_map(|line| line.strip_prefix("agent.request.layer\t"))

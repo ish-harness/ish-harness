@@ -338,8 +338,12 @@ internal static class Codec
     internal static JsonElement Null { get; } = Parse("null");
 
     /// <summary>Whether a value is set: null is not, nor is an open enum that holds null.</summary>
-    internal static bool IsSet(object? value) =>
-        value is not null && !(value is ValueType && Options.GetConverter(value.GetType()) is IOpenEnumConverter converter && converter.HoldsNull(value));
+    internal static bool IsSet(object? value) => value is not null && !(value is ValueType && HoldsNull(value));
+
+    /// <summary>Only the SDK's own types are open enums: the converter of a caller's struct is not looked up here, where a broken one would throw past
+    /// the error Encode gives it.</summary>
+    private static bool HoldsNull(object value) =>
+        value.GetType().Assembly == typeof(Codec).Assembly && Options.GetConverter(value.GetType()) is IOpenEnumConverter converter && converter.HoldsNull(value);
 
     /// <summary>The members of a decoded value that Rust sent as an explicit null: written back as null (any other unset member is omitted).</summary>
     private static readonly ConditionalWeakTable<object, HashSet<string>> Nulls = new();
@@ -920,7 +924,8 @@ internal sealed unsafe class Session
     {
         try
         {
-            Answer(id, Begin(id, name, arguments, cancel));
+            // 2: Rust gave it up while this worker started, so its function is not started.
+            if (Library.CallbackOnLoop(id, 0) != 2) Answer(id, Begin(id, name, arguments, cancel));
         }
         catch (Exception error)
         {
@@ -955,7 +960,11 @@ internal sealed unsafe class Session
 
     private void Complete(ulong id, Task<string> task)
     {
-        if (Refuses(!task.IsCompleted)) Library.CallbackRejectAsync(id);
+        if (Refuses(!task.IsCompleted))
+        {
+            Library.CallbackRejectAsync(id);
+            Task.WhenAny(task).Wait(); // it runs already: it keeps its Cancellation, for the request's __ish_cancel notice
+        }
         else Library.CallbackComplete(id, task.GetAwaiter().GetResult());
     }
 

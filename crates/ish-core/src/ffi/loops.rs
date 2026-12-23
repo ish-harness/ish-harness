@@ -150,7 +150,7 @@ pub(super) fn wait(
         (id, refused)
     };
     for request in refused {
-        super::completion::refuse_blocked(request);
+        super::completion::refuse(request);
     }
     Wait(Some(id))
 }
@@ -179,7 +179,7 @@ pub(super) fn place(id: u64, event_loop: u64) -> i32 {
             return COMPLETION_OK;
         }
     }
-    super::completion::refuse_blocked(id);
+    super::completion::refuse(id);
     COMPLETION_ALREADY_COMPLETED
 }
 

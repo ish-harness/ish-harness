@@ -3397,6 +3397,22 @@ async function leftovers_host_handler_forms() {
   return out;
 }
 
+/** `refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once. */
+async function leftovers_refused_handler_notice() {
+  let told = 0;
+  let end;
+  const running = new Promise((resolve) => (end = resolve));
+  const hold = ToolHandler.blocking((_name, _args, cancellation) => {
+    cancellation.onCancel(() => (told += 1));
+    return running;
+  });
+  const handle = at(leftovers_call("persistence.create", { mode: "memory" }), "data", "handle");
+  const step = { handle, workflow_id: "refused", step_name: "hold", step_key: "k", input: {} };
+  const out = envelope(() => callEntry("ish_ffi_workflow_callback_step_run_completion", step, { hold }, undefined, undefined));
+  end();
+  return { code: at(out, "code"), told };
+}
+
 /** `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
  * function (operation host.value.require, rule callable). */
 async function leftovers_callable_requirements() {
@@ -7815,6 +7831,7 @@ async function run_case() {
         case "agent_stream_forms": leftover_results = await leftovers_agent_stream_forms(); break;
         case "agent_policy_forms": leftover_results = await leftovers_agent_policy_forms(); break;
         case "host_handler_forms": leftover_results = await leftovers_host_handler_forms(); break;
+        case "refused_handler_notice": leftover_results = await leftovers_refused_handler_notice(); break;
         case "callable_requirements": leftover_results = await leftovers_callable_requirements(); break;
         case "host_argument_checks": leftover_results = await leftovers_host_argument_checks(); break;
         case "required_member_missing": leftover_results = await leftovers_required_member_missing(); break;
@@ -7886,6 +7903,7 @@ async function run_case() {
         agent_stream_forms_results: leftover_result("agent_stream_forms"),
         agent_policy_forms_results: leftover_result("agent_policy_forms"),
         host_handler_forms_results: leftover_result("host_handler_forms"),
+        refused_handler_notice_results: leftover_result("refused_handler_notice"),
         callable_requirements_results: leftover_result("callable_requirements"),
         host_argument_checks_results: leftover_result("host_argument_checks"),
         required_member_missing_results: leftover_result("required_member_missing"),

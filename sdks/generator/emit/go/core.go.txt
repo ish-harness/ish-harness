@@ -766,7 +766,9 @@ func (s *Session) serve(id uint64, name, args string, reqCancel *Cancellation) {
 			s.fail(id, err)
 		}
 	}()
-	s.finish(id, s.routeOf(name)(name, []byte(args), id, reqCancel))
+	if native.Loaded().CallbackOnLoop(id, 0) != 2 { // 2: Rust gave it up while this goroutine started, so its function is not started
+		s.finish(id, s.routeOf(name)(name, []byte(args), id, reqCancel))
+	}
 }
 
 // awaitable is what a blocking handler may not return: an unfinished Future.
@@ -780,6 +782,7 @@ func (s *Session) finish(id uint64, outcome Work) {
 	}
 	value, err := outcome.await()
 	if s.refuseAsync(id, IsAwaitable(value)) {
+		<-value.(Awaitable).doneChan() // its work runs already: it keeps its Cancellation, for the request's __ish_cancel notice
 		return
 	}
 	s.answer(id, value, err)

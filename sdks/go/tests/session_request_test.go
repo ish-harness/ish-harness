@@ -74,7 +74,7 @@ func sendSessionRequests(t *testing.T) {
 	}
 	start(agent.StartSession())
 	start(agent.StartSessionWith(types.AgentSessionOptions{Mode: new(types.SessionMode("ask"))}))
-	if _, err := agent.LoadSessionWith("stored", types.SessionLoadRequest{McpServers: &[]types.McpServerSpec{}}); err == nil {
+	if _, err := agent.LoadSessionWith("stored", types.SessionLoadRequest{McpServers: []types.McpServerSpec{}}); err == nil {
 		t.Fatal("a session that was never stored was loaded")
 	}
 }

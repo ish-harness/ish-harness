@@ -307,9 +307,11 @@ class TypeModel:
         # (any-JSON excepted: its unset value is nil, which is no JSON value, so the zero of the language never stands for a default.)
         if plain and base["k"] != "json" and "default" in ps and ps["default"] not in (0, 0.0, False, "", [], {}, None):
             plain = False
-        if ps.get("x-ish-empty-is-a-value") is True:
-            plain = False  # an empty list means something other than absent (the schema says so): it renders optional so [] stays sendable
         field["plain"] = bool(plain) and direction != "response"
+        if ps.get("x-ish-empty-is-a-value") is True:
+            # An empty list or map means something other than absent (the schema says so): a language whose unset value of such a member is the
+            # empty one renders it optional, so [] stays sendable.
+            field["empty_is_a_value"] = True
 
 
 def shape(entry: dict):
