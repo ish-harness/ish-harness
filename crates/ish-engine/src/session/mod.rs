@@ -3142,6 +3142,11 @@ impl Session {
         if !rule.always_ask && (self.mode() != Mode::Ask || rule.read_only) {
             return Ok(());
         }
+        // What the request may show: it is sent to clients and stored in the log.
+        let shown = crate::subagents::CURRENT_CALL
+            .try_with(|scope| scope.shown(arguments))
+            .unwrap_or_else(|_| arguments.clone());
+        let arguments = &shown;
         let tool_call_id = {
             let mut calls = self.in_flight.lock();
             let call = match calls.iter().position(|c| c.id == id) {

@@ -34,6 +34,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The connect timeout of a model call is 30 s when `connect_timeout` is not set (15 s in 0.2.0).
 - C#: the members of a handle are read-only after construction, and many constructors and calls have new optional parameters between the old ones: name the optional arguments.
 - Rust: the readers `get_path`, `get_root_dir`, `get_node_id` and those of `OtelExporter` are named without `get_`, and `EvalRun::new` is gone: `Evaluation::prepare_run` returns an `EvalRun`.
+- Rust, for code built against 0.2.1 before its release (0.2.0 had none of these): `ish_code::atif` is `ish_engine::atif`; `read_only_foreign_tools` and `declares_read_only` of `ish_caps::coding_tools` and `DeclaredTool` and `read_only_external_tools` of `ish_engine::presets` are removed for `ToolBackend::declared_read_only`; `Preset::parse` returns a `Result`; `ish_models::images::omitted_note` takes the image's path.
 - `Agent.enable_circuit_breaker` and the `temperature` of `model.decide` are optional members in Go and Rust (`*bool`, `Option<bool>`).
 - `ChatMessage.content` is a list of content parts; `warnings` is a list of `Warning` (`code`, `message`).
 - A message without content is refused with `invalid_argument` unless it is an assistant message with tool calls. `context.compact_messages` takes `content` as a list of parts.
@@ -62,6 +63,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ModelUsage` types all 11 fields. Run results carry `stop_reason` and `background_jobs`. `StreamEvent.attempt` and the `stream_retry` event count attempts from 1.
 - New error codes `job_not_ended` and `chunk_refused`.
 - `next` of a stream and `Fleet.drain` take a cancellation and end with `stream_cancelled`. A cancelled or timed-out pull loses no event, and a cancelled drain leaves the jobs running.
+- Only a tool declared read-only (`read_only=True`) is dropped at once when its run is cancelled. A run waits up to 10 seconds for a tool that declares nothing, keeps its result, and never lets the draft model of `speculative_draft_model` call it in advance.
 - A run that is cancelled while its model answers ends as `cancelled`, with the usage of that answer. A tool that is waiting when its run is cancelled is always told; under load the notice could get lost.
 - `ModelFailureDetails.retry_after_seconds` is the wait a provider asked for, when a call failed because that wait is too long.
 - `Workflow.warnings()` and `Sandbox.close_warnings()` say what opening a workflow's store or closing a sandbox could not do.
@@ -99,7 +101,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `write` and `edit` replace a file in one step, so a crash or a full disk does not leave it half written. They keep its owner, group, mode, ACLs and extended attributes; when a new file cannot carry them, or the folder refuses one, the file is written in place, which is not crash-safe. Set-user and set-group-ID bits are kept only for root. Outside isolated mode, a file with hard links is never written in place: the call fails and the file is unchanged.
 - `read` of an image gives the model the image; one over 20 MiB is refused.
 - On Windows `bash` is also found through `git --exec-path`, in the other usual Git for Windows folders and in MSYS2. Without a bash the tool fails with an error that says what to install. An `ISH_BASH` path that is not a file is refused.
-- Windows: ending a shell of Git for Windows, MSYS2 or Cygwin that is still starting (a `bash` call that is cancelled or times out, a stdio MCP server that is stopped) could make other shells hang for 15 seconds and fail. ish now ends it only while a second shell keeps their shared state whole; when that shell is not ready within 2.5 seconds, the call or server is ended all the same. For an MCP server this holds when its own program is that shell or another program of the same installation; a shell that the server starts through `cmd`, `npx` or any other program is ended as before. When the process that runs ish exits or is killed, Windows ends its MCP servers at once and no shell is held.
+- Windows: ending a shell of Git for Windows, MSYS2 or Cygwin that is still starting (a `bash` call that is cancelled or times out, a stdio MCP server that is stopped) could make other shells hang for 15 seconds and fail. ish now ends it only while a second shell keeps their shared state whole; when that shell is not ready within 2.5 seconds, the call or server is ended all the same. For an MCP server this covers its own program and every program that still runs below it, also a shell started through `cmd` or `npx`. When the process that runs ish exits or is killed, Windows ends its MCP servers at once and no shell is held.
 
 ### Server (`ish-server`)
 
@@ -124,6 +126,7 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### SDKs and packaging
 
+- `Cancellation.wait` no longer answers "not cancelled" at once when the cancelled call ends while it reads the state (Python, TypeScript, Java, C#, Rust). In TypeScript a cancel that arrived as the wait began could also reject it with a `ReferenceError`.
 - C# and Java: ish calls none of your functions once the process exits (`ProcessExit`, a JVM shutdown hook), as in Python. Before, a call that came while the JVM shut down could crash it. A run that is still alive at that point ends with the error `spawn_failed`, so an exit handler that waits for it does not hang (in Python too): let runs end before the process does.
 - A session that was started, but whose start then fails, is closed before the error is raised.
 - Debug text shows `<redacted>` for more members: model configurations, subagents, MCP servers with their URLs, `webhook_url`, and the agent inside session and run requests.

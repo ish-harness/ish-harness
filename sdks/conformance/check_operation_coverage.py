@@ -17,6 +17,9 @@ proof of correctness. A baseline entry that starts resolving, or any entry for
 an operation that no longer exists, fails the gate so the file can only shrink.
 New entries need a real reason and are covered by CODEOWNERS review.
 
+The committed matrix ``operation-conformance.json`` must show every operation in all six SDKs: called by the SDK, or, for an
+``internal:`` one, by the core while that SDK ran.
+
 Limits: this is a name-reachability check. It does not prove a wrapper is
 correct (``check_wrapper_only.py`` and the conformance cases do that) and a
 binding that does not name the operation (through its generated constant) needs an explicit
@@ -38,6 +41,7 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import generated_sdks  # noqa: E402
+import operation_exercise  # noqa: E402
 MANIFEST = ROOT / "sdks/c/abi/operations.json"
 SCHEMAS = ROOT / "crates/ish-core/schemas/operation-schemas.json"
 EXPOSURE = HERE / "operation_exposure.json"
@@ -139,6 +143,9 @@ def main(argv: list[str]) -> int:
                 f"{sdk}: Rust operation '{op}' has no wrapper naming it. Add the SDK wrapper, "
                 "or classify it in sdks/conformance/operation_exposure.json with a reason"
             )
+
+    # The committed matrix of the last complete run: an operation that lost its SDKs fails here, without a run.
+    failures += operation_exercise.matrix_problems(json.loads(operation_exercise.MATRIX.read_text(encoding="utf-8")), operations, internal)
 
     if "--report" in argv:
         for sdk, ops in unresolved.items():

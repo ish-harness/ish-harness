@@ -136,10 +136,11 @@ impl Cancellation {
     /// beyond the longest delay a host timer accepts waits that long.
     pub fn wait(&self, timeout: Option<f64>) -> Result<bool, Error> {
         let limit = std::time::Duration::from_millis(wait_milliseconds(timeout)?);
-        if !self.is_cancelled() {
-            let state = held(&self.inner.state);
-            drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
+        if self.is_cancelled() {
+            return Ok(true); // read once: the call may end meanwhile
         }
+        let state = held(&self.inner.state);
+        drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
         Ok(self.is_cancelled())
     }
 

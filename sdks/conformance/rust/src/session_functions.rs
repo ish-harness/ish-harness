@@ -10,7 +10,7 @@ use ish_harness::types::{
 };
 use ish_harness::{
     Agent, AgentRunResponse, AgentSession, Cancellation, Persistence, PersistenceOptions, Sandbox,
-    SandboxOptions, StreamEvent, Subagent, Tool,
+    SandboxOptions, SecretMasker, SecretMaskerOptions, StreamEvent, Subagent, Tool,
 };
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
@@ -75,6 +75,8 @@ struct Observed {
     seen: Mutex<Seen>,
     /// The session the function of `call_session` calls.
     session: Mutex<Option<AgentSession>>,
+    /// What stands for the case's `secret` wherever the model can see it.
+    token: Mutex<String>,
     started: Latch,
     cancelled: Latch,
     meeting: Latch,
@@ -98,6 +100,7 @@ impl Observed {
             spec: spec.clone(),
             seen: Mutex::default(),
             session: Mutex::default(),
+            token: Mutex::default(),
             started: Latch::default(),
             cancelled: Latch::default(),
             meeting: Latch::default(),
@@ -147,7 +150,17 @@ impl Observed {
             }
             _ => {}
         }
-        Ok(format!("{name} handled {given}"))
+        let result = item["result"].as_str().map(str::to_string);
+        Ok(result.unwrap_or_else(|| format!("{name} handled {given}")))
+    }
+
+    /// The arguments of a model's call; `$secret` is the token of the case's secret.
+    fn given(&self, arguments: &Value) -> Map<String, Value> {
+        let mut given = arguments.as_object().cloned().unwrap_or_default();
+        for value in given.values_mut().filter(|value| *value == "$secret") {
+            *value = json!(*self.token.lock().unwrap());
+        }
+        given
     }
 
     /// The first entry of `model` whose `match` (and `requires`, when it has one) is in the messages answers.
@@ -168,7 +181,7 @@ impl Observed {
             ToolCall::new()
                 .id(text(&call["id"]))
                 .name(text(&call["name"]))
-                .arguments(call["arguments"].as_object().cloned().unwrap_or_default())
+                .arguments(self.given(&call["arguments"]))
         });
         let answer = ModelResponse::new().tool_calls(calls);
         Ok(match entry["content"].as_str() {
@@ -231,11 +244,20 @@ impl Observed {
                     "order: string",
                     function,
                 );
-                let tool = tool.requires_approval(item["requires_approval"] == true);
-                match item["read_only"].as_bool() {
-                    Some(read_only) => tool.read_only(read_only),
-                    None => tool,
+                let mut tool = tool.requires_approval(item["requires_approval"] == true);
+                if let Some(read_only) = item["read_only"].as_bool() {
+                    tool = tool.read_only(read_only);
                 }
+                if let Some(mutates) = item["mutates"].as_bool() {
+                    tool = tool.mutates(mutates);
+                }
+                if let Some(limit) = item["max_result_chars"].as_i64() {
+                    tool = tool.max_result_chars(limit);
+                }
+                if item["secret_inputs"].is_array() {
+                    tool = tool.secret_inputs(items(&item["secret_inputs"]).iter().map(text));
+                }
+                tool
             })
             .collect()
     }
@@ -275,6 +297,11 @@ impl Observed {
             let this = self.clone();
             agent = agent.on_event(move |event| this.event(&event));
         }
+        if let Some(limit) = spec["max_tool_result_chars"].as_i64() {
+            agent = agent.max_tool_result_chars(limit);
+        }
+        // tools Rust runs itself, as descriptors
+        agent = agent.context_tools(items(&spec["operation_tools"]).iter().cloned());
         if spec["persistence_hooks"] == true {
             // the crate exports no name for a hook's function type: a tool's function is one
             let hook = Tool::new("start_trace", "", "", |_, _| Ok(Value::Null));
@@ -491,15 +518,73 @@ fn drive_stopped(spec: &Value, store: &Persistence) -> Case<Value> {
     if !closes {
         session.close()?;
     }
-    let mut out = with(
+    Ok(with(
         observed.report()?,
         json!({"turns": answered, "permissions": [], "function_cancelled": cancelled}),
-    );
-    // Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
-    if let Some(report) = out.as_object_mut() {
-        report.remove("tool_results");
+    ))
+}
+
+/// One turn whose model gives the function the token of the case's `secret`: the calls the function got, and the places that show the
+/// secret or its token: the events of the turn, its permission requests, the log of the session, the file of the store and the model's
+/// history.
+fn drive_secret(spec: &Value, folder: &str) -> Case<Value> {
+    let (observed, path) = (Observed::new(spec), Path::new(folder).join("sessions.db"));
+    let (mut events, mut questions, mut log) = (String::new(), String::new(), String::new());
+    let mut answers: VecDeque<&Value> = items(&spec["answers"]).iter().collect();
+    let store = Persistence::new(PersistenceOptions::new().path(path.display().to_string()))?;
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
+    let token = masker.register(text(&spec["secret"]))?;
+    observed.token.lock().unwrap().clone_from(&token);
+    let agent = observed
+        .agent(Some(&store), &spec["tools"])
+        .secret_masker(&masker);
+    let session = agent.start_session_with(session_options(spec))?;
+    let stream = session.prompt(text(&spec["prompts"][0]))?;
+    while let Some(event) = stream.next()? {
+        if event.event_type != "permission_requested" {
+            events += &event.data.to_string();
+            continue;
+        }
+        questions += &event.data.to_string();
+        let answer = answers.pop_front().ok_or_else(|| {
+            InvokeError::new("the case has no answer left for a permission request")
+        })?;
+        session.answer_permission(text(&event.data["request_id"]), text(answer))?;
     }
-    Ok(out)
+    let answered = outcome(stream.result());
+    let stored = session.events()?;
+    while let Some(entry) = stored.next()? {
+        log += &Value::Object(entry.payload).to_string();
+        if entry.kind == "turn_end".into() {
+            break;
+        }
+    }
+    stored.close()?;
+    session.close()?;
+    masker.close()?;
+    store.close()?;
+    let mut history = String::new();
+    for request in &observed.seen.lock().unwrap().requests {
+        history += &serde_json::to_string(&request.messages)
+            .map_err(|error| InvokeError::new(error.to_string()))?;
+    }
+    let file = std::fs::read(&path).map_err(io_failed)?;
+    let file = String::from_utf8_lossy(&file).into_owned();
+    let places = [
+        ("events", events),
+        ("file", file),
+        ("history", history),
+        ("log", log),
+        ("questions", questions),
+    ];
+    let shown = |text: &str| -> Vec<&str> {
+        let places = places.iter().filter(|(_, content)| content.contains(text));
+        places.map(|(place, _)| *place).collect()
+    };
+    let (secret_in, token_in) = (shown(text(&spec["secret"])), shown(&token));
+    Ok(json!({
+        "turn": answered, "calls": observed.calls(), "secret_in": secret_in, "token_in": token_in,
+    }))
 }
 
 /// One agent, one session per prompt, both turns at once.
@@ -618,8 +703,9 @@ fn drive_moved_folder(spec: &Value, folder: &str) -> Case<Value> {
         };
         match loaded {
             Err(error) => {
-                let refusal = load["refusal"].as_str();
-                let says_why = refusal.is_some_and(|refusal| error.to_string().contains(refusal));
+                let message = error.to_string();
+                let says_why = message.starts_with(text(&load["refusal"]))
+                    && message.ends_with(text(&load["advice"]));
                 loads.push(json!({"refused": error.code(), "says_why": says_why}));
             }
             Ok(session) => {
@@ -650,7 +736,7 @@ fn drive_folders(spec: &Value, folder: &str) -> Case<Value> {
         let options = SessionStartRequest::new().options(AgentSessionOptions::new().cwd(cwd));
         match agent.start_session_with(options) {
             Err(error) => sessions.push(json!({
-                "refused": error.code(), "names_the_cwd": error.to_string().contains(&format!("'{cwd}'")),
+                "refused": error.code(), "names_the_cwd": error.to_string().starts_with(&format!("cwd '{cwd}' ")),
             })),
             Ok(session) => {
                 let answered = Turns::new(&observed, &session).turn(&spec["prompts"][0], None);
@@ -837,6 +923,7 @@ fn drive(spec: &Value, folder: &str) -> Case<Value> {
         }
         "load" => return drive_load(spec, &path),
         "folders" => return drive_folders(spec, folder),
+        "secret" => return drive_secret(spec, folder),
         "moved_folder" => return drive_moved_folder(spec, folder),
         "session" => drive_session,
         "cancel" | "close" => drive_stopped,

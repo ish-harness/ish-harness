@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +29,7 @@ final class PublicSurface {
       case "fleet_store_warnings" -> fleetStoreWarnings();
       case "run_claim" -> runClaim();
       case "pulls" -> pulls();
+      case "configuration_calls_nothing" -> configurationCallsNothing();
       default -> throw new IllegalStateException("no probe " + probe);
     };
   }
@@ -77,6 +80,36 @@ final class PublicSurface {
             .put("released_again", again.getReleased()).put("prepared_again", true);
       }
     }
+  }
+
+  private static ArrayNode texts(List<String> items) {
+    ArrayNode texts = Host.F.arrayNode();
+    items.forEach(texts::add);
+    return texts;
+  }
+
+  private static JsonNode configurationCallsNothing() {
+    List<String> called = Collections.synchronizedList(new ArrayList<>());
+    Tool tool = new Tool("lookup_order", "Look up an order by its number.", "order: string", (arguments, cancellation) -> {
+      called.add("lookup_order " + arguments.path("order").asText());
+      return "shipped";
+    });
+    Agent agent = new Agent().withTools(List.of(tool)).withModelHandler((request, chunks) -> {
+      called.add("model");
+      if (request.getMessages().getLast().getRole().equals("tool")) {
+        return new ModelResponse().withContent("done");
+      }
+      ObjectNode arguments = Host.F.objectNode().put("order", "A1");
+      return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName("lookup_order").withArguments(arguments)));
+    });
+    AgentConfigurationResponse configuration = agent.configuration();
+    ObjectNode out = Host.F.objectNode();
+    out.set("tools", texts(configuration.getTools()));
+    out.set("models", Host.toJson(configuration.getModels()));
+    out.set("called", texts(called));
+    agent.run("Find order A1.");
+    out.set("called_by_a_run", texts(called));
+    return out;
   }
 
   private static String text(StreamEvent event) {

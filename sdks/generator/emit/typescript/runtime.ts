@@ -536,13 +536,14 @@ export class Cancellation {
     if (this.isCancelled()) return true;
     return new Promise<boolean>((resolve) => {
       // A referenced timer keeps the process alive while the wait is pending, as a blocking wait does in every other SDK.
-      const timer = setTimeout(() => settle(), limit.milliseconds);
-      const unsubscribe = this.onCancel(() => settle());
-      const settle = (): void => {
+      const timer = setTimeout(() => settle(this.isCancelled()), limit.milliseconds);
+      let unsubscribe = (): void => undefined;
+      const settle = (fired: boolean): void => {
         clearTimeout(timer);
         unsubscribe();
-        resolve(this.isCancelled());
+        resolve(fired);
       };
+      unsubscribe = this.onCancel(() => settle(true)); // runs at once when the call was cancelled since the read above
     });
   }
 }
@@ -690,7 +691,8 @@ export class Host {
     const node = nodeSide();
     this.notify = node.notify;
     this.shared = native.ish_ffi_pump_create();
-    node.watch(Number(this.shared), () => this.drain());
+    const status = Number(node.watch(Number(this.shared), () => this.drain()));
+    if (status !== 0) throw hostError("spawn_failed", { status });
   }
 
   /** Whether a session serves requests: a blocking call then runs on a Rust thread and serves it. */

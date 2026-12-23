@@ -563,7 +563,8 @@ impl CoreRunner {
                     classes.push(match (tool.parallel_safe(), path) {
                         (true, Some(path)) => CallClass::Path {
                             path,
-                            mutates: tool.mutates(),
+                            // what is not declared read-only may write the path
+                            mutates: !tool.declared_read_only(),
                         },
                         (true, None) if tool.read_only() => CallClass::Free,
                         _ => CallClass::Exclusive,

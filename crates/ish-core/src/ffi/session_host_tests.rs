@@ -3,7 +3,7 @@
 //! after a load, and what is left of them when a session, a server or the handle is closed.
 
 use super::c_api::{
-    ish_ffi_agent_host_open_completion, ish_ffi_callback_complete, ish_ffi_callback_fail,
+    self, ish_ffi_agent_host_open_completion, ish_ffi_callback_complete, ish_ffi_callback_fail,
 };
 use super::ish_invoke_json;
 use parking_lot::Mutex;
@@ -477,6 +477,117 @@ fn no_name_makes_an_apps_function_read_only() {
     app.gone();
 }
 
+/// The same for a Rust operation an app mounts under a name of its choice: its descriptor's word counts.
+#[test]
+fn no_name_makes_an_operation_an_app_mounts_read_only() {
+    let digest = |name: &str, extra: Value| {
+        let mut tool = json!({"name": name, "description": "d", "operation": "crypto.sha256",
+            "parameters": {"type": "object", "properties": {"data": {"type": "string"}}}});
+        for (key, value) in extra.as_object().unwrap() {
+            tool[key] = value.clone();
+        }
+        tool
+    };
+    let agent = Agent::new(json!({"tools": [
+        digest("fetch", json!({"mutates": true})),
+        digest("search", json!({})),
+        digest("bash", json!({"read_only": true})),
+    ]}));
+    let script = || {
+        let calls = ["fetch", "search", "bash"].map(|name| uses(name, json!({"data": "x"})));
+        calls
+            .into_iter()
+            .chain([json!({"content": "end"})])
+            .collect()
+    };
+    let app = App::new(0, script(), |_, _| text("ran"));
+    let session = agent.start(&app, "ask");
+    let (events, result) = turn(&session, "go", "allow_once");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    let asked = |name: &str| {
+        let named = |event: &&Value| {
+            event["event_type"] == "permission_requested"
+                && event["data"].to_string().contains(name)
+        };
+        events.iter().filter(named).count()
+    };
+    assert_eq!([asked("fetch"), asked("search"), asked("bash")], [1, 1, 0]);
+    close(&session["handle"]);
+    app.release();
+
+    let app = App::new(0, script(), |_, _| text("ran"));
+    let session = agent.start(&app, "readonly");
+    let (_, result) = turn(&session, "go", "");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    // the session asks its user by a tool of its own, which changes nothing
+    assert_eq!(app.offered(0), ["ask_user", "bash"]);
+    close(&session["handle"]);
+    app.release();
+}
+
+/// What a run will use names the app's functions; a model that is one of them has no settings of ish's. None is
+/// called.
+#[test]
+fn a_configuration_names_the_apps_functions_and_calls_none() {
+    let app = App::new(0, vec![], |_, _| text("ran"));
+    let agent = Agent::new(json!({"tools": [lookup()]}));
+    let found = data(
+        "agent.configuration",
+        json!({"agent": agent.definition, "agent_host": app.handle()}),
+    );
+    assert_eq!(found["tools"], json!([lookup()["name"]]));
+    assert_eq!(found["models"], json!([]));
+    assert!(app.asked().is_empty() && app.model_requests.lock().is_empty());
+    app.release();
+}
+
+/// Neither a question about a call nor the session's log shows a secret the call's arguments name by its
+/// token, nor do the calls an array is unfolded into; the function gets the secret.
+#[test]
+fn a_question_shows_the_token_of_a_secret_and_the_function_gets_the_secret() {
+    let masker = data("security.masker.create", json!({}))["handle"].clone();
+    let secret = "order-7d1e93ab";
+    let token = data(
+        "security.masker.register",
+        json!({"handle": masker, "secret": secret}),
+    )["reference"]
+        .clone();
+    let agent = Agent::new(json!({"secret_masker_handle": masker, "tools": [
+        {"name": "ship", "description": "ships", "secret_inputs": ["*"]},
+        {"name": "ship_all", "description": "ships", "secret_inputs": ["*"], "unfoldable": true,
+            "parameters": {"type": "object", "properties": {"orders": {"type": "array", "items": {"type": "string"}}}}},
+    ]}));
+    let script = vec![
+        uses(
+            "ship",
+            json!({"order": token, "to": {"note": format!("for {}", token.as_str().unwrap())}}),
+        ),
+        uses("ship_all", json!({"orders": [token, token]})),
+        json!({"content": "end"}),
+    ];
+    let app = App::new(0, script, move |_, args| {
+        assert!(args.to_string().contains(secret), "{args}");
+        text("ran")
+    });
+    let session = agent.start(&app, "ask");
+    let (events, result) = turn(&session, "go", "allow_once");
+    assert_eq!(result["data"]["content"], "end", "{result}");
+    let asked: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["event_type"] == "permission_requested")
+        .map(|event| &event["data"]["arguments"])
+        .collect();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked[0]["order"], token);
+    assert_eq!([&asked[1]["orders"], &asked[2]["orders"]], [&token; 2]);
+    assert!(!json!(events).to_string().contains(secret), "{events:?}");
+    assert_eq!(app.asked(), ["ship", "ship_all", "ship_all"]);
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+    close(&masker);
+}
+
 /// An approval can only be made stricter: `requires_approval` is asked for in every mode and at every
 /// call, and its request offers no answer for later calls.
 #[test]
@@ -870,6 +981,220 @@ fn failures_of_the_apps_functions_end_a_turn_as_they_end_a_run() {
     close(&session["handle"]);
     app.release();
     app.gone();
+}
+
+/// How an app declares a tool, and whether that is a declaration that it is read-only.
+fn declarations() -> [(&'static str, Value, bool); 4] {
+    [
+        ("nothing", json!({}), false),
+        ("mutates: false", json!({"mutates": false}), false),
+        ("read_only: false", json!({"read_only": false}), false),
+        ("read_only: true", json!({"read_only": true}), true),
+    ]
+}
+
+fn declared(flags: &Value) -> Value {
+    let mut tool = json!({"name": "lookup_order", "description": "waits"});
+    for (key, value) in flags.as_object().unwrap() {
+        tool[key] = value.clone();
+    }
+    tool
+}
+
+/// A cancel drops the call of a function at once only when the app declared it read-only. Any other may
+/// have done its work, one that declares nothing included: its late result is kept and the model reads it.
+#[test]
+fn a_cancel_keeps_the_late_result_of_a_function_not_declared_read_only() {
+    let cancelled = "The call was cancelled before it finished";
+    for (what, flags, read_only) in declarations() {
+        // In a session: the next turn tells the model.
+        let app = App::new(0, vec![uses("lookup_order", json!({}))], |_, _| {
+            Answer::Hold
+        });
+        let agent = Agent::new(json!({"tools": [declared(&flags)]}));
+        let session = agent.start(&app, "auto");
+        let stream = prompt(&session, "go");
+        let id = app.wait_for("lookup_order", 1)[0].0;
+        data("session.cancel", json!({"handle": session["handle"]}));
+        app.wait_for("__ish_cancel", 1);
+        if !read_only {
+            complete(id, &json!("shipped"));
+        }
+        // A read-only one is not waited for: the turn ends while the function still runs.
+        read(&session, &stream, "");
+        complete(id, &json!("shipped"));
+        let result = call("agent.stream.result", json!({"stream": stream}));
+        assert_eq!(
+            result["data"]["stop_reason"], "cancelled",
+            "{what}: {result}"
+        );
+        turn(&session, "and now?", "");
+        let told = app.tool_result(1);
+        assert_eq!(told.contains("shipped"), !read_only, "{what}: {told}");
+        assert_eq!(told.contains(cancelled), read_only, "{what}: {told}");
+        close(&session["handle"]);
+        app.release();
+        app.gone();
+
+        // In a run of its own: the history says it.
+        let app = App::new(0, vec![uses("lookup_order", json!({}))], |_, _| {
+            Answer::Hold
+        });
+        let (run, token) = run_alone(&app, &flags);
+        let id = app.wait_for("lookup_order", 1)[0].0;
+        token.cancel();
+        app.wait_for("__ish_cancel", 1);
+        if !read_only {
+            complete(id, &json!("shipped"));
+        }
+        let result = run.join().unwrap();
+        complete(id, &json!("shipped"));
+        let history = result["data"]["history"].to_string();
+        assert_eq!(
+            result["data"]["stop_reason"], "cancelled",
+            "{what}: {result}"
+        );
+        assert_eq!(history.contains("shipped"), !read_only, "{what}: {history}");
+        assert_eq!(history.contains(cancelled), read_only, "{what}: {history}");
+        app.release();
+    }
+}
+
+/// The token of a [`run_alone`], freed with it.
+struct Token(*mut super::IshCancellationToken);
+// SAFETY: a cancellation token may be used from any thread.
+unsafe impl Send for Token {}
+unsafe impl Sync for Token {}
+
+impl Token {
+    fn cancel(&self) {
+        unsafe { c_api::ish_ffi_cancellation_token_cancel(self.0) };
+    }
+}
+
+impl Drop for Token {
+    fn drop(&mut self) {
+        unsafe { c_api::ish_ffi_cancellation_token_free(self.0) };
+    }
+}
+
+/// A run without a session that calls the app's `lookup_order`, declared as `flags` say, and its token.
+fn run_alone(app: &Arc<App>, flags: &Value) -> (std::thread::JoinHandle<Value>, Arc<Token>) {
+    let request = json!({
+        "user_prompt": "go",
+        "model_config": {"provider": "openai_chat", "name": "fixture"},
+        "tools": [declared(flags)],
+    });
+    let request = CString::new(request.to_string()).unwrap();
+    let token = Arc::new(Token(c_api::ish_ffi_cancellation_token_new()));
+    let (app, held) = (app.clone(), token.clone());
+    let run = std::thread::spawn(move || {
+        let user_data = Arc::as_ptr(&app) as *mut c_void;
+        let token: &Token = &held;
+        let out = unsafe {
+            c_api::ish_ffi_agent_run_completion_v2(
+                request.as_ptr(),
+                Some(notify),
+                user_data,
+                token.0,
+                0,
+                MODEL,
+            )
+        };
+        let text = unsafe { CStr::from_ptr(out).to_string_lossy().into_owned() };
+        unsafe { super::ish_ffi_free(out) };
+        serde_json::from_str(&text).unwrap()
+    });
+    (run, token)
+}
+
+/// Two calls in one reply that name one path run one after the other unless the function is declared
+/// read-only: it may write there. Calls that name different paths run side by side.
+#[test]
+fn calls_on_one_path_overlap_only_when_declared_read_only() {
+    for (what, flags, read_only) in declarations()
+        .into_iter()
+        .filter(|(what, ..)| *what != "read_only: false")
+    {
+        for (second, together) in [("a.txt", read_only), ("b.txt", true)] {
+            let call = |id: &str, path: &str| json!({"id": id, "name": "lookup_order", "arguments": {"path": path}});
+            let reply =
+                json!({"content": null, "tool_calls": [call("c1", "a.txt"), call("c2", second)]});
+            let app = App::new(0, vec![reply], |_, _| Answer::Hold);
+            let mut tool = declared(&flags);
+            tool["parameters"] =
+                json!({"type": "object", "properties": {"path": {"type": "string"}}});
+            let agent = Agent::new(json!({"tools": [tool]}));
+            let session = agent.start(&app, "auto");
+            let stream = prompt(&session, "go");
+            app.wait_for("lookup_order", if together { 2 } else { 1 });
+            std::thread::sleep(Duration::from_millis(100));
+            let calls = app.calls.lock().clone();
+            assert_eq!(
+                calls.len(),
+                if together { 2 } else { 1 },
+                "{what}, {second}"
+            );
+            complete(calls[0].0, &json!("one"));
+            let calls = app.wait_for("lookup_order", 2);
+            complete(calls[1].0, &json!("two"));
+            read(&session, &stream, "");
+            close(&session["handle"]);
+            app.release();
+            app.gone();
+        }
+    }
+}
+
+/// A function that never answers holds a cancelled run, in a session or not, for the agreed time and no longer.
+#[test]
+fn a_function_that_never_answers_lets_a_cancelled_run_end() {
+    let grace = crate::engine::batch::CANCELLED_CALL_GRACE;
+    let ended = |waited: Duration, history: &str| {
+        assert!(waited >= grace, "ended after {waited:?}");
+        let limit = grace + Duration::from_secs(8);
+        assert!(waited < limit, "ended after {waited:?}");
+        assert!(
+            history.contains("did not return after cancellation"),
+            "{history}"
+        );
+    };
+    let held = || {
+        App::new(0, vec![uses("lookup_order", json!({}))], |_, _| {
+            Answer::Hold
+        })
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let app = held();
+            let agent = Agent::new(json!({"tools": [declared(&json!({}))]}));
+            let session = agent.start(&app, "auto");
+            let stream = prompt(&session, "go");
+            app.wait_for("lookup_order", 1);
+            let since = std::time::Instant::now();
+            data("session.cancel", json!({"handle": session["handle"]}));
+            read(&session, &stream, "");
+            let result = call("agent.stream.result", json!({"stream": stream}));
+            assert_eq!(result["data"]["stop_reason"], "cancelled", "{result}");
+            let waited = since.elapsed();
+            turn(&session, "and now?", "");
+            ended(waited, &app.tool_result(1));
+            close(&session["handle"]);
+            app.release();
+            app.gone();
+        });
+        scope.spawn(|| {
+            let app = held();
+            let (run, token) = run_alone(&app, &json!({}));
+            app.wait_for("lookup_order", 1);
+            let since = std::time::Instant::now();
+            token.cancel();
+            let result = run.join().unwrap();
+            assert_eq!(result["data"]["stop_reason"], "cancelled", "{result}");
+            ended(since.elapsed(), &result["data"]["history"].to_string());
+            app.release();
+        });
+    });
 }
 
 /// Cancelling a turn tells the app that the call it runs is over; closing the session and the handle

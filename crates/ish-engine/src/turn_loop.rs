@@ -2391,7 +2391,8 @@ impl CoreRunner {
                 let mut image_parts: Vec<crate::types::MessagePart> = Vec::new();
                 let mut raw_output = crate::runner::batch::RawOutput::default();
                 let mut tool_warnings: Vec<ish_data_plane::tool_backend::ToolWarning> = Vec::new();
-                let call_scope = crate::subagents::CallScope::among(tc.id.clone(), step_calls);
+                let call_scope = crate::subagents::CallScope::among(tc.id.clone(), step_calls)
+                    .with_masker(self.config.secret_masker.clone());
 
                 // Canonical tool identity resolution and anti-spoofing verification
                 let is_context_archive_call =
@@ -3059,15 +3060,19 @@ impl CoreRunner {
                         }
 
                         adapter_invocations += 1;
-                        let child_res = match call_tool_with_cancellation(
-                            target_tool_instance.clone(),
-                            child_args,
-                            Some(&source_data),
-                            cancellation.as_ref(),
-                            Some(&trace_id),
-                            Some(&run_span_id),
-                        )
-                        .await
+                        let child_res = match crate::subagents::CURRENT_CALL
+                            .scope(
+                                call_scope.clone(),
+                                call_tool_with_cancellation(
+                                    target_tool_instance.clone(),
+                                    child_args,
+                                    Some(&source_data),
+                                    cancellation.as_ref(),
+                                    Some(&trace_id),
+                                    Some(&run_span_id),
+                                ),
+                            )
+                            .await
                         {
                             ToolCallCompletion::Completed(result) => result,
                             ToolCallCompletion::Cancelled => {

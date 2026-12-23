@@ -51,9 +51,7 @@ class Cancellation:
         how long the wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument and a
         timeout beyond the longest delay a host timer accepts waits that long."""
         limit = native_union_answer("WaitTimeout", timeout)["milliseconds"] / 1000
-        if not self.is_cancelled():
-            self._event.wait(limit)
-        return self.is_cancelled()
+        return self.is_cancelled() or self._event.wait(limit) or self.is_cancelled()  # a cancel once read stays: the call may end meanwhile
 
     def on_cancel(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Runs `callback` when cancelled (at once when it already is); returns the function that unregisters it."""

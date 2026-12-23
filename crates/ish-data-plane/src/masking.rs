@@ -359,6 +359,36 @@ impl SecretMasker {
         known
     }
 
+    /// `value` with every secret this masker knows written as its token again: what a call whose
+    /// tokens were resolved may show of its arguments.
+    pub fn with_tokens(&self, value: &serde_json::Value) -> serde_json::Value {
+        let mut known: Vec<(String, String)> = {
+            let inner = self.inner.read();
+            let vault = inner.reverse_vault.iter();
+            vault.map(|(s, t)| (s.clone(), t.clone())).collect()
+        };
+        known.retain(|(secret, _)| !secret.is_empty());
+        known.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+        fn write(value: &serde_json::Value, known: &[(String, String)]) -> serde_json::Value {
+            match value {
+                serde_json::Value::String(text) => serde_json::Value::String(
+                    known.iter().fold(text.clone(), |text, (secret, token)| {
+                        text.replace(secret, token)
+                    }),
+                ),
+                serde_json::Value::Array(items) => {
+                    items.iter().map(|item| write(item, known)).collect()
+                }
+                serde_json::Value::Object(members) => members
+                    .iter()
+                    .map(|(name, member)| (name.clone(), write(member, known)))
+                    .collect(),
+                other => other.clone(),
+            }
+        }
+        write(value, &known)
+    }
+
     pub fn mask(&self, text: &str) -> String {
         self.mask_with_provenance(text, "unknown")
     }

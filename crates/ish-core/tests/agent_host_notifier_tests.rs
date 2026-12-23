@@ -21,7 +21,7 @@ static BEGUN: Mutex<Vec<(usize, ThreadId)>> = Mutex::new(Vec::new());
 static CHANGED: Condvar = Condvar::new();
 /// While set, a notice does not return.
 static HELD: Mutex<bool> = Mutex::new(false);
-/// Goes with `HELD`, as `CHANGED` with `BEGUN`: a condition variable has one mutex.
+/// `HELD` changed. Apart from `CHANGED`: a condition variable may wait on one mutex only.
 static LET_GO: Condvar = Condvar::new();
 static RETURNED: AtomicBool = AtomicBool::new(false);
 

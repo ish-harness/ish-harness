@@ -58,6 +58,8 @@ type observedAgent struct {
 	// session is the session the function of `call_session` calls.
 	session      *ish.AgentSession
 	sessionCalls []any
+	// token is what stands for the case's `secret` wherever the model can see it.
+	token string
 }
 
 func newObservedAgent(spec map[string]any) *observedAgent {
@@ -111,6 +113,9 @@ func (o *observedAgent) function(item map[string]any) func(map[string]any, *ish.
 				o.mu.Unlock()
 			}
 		}
+		if result, ok := item["result"].(string); ok {
+			return result, nil
+		}
 		return fmt.Sprintf("%s handled %v", name, given), nil
 	}
 }
@@ -146,7 +151,8 @@ func callSession(session *ish.AgentSession, call map[string]any) (any, error) {
 	return nil, err
 }
 
-// model answers with the first entry of `model` whose `match` (and `requires`, when it has one) is in the messages.
+// model answers with the first entry of `model` whose `match` (and `requires`, when it has one) is in the messages; an argument `$secret` is
+// the token of the case's secret.
 func (o *observedAgent) model(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {
 	raw, err := encodeJSON(request.Messages)
 	if err != nil {
@@ -169,8 +175,14 @@ func (o *observedAgent) model(request types.HostModelRequest, _ *ish.ModelChunks
 		}
 		calls := []types.ToolCall{}
 		for _, call := range asSlice(entry["tool_calls"]) {
-			member := asMap(call)
-			calls = append(calls, types.ToolCall{ID: asString(member["id"]), Name: asString(member["name"]), Arguments: asMap(member["arguments"])})
+			member, arguments := asMap(call), map[string]any{}
+			for name, value := range asMap(member["arguments"]) {
+				if value == "$secret" {
+					value = o.token
+				}
+				arguments[name] = value
+			}
+			calls = append(calls, types.ToolCall{ID: asString(member["id"]), Name: asString(member["name"]), Arguments: arguments})
 		}
 		answer.ToolCalls = &calls
 		return answer, nil
@@ -208,6 +220,14 @@ func (o *observedAgent) event(event types.StreamEvent) error {
 	return nil
 }
 
+// wholeNumber is the number a case gives, nil when it gives none.
+func wholeNumber(value any) *int {
+	if number, ok := asInt64(value); ok {
+		return new(int(number))
+	}
+	return nil
+}
+
 func (o *observedAgent) tools(items []any) []ish.Tool {
 	out := []ish.Tool{}
 	for _, item := range items {
@@ -218,6 +238,13 @@ func (o *observedAgent) tools(items []any) []ish.Tool {
 			tool.ReadOnly = &readOnly
 		}
 		tool.RequiresApproval = entry["requires_approval"] == true
+		if mutates, ok := entry["mutates"].(bool); ok {
+			tool.Mutates = &mutates
+		}
+		for _, path := range asSlice(entry["secret_inputs"]) {
+			tool.SecretInputs = append(tool.SecretInputs, asString(path))
+		}
+		tool.MaxResultChars = wholeNumber(entry["max_result_chars"])
 		out = append(out, tool)
 	}
 	return out
@@ -244,6 +271,8 @@ func (o *observedAgent) agent(store *ish.Persistence, tools []any) ish.Agent {
 	if o.spec["on_event"] != nil {
 		agent.OnEvent = o.event
 	}
+	agent.MaxToolResultChars = wholeNumber(o.spec["max_tool_result_chars"])
+	agent.ContextTools = asSlice(o.spec["operation_tools"]) // tools Rust runs itself, as descriptors
 	if o.spec["persistence_hooks"] == true {
 		agent.PersistenceHooks = map[string]func(map[string]any, *ish.Cancellation) (any, error){
 			"start_trace": func(map[string]any, *ish.Cancellation) (any, error) { return nil, nil },
@@ -444,9 +473,108 @@ func driveStopped(spec map[string]any, store *ish.Persistence) (any, error) {
 	}
 	out := observed.report()
 	out["turns"], out["permissions"], out["function_cancelled"] = answered, turns.permissions, cancelled
-	// Whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide.
-	delete(out, "tool_results")
 	return out, nil
+}
+
+// driveSecret is one turn whose model gives the function the token of the case's `secret`: the calls the function got, and the places that
+// show the secret or its token: the events of the turn, its permission requests, the log of the session, the file of the store and the
+// model's history.
+func driveSecret(spec map[string]any, folder string) (any, error) {
+	observed, answers, places := newObservedAgent(spec), asSlice(spec["answers"]), map[string]string{}
+	path := filepath.Join(folder, "sessions.db")
+	store, err := ish.NewPersistence(ish.PersistenceOptions{Path: path})
+	if err != nil {
+		return nil, err
+	}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, errors.Join(err, store.Close())
+	}
+	observed.token, err = masker.Register(asString(spec["secret"]))
+	if err != nil {
+		return nil, errors.Join(err, masker.Close(), store.Close())
+	}
+	agent := observed.agent(store, asSlice(spec["tools"]))
+	agent.SecretMasker = masker
+	session, err := agent.StartSessionWith(sessionOptions(spec))
+	if err != nil {
+		return nil, errors.Join(err, masker.Close(), store.Close())
+	}
+	answered, err := secretTurn(session, asString(asSlice(spec["prompts"])[0]), answers, places)
+	if err = errors.Join(err, session.Close(), masker.Close(), store.Close()); err != nil {
+		return nil, err
+	}
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	places["file"] = string(kept)
+	for _, request := range observed.requests {
+		history, err := encodeJSON(request.Messages)
+		if err != nil {
+			return nil, err
+		}
+		places["history"] += history
+	}
+	shown := func(text string) []string {
+		in := []string{}
+		for place, content := range places {
+			if strings.Contains(content, text) {
+				in = append(in, place)
+			}
+		}
+		sort.Strings(in)
+		return in
+	}
+	return map[string]any{"turn": answered, "calls": observed.callsSoFar(), "secret_in": shown(asString(spec["secret"])), "token_in": shown(observed.token)}, nil
+}
+
+// secretTurn is the turn of driveSecret; it adds the text of the turn's events, of its permission requests and of the session's log to places.
+func secretTurn(session *ish.AgentSession, prompt string, answers []any, places map[string]string) (map[string]any, error) {
+	stream, err := session.Prompt(prompt)
+	if err != nil {
+		return nil, err
+	}
+	for event, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
+		data, err := encodeJSON(event.Data)
+		if err != nil {
+			return nil, err
+		}
+		if event.EventType != "permission_requested" {
+			places["events"] += data
+			continue
+		}
+		places["questions"] += data
+		if len(answers) == 0 {
+			return nil, errors.New("the case has no answer left for a permission request")
+		}
+		answer := types.PermissionOptionId(asString(answers[0]))
+		answers = answers[1:]
+		if err := session.AnswerPermission(asString(asMap(event.Data)["request_id"]), answer); err != nil {
+			return nil, err
+		}
+	}
+	stored, err := session.Events()
+	if err != nil {
+		return nil, err
+	}
+	for entry, err := range stored.Events() {
+		if err != nil {
+			return nil, err
+		}
+		payload, err := encodeJSON(entry.Payload)
+		if err != nil {
+			return nil, err
+		}
+		places["log"] += payload
+		if entry.Kind == "turn_end" {
+			break
+		}
+	}
+	return sessionOutcome(stream.Result()), stored.Close()
 }
 
 // driveTwoSessions runs one agent, one session per prompt, both turns at once.
@@ -585,8 +713,8 @@ func driveMovedFolder(spec map[string]any, folder string) (_ any, err error) {
 			session, err = agent.LoadSession(started)
 		}
 		if code := errorCode(err); code != nil {
-			refusal, given := load["refusal"].(string)
-			loads = append(loads, map[string]any{"refused": code, "says_why": given && strings.Contains(err.Error(), refusal)})
+			saysWhy := strings.HasPrefix(err.Error(), asString(load["refusal"])) && strings.HasSuffix(err.Error(), asString(load["advice"]))
+			loads = append(loads, map[string]any{"refused": code, "says_why": saysWhy})
 			continue
 		} else if err != nil {
 			return nil, err
@@ -628,7 +756,7 @@ func driveFolders(spec map[string]any, folder string) (_ any, err error) {
 		cwd := asString(item)
 		session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: cwd})
 		if code := errorCode(err); code != nil {
-			sessions = append(sessions, map[string]any{"refused": code, "names_the_cwd": strings.Contains(err.Error(), "'"+cwd+"'")})
+			sessions = append(sessions, map[string]any{"refused": code, "names_the_cwd": strings.HasPrefix(err.Error(), "cwd '"+cwd+"' ")})
 			continue
 		} else if err != nil {
 			return nil, err
@@ -822,6 +950,8 @@ func driveSessions(spec map[string]any, folder string) (out any, err error) {
 		return driveLoad(spec, path)
 	case "folders":
 		return driveFolders(spec, folder)
+	case "secret":
+		return driveSecret(spec, folder)
 	case "moved_folder":
 		return driveMovedFolder(spec, folder)
 	}

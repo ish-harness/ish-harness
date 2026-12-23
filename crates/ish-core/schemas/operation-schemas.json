@@ -1741,7 +1741,7 @@
           "speculative_gate": {
             "type": "string",
             "default": "read_only",
-            "description": "Speculative tool execution gate. Only read_only tools without approval requirements are eligible."
+            "description": "Speculative tool execution gate. Only tools declared read-only (`read_only: true` and not `mutates: true`) that need no approval are eligible."
           },
           "subagents": {
             "type": "array",
@@ -3247,7 +3247,7 @@
               },
               "read_only": {
                 "type": "boolean",
-                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out."
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out. Nor does a cancelled run drop the call of a tool that says neither: it waits up to 10 seconds and keeps the result."
               },
               "return_direct": {
                 "type": "boolean",
@@ -36753,7 +36753,7 @@
               },
               "read_only": {
                 "type": "boolean",
-                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out."
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out. Nor does a cancelled run drop the call of a tool that says neither: it waits up to 10 seconds and keeps the result."
               },
               "return_direct": {
                 "type": "boolean",

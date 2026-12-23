@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ish import Agent, Cancellation, Evaluation, Fleet, Persistence, types
+from ish import Agent, Cancellation, Evaluation, Fleet, Persistence, Tool, types
 from ish.errors import IshError, ModelFailureError
 
 
@@ -84,11 +84,32 @@ def _pulls(_case: dict) -> dict:
     return asyncio.run(main())
 
 
+def _configuration_calls_nothing(_case: dict) -> dict:
+    called: list[str] = []
+
+    def model(request: Any, _chunks: Any) -> types.ModelResponse:
+        called.append("model")
+        if request.messages[-1]["role"] == "tool":
+            return types.ModelResponse(content="done")
+        return types.ModelResponse(tool_calls=[types.ToolCall(id="call_1", name="lookup_order", arguments={"order": "A1"})])
+
+    def look_up(arguments: Any, _cancellation: Any) -> str:
+        called.append(f"lookup_order {arguments['order']}")
+        return "shipped"
+
+    agent = Agent(model_handler=model, tools=[Tool("lookup_order", "Look up an order by its number.", "order: string", look_up)])
+    configuration = agent.configuration()
+    before_the_run = list(called)
+    agent.run("Find order A1.")
+    return {"tools": configuration.tools, "models": configuration.models, "called": before_the_run, "called_by_a_run": called}
+
+
 PROBES: dict[str, Callable[[dict], dict]] = {
     "refused_with_a_wait": _refused_with_a_wait,
     "fleet_store_warnings": _fleet_store_warnings,
     "run_claim": _run_claim,
     "pulls": _pulls,
+    "configuration_calls_nothing": _configuration_calls_nothing,
 }
 
 

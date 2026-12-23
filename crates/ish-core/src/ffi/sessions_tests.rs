@@ -334,6 +334,8 @@ fn a_readonly_session_offers_only_tools_declared_read_only() {
         tool("silent", json!({})),
         // the name of a tool that is not ish's own says nothing
         tool("search", json!({"arguments_field": "value"})),
+        // nor does the name an app gave to an operation of ish
+        tool("fetch", json!({"mutates": true})),
     ]);
     let opened = data(
         "session.start",

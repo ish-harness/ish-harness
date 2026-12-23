@@ -29,6 +29,37 @@ class CancelNoticeTest {
     }
   }
 
+  /**
+   * The call can end, and its token be released, while `await` reads it: `await` never answers "not cancelled" in between. The rounds race the
+   * release against the read: a round can miss the moment, so this test may pass on an `await` that reads twice, but it never fails on a right one.
+   */
+  @Test
+  void aWaitDuringWhichTheCancelledCallEndsReportsTheCancel() throws Exception {
+    for (int round = 0; round < 20000; round++) {
+      Cancellation call = new Cancellation();
+      call.cancel();
+      Cancellation request = new Cancellation(call.tokenId(), false);
+      CountDownLatch ready = new CountDownLatch(1);
+      CompletableFuture<Boolean> waiter = CompletableFuture.supplyAsync(() -> {
+        ready.countDown();
+        return request.await(10.0);
+      });
+      ready.await();
+      spin(round % 2000);
+      call.release();
+      spin(1000);
+      request.cancel();
+      assertTrue(waiter.get(10, TimeUnit.SECONDS), "round " + round);
+      request.release();
+    }
+  }
+
+  private static void spin(int times) {
+    for (int i = 0; i < times; i++) {
+      Thread.onSpinWait();
+    }
+  }
+
   /** Rust's notifying thread is never held by a user callback: a slow on-cancel callback does not delay the next request reaching its handler. */
   @Test
   void aSlowOnCancelCallbackDoesNotDelayAnotherRequest() throws Exception {

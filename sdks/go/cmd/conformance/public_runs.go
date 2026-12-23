@@ -129,6 +129,9 @@ func publicAgentOf(entry map[string]any, replacer *strings.Replacer) (ish.Agent,
 		if readOnly, given := described["read_only"].(bool); given {
 			tool.ReadOnly = new(readOnly)
 		}
+		if mutates, given := described["mutates"].(bool); given {
+			tool.Mutates = new(mutates)
+		}
 		if argument := asString(described["answers"]); argument != "" {
 			tool.Function = publicAnswering(argument, asMap(described["after"]))
 		}

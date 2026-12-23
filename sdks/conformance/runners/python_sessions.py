@@ -12,9 +12,10 @@ import subprocess
 import sys
 import threading
 import urllib.request
+from pathlib import Path
 from typing import Any
 
-from ish import Agent, Persistence, Sandbox, Subagent, Tool
+from ish import Agent, Persistence, Sandbox, SecretMasker, Subagent, Tool
 from ish.errors import IshError
 from ish.types import ModelResponse, ToolCall
 
@@ -35,6 +36,7 @@ class Observed:
         self.requests: list = []
         self.session: Any = None  # the session the function of `call_session` calls
         self.session_calls: list = []
+        self.token = ""  # what stands for the case's `secret` wherever the model can see it
         self.started = threading.Event()
         self.cancelled = threading.Event()
         self.meeting = threading.Barrier(2)
@@ -61,19 +63,21 @@ class Observed:
                     answer = call_session(self.session, call)
                     with self.lock:
                         self.session_calls.append(answer)
-            return f"{name} handled {given}"
+            return item.get("result", f"{name} handled {given}")
 
         return run
 
     def model(self, request: Any, _chunks: Any) -> ModelResponse:
-        """The first entry of `model` whose `match` (and `requires`, when it has one) is in the messages answers."""
+        """The first entry of `model` whose `match` (and `requires`, when it has one) is in the messages answers; an argument `$secret` is
+        the token of the case's secret."""
         text = json.dumps(request.messages)
         with self.lock:
             self.requests.append(request)
         reply = next(entry for entry in self.spec["model"] if entry["match"] in text and entry.get("requires", "") in text)
         if "throw" in reply:
             raise ValueError(reply["throw"])
-        calls = [ToolCall(id=call["id"], name=call["name"], arguments=call["arguments"]) for call in reply.get("tool_calls", [])]
+        calls = [ToolCall(id=call["id"], name=call["name"], arguments={key: self.token if value == "$secret" else value for key, value in call["arguments"].items()})
+                 for call in reply.get("tool_calls", [])]
         return ModelResponse(content=reply.get("content"), tool_calls=calls)
 
     def decide(self, request: Any) -> Any:
@@ -102,6 +106,10 @@ class Observed:
             members.update(policy_handler=self.decide, sanitize_literal_arguments=True)
         if "on_event" in spec:
             members["on_event"] = self.event
+        if "max_tool_result_chars" in spec:
+            members["max_tool_result_chars"] = spec["max_tool_result_chars"]
+        if "operation_tools" in spec:  # tools Rust runs itself, as descriptors
+            members["context_tools"] = spec["operation_tools"]
         if spec.get("persistence_hooks"):
             members["persistence_hooks"] = {"start_trace": lambda arguments, cancellation: None}
         return Agent(
@@ -111,8 +119,9 @@ class Observed:
             **members)
 
     def tool(self, item: dict) -> Tool:
-        return Tool(item["name"], item["description"], "order: string", self.function(item),
-                    read_only=item.get("read_only"), requires_approval=bool(item.get("requires_approval")))
+        return Tool(item["name"], item["description"], "order: string", self.function(item), read_only=item.get("read_only"),
+                    requires_approval=bool(item.get("requires_approval")), mutates=item.get("mutates"), secret_inputs=item.get("secret_inputs"),
+                    max_result_chars=item.get("max_result_chars"))
 
     def results_read(self) -> list:
         """The tool results of its own turn (after the last user message) each model request carried."""
@@ -213,9 +222,35 @@ def drive_stopped(spec: dict, store: Persistence) -> dict:
     cancelled = bool(observed.calls) and observed.cancelled.wait(WAIT)
     if not closes:
         session.close()
-    out = {"turns": turns, "permissions": [], "function_cancelled": cancelled, **observed.report()}
-    del out["tool_results"]  # whether the abandoned call's late result or Rust's note about it is in the history is a race the case does not decide
-    return out
+    return {"turns": turns, "permissions": [], "function_cancelled": cancelled, **observed.report()}
+
+
+def drive_secret(spec: dict, folder: str) -> dict:
+    """One turn whose model gives the function the token of the case's `secret`: the calls the function got, and the places that show the
+    secret or its token: the events of the turn, its permission requests, the log of the session, the file of the store and the model's history."""
+    observed, events, questions, log, answers = Observed(spec), [], [], [], list(spec.get("answers", []))
+    path = os.path.join(folder, "sessions.db")
+    with Persistence(path=path) as store, SecretMasker() as masker:
+        observed.token = masker.register(spec["secret"])
+        agent = observed.agent(store)
+        agent.secret_masker = masker
+        with agent.start_session(**session_options(spec)) as session:
+            stream = session.prompt(spec["prompts"][0])
+            for event in stream:
+                (questions if event.event_type == "permission_requested" else events).append(json.dumps(event.data))
+                if event.event_type == "permission_requested":
+                    session.answer_permission(event.data["request_id"], answers.pop(0))
+            with session.events() as stored:
+                for entry in stored:
+                    log.append(json.dumps(entry.payload))
+                    if entry.kind == "turn_end":
+                        break
+    places = {"events": events, "file": [Path(path).read_bytes().decode("latin-1")], "history": [json.dumps(request.messages) for request in observed.requests], "log": log, "questions": questions}
+
+    def shown(text: str) -> list:
+        return [place for place, texts in places.items() if any(text in item for item in texts)]
+
+    return {"turn": outcome(stream.result), "calls": observed.calls, "secret_in": shown(spec["secret"]), "token_in": shown(observed.token)}
 
 
 def drive_two_sessions(spec: dict, store: Persistence) -> dict:
@@ -291,7 +326,7 @@ def drive_moved_folder(spec: dict, folder: str) -> dict:
             try:
                 session = agent.load_session(started, **({"cwd": load["cwd"]} if "cwd" in load else {}))
             except IshError as error:
-                loads.append({"refused": error.code, "says_why": "refusal" in load and load["refusal"] in error.message})
+                loads.append({"refused": error.code, "says_why": error.message.startswith(load["refusal"]) and error.message.endswith(load.get("advice", ""))})
                 continue
             with session:
                 loads.append({"same_session": session.id() == started, "turn": turn(observed, session, load["prompt"], [], []),
@@ -309,7 +344,7 @@ def drive_folders(spec: dict, folder: str) -> dict:
             try:
                 session = agent.start_session(cwd=cwd)
             except IshError as error:
-                sessions.append({"refused": error.code, "names_the_cwd": f"'{cwd}'" in error.message})
+                sessions.append({"refused": error.code, "names_the_cwd": error.message.startswith(f"cwd '{cwd}' ")})
                 continue
             with session:
                 sessions.append(turn(observed, session, spec["prompts"][0], [], []))
@@ -408,6 +443,8 @@ def drive(spec: dict, folder: str) -> dict:
         return drive_load(spec, path)
     if spec["drive"] == "folders":
         return drive_folders(spec, folder)
+    if spec["drive"] == "secret":
+        return drive_secret(spec, folder)
     if spec["drive"] == "moved_folder":
         return drive_moved_folder(spec, folder)
     if spec["drive"] not in DRIVES:

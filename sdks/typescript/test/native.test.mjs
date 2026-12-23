@@ -379,6 +379,14 @@ function toolThenDone() {
   return () => (++calls === 1 ? { tool_calls: [{ id: "call_1", name: "echo", arguments: { text: "hi" } }] } : { content: "done" });
 }
 
+test("a cancel that arrives as a wait begins, and whose call then ends, is reported", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The state read as not cancelled, then as cancelled (another thread cancelled the call), then as not cancelled (its token was released).
+  const cancellation = new ish.Cancellation();
+  const reads = [false, true];
+  cancellation.isCancelled = () => reads.shift() ?? false;
+  assert.equal(await cancellation.wait(0.01), true);
+});
+
 test("a handler's wait and onCancel see a call that is already cancelled", { timeout: TEST_TIMEOUT_MS }, async () => {
   // The Cancellation a handler receives reads its call's token too: once the call is cancelled, wait returns at once and onCancel runs at
   // once, before (or without) the request's own cancel notice.
@@ -1270,6 +1278,28 @@ test("a Node that does not offer what the library's module needs is library_load
   `;
   const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
   assert.deepEqual([child.status, child.stdout.trim()], [0, "library_load_failed"], child.stderr);
+});
+
+test("a pump nothing can watch is spawn_failed, and the next call tries again", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href };
+  const source = `
+    (async () => {
+      const load = process.dlopen;
+      process.dlopen = (module, path, ...flags) => {
+        load.call(process, module, path, ...flags);
+        if (path.includes("ish_core")) module.exports = { notify: module.exports.notify, watch: () => 4n };
+      };
+      const ish = await import(process.env.ISH_SDK_URL);
+      const told = (error) => console.log(error.code, error.details.status);
+      const use = async () => new ish.Context().setAsync("k", 1);
+      await use().catch(told);
+      process.dlopen = load;
+      await use().then(() => console.log("works"), told);
+    })();
+  `;
+  const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
+  assert.deepEqual([child.status, child.stdout.trim()], [0, "spawn_failed 4\nworks"], child.stderr);
 });
 
 // Only workers open ish here, one after the other: each ends in its own way, most of them in the middle of a run whose tools and model

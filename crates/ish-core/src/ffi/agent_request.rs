@@ -129,10 +129,18 @@ pub(super) fn mount_rules(request: &mut Value, read_only: bool) -> Vec<crate::ty
         .collect();
     }
     let mut warnings = read_only_toggle_warnings(&toggles);
-    let not_declared = |name: &str| {
+    let not_declared = |tool: &Value| {
+        let why = if tool.get("mutates").and_then(Value::as_bool) == Some(true) {
+            "it is declared to change things"
+        } else {
+            "it is not declared read-only"
+        };
         crate::types::Warning::new(
             TOOL_NOT_MOUNTED,
-            format!("tool '{name}' is not mounted in read-only mode: it is not declared read-only"),
+            format!(
+                "tool '{}' is not mounted in read-only mode: {why}",
+                name(tool)
+            ),
         )
     };
     for child in request
@@ -159,7 +167,7 @@ pub(super) fn mount_rules(request: &mut Value, read_only: bool) -> Vec<crate::ty
                 });
             let kept = own || ish_data_plane::tool_backend::declared_read_only(tool);
             if !kept {
-                warnings.push(not_declared(name(tool)));
+                warnings.push(not_declared(tool));
             }
             kept
         });

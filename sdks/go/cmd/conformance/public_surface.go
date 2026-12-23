@@ -23,6 +23,8 @@ func publicSurface(_ *IshClient, testCase map[string]any) (map[string]any, error
 		return runClaim()
 	case "pulls":
 		return pulls()
+	case "configuration_calls_nothing":
+		return configurationCallsNothing()
 	}
 	return nil, fmt.Errorf("no probe %v", testCase["probe"])
 }
@@ -90,6 +92,32 @@ func runClaim() (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"claimed": refused != nil, "released": released.Released, "run_id": released.RunID, "released_again": again.Released, "prepared_again": true}, next.Close()
+}
+
+// configurationCallsNothing asks for the configuration of an agent with an own tool and model function, then runs it.
+func configurationCallsNothing() (map[string]any, error) {
+	called := []string{}
+	model := func(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {
+		called = append(called, "model")
+		if request.Messages[len(request.Messages)-1].Role == "tool" {
+			return types.ModelResponse{Content: new("done")}, nil
+		}
+		calls := []types.ToolCall{{ID: "call_1", Name: "lookup_order", Arguments: map[string]any{"order": "A1"}}}
+		return types.ModelResponse{ToolCalls: &calls}, nil
+	}
+	lookUp := func(arguments map[string]any, _ *ish.Cancellation) (any, error) {
+		called = append(called, "lookup_order "+asString(arguments["order"]))
+		return "shipped", nil
+	}
+	agent := ish.Agent{ModelHandler: model, Tools: []ish.Tool{{Name: "lookup_order", Description: "Look up an order by its number.",
+		Parameters: "order: string", Function: lookUp}}}
+	configuration, err := agent.Configuration()
+	if err != nil {
+		return nil, err
+	}
+	beforeTheRun := append([]string{}, called...)
+	_, err = agent.Run("Find order A1.")
+	return map[string]any{"tools": configuration.Tools, "models": configuration.Models, "called": beforeTheRun, "called_by_a_run": called}, err
 }
 
 // pulls cancels a pull that waits, then pulls twice at once and once more.

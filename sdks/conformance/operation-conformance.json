@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "operations": {
     "a2a.clear": [
       "csharp",
@@ -98,6 +98,14 @@
       "typescript"
     ],
     "abi.validate": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "agent.configuration": [
       "csharp",
       "go",
       "java",
@@ -2259,14 +2267,7 @@
       "rust",
       "typescript"
     ],
-    "otel.export_payload": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.export_payload": [],
     "otel.exporter.create": [
       "csharp",
       "go",
@@ -2315,14 +2316,7 @@
       "rust",
       "typescript"
     ],
-    "otel.lifecycle_span": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.lifecycle_span": [],
     "otel.project": [
       "csharp",
       "go",
@@ -2331,14 +2325,7 @@
       "rust",
       "typescript"
     ],
-    "otel.resolve_exporter": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.resolve_exporter": [],
     "output.extract_structured_json": [
       "csharp",
       "go",
@@ -3291,31 +3278,7 @@
       "rust",
       "typescript"
     ],
-    "session.add_folder": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "session.answer_permission": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.answer_plan": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.answer_question": [
       "csharp",
       "go",
       "java",
@@ -3331,38 +3294,6 @@
       "rust",
       "typescript"
     ],
-    "session.changes": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.checkpoints": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.clear_checkpoint_files": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.compact": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "session.config": [
       "csharp",
       "go",
@@ -3371,23 +3302,7 @@
       "rust",
       "typescript"
     ],
-    "session.delete": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "session.end_job": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.enqueue": [
       "csharp",
       "go",
       "java",
@@ -3411,39 +3326,7 @@
       "rust",
       "typescript"
     ],
-    "session.fork": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.history": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "session.http.address": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.info": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.job_output": [
       "csharp",
       "go",
       "java",
@@ -3459,23 +3342,7 @@
       "rust",
       "typescript"
     ],
-    "session.list": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "session.load": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.preview_checkpoint": [
       "csharp",
       "go",
       "java",
@@ -3492,70 +3359,6 @@
       "typescript"
     ],
     "session.prompt_parts": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.queue": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.remove_folder": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.remove_queued": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.remove_rule": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.restore_checkpoint": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.resume_queue": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.rules": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.search": [
       "csharp",
       "go",
       "java",
@@ -3595,22 +3398,6 @@
       "rust",
       "typescript"
     ],
-    "session.set_title": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.set_trust": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
     "session.start": [
       "csharp",
       "go",
@@ -3619,15 +3406,7 @@
       "rust",
       "typescript"
     ],
-    "session.trust": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
-    "session.update_queued": [
+    "session.trajectory": [
       "csharp",
       "go",
       "java",
@@ -3988,6 +3767,14 @@
       "rust",
       "typescript"
     ],
+    "trace.trajectory": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "web.fetch_page": [
       "csharp",
       "go",
@@ -4181,6 +3968,40 @@
       "typescript"
     ],
     "workflow.step_key": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ]
+  },
+  "core_operations": {
+    "context.format_host_entries": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "otel.export_payload": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "otel.lifecycle_span": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "otel.resolve_exporter": [
       "csharp",
       "go",
       "java",
