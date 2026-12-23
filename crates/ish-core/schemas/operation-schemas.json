@@ -48344,7 +48344,7 @@
                   "landlock",
                   "none"
                 ],
-                "title": "SandboxBackend",
+                "title": "ConfinementBackend",
                 "description": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing."
               },
               "write_roots": {
@@ -51850,7 +51850,7 @@
             "landlock",
             "none"
           ],
-          "title": "SandboxBackend",
+          "title": "ConfinementBackend",
           "description": "What confines the commands: seatbelt (macOS), landlock (Linux) or nothing."
         },
         "write_roots": {

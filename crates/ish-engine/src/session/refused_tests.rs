@@ -92,6 +92,7 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
         (RefusedBy::User, "ask"),
         (RefusedBy::Rule, "auto"),
         (RefusedBy::Hook, "auto"),
+        (RefusedBy::Policy, "auto"),
         (RefusedBy::Mode, "readonly"),
         (RefusedBy::Mode, "plan"),
         (RefusedBy::Excluded, "auto"),
@@ -192,10 +193,11 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
         } else {
             assert_eq!(last["stop_reason"], "end_turn", "{what}");
             assert_eq!(last["result"]["tool_calls_count"], 1, "{what}");
-            let history = session.history();
-            let read = history.iter().find(|m| m["tool_call_id"] == "c1").unwrap();
-            assert_eq!(read["content"][0]["text"], end["result"], "{what}");
         }
+        // the conversation says the refusal too, also when it ended the turn
+        let history = session.history();
+        let read = history.iter().find(|m| m["tool_call_id"] == "c1").unwrap();
+        assert_eq!(read["content"][0]["text"], end["result"], "{what}");
 
         let back = through_acp(&seen);
         assert_eq!(back.len(), seen.len(), "{what}: {back:?}");

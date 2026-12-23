@@ -389,6 +389,20 @@ pub(crate) fn emit_refused_end(
     });
 }
 
+/// The application's policy handler refused `call`, or failed, which refuses it too. That ends the
+/// run with `error`; before it the call gets its two events.
+pub(crate) fn refused_by_policy<'a>(
+    on_event: &mut Option<&'a mut (dyn FnMut(crate::types::StreamEvent) + Send + 'a)>,
+    call: &ToolCall,
+    error: String,
+) -> CoreRunnerError {
+    if let Some(callback) = on_event.as_deref_mut() {
+        emit_start(callback, call, &call.arguments);
+        emit_refused_end(callback, call, RefusedBy::Policy, &error);
+    }
+    CoreRunnerError::DataPlane(error)
+}
+
 /// Result of checking one model-written call against the tools mounted.
 pub(crate) enum Precheck {
     Ready {
