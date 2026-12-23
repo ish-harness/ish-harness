@@ -1665,8 +1665,13 @@ fn a_command_of_an_sdk_sandbox_shows_its_output_while_it_runs() {
     let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
     let mut shown = String::new();
     loop {
-        let next = data("agent.stream.advance", json!({"stream": turn["stream"]}));
+        let stream = turn["stream"].as_str().unwrap();
+        let next = data("agent.stream.advance", crate::ffi::stream::behind(stream));
         let event = &next["event"];
+        assert!(
+            !event.is_null(),
+            "the turn ended without the end of the call"
+        );
         if event["event_type"] == "tool_update" {
             shown.push_str(event["data"]["output"]["text"].as_str().unwrap());
             // The command waits for this file, so the line was shown while it ran.
