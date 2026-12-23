@@ -34,9 +34,28 @@ one line that says what held it and which option changes that.
   Seatbelt, through `sandbox-exec`, which Apple marks as deprecated and has not replaced.
 - **Windows**, a Linux kernel without Landlock, and Linux 5.13 to 5.18, whose Landlock refuses every rename between two
   folders: there is no sandbox. The session runs without one and prints a warning that begins `sandbox: not_enforced`.
-- MCP servers and hooks are not confined. Commands do not change a program they are configured to run where the system
-  can keep it, but files such a program loads itself are not covered. Nor is a file outside the workspace that already
-  has a second name (a hard link) inside it: it can be changed through that name.
+- MCP servers and hooks are not confined, so the sandbox looks at what they are started from (below).
+
+### MCP servers and hooks from the settings files
+
+A server whose program and file arguments lie outside the folders commands write in (a program on `PATH`, `npx`, `uvx`,
+`docker`) starts as named. A server that names a file in such a folder, for example `node ./tools/server.js`, starts in
+place only where the sandbox can keep that file from being changed (macOS, and Linux with a mount namespace) and the
+file is the one that was trusted. A file behind a link is kept by neither; its bytes are compared at every start.
+Elsewhere the server does not start, and an error says which one and why. Move the program out of the workspace, or turn
+the sandbox off.
+
+**What stays open:** what a program loads by itself from the workspace is not checked. `npx`, for example, may take a
+package from the project's `node_modules`, which a command can change.
+
+Nor is a file outside the workspace that already has a second name (a hard link) inside it: it can be changed through
+that name.
+
+### Changes during a turn
+
+A running turn keeps the settings value it began with, also when the new one is stricter or trust is taken back; the
+client's own option holds from the next command. To stop a turn that runs under the old value, cancel the turn or set
+the option.
 
 ### What a command does not read
 

@@ -141,7 +141,7 @@ impl InForce {
             let off = resolved.sandbox == Sandbox::Off && state.unconfined_allowed;
             if !off && ish_caps::confine::status().files {
                 let confinement = Confinement::On {
-                    protects_files: false,
+                    protects_files: ish_caps::confine::keeps_files(),
                 };
                 resolved = resolve(&client, &read, defaults, confinement);
             }
@@ -529,6 +529,17 @@ impl Session {
     /// ish's own files in the session's folders, which no command reaches either.
     pub(crate) fn settings_own_files(&self) -> Vec<PathBuf> {
         self.settings.reach.read().own_files.clone()
+    }
+
+    /// The files that hooks and MCP servers are started from: those of the running turn and those read last.
+    pub(crate) fn settings_programs(&self) -> Vec<PathBuf> {
+        let turn = self.settings.turn.lock().clone();
+        let read = [turn, self.settings_read()];
+        let effective = read.iter().flatten().filter_map(|r| r.effective.as_ref());
+        let mut programs: Vec<PathBuf> = effective.flat_map(|e| e.programs.clone()).collect();
+        programs.sort();
+        programs.dedup();
+        programs
     }
 
     /// `future` with the session's folders and secret variables known to the tools that run in it.

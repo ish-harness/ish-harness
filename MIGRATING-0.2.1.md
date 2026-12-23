@@ -22,6 +22,8 @@ The summary lists every change. Section 2 shows the construction call of each la
   changes that (`workspace`, `workspace_network`, `off`); a client of `serve_http` or `ish-server` may choose `off` only where the host allows it. Where the system has no
   sandbox (Windows, older Linux) commands run unconfined, and `sandbox_state`, `info().sandbox` and `tool_start.confinement` say so. `Agent.run` is unchanged.
   The sandbox limits what commands can do by accident or by simple means.
+  An MCP server of the settings files that names a file in a folder of the session starts only where the sandbox can keep
+  that file. A running turn keeps the settings value it began with; the option `sandbox` holds from the next command.
   It was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code.
 - **Handles are built eagerly.** The constructor of every handle a caller constructs directly (`Context`, `DocumentIndex`, `Sandbox`, `Memory`, ...) runs the
   Rust creator and raises the Rust error at construction. There is no lazy first-use creation and no `open` step; the first call after construction runs no create

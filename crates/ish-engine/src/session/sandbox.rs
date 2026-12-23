@@ -76,6 +76,8 @@ struct Wanted {
     own: Vec<PathBuf>,
     /// Files of the session's own, which no command reaches.
     own_files: Vec<PathBuf>,
+    /// Files that hooks and MCP servers are started from, which commands do not change where the system can keep them.
+    protect: Vec<PathBuf>,
 }
 
 /// Whether a command may ask to run outside: the session allows it, and somebody is there to answer.
@@ -120,6 +122,7 @@ fn wanted(
         folders,
         own: places.own,
         own_files: Vec::new(),
+        protect: Vec::new(),
     }
 }
 
@@ -133,6 +136,7 @@ impl Wanted {
         let settings = ConfinementSettings {
             folders: self.folders.clone(),
             own_files: self.own_files.clone(),
+            protect: self.protect.clone(),
             ..ConfinementSettings::default()
         };
         let (roots, status) = confine::describe(&settings, &self.own);
@@ -247,6 +251,7 @@ impl Session {
             &mut settled,
         );
         wanted.own_files = own_files;
+        wanted.protect = self.settings_programs();
         wanted
     }
 
@@ -274,7 +279,12 @@ impl Session {
         let state = self.state.lock().clone();
         let wanted = self.wanted_sandbox(&state);
         let commands = &self.sandbox.commands;
-        commands.set(wanted.mode, wanted.folders.clone(), may_ask(&state));
+        commands.set(
+            wanted.mode,
+            wanted.folders.clone(),
+            wanted.protect.clone(),
+            may_ask(&state),
+        );
         let now = wanted.state();
         if announced.as_ref() == Some(&now) {
             return;

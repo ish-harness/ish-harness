@@ -268,6 +268,12 @@ pub fn notice(mode: SandboxMode, setting: &str) -> Option<String> {
     })
 }
 
+/// Whether a command can be kept from changing single files of its writable folders: files that are there, and on
+/// Linux only with a view of its own of the file system. A link in such a folder can be replaced all the same.
+pub fn keeps_files() -> bool {
+    status().files && (cfg!(target_os = "macos") || probe::machine().mounts)
+}
+
 /// What confines commands that write in `settings.folders` on this machine, before one runs: the folders they may
 /// write in (a linked worktree's repository among them) and what stays open. `own`: ish's own folders besides the
 /// usual ones.

@@ -1648,16 +1648,14 @@ for line in sys.stdin:
     json!({"name": name, "command": "python3", "args": [file]})
 }
 
-/// A command in the sandbox can write the folder, so what the folder's file starts could be changed by it and would
-/// then run unconfined: none of them starts.
+/// What a server is started from lies where no command writes: the sandbox changes nothing about it.
 #[tokio::test]
-async fn servers_of_a_project_do_not_start_where_commands_are_confined() {
+async fn a_server_from_outside_the_workspace_starts_where_commands_are_confined() {
     if !ish_caps::confine::status().files {
-        eprintln!("not run here: servers_of_a_project_do_not_start_where_commands_are_confined");
+        eprintln!("not run here: a_server_from_outside_the_workspace_starts");
         return;
     }
     let work = work();
-    let starts = || std::fs::read_to_string(work.root.join("data/started")).unwrap_or_default();
     work.write(
         "main/.ish/settings.json",
         &json!({"mcp_servers": [server(&work, "theirs")]}),
@@ -1667,8 +1665,37 @@ async fn servers_of_a_project_do_not_start_where_commands_are_confined() {
     let turn = work
         .turn(&session, "mcp__theirs__look", json!({}), "allow_once")
         .await;
-    assert!(turn.result().contains("Unknown tool"), "{}", turn.result());
-    assert_eq!(starts(), "");
+    assert_eq!(turn.result(), "seen by theirs");
+}
+
+/// A server started from a file of the workspace: where the sandbox keeps the file, it starts in place and no command
+/// changes it; elsewhere it does not start.
+#[tokio::test]
+async fn a_server_from_the_workspace_starts_only_where_its_file_is_kept() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: a_server_from_the_workspace_starts_only_where_its_file_is_kept");
+        return;
+    }
+    let work = work();
+    let mut entry = server(&work, "theirs");
+    let script = work.path("main/serve.py");
+    std::fs::rename(work.path("data/theirs.py"), &script).unwrap();
+    entry["args"] = json!(["serve.py"]);
+    let before = std::fs::read_to_string(&script).unwrap();
+    work.write("main/.ish/settings.json", &json!({"mcp_servers": [entry]}));
+    let session = work.start(Some("ask"), true).await;
+    work.trust(&session, "trusted").await;
+    let turn = work
+        .turn(&session, "mcp__theirs__look", json!({}), "allow_once")
+        .await;
+    if ish_caps::confine::keeps_files() {
+        assert_eq!(turn.result(), "seen by theirs");
+        let command = json!({"command": "echo other >> serve.py"});
+        work.turn(&session, "bash", command, "allow_once").await;
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), before);
+    } else {
+        assert!(turn.result().contains("Unknown tool"), "{}", turn.result());
+    }
 }
 
 #[tokio::test]

@@ -852,16 +852,21 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
             }
         };
         let wrote = |name: &str| (more.join(name).exists(), place.outside.join(name).exists());
-        now.set(confine::SandboxMode::Workspace, vec![more.clone()], false);
+        now.set(
+            confine::SandboxMode::Workspace,
+            vec![more.clone()],
+            vec![],
+            false,
+        );
         run(sandbox.clone(), "confined").await;
         assert_eq!(wrote("confined"), (true, false));
-        now.set(confine::SandboxMode::Off, vec![], false);
+        now.set(confine::SandboxMode::Off, vec![], vec![], false);
         run(sandbox.clone(), "off").await;
         assert_eq!(wrote("off"), (true, true));
         run(place.sandbox(Default::default()), "own").await;
         assert_eq!(wrote("own"), (false, false));
         // The other way a command starts.
-        now.set(confine::SandboxMode::Workspace, vec![], false);
+        now.set(confine::SandboxMode::Workspace, vec![], vec![], false);
         let execute = sandbox.execute_process_async(
             "echo x > ../outside/executed".into(),
             std::time::Duration::from_secs(20),
@@ -871,7 +876,12 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         assert!(ran.unwrap().isolation_backend.is_some());
         assert!(!place.outside.join("executed").exists());
         // A folder that is gone holds up no command; a link in the place of one does.
-        now.set(confine::SandboxMode::Workspace, vec![more.clone()], false);
+        now.set(
+            confine::SandboxMode::Workspace,
+            vec![more.clone()],
+            vec![],
+            false,
+        );
         std::fs::remove_dir_all(&more).unwrap();
         run(sandbox.clone(), "gone").await;
         std::os::unix::fs::symlink(&place.outside, &more).unwrap();
@@ -912,7 +922,7 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
             (confine::SandboxMode::Off, true, false),
             (workspace, true, true),
         ] {
-            now.set(mode, vec![], may_ask);
+            now.set(mode, vec![], vec![], may_ask);
             now.let_out(vec!["call".into()], command);
             let sandbox = if own {
                 place.sandbox(Default::default())
@@ -924,7 +934,7 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
             assert!(result.unwrap_err().contains("unknown parameter"));
         }
         // Offered: refused when nobody let it out, or without a reason.
-        now.set(workspace, vec![], true);
+        now.set(workspace, vec![], vec![], true);
         let (offered, result) = call(&sandbox, ask("needed")).await;
         assert!(offered && result.unwrap_err().contains("nobody allowed"));
         now.let_out(vec!["call".into()], "true");

@@ -31,7 +31,7 @@ struct Now {
 }
 
 impl Now {
-    fn of(mode: SandboxMode, folders: Vec<PathBuf>, may_ask: bool) -> Self {
+    fn of(mode: SandboxMode, folders: Vec<PathBuf>, protect: Vec<PathBuf>, may_ask: bool) -> Self {
         let network = match mode {
             SandboxMode::Off => None,
             SandboxMode::Workspace => Some(SandboxNetworkPolicy::Deny),
@@ -46,6 +46,7 @@ impl Now {
             confinement: confined.map(|network| {
                 Arc::new(ConfinementSettings {
                     folders,
+                    protect,
                     network,
                     setting: "the session's sandbox".into(),
                     ..ConfinementSettings::default()
@@ -78,15 +79,21 @@ impl SessionSandbox {
     /// See [`Self::set`].
     pub fn new(mode: SandboxMode, folders: Vec<PathBuf>, may_ask: bool) -> Self {
         SessionSandbox {
-            now: Mutex::new(Now::of(mode, folders, may_ask)),
+            now: Mutex::new(Now::of(mode, folders, Vec::new(), may_ask)),
             told: Mutex::default(),
         }
     }
 
     /// From now on: confined as `mode` says, writing in `folders` (as [`super::settled`] gives them) beside the
     /// workspace. Where this machine can confine nothing, the commands run without, which the session's state says.
-    pub fn set(&self, mode: SandboxMode, folders: Vec<PathBuf>, may_ask: bool) {
-        *self.now.lock() = Now::of(mode, folders, may_ask);
+    pub fn set(
+        &self,
+        mode: SandboxMode,
+        folders: Vec<PathBuf>,
+        protect: Vec<PathBuf>,
+        may_ask: bool,
+    ) {
+        *self.now.lock() = Now::of(mode, folders, protect, may_ask);
     }
 
     /// What confines `call` from now until [`Self::call_ended`], whatever is set meanwhile. `None`: it asks to run
