@@ -10,10 +10,11 @@
 //! waits, whatever happens, and can be changed. The one who takes it says which content it saw
 //! (the hash): a message changed or removed meanwhile is not taken.
 //!
-//! **When the queue is held.** Only a turn that finished its work lets the next message run. After
-//! a cancel, an error, a limit or a restart the queue is held with its messages kept, until the
-//! user resumes it or it is empty: the messages were written for a state that may no longer
-//! hold. The hold stops new turns, not the steering of a running one.
+//! **When the queue is held.** A turn that finished, or reached a limit of its own (its turns, the
+//! length of a reply), lets the next message run. After a cancel, a failure or a restart the queue
+//! is held with its messages kept, until the user resumes it or it is empty: the messages were
+//! written for a state that may no longer hold. The hold stops new turns, not the steering of a
+//! running one.
 
 use ish_data_plane::events::{ContentPart, StopReason, UiError};
 pub(crate) use ish_data_plane::events::{Delivery, HoldReason};
@@ -200,14 +201,15 @@ impl QueueState {
     /// A turn ended for `reason`.
     pub(crate) fn turn_ended(&mut self, reason: StopReason) {
         match reason {
-            StopReason::EndTurn | StopReason::EmptyFinal => {}
+            StopReason::EndTurn
+            | StopReason::EmptyFinal
+            | StopReason::MaxTurns
+            | StopReason::LengthError => {}
             StopReason::Cancelled => self.hold(HoldReason::Cancelled),
             StopReason::Interrupted => self.hold(HoldReason::Reloaded),
-            StopReason::MaxTurns
-            | StopReason::LengthError
-            | StopReason::ContextOverflow
-            | StopReason::Refusal
-            | StopReason::Error => self.hold(HoldReason::TurnFailed),
+            StopReason::ContextOverflow | StopReason::Refusal | StopReason::Error => {
+                self.hold(HoldReason::TurnFailed)
+            }
         }
     }
 
