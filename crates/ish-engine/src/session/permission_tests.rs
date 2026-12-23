@@ -5,6 +5,7 @@ use super::tests::{asking, call, response, text, FixedTool, ScriptModel};
 use super::*;
 use ish_data_plane::events::RuleKind;
 use ish_data_plane::events::{CoreEvent, RuleScope, SetTrust, TrustDecision, TrustState};
+use ish_data_plane::events::{RestoreRequest, RestoreScope};
 use serde_json::json;
 use std::path::Path;
 
@@ -18,6 +19,8 @@ struct Factory {
     given: &'static [&'static str],
     /// The application's policy handler makes `cat secret` of `echo fine`.
     rewrites: bool,
+    /// The agent whose sessions its host has.
+    agent: &'static str,
 }
 
 struct Rewrites;
@@ -46,6 +49,9 @@ impl SessionFactory for Factory {
     }
     fn given(&self, key: &str) -> bool {
         self.given.contains(&key)
+    }
+    fn agent_info(&self) -> (String, String) {
+        (self.agent.into(), "1".into())
     }
     fn config_options(&self, _: &SessionContext) -> Vec<ConfigOption> {
         self.options.clone()
@@ -113,6 +119,7 @@ fn work_with(apps: Vec<Arc<dyn ToolBackend>>, options: Vec<ConfigOption>) -> Wor
         helper: false,
         given: &[],
         rewrites: false,
+        agent: "ish",
     });
     Work {
         _dir: dir,
@@ -423,6 +430,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
         helper: false,
         given: &[],
         rewrites: false,
+        agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.host.load_session(&id, None).await.unwrap().session;
@@ -451,6 +459,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
         helper: false,
         given: &[],
         rewrites: false,
+        agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.host.load_session(&id, None).await.unwrap().session;
@@ -478,6 +487,7 @@ async fn no_other_tool_is_covered_by_the_rule_of_an_apps_function() {
         helper: false,
         given: &[],
         rewrites: false,
+        agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.start(Some("ask"), false).await;
@@ -508,6 +518,7 @@ async fn an_allowing_rule_about_a_tool_of_ish_does_not_allow_the_app_function_of
         helper: false,
         given: &[],
         rewrites: false,
+        agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
     for (kind, asked) in [("tool", 1), ("app_tool", 0)] {
@@ -542,6 +553,7 @@ async fn a_rejecting_rule_about_a_tool_says_nothing_of_the_app_function_of_its_n
                 helper: false,
                 given: &[],
                 rewrites: false,
+                agent: "ish",
             });
             work.host = host(&work.root, work.factory.clone());
             let session = work.start(Some("ask"), true).await;
@@ -1219,6 +1231,7 @@ async fn a_hook_looks_again_at_arguments_the_policy_handler_changed() {
         helper: false,
         given: &[],
         rewrites: true,
+        agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
     std::fs::write(work.root.join("main/secret"), "x").unwrap();
@@ -1582,6 +1595,7 @@ async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
         helper: false,
         given: &["mode", "effort"],
         rewrites: false,
+        agent: "ish",
     });
     let own = host(&work.root, given);
     let started = SessionOptions {
@@ -1702,6 +1716,7 @@ fn work_with_helper() -> Work {
         helper: true,
         given: &[],
         rewrites: false,
+        agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
     work
@@ -1905,6 +1920,7 @@ async fn a_background_subagent_asks_nobody_once_its_turn_has_ended() {
         helper: false,
         given: &[],
         rewrites: false,
+        agent: "ish",
     });
     work.host = host(&work.root, work.factory.clone());
     std::fs::write(work.root.join("extra/x"), "in extra").unwrap();
@@ -2259,4 +2275,149 @@ async fn a_hook_is_given_no_secret() {
         after["result"]["text"].as_str().unwrap().contains(hidden),
         "{after}"
     );
+}
+
+// ----- with the checkpoints -----
+
+fn files_only() -> RestoreRequest {
+    RestoreRequest {
+        restore: RestoreScope::Files,
+        include_command_changes: false,
+        paths: None,
+    }
+}
+
+/// Every event the store has of a session.
+fn stored(work: &Work, session: &Session) -> Vec<CoreEvent> {
+    let store = work.host.store();
+    store.events_after(session.id(), 0, 10_000).unwrap()
+}
+
+/// Going back is the user's own act: no rule is asked about it, it is no tool call, and no hook runs for it.
+#[tokio::test]
+async fn a_restore_asks_no_rule_is_no_tool_call_and_runs_no_hook() {
+    let work = work();
+    std::fs::write(work.root.join("main/src/a.txt"), "zero\n").unwrap();
+    let session = work.start(Some("ask"), true).await;
+    let write = json!({"path": "src/a.txt", "content": "one\n"});
+    work.turn(&session, "write", write, "allow_once").await;
+    let ran = work.path("data/ran");
+    let hooks = [
+        "session_start",
+        "prompt_submit",
+        "before_tool",
+        "after_tool",
+        "turn_end",
+    ];
+    let hooks = hooks.map(|event| json!({"event": event, "command": ["touch", ran]}));
+    work.write(
+        "data/settings.json",
+        &json!({
+            "rules": [{"kind": "tool", "tool": "write", "effect": "reject"}],
+            "hooks": hooks,
+        }),
+    );
+    session.read_settings().unwrap();
+    let before = stored(&work, &session).len();
+    let done = session
+        .restore_checkpoint("cp-1", files_only())
+        .await
+        .unwrap();
+    assert!(done.files.unwrap().left.is_empty());
+    let file = std::fs::read_to_string(work.root.join("main/src/a.txt")).unwrap();
+    assert_eq!(file, "zero\n");
+    for event in &stored(&work, &session)[before..] {
+        let of_a_call = ["permission_requested", "tool_start", "tool_end", "hook_run"];
+        assert!(!of_a_call.contains(&event.kind.as_str()), "{event:?}");
+    }
+    assert!(!Path::new(&ran).exists());
+}
+
+/// A restore that changes a settings file has the folder's trust checked again, at once.
+#[tokio::test]
+async fn a_restore_of_a_settings_file_checks_the_folders_trust_again() {
+    let work = work();
+    let first = json!({"rules": [{"kind": "tool", "tool": "deploy", "effect": "allow"}]});
+    work.write("main/.ish/settings.json", &first);
+    let session = work.start(Some("ask"), true).await;
+    let second = json!({"rules": [{"kind": "tool", "tool": "publish", "effect": "allow"}]});
+    let write = json!({"path": ".ish/settings.json", "content": second.to_string()});
+    let turn = work.turn(&session, "write", write, "allow_once").await;
+    assert_eq!(turn.status(), "completed");
+    work.trust(&session, "trusted").await;
+    let state = session.trust().await.unwrap()[0].state;
+    assert_eq!(state, TrustState::Trusted);
+    let before = stored(&work, &session).len();
+    session
+        .restore_checkpoint("cp-1", files_only())
+        .await
+        .unwrap();
+    let after = stored(&work, &session);
+    let asked = |event: &CoreEvent| event.kind == "trust_changed";
+    assert!(after[before..].iter().any(asked), "{:?}", &after[before..]);
+}
+
+/// Rules, trust and folders are asked of a stored session of this agent; another agent's is not there.
+#[tokio::test]
+async fn another_agents_session_has_no_rules_folders_or_trust_to_be_asked_about() {
+    use crate::http_api::{ApiPolicy, ApiRequest, ClientLimits, SessionApi};
+    let work = work();
+    let other = Arc::new(Factory {
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: Vec::new(),
+        options: Vec::new(),
+        helper: false,
+        given: &[],
+        rewrites: false,
+        agent: "another",
+    });
+    let theirs = host(&work.root, other);
+    let options = SessionOptions {
+        cwd: Some(work.path("main")),
+        ..SessionOptions::default()
+    };
+    let session = theirs.start_session(options).await.unwrap();
+    let theirs_id = session.id().to_string();
+    session.close().await;
+    let session = work.start(Some("auto"), true).await;
+    let mine = session.id().to_string();
+    session.close().await;
+    let policy = ApiPolicy {
+        allow_agent_options: false,
+    };
+    let limits = ClientLimits {
+        allow_cwd: true,
+        allow_trust: true,
+        ..ClientLimits::default()
+    };
+    let api = SessionApi::new(work.host.clone(), policy, limits);
+    let folder = json!({"path": work.path("extra")});
+    let trust = json!({"path": "/", "decision": "trusted", "content_hash": "h"});
+    let requests = [
+        ("GET", "rules", None),
+        ("DELETE", "rules/rule-1", None),
+        ("GET", "trust", None),
+        ("PUT", "trust", Some(trust)),
+        ("POST", "folders", Some(folder.clone())),
+        ("POST", "folders/remove", Some(folder)),
+    ];
+    for (method, path, body) in requests {
+        for (id, found) in [(&theirs_id, false), (&mine, true)] {
+            let body = body.as_ref().map(|body| body.to_string().into_bytes());
+            let request = ApiRequest {
+                method: method.into(),
+                path: format!("/api/sessions/{id}/{path}"),
+                query: None,
+                headers: vec![],
+                origin: None,
+                body: body.unwrap_or_default(),
+            };
+            let answer = match api.handle(request).await {
+                crate::http_api::ApiReply::Json { body, .. } => body.to_string(),
+                _ => panic!("{method} {path}: not a JSON answer"),
+            };
+            let gone = answer.contains("session_not_found");
+            assert_eq!(gone, !found, "{method} {path}: {answer}");
+        }
+    }
 }

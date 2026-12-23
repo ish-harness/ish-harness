@@ -75,6 +75,25 @@ pub async fn call_host(
     }
 }
 
+/// Whether an operation works with what only an open session has: the record of what it changed, or its rules, folders
+/// and trust. A client's request for one opens a stored session of this agent first.
+pub(crate) fn reads_record(operation: &str) -> bool {
+    matches!(
+        operation,
+        "session.checkpoints"
+            | "session.preview_checkpoint"
+            | "session.restore_checkpoint"
+            | "session.clear_checkpoint_files"
+            | "session.changes"
+            | "session.rules"
+            | "session.remove_rule"
+            | "session.trust"
+            | "session.set_trust"
+            | "session.add_folder"
+            | "session.remove_folder"
+    )
+}
+
 /// Run a session operation on the session `id`.
 pub async fn call(
     host: &SessionHost,

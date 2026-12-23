@@ -1,15 +1,10 @@
 {
   "schema_version": 1,
   "pending": [
-    "session.changes",
-    "session.checkpoints",
-    "session.clear_checkpoint_files",
     "session.compact",
     "session.fork",
     "session.history",
     "session.job_output",
-    "session.preview_checkpoint",
-    "session.restore_checkpoint",
     "session.search",
     "session.set_title"
   ],

@@ -1,12 +1,20 @@
 //! The tracker of one session: what its calls changed, call by call.
 
-use super::journal::{self, now_ms, Change, Journal};
+use super::diff::FileStatus;
+use super::journal::{
+    self, now_ms, Change, CheckpointRow, CheckpointWrite, FilesMark, Journal, NewCheckpoint,
+    RestoreMark, Unwatched,
+};
 use super::objects::{hash, Notice, Objects, DISK_FULL};
+use super::reasons::{Fault, Why};
+use super::restore::{chains, give_up, Chain, GivenUp};
 use super::scan::{look, scan, Entry, Keep, Scan, Seen, View, TOO_SLOW};
 use super::spot::Spot;
 use super::{git, paths, ContentId, Limits, Source, State};
+use crate::session::store::SessionStore;
+use ish_data_plane::events::{Attribution, RecordReason};
 use parking_lot::{Mutex, MutexGuard};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,51 +29,74 @@ pub enum CheckpointKind {
     Restore { to: i64 },
 }
 
-/// Why files of a checkpoint cannot go back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Unavailable {
-    /// The user had their copies removed: none can.
-    Cleared,
-    /// The session was forked after it, and the files stayed with the first session: none can.
-    Forked,
-    /// There was too little space to copy some of them; the others can.
-    DiskFull,
-}
-
 /// What [`ChangeTracker::clear_checkpoint_files`] did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cleared {
+    /// The last checkpoint without copies.
+    pub through: i64,
     pub checkpoints_cleared: usize,
     pub freed_bytes: u64,
 }
 
 /// One place in a session's journal that its files can go back to.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone)]
 pub struct Checkpoint {
     /// Counts up within the session, from 1.
     pub id: i64,
-    #[serde(flatten)]
     pub kind: CheckpointKind,
     pub turn_id: Option<String>,
-    pub title: Option<String>,
     pub created_ms: i64,
     /// How many files were changed from here to the next checkpoint.
     pub files: usize,
     /// The bytes of the copies that were first made for these changes.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub files_bytes: u64,
-    /// Files that changed from here to the next checkpoint cannot go back.
-    pub unavailable: Option<Unavailable>,
+    /// Files that changed from here to the next checkpoint cannot go back. `cleared`: the user had
+    /// their copies removed; `forked`: they stayed with the session this one was copied from;
+    /// `disk_full`: there was too little space to copy some of them, and the others can.
+    pub unavailable: Option<RecordReason>,
     /// Commands whose changes are not known, with the reason.
-    pub unknown: Vec<String>,
+    pub unknown: Vec<Why>,
+    /// What was not watched while its commands ran.
+    pub(crate) unwatched: Unwatched,
+    /// Of a restore that was cut short: what was asked for. The same restore, run again,
+    /// finishes it.
+    pub(crate) open: Option<RestoreMark>,
     /// Of a restore that was cut short: the files it did not get to, or that something else wrote
-    /// meanwhile. The same restore, run again, finishes it.
+    /// meanwhile.
     pub incomplete: Vec<String>,
     /// Of a restore that was cut short and then given up (another restore or a turn followed):
     /// the files it did not get to, which stay as they were.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub interrupted: Vec<String>,
-    /// The conversation before the prompt is kept with it ([`ChangeTracker::history`]).
-    pub has_history: bool,
+    pub(crate) row: CheckpointRow,
+}
+
+/// A turn's checkpoint before it is written.
+pub(crate) struct Prepared {
+    pub(crate) checkpoint: NewCheckpoint,
+    /// What else is to be written with it.
+    pub(crate) writes: Vec<CheckpointWrite>,
+    /// The restores that end with it, as those writes say.
+    pub(crate) given_up: Vec<GivenUp>,
+    pub(crate) recording: Recording,
+}
+
+/// One file a turn changed.
+pub(crate) struct TurnFile {
+    pub(crate) path: String,
+    pub(crate) status: FileStatus,
+    pub(crate) attribution: Attribution,
+}
+
+/// How much of what a session changes can be recorded now.
+pub(crate) struct Recording {
+    /// Nothing, for this reason.
+    pub(crate) unavailable: Option<RecordReason>,
+    /// What the latest look at the workspace left out, with the reason.
+    pub(crate) unwatched: Unwatched,
+    /// There is no space for copies.
+    pub(crate) disk_full: bool,
 }
 
 struct OpenCommand {
@@ -87,6 +118,8 @@ pub(super) struct Live {
     /// Canonical, none inside another.
     folders: Vec<PathBuf>,
     pub(super) stored_folders: Vec<Vec<u8>>,
+    /// Those of them the session's tools name themselves.
+    workspaces: Vec<Vec<u8>>,
     pub(super) checkpoint: i64,
     /// The files as the latest scan found them, and as the file tools left them since.
     pub(super) last: Option<Scan>,
@@ -95,6 +128,8 @@ pub(super) struct Live {
     open: Vec<OpenCommand>,
     background: Option<Background>,
     recovered: bool,
+    /// The session closed: nothing is recorded any more.
+    closed: bool,
 }
 
 /// A file call that was cancelled: what it left is looked at on a thread of its own.
@@ -127,7 +162,7 @@ enum Ending {
 }
 
 pub(super) struct Inner {
-    /// The store folder.
+    /// The store file; empty for a store in memory.
     store: Vec<u8>,
     pub(super) objects: Objects,
     pub(super) limits: Limits,
@@ -143,14 +178,31 @@ pub struct ChangeTracker {
     pub(super) inner: Arc<Inner>,
 }
 
+pub(crate) const CLOSED: Fault = Fault::Conflict("the session is closed");
+/// Of a store in memory.
+const NO_COPIES: Why = Why::known(
+    RecordReason::FolderMissing,
+    "there is no folder for the copies of files",
+);
+const JOB_RAN: &str = "a background job of the session was running";
+
+/// The session has no checkpoint of this number.
+pub(super) fn no_checkpoint(seq: i64) -> Fault {
+    let why = format!("the session has no checkpoint {seq}");
+    Why::new(RecordReason::Interrupted, why).into()
+}
+
 /// The folders to watch: canonical, without repeats and without those inside another.
-fn folder_set(folders: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+fn folder_set(folders: &[PathBuf]) -> Result<Vec<PathBuf>, Why> {
     let mut found = BTreeSet::new();
     for folder in folders {
-        let real = ish_data_plane::paths::canonicalize(folder)
-            .map_err(|error| format!("{}: {error}", folder.display()))?;
+        let real = ish_data_plane::paths::canonicalize(folder).map_err(|error| {
+            let what = folder.display().to_string();
+            Why::io(&what, &error, RecordReason::FolderMissing)
+        })?;
         if !real.is_dir() {
-            return Err(format!("{} is not a folder", folder.display()));
+            let why = format!("{} is not a folder", folder.display());
+            return Err(Why::new(RecordReason::FolderMissing, why));
         }
         found.insert(real);
     }
@@ -165,40 +217,43 @@ fn folder_set(folders: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
         .collect())
 }
 
-fn stored_folders(folders: &[PathBuf]) -> Result<Vec<Vec<u8>>, String> {
+fn not_text(path: &Path) -> Why {
+    let why = format!("{}: the path is not valid text", path.display());
+    Why::new(RecordReason::SpecialFile, why)
+}
+
+fn stored_folders(folders: &[PathBuf]) -> Result<Vec<Vec<u8>>, Why> {
     folders
         .iter()
-        .map(|folder| {
-            paths::stored(folder)
-                .ok_or_else(|| format!("{}: the path is not valid text", folder.display()))
-        })
+        .map(|folder| paths::stored(folder).ok_or_else(|| not_text(folder)))
         .collect()
 }
 
 impl ChangeTracker {
-    /// The tracker of `session`, which changes files in `folders`, with its journal and copies
-    /// in `root` (shared by all sessions of a store). One process at a time may have a session's
-    /// tracker open.
+    /// The tracker of `session`, which changes files in `folders`, with its journal in `store` and
+    /// its copies beside it. One process at a time may have a session's tracker open.
     pub fn open(
-        root: &Path,
+        store: &Arc<SessionStore>,
         session: &str,
         folders: &[PathBuf],
         limits: Limits,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Fault> {
         let folders = folder_set(folders)?;
         let stored_folders = stored_folders(&folders)?;
-        let journal = Journal::open(root, session)?;
-        let checkpoint = journal.checkpoints()?.last().map_or(0, |last| last.seq);
-        // it was just made
-        let store = ish_data_plane::paths::canonicalize(root)
-            .ok()
-            .and_then(|root| paths::stored(&root))
-            .ok_or_else(|| format!("{}: the path cannot be used", root.display()))?;
+        let mut journal = Journal::open(store, session);
+        journal.folders = stored_folders.clone();
+        let checkpoint = journal.last_checkpoint()?.map_or(0, |last| last.seq);
+        let copies = store.copies().ok_or(NO_COPIES)?;
+        // as the scan names it
+        let file = store.file().and_then(|file| {
+            let folder = ish_data_plane::paths::canonicalize(file.parent()?).ok()?;
+            paths::stored(&folder.join(file.file_name()?))
+        });
         Ok(Self {
             inner: Arc::new(Inner {
-                store,
+                store: file.unwrap_or_default(),
                 objects: Objects::open(
-                    journal::session_folder(root, session),
+                    journal::session_folder(&copies, session),
                     limits.warn_bytes,
                     limits.free_bytes,
                 ),
@@ -213,6 +268,8 @@ impl ChangeTracker {
                     open: Vec::new(),
                     background: None,
                     recovered: false,
+                    closed: false,
+                    workspaces: Vec::new(),
                 }),
                 ending: Mutex::new(Vec::new()),
                 cancelled: Mutex::new(Vec::new()),
@@ -234,17 +291,18 @@ impl ChangeTracker {
 
     /// The session's folders changed. Changes recorded in a folder it no longer has stay
     /// recorded; they are not restored while the folder is not among its folders.
-    pub fn set_folders(&self, folders: &[PathBuf]) -> Result<(), String> {
+    pub fn set_folders(&self, folders: &[PathBuf]) -> Result<(), Fault> {
         let folders = folder_set(folders)?;
         let stored = stored_folders(&folders)?;
         let mut live = self.inner.lock()?;
         if live.folders != folders {
             if !live.open.is_empty() {
-                return Err("a command of this session is running".into());
+                return Err(Fault::Conflict("a command of this session is running"));
             }
             // what the jobs did in the old folders
             self.inner.catch_up(&mut live)?;
             live.folders = folders;
+            live.journal.folders.clone_from(&stored);
             live.stored_folders = stored;
             live.last = None;
             live.dirty = None;
@@ -252,55 +310,110 @@ impl ChangeTracker {
         Ok(())
     }
 
-    /// A prompt starts a turn: its checkpoint. No file is looked at. `history` is the
-    /// conversation before the prompt; each of its messages is kept once per session.
-    pub fn begin_turn(
-        &self,
-        turn_id: Option<&str>,
-        title: Option<&str>,
-        history: Option<&[serde_json::Value]>,
-    ) -> Result<i64, String> {
-        let mut live = self.inner.lock()?;
-        self.inner.objects.turn_starts();
-        // a restore that was cut short is not finished once the files change again
-        live.journal.restores_ended()?;
-        let masker = self.inner.objects.text_masker();
-        let mask = |text: &str| match &masker {
-            Some(masker) => masker.mask(text),
-            None => text.to_string(),
-        };
-        let title = title.map(mask);
-        let history: Option<Vec<_>> = history.map(|messages| {
-            let mask = |message| masked(message, &mask);
-            messages.iter().map(mask).collect()
-        });
-        let seq =
-            live.journal
-                .add_checkpoint(turn_id, title.as_deref(), None, history.as_deref())?;
-        live.checkpoint = seq;
-        Ok(seq)
-    }
-
-    /// The turn of the latest checkpoint did not start after all: the checkpoint goes, if nothing
-    /// was recorded for it.
-    pub fn abandon_turn(&self, checkpoint: i64) -> Result<(), String> {
-        let mut live = self.inner.lock()?;
-        if live.checkpoint == checkpoint
-            && live.journal.changes(checkpoint)?.is_empty()
-            && live.journal.commands(checkpoint, false)?.is_empty()
-        {
-            live.journal.remove_checkpoint(checkpoint)?;
-            live.checkpoint = live
-                .journal
-                .checkpoints()?
-                .last()
-                .map_or(0, |last| last.seq);
-        }
+    /// The folders the session's own tools work in, which are among its folders: they are kept
+    /// with the next checkpoint.
+    pub(crate) fn set_workspaces(&self, folders: &[PathBuf]) -> Result<(), Fault> {
+        let stored = folders.iter().filter_map(|folder| paths::stored(folder));
+        let stored = stored.collect();
+        self.inner.lock()?.workspaces = stored;
         Ok(())
     }
 
+    /// A prompt is about to start a turn: its checkpoint, which the caller writes with the start
+    /// of the turn. No file is looked at. [`Self::begun`] says that it was written.
+    pub(crate) fn prepare_turn(&self) -> Result<Prepared, Fault> {
+        let live = self.inner.lock()?;
+        self.inner.objects.turn_starts();
+        // a restore that was cut short is not finished once the files change again
+        let ended = give_up(&live, None, None)?;
+        let seq = live.next_checkpoint()?;
+        Ok(Prepared {
+            checkpoint: NewCheckpoint::new(seq, live.files_mark(), None),
+            writes: ended.now,
+            given_up: ended.given_up,
+            recording: self.inner.recording(&live)?,
+        })
+    }
+
+    pub(crate) fn recording(&self) -> Result<Recording, Fault> {
+        self.inner.recording(&*self.inner.lock()?)
+    }
+
+    /// The files the session changed since checkpoint `since`, by path. No file is read.
+    pub(crate) fn changed_files(&self, since: i64) -> Result<Vec<TurnFile>, Fault> {
+        let mut live = self.inner.lock()?;
+        self.inner.catch_up(&mut live)?;
+        let mut chains = chains(live.journal.changes(since)?);
+        chains.retain(|chain| !chain.first.same(&chain.last));
+        let file = |chain: &Chain| TurnFile {
+            path: paths::from_stored(&chain.path).display().to_string(),
+            status: chain.status(),
+            attribution: chain.attribution(),
+        };
+        Ok(chains.iter().map(file).collect())
+    }
+
+    /// The checkpoint of turn `turn_id`, while it is the last one.
+    pub(crate) fn checkpoint_of(&self, turn_id: &str) -> Result<Option<i64>, Fault> {
+        let last = self.inner.lock()?.journal.last_checkpoint()?;
+        Ok(last
+            .filter(|row| row.turn_id.as_deref() == Some(turn_id))
+            .map(|row| row.seq))
+    }
+
+    /// A folder of the session to name where it is not known which.
+    pub(crate) fn first_folder(&self) -> Result<Option<String>, Fault> {
+        let live = self.inner.lock()?;
+        Ok(live
+            .stored_folders
+            .first()
+            .map(|folder| paths::shown(folder)))
+    }
+
+    /// The first of `named` that the session did not change since checkpoint `since`.
+    pub(crate) fn not_changed(
+        &self,
+        since: i64,
+        named: &[PathBuf],
+    ) -> Result<Option<PathBuf>, Fault> {
+        let mut live = self.inner.lock()?;
+        self.inner.catch_up(&mut live)?;
+        let changes = live.journal.changes(since)?;
+        let known: HashSet<Vec<u8>> = changes.into_iter().map(|change| change.path).collect();
+        let is_known = |path: &Path| paths::stored(path).is_some_and(|path| known.contains(&path));
+        let unknown = |path: &&PathBuf| !is_known(&paths::settled(path)) && !is_known(path);
+        Ok(named.iter().find(unknown).cloned())
+    }
+
+    /// Checkpoint `seq` was written: what the session does from now on belongs to it.
+    pub(crate) fn begun(&self, seq: i64) -> Result<(), Fault> {
+        self.inner.lock()?.checkpoint = seq;
+        Ok(())
+    }
+
+    /// What a process that ended left half done is taken up, and a restore finished or taken back.
+    pub(crate) fn recover(&self) -> Result<(), Fault> {
+        self.inner.lock().map(|_| ())
+    }
+
+    /// The session closes: what its calls did until now is recorded, and nothing after that.
+    pub(crate) fn close(&self) -> Result<(), Fault> {
+        let ended = self.inner.lock().map(drop);
+        let mut live = self.inner.live.lock();
+        live.closed = true;
+        ended.and(live.journal.forget_files())
+    }
+
+    /// The prompt checkpoint `seq` stands before.
+    pub(crate) fn prompt(
+        &self,
+        seq: i64,
+    ) -> Result<Vec<ish_data_plane::events::ContentPart>, Fault> {
+        self.inner.lock()?.journal.prompt(seq)
+    }
+
     /// The session's checkpoints, oldest first.
-    pub fn checkpoints(&self) -> Result<Vec<Checkpoint>, String> {
+    pub fn checkpoints(&self) -> Result<Vec<Checkpoint>, Fault> {
         let live = self.inner.lock()?;
         let mut files: BTreeMap<i64, BTreeSet<Vec<u8>>> = BTreeMap::new();
         let mut copied: BTreeMap<i64, u64> = BTreeMap::new();
@@ -308,7 +421,7 @@ impl ChangeTracker {
         let mut full = HashSet::new();
         for change in live.journal.changes(0)? {
             for state in std::iter::once(&change.before).chain(&change.after) {
-                if state.uncopied() == Some(DISK_FULL) {
+                if state.uncopied() == Some(&DISK_FULL) {
                     full.insert(change.checkpoint);
                 }
                 if let State::File {
@@ -328,19 +441,26 @@ impl ChangeTracker {
                 .or_default()
                 .insert(change.path);
         }
-        let mut unknown: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+        let mut unknown: BTreeMap<i64, Vec<Why>> = BTreeMap::new();
+        let mut unwatched: BTreeMap<i64, Unwatched> = BTreeMap::new();
         for command in live.journal.commands(0, false)? {
+            let gaps = unwatched.entry(command.checkpoint).or_default();
+            for gap in command.unwatched {
+                if !gaps.contains(&gap) {
+                    gaps.push(gap);
+                }
+            }
             if let Some(why) = command.unknown {
                 unknown.entry(command.checkpoint).or_default().push(why);
             }
         }
-        let mut open: BTreeMap<i64, Vec<Vec<u8>>> = live
+        let mut open: BTreeMap<i64, RestoreMark> = live
             .journal
             .open_restores()?
             .into_iter()
-            .map(|restore| (restore.seq, restore.files))
+            .map(|restore| (restore.seq, restore.mark))
             .collect();
-        let shown = |files: Vec<Vec<u8>>| -> Vec<String> {
+        let shown = |files: &[Vec<u8>]| -> Vec<String> {
             files.iter().map(|path| paths::shown(path)).collect()
         };
         Ok(live
@@ -350,43 +470,27 @@ impl ChangeTracker {
             .map(|row| Checkpoint {
                 id: row.seq,
                 kind: row
-                    .restore_of
+                    .restore_of()
                     .map_or(CheckpointKind::Turn, |to| CheckpointKind::Restore { to }),
-                turn_id: row.turn_id,
-                title: row.title,
+                turn_id: row.turn_id.clone(),
                 created_ms: row.created_ms,
                 files: files.get(&row.seq).map_or(0, BTreeSet::len),
                 files_bytes: copied
                     .get(&row.seq)
                     .copied()
-                    .filter(|_| row.unavailable.is_none())
+                    .filter(|_| row.unavailable().is_none())
                     .unwrap_or_default(),
                 unavailable: row
-                    .unavailable
-                    .or_else(|| full.contains(&row.seq).then_some(Unavailable::DiskFull)),
+                    .unavailable()
+                    .or_else(|| full.contains(&row.seq).then_some(RecordReason::DiskFull)),
                 unknown: unknown.remove(&row.seq).unwrap_or_default(),
-                incomplete: shown(open.remove(&row.seq).unwrap_or_default()),
-                interrupted: shown(row.interrupted),
-                has_history: row.has_history,
+                unwatched: unwatched.remove(&row.seq).unwrap_or_default(),
+                incomplete: shown(open.get(&row.seq).map_or(&[], |mark| &mark.files)),
+                open: open.remove(&row.seq),
+                interrupted: shown(row.restore.as_ref().map_or(&[], |mark| &mark.interrupted)),
+                row,
             })
             .collect())
-    }
-
-    /// The conversation as it was before the prompt of `checkpoint`, if it was kept.
-    pub fn history(&self, checkpoint: i64) -> Result<Option<Vec<serde_json::Value>>, String> {
-        self.inner.lock()?.journal.history(checkpoint)
-    }
-
-    /// The parts of the workspace that commands are not watched in, with the reason, as the
-    /// latest scan found them.
-    pub fn unwatched(&self) -> Result<Vec<(String, String)>, String> {
-        let live = self.inner.lock()?;
-        Ok(live.last.as_ref().map_or_else(Vec::new, |last| {
-            last.unwatched
-                .iter()
-                .map(|(path, why)| (paths::shown(path), why.clone()))
-                .collect()
-        }))
     }
 
     /// The bytes this session's copies take.
@@ -395,21 +499,28 @@ impl ChangeTracker {
     }
 
     /// Removes the copies that only the checkpoints up to `through` need (`None`: all copies).
+    /// `mark` writes that down before the first one goes.
     /// Their files cannot go back any more; the record of what changed, the checkpoints and the
     /// conversation stay. Not while a call of the session runs, nor while a restore that was cut
     /// short can still be finished.
-    pub fn clear_checkpoint_files(&self, through: Option<i64>) -> Result<Cleared, String> {
+    pub(crate) fn clear_files(
+        &self,
+        through: Option<i64>,
+        mark: &mut dyn FnMut(CheckpointWrite) -> Result<(), Fault>,
+    ) -> Result<Cleared, Fault> {
         let mut live = self.inner.lock()?;
         if live.command_runs() || !live.journal.unfinished()?.is_empty() {
-            return Err("a call of this session is running".into());
+            return Err(Fault::Conflict("a call of this session is running"));
         }
         if !live.journal.open_restores()?.is_empty() {
-            return Err("a restore that was cut short is not finished: run it again first".into());
+            return Err(Fault::Conflict(
+                "a restore that was cut short is not finished: run it again first",
+            ));
         }
         let checkpoints = live.journal.checkpoints()?;
         let through = match through {
             Some(asked) if !checkpoints.iter().any(|row| row.seq == asked) => {
-                return Err(format!("the session has no checkpoint {asked}"));
+                return Err(no_checkpoint(asked));
             }
             Some(asked) => asked,
             None => checkpoints.last().map_or(0, |last| last.seq),
@@ -425,24 +536,31 @@ impl ChangeTracker {
             live.last = None;
             live.dirty = None;
         }
+        let checkpoints_cleared = checkpoints
+            .iter()
+            .filter(|row| row.seq <= through && row.unavailable().is_none())
+            .count();
         // first the mark: a copy that is gone is never taken for one that is there
-        let checkpoints_cleared = live.journal.clear_checkpoints(through)?;
+        mark(CheckpointWrite::Cleared { through })?;
+        // what cannot be removed now goes when the session is next opened
+        let freed_bytes = self.inner.objects.remove_but(&kept);
         Ok(Cleared {
+            through,
             checkpoints_cleared,
-            freed_bytes: self.inner.objects.remove_but(&kept)?,
+            freed_bytes,
         })
     }
 
     /// A file tool is about to create, change or delete the file at the absolute `path`. The
     /// change is recorded when the call says it is [done](FileWatch::finish), or when the watch
     /// is dropped.
-    pub fn watch_file(&self, path: &Path, call_id: Option<&str>) -> Result<FileWatch, String> {
+    pub fn watch_file(&self, path: &Path, call_id: Option<&str>) -> Result<FileWatch, Fault> {
         if !path.is_absolute() || !paths::plain(path) {
-            return Err(format!("{} is not an absolute path", path.display()));
+            let why = format!("{} is not an absolute path", path.display());
+            return Err(Why::new(RecordReason::SpecialFile, why).into());
         }
         let real = paths::settled(path);
-        let stored = paths::stored(&real)
-            .ok_or_else(|| format!("{}: the path is not valid text", path.display()))?;
+        let stored = paths::stored(&real).ok_or_else(|| not_text(path))?;
         // A call that removes a folder removes files, which are told apart as a command's are.
         let folder = std::fs::symlink_metadata(&real).is_ok_and(|found| found.is_dir());
         let folder = folder.then(|| self.begin_command(call_id)).transpose()?;
@@ -489,7 +607,7 @@ impl ChangeTracker {
 
     /// A command is about to run: the workspace is listed as it is now. What changes until the
     /// command is [done](CommandWatch::finish) is recorded as changed during it.
-    pub fn begin_command(&self, call_id: Option<&str>) -> Result<CommandWatch, String> {
+    pub fn begin_command(&self, call_id: Option<&str>) -> Result<CommandWatch, Fault> {
         let mut live = self.inner.lock()?;
         let began_ms = now_ms();
         if live.open.is_empty() && live.background.is_none() {
@@ -504,8 +622,7 @@ impl ChangeTracker {
         let id = live.journal.start_command(
             checkpoint,
             call_id,
-            &live.stored_folders,
-            &serde_json::to_string(&last.heads).map_err(journal::failed)?,
+            &serde_json::to_string(&last.heads).map_err(|error| journal::unwritable(&error))?,
             &last.rules,
             &last.unwatched,
             &last.view,
@@ -527,7 +644,7 @@ impl ChangeTracker {
     }
 
     /// The background jobs the session's commands left have ended.
-    pub fn background_ended(&self) -> Result<(), String> {
+    pub fn background_ended(&self) -> Result<(), Fault> {
         let mut live = self.inner.lock()?;
         if live.background.is_some() {
             let caught_up = self.inner.catch_up(&mut live);
@@ -546,7 +663,7 @@ pub struct FileWatch {
     real: PathBuf,
     path: Vec<u8>,
     before: State,
-    uncopied: Option<String>,
+    uncopied: Option<Why>,
     /// Watches the files in the folder the call is about.
     folder: Option<CommandWatch>,
     ended: bool,
@@ -554,7 +671,7 @@ pub struct FileWatch {
 
 impl FileWatch {
     /// What is at the path now.
-    fn found(inner: &Inner, real: &Path, uncopied: Option<&str>) -> (State, Option<Seen>) {
+    fn found(inner: &Inner, real: &Path, uncopied: Option<&Why>) -> (State, Option<Seen>) {
         match uncopied {
             None => look(real, &inner.limits, &inner.objects, Keep::Yes),
             Some(why) => (inner.uncopied_look(real, why), None),
@@ -562,11 +679,11 @@ impl FileWatch {
     }
 
     /// The call returned.
-    pub fn finish(mut self) -> Result<(), String> {
+    pub fn finish(mut self) -> Result<(), Fault> {
         self.ended = true;
         let folder = self.folder.take();
         let inner = &self.tracker.inner;
-        let (after, seen) = Self::found(inner, &self.real, self.uncopied.as_deref());
+        let (after, seen) = Self::found(inner, &self.real, self.uncopied.as_ref());
         let ending = Ending::File {
             id: self.id,
             path: std::mem::take(&mut self.path),
@@ -607,7 +724,7 @@ impl Drop for FileWatch {
         let then = stamp(&real);
         // without a thread the next use of the tracker looks
         let _ = std::thread::Builder::new().spawn(move || {
-            let found = Self::found(&inner, &real, uncopied.as_deref());
+            let found = Self::found(&inner, &real, uncopied.as_ref());
             let _ = tell.send((stamp(&real) == then).then_some(found));
         });
     }
@@ -623,7 +740,7 @@ pub struct CommandWatch {
 impl CommandWatch {
     /// The command ended; `background`: processes it or an earlier command of the session
     /// started are still running.
-    pub fn finish(mut self, background: bool) -> Result<(), String> {
+    pub fn finish(mut self, background: bool) -> Result<(), Fault> {
         self.ended = true;
         let inner = &self.tracker.inner;
         let mut live = inner.lock()?;
@@ -652,15 +769,25 @@ impl Drop for Inner {
             && self.ending.get_mut().is_empty()
             && self.cancelled.get_mut().is_empty()
         {
-            let _ = live.journal.forget_files();
+            let journal = live.journal.clone();
+            let forget = move || drop(journal.forget_files());
+            // a session may let go of it where nothing may block; what is not removed because the
+            // process ends goes when the next host opens the store
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => drop(runtime.spawn_blocking(forget)),
+                Err(_) => forget(),
+            }
         }
     }
 }
 
 impl Inner {
     /// The tracker's state, with every call that ended recorded.
-    pub(super) fn lock(&self) -> Result<MutexGuard<'_, Live>, String> {
+    pub(super) fn lock(&self) -> Result<MutexGuard<'_, Live>, Fault> {
         let mut live = self.live.lock();
+        if live.closed {
+            return Err(CLOSED);
+        }
         if !live.recovered {
             self.recover(&mut live)?;
             self.drop_unnamed(&mut live)?;
@@ -699,9 +826,24 @@ impl Inner {
         Ok(live)
     }
 
+    fn recording(&self, live: &Live) -> Result<Recording, Fault> {
+        let unwatched = match &live.last {
+            Some(last) => last.unwatched.clone(),
+            None => {
+                let command = live.journal.commands(0, false)?.pop();
+                command.map_or_else(Vec::new, |command| command.unwatched)
+            }
+        };
+        Ok(Recording {
+            unavailable: live.files_mark().unavailable,
+            unwatched,
+            disk_full: self.objects.no_space(),
+        })
+    }
+
     /// Copies nothing names any more go: a process ended while it removed them, or before it
     /// wrote down what it had copied them for.
-    fn drop_unnamed(&self, live: &mut Live) -> Result<(), String> {
+    fn drop_unnamed(&self, live: &mut Live) -> Result<(), Fault> {
         if self.objects.used() == 0 {
             return Ok(());
         }
@@ -709,7 +851,7 @@ impl Inner {
             .journal
             .checkpoints()?
             .iter()
-            .filter(|row| row.unavailable == Some(Unavailable::Cleared))
+            .filter(|row| row.unavailable() == Some(RecordReason::Cleared))
             .map(|row| row.seq)
             .max();
         let kept = named_copies(&live.journal, cleared.unwrap_or(-1))?;
@@ -717,33 +859,42 @@ impl Inner {
         live.last = None;
         live.dirty = None;
         // what cannot be removed now is in no one's way
-        let _ = self.objects.remove_but(&kept);
+        self.objects.remove_but(&kept);
         Ok(())
     }
 
     /// Whether what happens to the file at `path` is recorded with its content, or why not.
-    pub(super) fn recorded(&self, live: &Live, path: &[u8]) -> Result<(), String> {
+    pub(super) fn recorded(&self, live: &Live, path: &[u8]) -> Result<(), Why> {
         if paths::folder_of(path, &live.stored_folders).is_none() {
-            Err("it lies outside the session's folders".into())
+            Err(Why::known(
+                RecordReason::OutsideFolders,
+                "it lies outside the session's folders",
+            ))
         } else if paths::in_git_folder(path) {
-            Err("it is one of git's own files".into())
-        } else if paths::relative(path, &self.store).is_some() {
-            Err("it is one of ish's own files".into())
+            Err(Why::known(
+                RecordReason::Ignored,
+                "it is one of git's own files",
+            ))
+        } else if paths::of_store(path, &self.store) {
+            Err(Why::known(
+                RecordReason::Ignored,
+                "it is one of ish's own files",
+            ))
         } else {
             Ok(())
         }
     }
 
     /// What is at `path`, named by its content but not copied.
-    fn uncopied_look(&self, path: &Path, why: &str) -> State {
+    fn uncopied_look(&self, path: &Path, why: &Why) -> State {
         let (mut state, _) = look(path, &self.limits, &self.objects, Keep::No);
         if let State::File { uncopied, .. } = &mut state {
-            *uncopied = Some(why.to_string());
+            *uncopied = Some(why.clone());
         }
         state
     }
 
-    fn end(&self, live: &mut Live, ending: Ending) -> Result<(), String> {
+    fn end(&self, live: &mut Live, ending: Ending) -> Result<(), Fault> {
         match ending {
             Ending::Command(id) => {
                 let background = live.background.is_some();
@@ -789,7 +940,7 @@ impl Inner {
         }
     }
 
-    fn end_command(&self, live: &mut Live, id: i64, background: bool) -> Result<(), String> {
+    fn end_command(&self, live: &mut Live, id: i64, background: bool) -> Result<(), Fault> {
         let Some(at) = live.open.iter().position(|open| open.id == id) else {
             return Ok(());
         };
@@ -803,10 +954,10 @@ impl Inner {
             None,
         );
         let unknown = match &recorded {
-            Ok(unknown) => unknown.as_deref(),
-            Err(error) => Some(error.as_str()),
+            Ok(unknown) => unknown.clone(),
+            Err(fault) => Some(fault.why()),
         };
-        live.journal.end_command(id, unknown, background)?;
+        live.journal.end_command(id, unknown.as_ref(), background)?;
         if background {
             live.background.get_or_insert(Background {
                 checkpoint: open.checkpoint,
@@ -827,7 +978,7 @@ impl Inner {
     }
 
     /// Records what running commands or background jobs changed until now.
-    pub(super) fn catch_up(&self, live: &mut Live) -> Result<(), String> {
+    pub(super) fn catch_up(&self, live: &mut Live) -> Result<(), Fault> {
         if let Some(open) = live.open.first() {
             let (checkpoint, call, since) =
                 (open.checkpoint, open.call_id.clone(), open.started_ms);
@@ -850,7 +1001,7 @@ impl Inner {
                 checkpoint,
                 call.as_deref(),
                 since,
-                Some("a background job of the session was running"),
+                Some(JOB_RAN),
             )
             .map(|_| ())
         } else {
@@ -865,19 +1016,25 @@ impl Inner {
         path: &[u8],
         now: &State,
         seen: Option<Seen>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Fault> {
         let Some(last) = &live.last else {
             return Ok(());
         };
         let then = match last.view.get(path) {
             Some(entry) if last.old(path).is_some() => {
-                if entry.state.same(now) {
+                let Some(why) = last.old(path).filter(|_| !entry.state.same(now)) else {
                     return Ok(());
-                }
-                State::Unknown(last.old(path).unwrap_or_default().into())
+                };
+                State::Unknown(why)
             }
             // it was not read: its size and time are as they were
-            Some(entry) if entry.state.uncopied() == Some(TOO_SLOW) && entry.seen == seen => {
+            Some(entry)
+                if entry.state.uncopied() == Some(&TOO_SLOW)
+                    && entry
+                        .seen
+                        .zip(seen)
+                        .is_some_and(|(then, now)| then.is(&now)) =>
+            {
                 return Ok(());
             }
             Some(entry) => entry.state.clone(),
@@ -903,7 +1060,7 @@ impl Inner {
                 live.checkpoint,
                 jobs.call_id.clone(),
                 jobs.since_ms,
-                Some("a background job of the session was running".to_string()),
+                Some(JOB_RAN.to_string()),
             ),
             (None, None) => return Ok(()),
         };
@@ -972,13 +1129,16 @@ impl Inner {
         call_id: Option<&str>,
         since_ms: i64,
         note: Option<&str>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<Why>, Fault> {
         let Some(then) = self.rescan(live, false) else {
-            return Ok(Some("the workspace was not listed before".into()));
+            return Ok(Some(Why::known(
+                RecordReason::Interrupted,
+                "the workspace was not listed before",
+            )));
         };
         let now = live.last.as_ref().expect("the scan just made");
         // a whole folder of the session, or one that was watched until now
-        let unknown: Vec<String> = now
+        let unknown: Vec<(RecordReason, String)> = now
             .unwatched
             .iter()
             .filter(|(path, _)| {
@@ -988,16 +1148,25 @@ impl Inner {
                         .keys()
                         .any(|known| paths::relative(known, path).is_some())
             })
-            .map(|(path, why)| format!("{} is not watched: {why}", paths::shown(path)))
+            .map(|(path, why)| {
+                let text = format!("{} is not watched: {why}", paths::shown(path));
+                (why.word, text)
+            })
             .collect();
-        let unknown = (!unknown.is_empty()).then(|| unknown.join("; "));
+        // what is left out on purpose is the least of the reasons
+        let ignored = |(word, _): &&(RecordReason, String)| *word == RecordReason::Ignored;
+        let first = unknown.iter().find(|why| !ignored(why)).or(unknown.first());
+        let unknown = first.map(|(word, _)| {
+            let texts: Vec<&str> = unknown.iter().map(|(_, text)| text.as_str()).collect();
+            Why::new(*word, texts.join("; "))
+        });
         let same_rules = then.rules == now.rules;
         let same_heads = then.heads == now.heads;
         let mut changes = Vec::new();
         let mut push = |path: &Vec<u8>, before: State, after: State| {
             // someone may have changed it before the command began
             let before = match then.old(path) {
-                Some(why) => State::Unknown(why.into()),
+                Some(why) => State::Unknown(why),
                 None => before,
             };
             changes.push(Change {
@@ -1027,10 +1196,10 @@ impl Inner {
                 }
                 None => push(
                     path,
-                    State::Unknown(
-                        "it is new to the list of watched files, and may have been there before"
-                            .into(),
-                    ),
+                    State::Unknown(Why::known(
+                        RecordReason::Interrupted,
+                        "it is new to the list of watched files, and may have been there before",
+                    )),
                     entry.state.clone(),
                 ),
             }
@@ -1049,7 +1218,7 @@ impl Inner {
 
     /// Writes changes down, but for those that are another session's; one another session may
     /// have made is marked.
-    fn attribute(&self, live: &Live, mut changes: Vec<Change>) -> Result<(), String> {
+    fn attribute(&self, live: &Live, mut changes: Vec<Change>) -> Result<(), Fault> {
         changes.retain(|change| {
             change
                 .after
@@ -1068,9 +1237,10 @@ impl Inner {
             .map(|change| change.path)
             .collect();
         changes.retain(|change| !in_hand.contains(&change.path));
+        let all_theirs = live.journal.theirs(since)?;
         let mut ours = Vec::with_capacity(changes.len());
         for mut change in changes {
-            let theirs = live.journal.theirs(&change.path, since)?;
+            let theirs = all_theirs.get(&change.path).map_or(&[][..], Vec::as_slice);
             let after = change.after.as_ref().unwrap_or(&State::Absent);
             if let (Some(latest), Some(first)) = (theirs.first(), theirs.last()) {
                 let whole = latest.after.as_ref().is_some_and(|left| left.same(after))
@@ -1153,20 +1323,23 @@ impl Inner {
                     if let ContentId::Git(object) = id {
                         *id = ContentId::Stamp(format!("git {object}"));
                     }
-                    *uncopied = Some("git no longer holds what it was".into());
+                    *uncopied = Some(Why::known(
+                        RecordReason::Cleared,
+                        "git no longer holds what it was",
+                    ));
                 }
             }
         }
     }
 
     /// Takes up what a process that ended left in the journal.
-    fn recover(&self, live: &mut Live) -> Result<(), String> {
+    fn recover(&self, live: &mut Live) -> Result<(), Fault> {
         const CUT: &str = "the process ended before the call did";
         for change in live.journal.unfinished()? {
             if change.source == Source::Restore {
                 super::restore::recover(&self.limits, &self.objects, &live.journal, &change)?
                     .into_iter()
-                    .for_each(|note| self.objects.cut_short(note));
+                    .for_each(|note| self.objects.cut_short(note, paths::shown(&change.path)));
                 continue;
             }
             let path = paths::from_stored(&change.path);
@@ -1205,22 +1378,42 @@ impl Inner {
                 first.started_ms,
                 Some(CUT),
             );
-            let unknown = match &recorded {
-                Ok(unknown) => unknown.as_deref(),
-                Err(error) => Some(error.as_str()),
+            let unknown = match recorded {
+                Ok(unknown) => unknown,
+                Err(fault) => Some(fault.why()),
             };
             for command in &open {
-                live.journal.end_command(command.id, unknown, false)?;
+                live.journal
+                    .end_command(command.id, unknown.as_ref(), false)?;
             }
         }
         live.dirty = None;
-        live.journal
-            .lose_background("the process ended while a background job ran")?;
+        live.journal.lose_background(&Why::known(
+            RecordReason::Interrupted,
+            "the process ended while a background job ran",
+        ))?;
         live.journal.forget_files()
     }
 }
 
 impl Live {
+    pub(super) fn next_checkpoint(&self) -> Result<i64, Fault> {
+        Ok(self.journal.last_checkpoint()?.map_or(0, |last| last.seq) + 1)
+    }
+
+    /// What a checkpoint made now says of its files.
+    pub(super) fn files_mark(&self) -> FilesMark {
+        FilesMark {
+            unavailable: self
+                .folders
+                .is_empty()
+                .then_some(RecordReason::FolderMissing),
+            workspaces: self.workspaces.clone(),
+            restored: Vec::new(),
+            preview: String::new(),
+        }
+    }
+
     /// The session's own call left the file at `path` as `state`.
     pub(super) fn know(&mut self, path: Vec<u8>, state: State, seen: Option<Seen>) {
         let Some(last) = &mut self.last else {
@@ -1285,27 +1478,13 @@ fn copy_of(state: &State) -> Option<&String> {
 }
 
 /// The copies the changes after checkpoint `through` name.
-fn named_copies(journal: &Journal, through: i64) -> Result<HashSet<String>, String> {
+fn named_copies(journal: &Journal, through: i64) -> Result<HashSet<String>, Fault> {
     let mut names = HashSet::new();
     for change in journal.changes(through + 1)? {
         let states = std::iter::once(&change.before).chain(&change.after);
         names.extend(states.filter_map(|state| copy_of(state).cloned()));
     }
     Ok(names)
-}
-
-/// `value` with the secrets in its strings masked.
-fn masked(value: &serde_json::Value, mask: &dyn Fn(&str) -> String) -> serde_json::Value {
-    use serde_json::Value;
-    match value {
-        Value::String(text) => Value::String(mask(text)),
-        Value::Array(items) => items.iter().map(|item| masked(item, mask)).collect(),
-        Value::Object(members) => members
-            .iter()
-            .map(|(name, value)| (name.clone(), masked(value, mask)))
-            .collect(),
-        other => other.clone(),
-    }
 }
 
 /// Whether the file system says that the file was made since `ms`. A file moved to its place
@@ -1320,34 +1499,28 @@ fn born_since(path: &Path, ms: i64) -> bool {
         .is_some_and(|born| born >= ms - 10)
 }
 
-/// Session `to` is a fork of session `from`, taken after checkpoint `through` (`None`: after the
-/// latest). It lists the same checkpoints, which restore the conversation and no files: those
-/// belong to the first session.
-pub fn fork_session(root: &Path, from: &str, to: &str, through: Option<i64>) -> Result<(), String> {
-    Journal::open(root, to)?.take_over(from, through)
-}
-
 /// Finishes or takes back what a restore was doing when the process of `session` ended. Until
 /// then a file may stand under a temporary name only. The error says that it could not be told
 /// what became of a file; the answer is what the user should know of files that were given up.
-/// Only for a session that no process has open.
-pub fn recover_session(root: &Path, session: &str) -> Result<Vec<String>, String> {
-    let mut notes = Vec::new();
-    if !root.join(journal::FILE).exists() {
-        return Ok(notes);
-    }
-    let journal = Journal::open(root, session)?;
-    let unfinished = || -> Result<Vec<Change>, String> {
+/// Only for a session that nobody has open.
+pub(crate) fn recover_session(
+    store: &Arc<SessionStore>,
+    session: &str,
+) -> Result<Vec<String>, Fault> {
+    let journal = Journal::open(store, session);
+    let unfinished = || -> Result<Vec<Change>, Fault> {
         let mut changes = journal.unfinished()?;
         changes.retain(|change| change.source == Source::Restore);
         Ok(changes)
     };
+    let mut notes = Vec::new();
     let changes = unfinished()?;
     if changes.is_empty() {
         return Ok(notes);
     }
     let limits = Limits::default();
-    let folder = journal::session_folder(root, session);
+    let copies = store.copies().ok_or(NO_COPIES)?;
+    let folder = journal::session_folder(&copies, session);
     let objects = Objects::open(folder, limits.warn_bytes, limits.free_bytes);
     for change in &changes {
         notes.extend(super::restore::recover(
@@ -1355,76 +1528,32 @@ pub fn recover_session(root: &Path, session: &str) -> Result<Vec<String>, String
         )?);
     }
     match unfinished()?.first() {
-        Some(change) => Err(format!(
-            "it cannot be told what a restore that was cut short did to {}",
-            paths::shown(&change.path)
-        )),
+        Some(change) => {
+            let path = paths::shown(&change.path);
+            let why = format!("it cannot be told what a restore that was cut short did to {path}");
+            Err(Why::new(RecordReason::Interrupted, why).into())
+        }
         None => Ok(notes),
     }
 }
 
-/// Remove everything kept for `session` in the store folder `root`: when the session is deleted.
-/// A restore that was cut short is [finished or taken back](recover_session) first; when that is
-/// not possible, nothing is removed. The answer is that of [`recover_session`].
+/// Remove the copies kept for `session`, whose rows are gone or go next. A restore that was cut
+/// short is [finished or taken back](recover_session) before that: without its rows and copies it
+/// cannot be.
 ///
-/// It waits for a copy that a cancelled call of the session is still writing, and reads and
-/// deletes files: async code calls it on a thread that may block.
-pub fn remove_session(root: &Path, session: &str) -> Result<Vec<String>, String> {
-    let notes = recover_session(root, session)?;
-    let folder = journal::session_folder(root, session);
+/// It waits for a copy that a cancelled call of the session is still writing, and deletes files:
+/// async code calls it on a thread that may block.
+pub(crate) fn remove_copies(store: &SessionStore, session: &str) -> Result<(), String> {
+    let Some(copies) = store.copies() else {
+        return Ok(());
+    };
+    let folder = journal::session_folder(&copies, session);
     // a cancelled call may still be copying what it left
     super::objects::close(&folder);
-    journal::remove(root, session)?;
     match std::fs::remove_dir_all(&folder) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             Err(format!("{}: {error}", folder.display()))
         }
-        _ => Ok(notes),
+        _ => Ok(()),
     }
-}
-
-/// Remove what is kept for sessions that `exists` does not know (a process ended while it
-/// deleted one). The answer is what the user should know: the files a restore that was cut short
-/// gave up, and, once for each, the sessions that cannot be removed. Those are tried again at the
-/// next sweep.
-pub fn sweep_sessions(root: &Path, exists: impl Fn(&str) -> bool) -> Result<Vec<String>, String> {
-    let mut notes = Vec::new();
-    let mut known = HashSet::new();
-    for session in journal::sessions(root)? {
-        let removed = if exists(&session) {
-            None
-        } else {
-            Some(remove_session(root, &session))
-        };
-        if let Some(Ok(said)) = removed {
-            notes.extend(said);
-            continue;
-        }
-        known.insert(journal::session_folder(root, &session));
-        if let Some(Err(error)) = removed {
-            if journal::said_first(root, &session)? {
-                notes.push(format!(
-                    "what an earlier session kept to restore files is not removed yet: {error}"
-                ));
-            }
-        }
-    }
-    let day = std::time::Duration::from_secs(24 * 60 * 60);
-    for entry in std::fs::read_dir(root.join("copies"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        // copies are made just before their first row
-        let old = entry
-            .metadata()
-            .and_then(|found| found.modified())
-            .ok()
-            .and_then(|at| at.elapsed().ok())
-            .is_some_and(|age| age > day);
-        if old && !known.contains(&entry.path()) {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
-    Ok(notes)
 }
