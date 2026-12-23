@@ -1038,7 +1038,7 @@ mod tests {
     use ish_data_plane::types::{ChatMessage, ModelResponse};
     use ish_engine::http_api::{ApiPolicy, ClientLimits};
     use ish_engine::session::{
-        SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnAgent, TurnBuild,
+        Session, SessionFactory, SessionHost, SessionHostConfig, SessionStore, TurnAgent, TurnBuild,
     };
     use ish_engine::{ModelBackend, RunnerConfig};
     use serde_json::json;
@@ -2665,13 +2665,21 @@ mod tests {
         server.close().await;
     }
 
-    /// Wait until `reached`, at most `limit`; a failure names the stage.
-    async fn stage(what: &str, limit: Duration, reached: impl Fn() -> bool) {
+    /// Wait until `reached`, at most `limit`; a failure names the stage and the session's state.
+    async fn stage(
+        session: &Session,
+        what: &str,
+        limit: Duration,
+        reached: impl Fn(&Session) -> bool,
+    ) {
         let deadline = tokio::time::Instant::now() + limit;
-        while !reached() {
+        while !reached(session) {
             assert!(
                 tokio::time::Instant::now() < deadline,
-                "stuck before: {what}"
+                "stuck before: {what}; turn_running {}, last_sequence {}, open_cursors {}",
+                session.turn_running(),
+                session.last_sequence(),
+                session.open_cursors()
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -2715,9 +2723,12 @@ mod tests {
             .await;
         let session = host.session(&id).unwrap();
         let bound = Duration::from_secs(10);
-        stage("the turn runs, with two streams", bound, || {
-            session.turn_running() && session.open_cursors() == 2
-        })
+        stage(
+            &session,
+            "the turn runs, with two streams",
+            bound,
+            |session| session.turn_running() && session.open_cursors() == 2,
+        )
         .await;
         // while the model is silent nothing is owed to the clients: they stay
         tokio::time::sleep(write_timeout * 4).await;
@@ -2726,13 +2737,19 @@ mod tests {
         go.add_permits(1);
         // the large reply is masked and stored on this test's one thread, which takes seconds on a
         // busy machine; the clients' own time counts from the end of the turn
-        stage("the turn ended", Duration::from_secs(60), || {
-            !session.turn_running()
-        })
+        stage(
+            &session,
+            "the turn ended",
+            Duration::from_secs(60),
+            |session| !session.turn_running(),
+        )
         .await;
-        stage("the stalled clients' streams ended", bound, || {
-            session.open_cursors() == 0
-        })
+        stage(
+            &session,
+            "the stalled clients' streams ended",
+            bound,
+            |session| session.open_cursors() == 0,
+        )
         .await;
         drop((stalled, client));
         tokio::time::timeout(Duration::from_secs(10), server.close())
