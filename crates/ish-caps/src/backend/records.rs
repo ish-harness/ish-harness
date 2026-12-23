@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 const MADE: &str = "made";
 /// Its time of change is the container's last use; it holds the idle limit in seconds.
 const USED: &str = "used";
+/// The start of the name of a file that lists the containers of one session.
+const SESSION: &str = "session-";
 /// A record whose container is gone is forgotten after this long.
 const FORGOTTEN_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -33,22 +35,14 @@ pub(super) struct Left {
 
 /// Where ish keeps what outlives a process, sessions too.
 pub(super) fn data_dir() -> Option<PathBuf> {
-    let set = |name: &str| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(folder) = set("ISH_CONFIG_DIR") {
-        return Some(folder);
+    if let Some(folder) = std::env::var_os("ISH_CONFIG_DIR").filter(|folder| !folder.is_empty()) {
+        return Some(folder.into());
     }
-    let home = set("HOME").or_else(|| set("USERPROFILE"));
-    let data = if cfg!(target_os = "macos") {
-        home?.join("Library").join("Application Support")
-    } else if cfg!(windows) {
-        set("APPDATA").or_else(|| Some(home?.join("AppData").join("Roaming")))?
-    } else {
-        set("XDG_DATA_HOME").or_else(|| Some(home?.join(".local").join("share")))?
-    };
+    let data = ish_data_plane::paths::user_data_dir(&|name| std::env::var_os(name));
+    // Without a home folder there is no place that is the user's.
+    if !data.is_absolute() {
+        return None;
+    }
     Some(data.join("ish"))
 }
 
@@ -132,7 +126,14 @@ impl Records {
     /// idle limit passed since its last use. `None` while a process uses it. Nobody can start using it before the
     /// answer is dropped.
     pub(super) fn left_behind(&self, name: &str, session: bool, now: SystemTime) -> Option<Left> {
-        let taken = crate::output_lock::unheld(&self.folder(name))?;
+        let folder = self.folder(name);
+        // A program that this process starts at this moment has the lock too until it runs.
+        let taken = (0..10).find_map(|attempt| {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            crate::output_lock::unheld(&folder)
+        })?;
         Some(Left {
             removable: !session || self.unused_too_long(name, now),
             _taken: taken,
@@ -163,6 +164,22 @@ impl Records {
         self.folder(name).join(MADE).exists()
     }
 
+    /// The names of the containers the session `key` stands for was given.
+    pub(super) fn names_of(&self, key: &str) -> Vec<String> {
+        let known = std::fs::read_to_string(self.root.join(format!("{SESSION}{key}")));
+        let known = known.unwrap_or_default();
+        known.lines().map(str::to_string).collect()
+    }
+
+    pub(super) fn set_names(&self, key: &str, names: &[String]) {
+        let path = self.root.join(format!("{SESSION}{key}"));
+        let _ = if names.is_empty() {
+            std::fs::remove_file(&path)
+        } else {
+            crate::private::write(&path, names.join("\n").as_bytes())
+        };
+    }
+
     /// Forgets the container `name` for good.
     pub(super) fn forget(&self, name: &str) {
         remove(&self.folder(name));
@@ -176,6 +193,12 @@ impl Records {
         for entry in entries.flatten() {
             let folder = entry.path();
             if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let of_session = entry.file_name().to_string_lossy().starts_with(SESSION);
+                let changed = entry.metadata().and_then(|meta| meta.modified());
+                let since = changed.ok().and_then(|at| now.duration_since(at).ok());
+                if of_session && since.is_some_and(|since| since >= FORGOTTEN_AFTER) {
+                    let _ = std::fs::remove_file(&folder);
+                }
                 continue;
             }
             let old = [USED, MADE, ""]

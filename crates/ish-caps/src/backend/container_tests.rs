@@ -40,7 +40,7 @@ fn shown(options: &ContainerOptions, start: &Start<'_>) -> String {
 
 #[test]
 fn the_plain_container_is_closed_and_limited() {
-    let options = ContainerOptions::new("python:3.12").checked().unwrap();
+    let options = ContainerOptions::new("python:3.12").checked(&[]).unwrap();
     assert_eq!(
         shown(&options, &start(EngineKind::Docker, FACTS, "1000:1000")),
         "run --detach --init --name ish-0a1b2c3d-r-1 --label io.github.ish-harness.installation=0a1b2c3d \
@@ -69,7 +69,7 @@ fn every_option_reaches_the_engine() {
         target: "/src".into(),
         writable: true,
     }];
-    let options = options.checked().unwrap();
+    let options = options.checked(&[]).unwrap();
     let real = ish_data_plane::paths::canonicalize(&folder).unwrap();
     let source = |name: &str| format!("\"source={}\"", real.join(name).display());
     let mut start = start(
@@ -97,7 +97,7 @@ fn every_option_reaches_the_engine() {
     );
     // Values go in with the commands, never on the engine's command line.
     assert!(!run_arguments(&options, &start).join(" ").contains("TOKEN"));
-    let variables = environment(&options, &BTreeMap::new());
+    let variables = environment(&options);
     assert!(variables.contains(r"export TOKEN='it'\''s'"));
     assert!(variables.contains("export GIT_CONFIG_VALUE_0='/src'"));
 }
@@ -108,7 +108,7 @@ fn what_would_open_the_machine_is_refused() {
     let with = |change: &dyn Fn(&mut ContainerOptions)| {
         let mut options = ContainerOptions::new("img");
         change(&mut options);
-        options.checked().map(|_| ()).unwrap_err()
+        options.checked(&[]).map(|_| ()).unwrap_err()
     };
     let mount = |source: &Path, target: &str| Mount {
         source: source.into(),
@@ -162,6 +162,58 @@ fn a_mount_never_holds_a_refused_place() {
         checked_source(&home.join("project"), &refused).unwrap(),
         home.join("project")
     );
+    #[cfg(unix)]
+    {
+        let link = home.join("project/link");
+        std::os::unix::fs::symlink(home.join("keys"), &link).unwrap();
+        assert!(checked_source(&link, &refused).is_err());
+        assert!(checked_source(&link.join("deep"), &refused).is_err());
+    }
+}
+
+/// The places the caller names are refused as ish's own are, and so is every folder they lie in.
+#[test]
+fn what_the_caller_keeps_private_is_no_mount() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+    let kept = home.join("app/logins");
+    std::fs::create_dir_all(kept.join("deep")).unwrap();
+    std::fs::create_dir_all(home.join("app/src")).unwrap();
+    let made = |source: PathBuf| {
+        let mut options = ContainerOptions::new("img");
+        options.mounts = vec![Mount {
+            source,
+            target: "/m".into(),
+            writable: false,
+        }];
+        ContainerPlaces::new(options, std::slice::from_ref(&kept)).map(|_| ())
+    };
+    for refused in [&kept, &kept.join("deep"), &home.join("app")] {
+        let why = made(refused.clone()).unwrap_err();
+        assert!(why.contains("the files ish keeps for you"), "{why}");
+    }
+    made(home.join("app/src")).unwrap();
+}
+
+/// A session's container is found by this text in every later version: it may only change with its number.
+#[test]
+fn the_options_are_described_in_a_fixed_form() {
+    let mut options = ContainerOptions::new("img");
+    options.environment.insert("B".into(), "2".into());
+    options.environment.insert("A".into(), "1".into());
+    options.mounts = vec![Mount {
+        source: "/s".into(),
+        target: "/t".into(),
+        writable: true,
+    }];
+    assert_eq!(
+        described(&options),
+        r#"[1,"img",null,false,2147483648,null,512,null,{"A":"1","B":"2"},[["/s","/t",true]],"/workspace"]"#
+    );
+    // How long it idles or may take to start is no part of it.
+    options.idle_timeout = Duration::from_secs(1);
+    options.start_timeout = Duration::from_secs(1);
+    assert!(described(&options).ends_with(r#""/workspace"]"#));
 }
 
 #[test]

@@ -61,7 +61,7 @@ impl Engine {
     fn sandbox(&self, change: impl FnOnce(&mut ContainerOptions)) -> SeparateSandbox {
         let mut options = ContainerOptions::new("img:1");
         change(&mut options);
-        let places = ContainerPlaces::new(options).unwrap().with_engine(
+        let places = ContainerPlaces::new(options, &[]).unwrap().with_engine(
             EngineKind::Docker,
             self.program.clone(),
             self.home.path().join("records"),
@@ -499,7 +499,7 @@ mod inside {
         // A second process: the same engine under another path, as the first use is once per process and engine.
         let other = engine.home.path().join("docker2");
         std::fs::copy(&engine.program, &other).unwrap();
-        let places = ContainerPlaces::new(ContainerOptions::new("img:1"))
+        let places = ContainerPlaces::new(ContainerOptions::new("img:1"), &[])
             .unwrap()
             .with_engine(
                 EngineKind::Docker,
@@ -520,6 +520,34 @@ mod inside {
         assert!(left.contains(&mine[0]), "one in use stays");
         first.close().await;
         second.close().await;
+    }
+
+    /// Other options make another container: the session is told once that the one it had is gone, and that one is.
+    #[tokio::test]
+    async fn a_session_whose_options_changed_is_told_that_its_container_is_gone() {
+        let engine = Engine::new();
+        let in_session = |sandbox: SeparateSandbox| {
+            with_job_owner(Some("s1".into()), async move {
+                sandbox
+                    .tool_bash("echo x >>kept; wc -l <kept", None, None)
+                    .await
+            })
+        };
+        let first = engine.sandbox(|_| {});
+        assert_eq!(in_session(first.clone()).await.unwrap().trim(), "1");
+        // While it is in use, another sandbox of the same session has a container beside it.
+        let beside = engine.sandbox(|options| options.max_processes = 9);
+        assert_eq!(in_session(beside.clone()).await.unwrap().trim(), "1");
+        assert_eq!(engine.containers().len(), 2);
+        drop((first, beside));
+        let changed = engine.sandbox(|options| options.network = true);
+        let error = in_session(changed.clone()).await.unwrap_err();
+        assert_eq!(error.code(), Some(SANDBOX_GONE), "{error}");
+        assert_eq!(in_session(changed.clone()).await.unwrap().trim(), "1");
+        assert_eq!(in_session(changed.clone()).await.unwrap().trim(), "2");
+        assert_eq!(engine.containers().len(), 1);
+        assert!(changed.close_session("s1").await.is_empty());
+        assert_eq!(engine.containers().len(), 0);
     }
 
     #[tokio::test]
@@ -544,9 +572,8 @@ mod inside {
         sandbox.close().await;
     }
 
-    /// Skills are looked for in the sandbox alone, and the model is told what the place is.
     #[tokio::test]
-    async fn skills_come_from_inside_and_the_note_says_what_the_place_is() {
+    async fn the_note_for_the_model_says_what_the_place_is() {
         let engine = Engine::new();
         let shared = engine.home.path().join("shared");
         std::fs::create_dir_all(&shared).unwrap();
@@ -560,25 +587,6 @@ mod inside {
                 writable: false,
             }];
         });
-        assert!(sandbox.skills(&["skills"]).await.unwrap().is_empty());
-        for (path, text) in [
-            ("skills/b c/SKILL.md", "second"),
-            ("skills/a/SKILL.md", "first"),
-            ("skills/a/other.md", "no skill"),
-            (".ish/skills/SKILL.md", "one alone"),
-        ] {
-            sandbox.tool_write(path, text).await.unwrap();
-        }
-        let found = sandbox.skills(&["skills", ".ish/skills", "none"]).await;
-        let folder = |name: &str| work.join(name).to_string_lossy().into_owned();
-        assert_eq!(
-            found.unwrap(),
-            [
-                (folder(".ish/skills"), "one alone".to_string()),
-                (folder("skills/a"), "first".to_string()),
-                (folder("skills/b c"), "second".to_string()),
-            ]
-        );
         let note = sandbox.prompt_note();
         for part in [
             "run in a sandbox",

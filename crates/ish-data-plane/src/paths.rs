@@ -16,6 +16,32 @@ use std::path::{Path, PathBuf};
 /// path without the verbatim prefix must be strictly shorter than 260 UTF-16 code units.
 const WIN32_MAX_PATH_UTF16: usize = 260;
 
+/// The folder programs keep a user's data in on this platform, of the environment `env` reads: relative when it names
+/// no home folder.
+pub fn user_data_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let home = env("HOME").map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        return home
+            .unwrap_or_default()
+            .join("Library")
+            .join("Application Support");
+    }
+    if cfg!(windows) {
+        if let Some(appdata) = env("APPDATA") {
+            return PathBuf::from(appdata);
+        }
+        return env("USERPROFILE")
+            .map(PathBuf::from)
+            .unwrap_or_default()
+            .join("AppData")
+            .join("Roaming");
+    }
+    if let Some(xdg) = env("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+        return PathBuf::from(xdg);
+    }
+    home.unwrap_or_default().join(".local").join("share")
+}
+
 /// Canonicalizes `path` and, on Windows, converts the result from verbatim (`\\?\...`) form to a
 /// normal path whenever the path is safely representable without the verbatim prefix.
 pub fn canonicalize(path: impl AsRef<Path>) -> io::Result<PathBuf> {

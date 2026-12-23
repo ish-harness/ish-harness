@@ -53,11 +53,12 @@ pub struct SeparateJobs {
 
 /// Ends what call `id` runs in `place`; the numbers (inside the sandbox) of the processes that survived.
 pub(super) async fn end_call(place: &dyn SandboxBackend, id: &str) -> Result<Vec<u32>, String> {
+    let mark = short_id();
     let done = place
-        .execute(command(script::end(id)))
+        .execute(command(script::end(&mark, id)))
         .await
         .map_err(|error| error.to_string())?;
-    let answer = script::answer(id, &done.output).ok_or("the sandbox gave no answer")?;
+    let answer = script::answer(&mark, &done.output).ok_or("the sandbox gave no answer")?;
     Ok(answer
         .lines
         .iter()
@@ -75,9 +76,7 @@ fn numbers(text: &str) -> Vec<u32> {
 fn command(text: String) -> BackendCommand {
     BackendCommand {
         command: text,
-        cwd: "/".into(),
         timeout: ASK,
-        env: Default::default(),
     }
 }
 

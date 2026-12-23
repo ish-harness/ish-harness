@@ -25,20 +25,38 @@ fn mark(id: &str) -> String {
 }
 
 /// Shell functions: `members` prints the live processes of call `$I`, whose first is `$P`: those of its session or
-/// group, and on Linux also those that carry its mark in their environment, for a shell that gives a command neither
-/// (`dash` refuses `set -m` without a terminal). `label PID` prints a command line.
+/// group. Where nothing gives a command a session (`$I.loose`), those that carry its mark in their environment and
+/// all that descend from them. `label PID` prints a command line.
+///
+/// No shell is asked for job control (`set -m`): `dash` refuses it without a terminal, and `bash` now and then
+/// fails to make the group and says so in the middle of its output.
 const PROCESSES: &str = r#"members() {
   [ -n "$P" ] || return 0
-  if [ -r /proc/self/stat ]; then
+  if [ -e "/tmp/.ish/$I.loose" ]; then
+    A=" "; W=1
+    while [ -n "$W" ]; do
+      W=
+      for F in /proc/[0-9]*/stat; do
+        { read -r L <"$F"; } 2>/dev/null || continue
+        N=${F#/proc/}; N=${N%/stat}
+        case "$A" in *" $N "*) continue;; esac
+        set -- ${L##*) }
+        [ "$1" = Z ] && continue
+        case "$A" in
+          *" $2 "*) ;;
+          *) case "$(tr '\0' '\n' <"/proc/$N/environ" 2>/dev/null)" in *"ISH_SANDBOX_CALL=$I"*) ;; *) continue;; esac;;
+        esac
+        A="$A$N "; W=1
+      done
+    done
+    for N in $A; do echo "$N"; done
+  elif [ -r /proc/self/stat ]; then
     for F in /proc/[0-9]*/stat; do
       { read -r L <"$F"; } 2>/dev/null || continue
       N=${F#/proc/}; N=${N%/stat}
       set -- ${L##*) }
       [ "$1" = Z ] && continue
-      if [ "$3" = "$P" ] || [ "$4" = "$P" ]; then echo "$N"
-      elif [ -e "/tmp/.ish/$I.loose" ]; then
-        case "$(tr '\0' '\n' <"/proc/$N/environ" 2>/dev/null)" in *"ISH_SANDBOX_CALL=$I"*) echo "$N";; esac
-      fi
+      if [ "$3" = "$P" ] || [ "$4" = "$P" ]; then echo "$N"; fi
     done
   else
     ps -A -o pid=,pgid=,stat= 2>/dev/null | while read -r N G T; do
@@ -61,29 +79,40 @@ pub(super) fn output_path(id: &str) -> String {
 
 /// Where the text of `bash` call `id` is uploaded when it is too long for an argument.
 pub(super) fn command_path(id: &str) -> String {
-    format!("/tmp/.ish-command-{id}")
+    format!("{STATE_DIR}/up-command-{id}")
 }
 
-/// Runs `command` in `cwd` as a session (or group) of its own, waits for its shell, and answers with its status, the
-/// size of its output, the processes it left and the output when it is small.
-pub(super) fn bash(id: &str, command: &str, cwd: &str) -> String {
-    let (mark, output) = (mark(id), output_path(id));
+/// What gives a command a session of its own where there is no `setsid` program. It says nothing about locales, which
+/// would be in the command's output.
+const PERL_SETSID: &str =
+    "use POSIX (); delete $ENV{PERL_BADLANG}; POSIX::setsid() > 0 or exit 126; exec {$ARGV[0]} @ARGV or exit 127";
+
+/// Runs `command` in `cwd` as a session of its own under the name `id`, waits for its shell, and answers (marked with
+/// `call`, a word the command cannot read from a file's name) with its status, the size of its
+/// output, the processes it left and the output when it is small. `fail group`: nothing here can keep the processes of
+/// a command together, so it was not run. What the shell itself has to say goes nowhere.
+pub(super) fn bash(call: &str, id: &str, command: &str, cwd: &str) -> String {
+    let (mark, output) = (mark(call), output_path(id));
     format!(
-        r#"{PROCESSES}D={STATE_DIR}; I={id}; O={output}
+        r#"exec 2>/dev/null
+{PROCESSES}D={STATE_DIR}; I={id}; O={output}
 C={command}
 (umask 077; mkdir -p "$D" && : >"$O") 2>/dev/null || {{ echo "{mark} fail store"; echo "{mark} end"; exit 0; }}
 cd {cwd} 2>/dev/null || {{ rm -f "$O"; echo "{mark} fail cwd"; echo "{mark} end"; exit 0; }}
 S=$(command -v bash) || S=sh
 if command -v setsid >/dev/null 2>&1; then
   setsid "$S" -c "$C" </dev/null >"$O" 2>&1 &
-else
-  set -m 2>/dev/null
-  case $- in *m*) ;; *) : >"$D/$I.loose";; esac
+elif command -v perl >/dev/null 2>&1 && perl -e 'use POSIX ()'; then
+  PERL_BADLANG=0 perl -e '{PERL_SETSID}' "$S" -c "$C" </dev/null >"$O" 2>&1 &
+elif [ -r /proc/self/environ ]; then
+  : >"$D/$I.loose"
   ISH_SANDBOX_CALL="$I" "$S" -c "$C" </dev/null >"$O" 2>&1 &
+else
+  rm -f "$O"; echo "{mark} fail group"; echo "{mark} end"; exit 0
 fi
 P=$!
 echo "$P" >"$D/$I.pid"
-[ -e "$D/$I.stop" ] && kill -KILL "$P" 2>/dev/null
+[ -e "$D/$I.stop" ] && kill -KILL "$P" $(members) 2>/dev/null
 wait "$P" 2>/dev/null; E=$?
 N=$(wc -c <"$O"); M=$(members)
 echo; echo "{mark} done $E" $N
@@ -99,14 +128,21 @@ exit 0
     )
 }
 
-/// Ends every process of `bash` call `id`: first asked, after two seconds forced. Answers with what is left.
-pub(super) fn end(id: &str) -> String {
-    let mark = mark(id);
+/// Ends every process of `bash` call `id`: first asked, after two seconds forced. Answers with what is left. A command
+/// that just started may not have its session yet: it is waited for.
+pub(super) fn end(call: &str, id: &str) -> String {
+    let mark = mark(call);
     format!(
-        r#"{PROCESSES}D={STATE_DIR}; I={id}
+        r#"exec 2>/dev/null
+{PROCESSES}D={STATE_DIR}; I={id}
 (umask 077; mkdir -p "$D" && : >"$D/$I.stop") 2>/dev/null
 P=$(cat "$D/$I.pid" 2>/dev/null)
 M=$(members); K=0
+while [ -z "$M" ] && [ -n "$P" ] && [ "$K" -lt 10 ] && kill -0 "$P"; do
+  sleep 0.1 || sleep 1
+  K=$((K+1)); M=$(members)
+done
+K=0
 [ -n "$M" ] && kill -TERM $M 2>/dev/null
 while [ -n "$M" ] && [ "$K" -lt 20 ]; do
   sleep 0.1 2>/dev/null || sleep 1
@@ -129,7 +165,8 @@ pub(super) fn alive(call: &str, ids: &[String]) -> String {
     let mark = mark(call);
     let ids = ids.join(" ");
     format!(
-        r#"{PROCESSES}echo
+        r#"exec 2>/dev/null
+{PROCESSES}echo
 for I in {ids}; do
   P=$(cat {STATE_DIR}/$I.pid 2>/dev/null)
   echo "{mark} alive $I" $(members)
@@ -191,10 +228,11 @@ d={folder}
 
 /// Runs `body` with its output kept in a file, and answers with its status, the size and the output when it is
 /// small. The file is `store(id)`; it is left only when the output is large.
-pub(super) fn capture(id: &str, body: &str) -> String {
-    let (mark, store) = (mark(id), store(id));
+pub(super) fn capture(call: &str, id: &str, body: &str) -> String {
+    let (mark, store) = (mark(call), store(id));
     format!(
-        r#"O={store}
+        r#"exec 2>/dev/null
+O={store}
 (umask 077; mkdir -p {STATE_DIR} && : >"$O") 2>/dev/null || {{ echo "{mark} fail store"; echo "{mark} end"; exit 0; }}
 ( {body}
 ) >"$O" 2>/dev/null </dev/null
@@ -268,5 +306,204 @@ mod tests {
         assert_eq!(found.rest, "hello\n#ISH-7 end\n");
         assert_eq!(answer("8", text), None);
         assert_eq!(answer("7", "#ISH-7 done 0 1\n"), None);
+    }
+
+    /// The driver texts run by the shells of this machine, their state in a folder of the test.
+    #[cfg(unix)]
+    mod run {
+        use super::*;
+        use std::path::Path;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        /// The shells that are here; `busybox` is one where it is installed.
+        fn shells() -> Vec<Vec<&'static str>> {
+            let all = [
+                vec!["sh"],
+                vec!["dash"],
+                vec!["bash"],
+                vec!["busybox", "sh"],
+            ];
+            let (here, not): (Vec<_>, Vec<_>) = all.into_iter().partition(|shell| {
+                let tried = Command::new(shell[0])
+                    .args(&shell[1..])
+                    .args(["-c", ":"])
+                    .output();
+                tried.is_ok_and(|done| done.status.success())
+            });
+            for shell in not {
+                println!("not run here: {}", shell.join(" "));
+            }
+            here
+        }
+
+        /// How a sandbox may start the shell: as it comes, leading a session, or in a session led by another.
+        #[derive(Clone, Copy, Debug)]
+        enum Started {
+            Plain,
+            Leader,
+            InSession,
+        }
+
+        fn command(shell: &[&str], text: &str, dir: &Path, started: Started) -> Command {
+            use std::os::unix::process::CommandExt;
+            let text = text.replace("/tmp/", &format!("{}/", dir.display()));
+            let mut command = match started {
+                Started::InSession => {
+                    let mut outer = Command::new("sh");
+                    outer.args(["-c", "\"$@\"; exit $?", "sh"]).args(shell);
+                    outer
+                }
+                _ => {
+                    let mut own = Command::new(shell[0]);
+                    own.args(&shell[1..]);
+                    own
+                }
+            };
+            command.args(["-c", &text]).stdin(Stdio::null());
+            if !matches!(started, Started::Plain) {
+                unsafe {
+                    command.pre_exec(|| match libc::setsid() {
+                        -1 => Err(std::io::Error::last_os_error()),
+                        _ => Ok(()),
+                    });
+                }
+            }
+            command
+        }
+
+        /// What the shell writes to either stream, as a sandbox with one stream gives it.
+        fn said(shell: &[&str], text: &str, dir: &Path, started: Started) -> String {
+            let done = command(shell, text, dir, started).output().unwrap();
+            assert_eq!(done.status.code(), Some(0), "{done:?}");
+            String::from_utf8(done.stdout).unwrap() + &String::from_utf8(done.stderr).unwrap()
+        }
+
+        fn lines_of(id: &str, output: &str) -> Vec<String> {
+            let found = answer(id, output).unwrap_or_else(|| panic!("no answer: {output}"));
+            found.lines.iter().map(|line| line.to_string()).collect()
+        }
+
+        #[test]
+        fn a_commands_output_is_its_own_and_nothing_else() {
+            let dir = tempfile::tempdir().unwrap();
+            for shell in shells() {
+                for started in [Started::Plain, Started::Leader, Started::InSession] {
+                    for (turn, (text, status, output)) in [
+                        ("printf 'one\\ntwo\\n'", 0, "one\ntwo\n"),
+                        ("echo a; echo b >&2; exit 3", 3, "a\nb\n"),
+                        ("kill -KILL $$", 137, ""),
+                        ("sleep 0 & wait; echo c", 0, "c\n"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let id = format!("{turn}");
+                        let whole = said(
+                            &shell,
+                            &bash(&id, &format!("f{id}"), text, "/"),
+                            dir.path(),
+                            started,
+                        );
+                        let wanted = format!(
+                            "\n#ISH-{id} done {status} {}\n#ISH-{id} end\n{output}",
+                            output.len()
+                        );
+                        assert_eq!(whole, wanted, "{shell:?} {started:?} {text}");
+                    }
+                }
+            }
+        }
+
+        fn alive(pid: &str) -> bool {
+            let shown = Command::new("ps")
+                .args(["-p", pid, "-o", "stat="])
+                .output()
+                .unwrap();
+            let state = String::from_utf8(shown.stdout).unwrap();
+            !state.trim().is_empty() && !state.trim().starts_with('Z')
+        }
+
+        /// A command that is ended goes with all it started, also what its shell no longer waits for.
+        fn ends_all(shell: &[&str], started: Started, path: Option<&Path>) {
+            let dir = tempfile::tempdir().unwrap();
+            let pids = dir.path().join("pids");
+            // By a variable: the folders in the text are the test's.
+            let text = r#"(sleep 300 & echo $! >>"$PIDS"); env -i /bin/sleep 300 & echo $! >>"$PIDS"; echo $$ >>"$PIDS"; echo all >>"$PIDS"; wait"#;
+            let with = |mut command: Command| {
+                command.env("PIDS", &pids);
+                if let Some(path) = path {
+                    command.env("PATH", path);
+                }
+                command
+            };
+            let mut call = with(command(
+                shell,
+                &bash("7", "f7", text, "/"),
+                dir.path(),
+                started,
+            ))
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+            let begun = Instant::now();
+            let listed = || std::fs::read_to_string(&pids).unwrap_or_default();
+            while !listed().contains("all") {
+                assert!(
+                    begun.elapsed() < Duration::from_secs(20),
+                    "it did not start"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let done = with(command(shell, &end("7", "f7"), dir.path(), started))
+                .output()
+                .unwrap();
+            let output = String::from_utf8(done.stdout).unwrap();
+            assert_eq!(lines_of("7", &output), ["left"], "{shell:?} {started:?}");
+            for pid in listed().lines().filter(|line| *line != "all") {
+                assert!(!alive(pid), "{shell:?} {started:?}: {pid} lives");
+            }
+            call.wait().unwrap();
+        }
+
+        #[test]
+        fn ending_a_command_ends_all_it_started() {
+            for shell in shells() {
+                for started in [Started::Plain, Started::Leader, Started::InSession] {
+                    ends_all(&shell, started, None);
+                }
+            }
+        }
+
+        /// Without `setsid` and `perl` a command is followed through /proc; where that is not there either, it is
+        /// not run.
+        #[test]
+        fn without_a_way_to_make_a_session_a_command_is_followed_or_refused() {
+            let dir = tempfile::tempdir().unwrap();
+            let programs = dir.path().join("programs");
+            std::fs::create_dir(&programs).unwrap();
+            for name in PROGRAMS.split(' ').chain(["sh", "bash", "env", "ps"]) {
+                let found = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                    .map(|folder| folder.join(name))
+                    .find(|file| file.is_file());
+                if let Some(file) = found {
+                    std::os::unix::fs::symlink(file, programs.join(name)).unwrap();
+                }
+            }
+            let sh = programs.join("sh").to_string_lossy().into_owned();
+            if Path::new("/proc/self/environ").exists() {
+                ends_all(&[&sh], Started::Leader, Some(&programs));
+                return;
+            }
+            let ran = dir.path().join("ran");
+            let text = bash("7", "f7", &format!("echo x >'{}'", ran.display()), "/");
+            let done = command(&[&sh], &text, dir.path(), Started::Leader)
+                .env("PATH", &programs)
+                .output()
+                .unwrap();
+            let output = String::from_utf8(done.stdout).unwrap();
+            assert_eq!(lines_of("7", &output), ["fail group"]);
+            assert!(!ran.exists());
+        }
     }
 }

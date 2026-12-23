@@ -37,15 +37,8 @@ async fn blocking<T: Send + 'static>(
 #[async_trait]
 impl SandboxBackend for LocalSandbox {
     async fn execute(&self, command: BackendCommand) -> Result<BackendOutput, BackendError> {
-        if !command.env.is_empty() {
-            return Err(BackendError::Failed(
-                "a folder of this machine takes no variables for one command".into(),
-            ));
-        }
-        let folder = self.tool_path(&command.cwd).map_err(BackendError::Failed)?;
         let limits = self.command_defaults.limits();
         let done = self
-            .rooted_at(folder)
             .execute_process_async(command.command, command.timeout, limits)
             .await
             .map_err(BackendError::Failed)?;

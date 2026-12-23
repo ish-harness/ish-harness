@@ -28,6 +28,7 @@ use ish_data_plane::tool_arguments::{
 use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError, ToolOutput};
 use ish_data_plane::types::MessagePart;
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -55,8 +56,8 @@ pub struct SeparateSettings {
     pub folders: Vec<String>,
 }
 
-/// The most a list of skill files may take.
-const SKILL_LIST_BYTES: u64 = 1024 * 1024;
+/// The last changes of `write` and `edit`, each with the session it belongs to.
+type Changes = VecDeque<(Option<String>, FileChange)>;
 
 /// A sandbox behind a backend. Copies share its places and jobs.
 #[derive(Clone, Debug)]
@@ -65,7 +66,22 @@ pub struct SeparateSandbox {
     jobs: SeparateJobs,
     settings: SeparateSettings,
     output_reader_name: Option<String>,
+    changes: Arc<parking_lot::Mutex<Changes>>,
 }
+
+/// What `write` or `edit` did to a small text file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    /// Its path inside the sandbox.
+    path: String,
+    /// `None`: there was no such file.
+    pub old_text: Option<String>,
+    pub new_text: String,
+}
+
+/// A change is noted for texts up to this size, and the newest [`CHANGES_KEPT`] wait to be asked for.
+const CHANGE_MAX_BYTES: usize = 1024 * 1024;
+const CHANGES_KEPT: usize = 32;
 
 /// Why an operation of a separate sandbox did not work.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,7 +166,39 @@ impl SeparateSandbox {
                 ..settings
             },
             output_reader_name: None,
+            changes: Arc::default(),
         })
+    }
+
+    /// Notes what a tool call of this session did, for who shows the change.
+    fn note_change(&self, path: &str, old_text: Option<String>, new_text: &str) {
+        let small = |text: &str| text.len() <= CHANGE_MAX_BYTES;
+        let Ok(path) = self.resolve(path) else { return };
+        if !small(new_text) || !old_text.as_deref().is_none_or(small) {
+            return;
+        }
+        let mut changes = self.changes.lock();
+        if changes.len() == CHANGES_KEPT {
+            changes.pop_front();
+        }
+        let change = FileChange {
+            path,
+            old_text,
+            new_text: new_text.to_string(),
+        };
+        changes.push_back((crate::jobs::current_job_owner(), change));
+    }
+
+    /// The change the last finished `write` or `edit` of `path` (from the folder `cwd`) made in `session`. It is known
+    /// from the call itself: nobody looks for the file again, least of all on this machine.
+    pub fn take_change(&self, session: &str, cwd: Option<&str>, path: &str) -> Option<FileChange> {
+        let folder = cwd.unwrap_or(self.working_dir());
+        let path = absolute(folder, path).ok()?;
+        let mut changes = self.changes.lock();
+        let at = changes
+            .iter()
+            .position(|(owner, change)| owner.as_deref() == Some(session) && change.path == path)?;
+        changes.remove(at).map(|(_, change)| change)
     }
 
     pub fn jobs(&self) -> &SeparateJobs {
@@ -245,38 +293,10 @@ impl SeparateSandbox {
         note
     }
 
-    /// The `SKILL.md` files of `folders`, paths in the working folder: the folder of each and its text.
-    pub async fn skills(&self, folders: &[&str]) -> Result<Vec<(String, String)>> {
-        let place = self.place();
-        let names = folders.iter().map(|folder| quote(folder));
-        let body = format!(
-            r#"cd {} || exit 0
-for d in {}; do
-  for f in "$d"/SKILL.md "$d"/*/SKILL.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
-done
-exit 0"#,
-            quote(self.working_dir()),
-            names.collect::<Vec<_>>().join(" ")
-        );
-        let (_, listed) = Self::capture(place.as_ref(), &body, SKILL_LIST_BYTES).await?;
-        let mut paths = String::from_utf8_lossy(&listed)
-            .lines()
-            .map(|line| self.resolve(line))
-            .collect::<Result<Vec<_>, _>>()?;
-        paths.sort();
-        paths.dedup();
-        if paths.is_empty() {
-            return Ok(Vec::new());
-        }
-        let files = place.download_files(paths.clone()).await?;
-        Ok(paths
-            .iter()
-            .zip(files)
-            .filter_map(|(path, file)| {
-                let folder = path.strip_suffix("/SKILL.md")?.to_string();
-                Some((folder, String::from_utf8_lossy(&file.ok()?).into_owned()))
-            })
-            .collect())
+    /// The place this work belongs to, for a test that asks it directly.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn backend(&self) -> Arc<dyn SandboxBackend> {
+        self.place()
     }
 
     /// The sandbox of the session this work belongs to.
@@ -319,9 +339,7 @@ exit 0"#,
         Ok(place
             .execute(BackendCommand {
                 command: text,
-                cwd: "/".into(),
                 timeout,
-                env: Default::default(),
             })
             .await?)
     }
@@ -342,9 +360,9 @@ exit 0"#,
         body: &str,
         most: u64,
     ) -> Result<(i32, Vec<u8>)> {
-        let id = short_id();
-        let done = Self::run(place, script::capture(&id, body), FILE_WORK).await?;
-        let answer = script::answer(&id, &done.output).ok_or_else(|| Self::unanswered(&done))?;
+        let (id, mark) = (short_id(), short_id());
+        let done = Self::run(place, script::capture(&mark, &id, body), FILE_WORK).await?;
+        let answer = script::answer(&mark, &done.output).ok_or_else(|| Self::unanswered(&done))?;
         let (status, size) = Self::ended(&answer.lines).ok_or_else(|| Self::unanswered(&done))?;
         if size <= script::INLINE_BYTES && !done.truncated {
             return Ok((status, answer.rest.as_bytes().to_vec()));
@@ -454,7 +472,7 @@ else say missing; fi"#,
     async fn put(&self, path: &str, content: &[u8]) -> Result<()> {
         let resolved = self.resolve(path)?;
         let place = self.place();
-        let sent = format!("/tmp/.ish-up-{}", short_id());
+        let sent = format!("{STATE_DIR}/up-{}", short_id());
         let uploaded = place
             .upload_files(vec![Upload {
                 path: sent.clone(),
@@ -472,7 +490,8 @@ if [ -d "$p" ]; then say dir
 elif [ -e "$p" ] && [ ! -f "$p" ]; then say special
 elif e=$( {{ mkdir -p "$d" && cat <"$t" >"$p"; }} 2>&1 ); then say ok
 else say failed "$(printf %s "$e" | tr '\n' ' ')"; fi
-rm -f "$t" 2>/dev/null"#,
+rm -f "$t" 2>/dev/null
+find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
                 quote(&resolved),
                 quote(&sent),
                 quote(split(&resolved).0),
@@ -585,7 +604,8 @@ rm -f "$t" 2>/dev/null"#,
         let named = cwd.filter(|c| !c.trim().is_empty());
         let folder = self.resolve(named.unwrap_or("."))?;
         let place = self.place();
-        let id = short_id();
+        // The mark of the answer is another word than the names of the files, which the command could read.
+        let (id, mark) = (short_id(), short_id());
         let mut text = command.to_string();
         if command.len() > COMMAND_ARGUMENT_MAX {
             let path = script::command_path(&id);
@@ -601,13 +621,13 @@ rm -f "$t" 2>/dev/null"#,
             }
             text = format!(". {}", quote(&path));
         }
-        let guard = EndOnDrop {
+        let mut guard = EndOnDrop {
             place: Some(place.clone()),
             id: id.clone(),
         };
         let mut work = Box::pin(Self::run(
             place.as_ref(),
-            script::bash(&id, &text, &folder),
+            script::bash(&mark, &id, &text, &folder),
             timeout + END_GRACE,
         ));
         let mut left = Vec::new();
@@ -617,9 +637,10 @@ rm -f "$t" 2>/dev/null"#,
             done = &mut work => Some(done),
             _ = tokio::time::sleep(timeout) => {
                 timed_out = true;
-                (left, restarted) = end_or_restart(place.as_ref(), &id)
-                    .await
-                    .map_err(|e| BackendError::Failed(format!(
+                let ended = end_or_restart(place.as_ref(), &id).await;
+                // Tried once, whatever came of it.
+                guard.disarm();
+                (left, restarted) = ended.map_err(|e| BackendError::Failed(format!(
                         "the command ran past its timeout and could not be ended: {e}"
                     )))?;
                 if restarted {
@@ -646,7 +667,7 @@ rm -f "$t" 2>/dev/null"#,
             });
         };
         let done = done?;
-        let answer = script::answer(&id, &done.output).ok_or_else(|| Self::unanswered(&done))?;
+        let answer = script::answer(&mark, &done.output).ok_or_else(|| Self::unanswered(&done))?;
         if let Some(why) = answer
             .lines
             .iter()
@@ -654,6 +675,9 @@ rm -f "$t" 2>/dev/null"#,
         {
             return fail(match why {
                 "cwd" => format!("cwd '{}' is not a directory.", named.unwrap_or(&folder)),
+                "group" => "the sandbox has neither `setsid` nor `perl` nor /proc, so a command could not be ended; \
+                            nothing was run"
+                    .to_string(),
                 _ => format!("the sandbox has no folder {STATE_DIR} the command's user can write"),
             });
         }
@@ -783,12 +807,37 @@ rm -f "$t" 2>/dev/null"#,
     }
 
     pub async fn tool_write(&self, path: &str, content: &str) -> Result<String> {
+        let before = match crate::jobs::current_job_owner() {
+            Some(_) => self.text_before(path).await?,
+            None => None,
+        };
         self.put(path, content.as_bytes()).await?;
+        if let Some(old_text) = before {
+            self.note_change(path, old_text, content);
+        }
         Ok(format!(
             "Wrote {} bytes ({} lines) to {path}.",
             content.len(),
             content.lines().count()
         ))
+    }
+
+    /// The text of the file a `write` is about to replace, `Some(None)` when there is none; `None` when it cannot be
+    /// shown.
+    async fn text_before(&self, path: &str) -> Result<Option<Option<String>>> {
+        let resolved = self.resolve(path)?;
+        let place = self.place();
+        Ok(match Self::kind(place.as_ref(), &resolved).await? {
+            Kind::Missing => Some(None),
+            Kind::File(size) if size <= CHANGE_MAX_BYTES as u64 => {
+                match Self::fetch(place.as_ref(), &resolved).await {
+                    Ok(bytes) => String::from_utf8(bytes).ok().map(Some),
+                    Err(SeparateError::Call(_)) => None,
+                    Err(error) => return Err(error),
+                }
+            }
+            _ => None,
+        })
     }
 
     pub async fn tool_edit(&self, path: &str, edits: &[EditSpec]) -> Result<String> {
@@ -804,6 +853,7 @@ rm -f "$t" 2>/dev/null"#,
         })?;
         let (text, shown) = apply_edits(path, &original, edits, &Interrupt::default())?;
         self.put(path, text.as_bytes()).await?;
+        self.note_change(path, Some(original), &text);
         Ok(edit_summary(path, edits.len(), &shown))
     }
 
@@ -1067,8 +1117,28 @@ struct EndOnDrop {
     id: String,
 }
 
+#[async_trait::async_trait]
+impl ish_data_plane::barrier::ArtifactPlace for SeparateSandbox {
+    async fn missing(&self, paths: &[String]) -> Vec<String> {
+        let mut body = String::new();
+        for (at, path) in paths.iter().enumerate() {
+            if let Ok(path) = self.resolve(path) {
+                body.push_str(&format!("[ -e {} ] && echo {at}\n", quote(&path)));
+            }
+        }
+        let place = self.place();
+        let found = Self::capture(place.as_ref(), &body, READ_FILE_MAX_BYTES).await;
+        let found = found.map(|(_, said)| said).unwrap_or_default();
+        let found = String::from_utf8_lossy(&found);
+        let there: std::collections::HashSet<&str> = found.lines().collect();
+        let missing = |(at, _): &(usize, &String)| !there.contains(at.to_string().as_str());
+        let missing = paths.iter().enumerate().filter(missing);
+        missing.map(|(_, path)| path.clone()).collect()
+    }
+}
+
 impl EndOnDrop {
-    fn disarm(mut self) {
+    fn disarm(&mut self) {
         self.place = None;
     }
 }

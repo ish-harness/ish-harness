@@ -26,7 +26,6 @@ use crate::coding_tools::{MountedTools, ToolSelection};
 use crate::os_sandbox::LocalSandbox;
 use async_trait::async_trait;
 use ish_data_plane::tool_backend::ToolBackend;
-use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
@@ -88,12 +87,8 @@ impl std::error::Error for BackendError {}
 pub struct BackendCommand {
     /// Text for a POSIX shell (`sh -c`).
     pub command: String,
-    /// The folder it starts in: an absolute path inside the sandbox.
-    pub cwd: String,
     /// The backend may give up after this long.
     pub timeout: Duration,
-    /// Variables beside the sandbox's own.
-    pub env: BTreeMap<String, String>,
 }
 
 /// What a command printed (stdout and stderr together) and how it ended.

@@ -5,7 +5,7 @@
 //! application names. Whatever goes wrong with the engine is an error of the call: nothing here runs a command of
 //! the agent on this machine.
 
-use super::engine::{Done, Engine, Facts};
+use super::engine::{Done, Engine, Facts, FILE_MAX_BYTES};
 use super::records::{Held, Records};
 use super::script::{self, quote};
 use super::{
@@ -138,7 +138,7 @@ impl ContainerOptions {
     }
 
     /// The options with every path settled, or what is wrong with them.
-    fn checked(mut self) -> Result<Self, String> {
+    fn checked(mut self, private: &[PathBuf]) -> Result<Self, String> {
         // An image that starts with a dash would be read as an option of the engine.
         let plain = |c: char| !c.is_whitespace() && !c.is_control();
         if self.image.is_empty() || self.image.starts_with('-') || !self.image.chars().all(plain) {
@@ -192,7 +192,7 @@ impl ContainerOptions {
             }
         }
         let mut targets = HashSet::new();
-        let refused = refused_sources();
+        let refused = refused_sources(private);
         for mount in &mut self.mounts {
             mount.target = super::path::checked("a mount's target", &mount.target)?;
             if mount.target == "/" {
@@ -253,7 +253,7 @@ fn checked_source(source: &Path, refused: &[Refused]) -> Result<PathBuf, String>
 }
 
 /// The places of this machine no container gets, as far as they are there.
-fn refused_sources() -> Vec<Refused> {
+fn refused_sources(private: &[PathBuf]) -> Vec<Refused> {
     let mut found = Vec::new();
     let mut add = |path: PathBuf, what: &'static str, inside: bool| {
         // The place it is reached by and the place it lies in.
@@ -269,6 +269,9 @@ fn refused_sources() -> Vec<Refused> {
             }
         }
     };
+    for place in private {
+        add(place.clone(), "the files ish keeps for you", true);
+    }
     if let Some(data) = super::records::data_dir() {
         add(data, "the files ish keeps for you", true);
     }
@@ -453,7 +456,7 @@ fn exec_arguments(name: &str, user: Option<&str>) -> Vec<String> {
 }
 
 /// The variables of every command, as shell text. They are sent as input, so no process list shows them.
-fn environment(options: &ContainerOptions, more: &BTreeMap<String, String>) -> String {
+fn environment(options: &ContainerOptions) -> String {
     let mut all = BTreeMap::new();
     all.insert("HOME".to_string(), script::HOME_DIR.to_string());
     if !options.environment.contains_key("GIT_CONFIG_COUNT") && !options.mounts.is_empty() {
@@ -465,10 +468,35 @@ fn environment(options: &ContainerOptions, more: &BTreeMap<String, String>) -> S
         }
     }
     all.extend(options.environment.clone());
-    all.extend(more.clone());
     all.iter()
         .map(|(name, value)| format!("export {name}={}\n", quote(value)))
         .collect()
+}
+
+/// The options that make a container what it is, in a form no later version reads or writes otherwise: a session's
+/// container is found again by it. Another form gets another number.
+fn described(options: &ContainerOptions) -> String {
+    let mounts: Vec<_> = options
+        .mounts
+        .iter()
+        .map(|mount| {
+            serde_json::json!([mount.source.to_string_lossy(), mount.target, mount.writable])
+        })
+        .collect();
+    serde_json::json!([
+        1,
+        options.image,
+        options.engine.map(|kind| kind.name()),
+        options.network,
+        options.memory_bytes,
+        options.cpus,
+        options.max_processes,
+        options.user,
+        options.environment,
+        mounts,
+        options.working_dir,
+    ])
+    .to_string()
 }
 
 /// What all containers of one `Sandbox` share.
@@ -492,10 +520,11 @@ pub struct ContainerPlaces {
 }
 
 impl ContainerPlaces {
-    /// Checks the options. Nothing is started, and no engine is looked for.
-    pub fn new(options: ContainerOptions) -> Result<Self, String> {
-        let options = options.checked()?;
-        let fingerprint = digest(&format!("{options:?}"));
+    /// Checks the options. Nothing is started, and no engine is looked for. `private` are folders and files of the
+    /// caller no container gets, beside those ish knows of.
+    pub fn new(options: ContainerOptions, private: &[PathBuf]) -> Result<Self, String> {
+        let options = options.checked(private)?;
+        let fingerprint = digest(&described(&options));
         Ok(ContainerPlaces {
             shared: Arc::new(Shared {
                 options,
@@ -591,11 +620,15 @@ impl SandboxPlaces for ContainerPlaces {
         }
         // Not used by this process: one an earlier process made is still this session's.
         let place = Container::new(self.shared.clone(), Some(session.to_string()));
-        if place.has_record() {
+        let left = if place.has_record() {
             place.close().await
         } else {
             Vec::new()
+        };
+        if let (Ok(records), Ok(engine)) = (place.records(), place.engine()) {
+            remove_former(engine, records, session, "").await;
         }
+        left
     }
 
     async fn rest_session(&self, session: &str) {
@@ -817,6 +850,11 @@ impl Container {
         })?;
         sweep(engine, records, &installation).await;
         let was_stopped = matches!(*state, State::Stopped(_));
+        if let (Some(session), State::None) = (&self.session, &*state) {
+            if remove_former(engine, records, session, name).await {
+                return Err(gone());
+            }
+        }
         let held = match std::mem::replace(state, State::None) {
             State::Stopped(held) | State::Running(held) => held,
             State::None => records.hold(name).map_err(BackendError::Unavailable)?,
@@ -1082,6 +1120,10 @@ impl Container {
             if done.ok() {
                 return Ok(done);
             }
+            // A command that ended so itself is not the engine's trouble, and the engine is not asked about it.
+            if done.stderr.is_empty() && !matches!(done.status, 125..=127 | 137) {
+                return Ok(done);
+            }
             match self.trouble(name, &done).await {
                 None => return Ok(done),
                 Some(Err(error)) => return Err(error),
@@ -1151,7 +1193,8 @@ if e=$( {{ mkdir -p "$1" && cat >"$2"; }} 2>&1 ); then echo ok; else echo "faile
         let text = format!(
             r#"{}p={}
 if [ -d "$p" ]; then echo directory
-elif [ -f "$p" ] && [ -r "$p" ]; then echo file; cat "$p"
+elif [ -f "$p" ] && [ -r "$p" ]; then
+  if [ "$(wc -c <"$p")" -gt {FILE_MAX_BYTES} ]; then echo large; else echo file; cat "$p"; fi
 elif [ -f "$p" ]; then echo denied
 elif [ -e "$p" ]; then echo special
 else echo missing; fi"#,
@@ -1171,6 +1214,9 @@ else echo missing; fi"#,
             b"file" => Err(FileError::Other(done.said())),
             b"directory" => Err(FileError::IsDirectory),
             b"denied" => Err(FileError::PermissionDenied),
+            b"large" => Err(FileError::Other(format!(
+                "larger than {FILE_MAX_BYTES} bytes, the most that is brought out of a container"
+            ))),
             b"special" => Err(FileError::Other("not a regular file".into())),
             _ => Err(FileError::NotFound),
         })
@@ -1267,6 +1313,38 @@ fn own_user() -> Option<String> {
     }
 }
 
+/// Removes the containers `session` had under other names than `name`, which other options gave it, and notes that it
+/// has `name` now; whether one was there. One that a process uses is another sandbox of the same session.
+async fn remove_former(engine: &Engine, records: &Records, session: &str, name: &str) -> bool {
+    let key = digest(session);
+    let mut names = records.names_of(&key);
+    let mut removed = false;
+    let mut kept = Vec::new();
+    for former in names.drain(..).filter(|former| former != name) {
+        let Some(left) = records.left_behind(&former, true, SystemTime::now()) else {
+            kept.push(former);
+            continue;
+        };
+        if !records.has_made(&former) {
+            continue;
+        }
+        let remove = ["rm", "--force", "--volumes", &former].map(String::from);
+        let done = engine.run(&remove, None, ENGINE_ANSWER).await;
+        drop(left);
+        if done.is_ok_and(|done| done.ok() || no_such(&done)) {
+            records.forget(&former);
+            removed = true;
+        } else {
+            kept.push(former);
+        }
+    }
+    if !name.is_empty() {
+        kept.push(name.to_string());
+    }
+    records.set_names(&key, &kept);
+    removed
+}
+
 /// Removes the containers earlier processes of this installation left, once in this process.
 async fn sweep(engine: &Engine, records: &Records, installation: &str) {
     static SWEPT: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
@@ -1316,18 +1394,22 @@ async fn sweep(engine: &Engine, records: &Records, installation: &str) {
 impl SandboxBackend for Container {
     async fn execute(&self, command: BackendCommand) -> Result<BackendOutput, BackendError> {
         let text = format!(
-            "{}{}cd {} || exit 1\n{}",
+            "{}{}cd /\n{}",
             script::used(&short_id()),
-            environment(&self.shared.options, &command.env),
-            quote(&command.cwd),
+            environment(&self.shared.options),
             command.command
         );
         let make = |name: &str| exec_arguments(name, None);
         let done = self
             .with_container(make, text.into_bytes(), command.timeout)
             .await?;
+        // What ish runs ends with 0 and says nothing beside its answer: then this is the engine's own talk.
+        let mut output = String::from_utf8_lossy(&done.stdout).into_owned();
+        if !done.ok() {
+            output.push_str(&done.stderr);
+        }
         Ok(BackendOutput {
-            output: String::from_utf8_lossy(&done.stdout).into_owned() + &done.stderr,
+            output,
             exit_code: done.status,
             truncated: false,
         })
