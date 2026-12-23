@@ -485,6 +485,10 @@ impl SessionStore {
         // then writes fails at once with "database is locked" when another connection commits between
         // the read and the write.
         let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        // the last look: from the commit on, the copy is there whether or not somebody waits
+        #[cfg(test)]
+        tests::all_copied();
+        given_up(stop)?;
         // a source deleted meanwhile may have taken events and files the copy does not have yet
         let source = Self::load_state_on(&tx, id)?;
         if source.is_none_or(|source| source.closed_reason.as_deref() == Some("deleted")) {
@@ -738,12 +742,17 @@ fn pause(
 ) -> Result<(), StoreError> {
     #[cfg(test)]
     tests::piece_copied(_store, _new_id)?;
+    given_up(stop)?;
+    let spent = started.elapsed();
+    std::thread::sleep(spent.clamp(Duration::from_millis(1), Duration::from_millis(100)));
+    Ok(())
+}
+
+fn given_up(stop: &CancellationToken) -> Result<(), StoreError> {
     if stop.is_cancelled() {
         let gone = "the copy was given up: nobody waits for it";
         return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, gone).into());
     }
-    let spent = started.elapsed();
-    std::thread::sleep(spent.clamp(Duration::from_millis(1), Duration::from_millis(100)));
     Ok(())
 }
 
