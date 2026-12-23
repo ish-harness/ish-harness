@@ -232,6 +232,11 @@ pub trait SessionFactory: Send + Sync {
     fn settings_file(&self) -> Option<PathBuf> {
         None
     }
+    /// Whether the program was started with a value of its own for `key` (`mode`, or the key of a config option), which
+    /// then counts before the settings files.
+    fn given(&self, _key: &str) -> bool {
+        false
+    }
     /// Variables that hold a secret besides [`Self::auth_env_names`]: no hook and no command gets them.
     fn secret_env_names(&self) -> Vec<String> {
         Vec::new()
@@ -919,13 +924,13 @@ impl SessionHost {
         }
         let id = uuid::Uuid::new_v4().to_string();
         let (inner, factory) = (self.inner.clone(), self.factory.clone());
-        let chosen = options.mode.is_some().then_some(mode);
+        let chosen = (options.mode.is_some() || factory.given("mode")).then_some(mode);
         let read = in_force::InForce::read(&id, &*factory, &inner.store, &state, chosen, None)?;
         if let Some(effective) = &read.effective {
             state.mode = effective.mode.as_str().into();
         }
         let options = factory.config_options(&info::context(None, &state, None));
-        read.configure(&mut state, &options);
+        read.configure(&mut state, &options, &*factory);
         let (answer, answered) = oneshot::channel();
         let life = self._life.clone();
         let keep = origin.as_ref().and_then(|origin| origin.keep.clone());
@@ -1248,7 +1253,8 @@ impl SessionHost {
         let read = in_force::InForce::read(id, &*self.factory, store, &state, None, None).ok();
         if let Some(read) = &read {
             let context = info::context(Some(id), &state, None);
-            read.configure(&mut state, &self.factory.config_options(&context));
+            let options = self.factory.config_options(&context);
+            read.configure(&mut state, &options, &*self.factory);
         }
         let session = Session::new(
             self.inner.clone(),

@@ -6,7 +6,9 @@ use crate::agent::{create_coding_agent, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
-use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
+use ish_data_plane::events::{
+    ConfigOption, McpServerSpec, Mode, SessionSettings, UiError, UiErrorCode,
+};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
     SessionContext, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn,
@@ -214,6 +216,27 @@ impl SessionFactory for CodingSessionFactory {
             ),
         ]);
         options
+    }
+
+    /// The settings files are read, and hold unless a flag or a variable says otherwise.
+    fn default_settings(&self) -> SessionSettings {
+        SessionSettings {
+            settings_files: true,
+            ..SessionSettings::default()
+        }
+    }
+
+    fn given(&self, key: &str) -> bool {
+        let set = |name: &str| (self.env)(name).is_some_and(|value| !value.is_empty());
+        match key {
+            "mode" => self.options.mode_given,
+            "model" => self.options.flags.model.is_some() || set("ISH_MODEL"),
+            "effort" => self.options.flags.effort.is_some() || set("ISH_EFFORT"),
+            "planner" => self.options.planner,
+            "subagents" => self.options.subagents,
+            "skills" => self.options.skills,
+            _ => false,
+        }
     }
 
     fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
@@ -731,6 +754,61 @@ mod tests {
             default_names.iter().any(|n| n == "ENV_CUSTOM_KEY"),
             "{default_names:?}"
         );
+    }
+
+    /// Planner, subagents and skills are options of the session; what a flag or a variable says counts before the
+    /// settings files.
+    #[test]
+    fn features_are_switched_per_session_and_flags_count_before_the_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_str().unwrap();
+        let factory = |args: &[&str], env: &[(&'static str, &'static str)]| {
+            let args = ["serve-acp"].iter().chain(args).map(|arg| arg.to_string());
+            CodingSessionFactory {
+                options: parse_options_from(args).unwrap(),
+                env: env_of(env),
+                jobs: None,
+                mode: Mode::Auto,
+                model: None,
+            }
+        };
+        let key = [("OPENAI_API_KEY", "fake-key-for-the-test")];
+        let plain = factory(&[], &key);
+        assert!(plain.default_settings().settings_files);
+        let values = |factory: &CodingSessionFactory| {
+            let all = factory.config_options(&SessionContext::default());
+            let feature = |key: &str| all.iter().find(|o| o.key == key).unwrap().value.clone();
+            json!([feature("planner"), feature("subagents"), feature("skills")])
+        };
+        assert_eq!(values(&plain), json!([false, false, false]));
+        let tools = |config: Value| {
+            let config = serde_json::from_value(config).unwrap();
+            let build = TurnBuild {
+                cwd: Some(cwd),
+                ..TurnBuild::new("features-test", Mode::Auto, &config)
+            };
+            let agent = plain.build_turn(&build).unwrap();
+            let names = agent.tools.iter().map(|tool| tool.name().to_string());
+            names.collect::<std::collections::BTreeSet<_>>()
+        };
+        let off = tools(json!({}));
+        let on = tools(json!({"planner": true, "subagents": true}));
+        let added: Vec<_> = on.difference(&off).map(String::as_str).collect();
+        assert!(
+            added.contains(&"task") && added.contains(&"update_plan"),
+            "{added:?}"
+        );
+        for key in ["mode", "model", "effort", "planner"] {
+            assert!(!plain.given(key), "{key}");
+        }
+        let given = factory(
+            &["--mode", "ask", "--planner", "--model", "m"],
+            &[("ISH_EFFORT", "low")],
+        );
+        for key in ["mode", "model", "effort", "planner"] {
+            assert!(given.given(key), "{key}");
+        }
+        assert_eq!(values(&given), json!([true, false, false]));
     }
 
     #[test]

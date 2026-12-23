@@ -13,9 +13,20 @@ struct Factory {
     options: Vec<ConfigOption>,
     /// The agent has a subagent `helper` with ish's own tools.
     helper: bool,
+    /// What the program was started with.
+    given: &'static [&'static str],
 }
 
 impl SessionFactory for Factory {
+    fn default_settings(&self) -> SessionSettings {
+        SessionSettings {
+            settings_files: true,
+            ..SessionSettings::default()
+        }
+    }
+    fn given(&self, key: &str) -> bool {
+        self.given.contains(&key)
+    }
     fn config_options(&self, _: &SessionContext) -> Vec<ConfigOption> {
         self.options.clone()
     }
@@ -71,6 +82,7 @@ fn work_with(apps: Vec<Arc<dyn ToolBackend>>, options: Vec<ConfigOption>) -> Wor
         apps,
         options,
         helper: false,
+        given: &[],
     });
     Work {
         _dir: dir,
@@ -308,6 +320,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
         apps: vec![app.clone()],
         options: Vec::new(),
         helper: false,
+        given: &[],
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.host.load_session(&id, None).await.unwrap().session;
@@ -322,6 +335,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
         apps: Vec::new(),
         options: Vec::new(),
         helper: false,
+        given: &[],
     });
     work.host = host(&work.root, work.factory.clone());
     let session = work.host.load_session(&id, None).await.unwrap().session;
@@ -801,6 +815,28 @@ async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
     assert!(!log.iter().any(|e| e.kind == "config_changed"), "{log:?}");
     let new = work.start(None, true).await;
     assert_eq!(new.mode(), Mode::Auto);
+    // what the program was started with counts before the files
+    work.write(
+        "data/settings.json",
+        &json!({"default_mode": "readonly", "effort": "low"}),
+    );
+    let given = Arc::new(Factory {
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: Vec::new(),
+        options: options(),
+        helper: false,
+        given: &["mode", "effort"],
+    });
+    let own = host(&work.root, given);
+    let started = SessionOptions {
+        cwd: Some(work.path("extra")),
+        ..SessionOptions::default()
+    };
+    let session = own.start_session(started).await.unwrap();
+    assert_eq!(
+        (session.mode(), value(&session, "effort")),
+        (Mode::Auto, json!("default"))
+    );
     assert_eq!(
         work.start(Some("readonly"), true).await.mode(),
         Mode::Readonly
@@ -908,6 +944,7 @@ fn work_with_helper() -> Work {
         apps: Vec::new(),
         options: Vec::new(),
         helper: true,
+        given: &[],
     });
     work.host = host(&work.root, work.factory.clone());
     work
@@ -1086,6 +1123,7 @@ async fn a_background_subagent_asks_nobody_once_its_turn_has_ended() {
         apps: fleet.tools(),
         options: Vec::new(),
         helper: false,
+        given: &[],
     });
     work.host = host(&work.root, work.factory.clone());
     std::fs::write(work.root.join("extra/x"), "in extra").unwrap();
@@ -1115,4 +1153,143 @@ async fn a_background_subagent_asks_nobody_once_its_turn_has_ended() {
     assert!(session.pending_permissions().is_empty());
     assert!(!work.root.join("main/made").exists());
     fleet.close().await;
+}
+
+/// A project that asks for trust, over ACP: the client is told, answers, keeps a rule by an option, adds a folder and
+/// loads the session again.
+#[tokio::test]
+async fn an_acp_client_answers_for_trust_rules_and_folders() {
+    use crate::acp::test_support::serve;
+    let work = work();
+    work.write("main/.ish/settings.json", &project_file(&work));
+    let client = serve(&work.host, HashMap::new());
+    client.set_handler(crate::acp::test_support::select_option("allow_session"));
+    let caps = json!({"_meta": {"ish": {"events": true}}});
+    client.initialize(caps).await;
+    let made = client
+        .request(
+            "session/new",
+            json!({"cwd": work.path("main"), "mcpServers": []}),
+        )
+        .await
+        .unwrap();
+    let id = made["sessionId"].as_str().unwrap().to_string();
+    let ask = |method: &'static str, mut params: Value| {
+        params["sessionId"] = json!(id);
+        client.request(method, params)
+    };
+    let folders = ask("_ish/session/trust/get", json!({})).await.unwrap();
+    let shown = &folders["folders"][0];
+    assert_eq!(shown["state"], "untrusted");
+    let answer = json!({"path": shown["path"], "decision": "trusted", "content_hash": shown["content_hash"]});
+    let trusted = ask("_ish/session/trust/set", answer).await.unwrap();
+    assert_eq!(trusted["state"], "trusted");
+    ask("session/set_mode", json!({"modeId": "ask"}))
+        .await
+        .unwrap();
+    let run = |command: &str| {
+        *work.factory.model.lock() = ScriptModel::new(vec![
+            response(
+                None,
+                vec![call("c1", "bash", json!({ "command": command }))],
+            ),
+            response(Some("done"), vec![]),
+        ]);
+        ask(
+            "session/prompt",
+            json!({"prompt": [{"type": "text", "text": "go"}]}),
+        )
+    };
+    let asked = || client.params_of("session/request_permission").len();
+    run("ls").await.unwrap();
+    assert_eq!(asked(), 0, "the trusted project allows it");
+    run("git status").await.unwrap();
+    assert_eq!(asked(), 1);
+    run("git status").await.unwrap();
+    assert_eq!(asked(), 1);
+    let rules = ask("_ish/session/rules/list", json!({})).await.unwrap();
+    let rules = rules["rules"].as_array().unwrap().clone();
+    assert_eq!(rules.len(), 3);
+    assert_eq!(rules[0]["scope"], "session");
+    let gone = json!({"rule_id": rules[0]["rule_id"]});
+    ask("_ish/session/rules/remove", gone).await.unwrap();
+    run("git status").await.unwrap();
+    assert_eq!(asked(), 2);
+    let extra = json!({"path": work.path("extra")});
+    let view = ask("_ish/session/folders/add", extra.clone())
+        .await
+        .unwrap();
+    assert_eq!(view["folders"][0]["path"], work.path("extra"));
+    let view = ask("_ish/session/folders/remove", extra).await.unwrap();
+    assert_eq!(view["folders"], json!([]));
+    ask("session/close", json!({})).await.unwrap();
+    // the standard member of a load names the whole list
+    let load = json!({"cwd": work.path("main"), "mcpServers": [], "additionalDirectories": [work.path("extra")]});
+    ask("session/load", load).await.unwrap();
+    let info = work.host.info(&id).unwrap();
+    assert_eq!(info.folders[0].path, work.path("extra"));
+    assert_eq!(info.trust[0].state, TrustState::Trusted);
+    client.finish().await;
+}
+
+#[tokio::test]
+async fn an_http_client_answers_for_trust_only_where_the_server_lets_it() {
+    use crate::http_api::tests::{json as reply, request};
+    use crate::http_api::{ApiPolicy, ClientLimits, SessionApi};
+    let work = work();
+    work.write("main/.ish/settings.json", &project_file(&work));
+    let session = work.start(Some("ask"), true).await;
+    let base = format!("/api/sessions/{}", session.id());
+    for may in [false, true] {
+        let limits = if may {
+            ClientLimits::default()
+        } else {
+            ClientLimits::untrusted_clients()
+        };
+        let api = SessionApi::new(work.host.clone(), ApiPolicy::default(), limits);
+        let (status, shown) = reply(&api, request("GET", &format!("{base}/trust"), None)).await;
+        assert_eq!(
+            (status, &shown["folders"][0]["state"]),
+            (200, &json!("untrusted"))
+        );
+        let shown = &shown["folders"][0];
+        let answer = json!({"path": shown["path"], "decision": "trusted", "content_hash": shown["content_hash"]});
+        let set = request("PUT", &format!("{base}/trust"), Some(answer));
+        let (status, body) = reply(&api, set).await;
+        if !may {
+            assert_eq!((status, &body["code"]), (403, &json!("forbidden")));
+            assert_eq!(
+                session.trust().await.unwrap()[0].state,
+                TrustState::Untrusted
+            );
+            continue;
+        }
+        assert_eq!((status, &body["state"]), (200, &json!("trusted")));
+        let turn = work.bash(&session, "git status", "allow_session").await;
+        assert_eq!(turn.asked(), 1);
+        let (_, body) = reply(&api, request("GET", &format!("{base}/rules"), None)).await;
+        assert_eq!(body["rules"].as_array().unwrap().len(), 3, "{body}");
+        let one = format!(
+            "{base}/rules/{}",
+            body["rules"][0]["rule_id"].as_str().unwrap()
+        );
+        assert_eq!(reply(&api, request("DELETE", &one, None)).await.0, 200);
+        assert_eq!(reply(&api, request("DELETE", &one, None)).await.0, 404);
+        let extra = Some(json!({"path": work.path("extra")}));
+        let (status, body) = reply(
+            &api,
+            request("POST", &format!("{base}/folders"), extra.clone()),
+        )
+        .await;
+        assert_eq!(
+            (status, &body["folders"][0]["state"]),
+            (200, &json!("present"))
+        );
+        let (status, body) = reply(
+            &api,
+            request("POST", &format!("{base}/folders/remove"), extra),
+        )
+        .await;
+        assert_eq!((status, &body["folders"]), (200, &json!([])));
+    }
 }

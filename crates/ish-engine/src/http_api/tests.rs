@@ -21,7 +21,7 @@ use std::time::Duration;
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
 
-pub(super) fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
+pub(crate) fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
     let (path, query) = match path.split_once('?') {
         Some((path, query)) => (path.to_string(), Some(query.to_string())),
         None => (path.to_string(), None),
@@ -76,7 +76,7 @@ pub(super) fn api_with(
     )
 }
 
-pub(super) async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
+pub(crate) async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
     match api.handle(request).await {
         ApiReply::Json { status, body } => (status, body),
         other => panic!("expected JSON, got {other:?}"),

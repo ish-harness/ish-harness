@@ -218,14 +218,20 @@ impl InForce {
     }
 
     /// Puts what the settings say into the session's options, unless the client set them. The keys that changed.
-    pub fn configure(&self, state: &mut SessionState, options: &[ConfigOption]) -> Vec<String> {
+    pub fn configure(
+        &self,
+        state: &mut SessionState,
+        options: &[ConfigOption],
+        factory: &dyn SessionFactory,
+    ) -> Vec<String> {
         let Some(effective) = &self.effective else {
             return Vec::new();
         };
         let mut changed = Vec::new();
         for option in options {
             let key = option.key.as_str();
-            if !OF_SETTINGS.contains(&key) || state.config_set.contains(key) {
+            let chosen = state.config_set.contains(key) || factory.given(key);
+            if !OF_SETTINGS.contains(&key) || chosen {
                 continue;
             }
             let wanted = match key {
@@ -327,9 +333,12 @@ impl Session {
         let read = Arc::new(read);
         *self.settings.latest.lock() = Some(read.clone());
         let options = factory.config_options(&self.context_of(&state));
-        if !read.configure(&mut state.clone(), &options).is_empty() {
+        if !read
+            .configure(&mut state.clone(), &options, &*factory)
+            .is_empty()
+        {
             self.commit::<_, UiError>(|state, events| {
-                for key in read.configure(state, &options) {
+                for key in read.configure(state, &options, &*factory) {
                     let all = self.config_of(state);
                     let value = state.config.get(&key).cloned();
                     events.push((

@@ -19,6 +19,8 @@ pub struct Options {
     pub prompt: Option<String>,
     pub workspace: PathBuf,
     pub mode: String,
+    /// `--mode` was given.
+    pub mode_given: bool,
     pub output_json: bool,
     pub subagents: bool,
     pub planner: bool,
@@ -60,6 +62,7 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
         prompt: None,
         workspace: std::env::current_dir().map_err(|e| e.to_string())?,
         mode: "auto".into(),
+        mode_given: false,
         output_json: false,
         subagents: false,
         planner: false,
@@ -107,7 +110,10 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                     }
                 })
             }
-            "--mode" => out.mode = crate::agent::permission_mode(&value("--mode")?)?.to_string(),
+            "--mode" => {
+                out.mode = crate::agent::permission_mode(&value("--mode")?)?.to_string();
+                out.mode_given = true;
+            }
             "--output-format" => {
                 out.output_json = match value("--output-format")?.as_str() {
                     "text" => false,

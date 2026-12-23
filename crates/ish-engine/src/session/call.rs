@@ -1,6 +1,7 @@
 //! The JSON form of the session operations, one for ACP, HTTP and the SDKs: the members of a
 //! request in, the answer out. An adapter only finds the operation's name and its members.
 
+use super::permissions::trust_refusal;
 use super::{Session, SessionHost};
 use ish_data_plane::events::UiError;
 use serde::de::DeserializeOwned;
@@ -168,6 +169,7 @@ async fn call_open(
             members.end()?;
             Ok(json!({ "folders": session.trust().await? }))
         }
+        "session.set_trust" if !may_trust => Err(trust_refusal()),
         "session.set_trust" => answer(session.set_trust_from(members.rest()?, may_trust).await?),
         "session.add_folder" => {
             let path: String = members.required("path")?;
