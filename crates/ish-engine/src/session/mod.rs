@@ -251,7 +251,8 @@ pub trait SessionFactory: Send + Sync {
         true
     }
     /// Called once session `id` was deleted (closed, its log and state being removed): the place
-    /// to remove what the factory kept for it, such as its stored tool-output folder.
+    /// to remove what the factory kept for it, such as its stored tool-output folder. Can be called
+    /// twice for one id: a delete that was stopped is finished when it is asked for again.
     fn session_deleted(&self, _id: &str) {}
     /// Called once a live session `id` closed, whatever closed it (the idle expiry included):
     /// the place to drop what the factory keeps only while a session is live.
@@ -346,6 +347,10 @@ struct LoadLock {
     mutex: Arc<tokio::sync::Mutex<()>>,
     users: usize,
 }
+
+/// Of a delete that is finished by a second call: the record that named the jobs is gone.
+const JOBS_NOT_KNOWN: &str = "an earlier delete of this session was stopped after its record was \
+    removed, so its background jobs are no longer known: processes they started may still run";
 
 /// Many sessions, one store.
 ///
@@ -1697,9 +1702,10 @@ impl SessionHost {
                 Ok(None)
             }
         });
-        let Some(warnings) = finished.await? else {
+        let Some(mut warnings) = finished.await? else {
             return Err(UiError::session_not_found(id));
         };
+        warnings.push(JOBS_NOT_KNOWN.to_string());
         self.factory.session_deleted(id);
         Ok(SessionDeleted {
             jobs_not_ended: Vec::new(),

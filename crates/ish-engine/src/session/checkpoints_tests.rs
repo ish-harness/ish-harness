@@ -1135,7 +1135,7 @@ fn a_delete_stopped_before_the_files_is_finished() {
         if lives_on {
             let runtime = tokio::runtime::Runtime::new().unwrap();
             let deleted = runtime.block_on(bench.host.delete_session(&id)).unwrap();
-            assert_eq!(deleted.warnings, Vec::<String>::new());
+            assert_eq!(deleted.warnings, [JOBS_NOT_KNOWN]);
             assert_gone(&bench, &id);
             assert!(!output.exists());
             let again = runtime.block_on(bench.host.delete_session(&id));
@@ -1205,7 +1205,7 @@ async fn a_delete_whose_files_were_not_removed_is_finished_when_asked_again() {
     assert_eq!(refused.code, UiErrorCode::SessionNotFound);
     assert_eq!(bench.copies(), 1);
     let deleted = bench.host.delete_session(&id).await.unwrap();
-    assert_eq!(deleted.warnings, Vec::<String>::new());
+    assert_eq!(deleted.warnings, [JOBS_NOT_KNOWN]);
     assert_gone(&bench, &id);
 }
 
