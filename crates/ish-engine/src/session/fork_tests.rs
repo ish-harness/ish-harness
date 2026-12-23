@@ -671,6 +671,35 @@ fn a_source_deleted_while_it_is_copied_gives_no_copy() {
     assert_eq!(rows(&path, "copy"), 0);
 }
 
+/// Without a mark, another process takes the pieces of a copy for the leftovers of a delete. The copy
+/// then fails; it does not become a session without its first events.
+#[test]
+fn a_copy_that_lost_rows_while_it_was_made_is_not_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    // the folder of the marks cannot be made
+    let marks = dir.path().join("sessions.db.open");
+    std::fs::write(&marks, "").unwrap();
+    let mut pieces = 0;
+    let other = path.clone();
+    BETWEEN.set(Some(Box::new(move |_, copy| {
+        pieces += 1;
+        if pieces == 2 {
+            assert!(OpenMark::take(&SessionStore::open(&other).unwrap(), copy)
+                .is_ok_and(|mark| mark.is_none()));
+            let finisher = SessionStore::open(&other).unwrap();
+            finisher.delete_events(copy).unwrap();
+        }
+        Ok(())
+    })));
+    let answer = log.store.fork("s", "copy", ForkPoint::Whole);
+    BETWEEN.set(None);
+    assert!(answer.is_err(), "{answer:?}");
+    assert!(!log.store.exists("copy").unwrap());
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
 // ----- sessions -----
 
 fn host_at(path: &std::path::Path, model: Arc<dyn ModelBackend>) -> SessionHost {

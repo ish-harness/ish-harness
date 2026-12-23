@@ -614,3 +614,66 @@ async fn a_first_message_from_the_queue_names_the_session_once() {
         .collect();
     assert_eq!(titles, ["Port the parser"]);
 }
+
+/// The waiting messages and the hold, as a client builds them from the log.
+fn told_queue(events: &[CoreEvent]) -> (Vec<String>, bool) {
+    let (mut waiting, mut held) = (Vec::new(), false);
+    for event in events.iter().filter(|e| e.kind == "queue_changed") {
+        let p = &event.payload;
+        let id = p["message_id"].as_str().map(str::to_string);
+        match (p["change"].as_str().unwrap(), id) {
+            ("added", Some(id)) => waiting.push(id),
+            ("delivered" | "removed", Some(id)) => waiting.retain(|w| *w != id),
+            _ => {}
+        }
+        held = p["held"].as_bool().unwrap();
+    }
+    (waiting, held)
+}
+
+/// A copy of an idle session with waiting messages and a held queue tells of neither: its log, read
+/// as a client reads it, agrees with its queue, also after a load.
+#[tokio::test]
+async fn a_copys_log_tells_of_no_message_that_waits_in_the_source() {
+    let model = Script::play(vec![]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    let _go = model.hold(1);
+    enqueue(&session, "first", "m1").await;
+    world.quiet(&session, 1).await;
+    enqueue(&session, "second", "m2").await;
+    asked(&model, 2).await;
+    enqueue(&session, "third", "m3").await;
+    enqueue(&session, "fourth", "m4").await;
+    session.cancel();
+    world.quiet(&session, 2).await;
+    let queue = session.queue().unwrap();
+    assert_eq!((ids(&queue), queue.held), (vec!["m3", "m4"], true));
+    let source = world.events(&session);
+    assert_eq!(told_queue(&source), (vec!["m3".into(), "m4".into()], true));
+
+    let id = world
+        .host
+        .fork(session.id(), None)
+        .await
+        .unwrap()
+        .session_id;
+    let copy = world.host.load_session(&id, None).await.unwrap().session;
+    let queue = copy.queue().unwrap();
+    assert!(ids(&queue).is_empty() && !queue.held);
+    let events = world.events(&copy);
+    assert_eq!(
+        told_queue(&events),
+        (Vec::<String>::new(), false),
+        "{events:?}"
+    );
+    let text = format!("{events:?}");
+    assert!(
+        !text.contains("third") && !text.contains("fourth"),
+        "{text}"
+    );
+    // what was delivered is told as before
+    assert_eq!(prompts(&events), ["first", "second"]);
+    let delivered = |e: &&CoreEvent| e.payload["change"] == "delivered";
+    assert_eq!(events.iter().filter(delivered).count(), 2);
+}

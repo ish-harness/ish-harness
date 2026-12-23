@@ -11,7 +11,9 @@
 //! - its checkpoints before that point, for the conversation only: the files they kept stay with the
 //!   source.
 //!
-//! Messages that wait and what the source has cost stay with it.
+//! Messages that wait and what the source has cost stay with it. So do the `queue_changed` events
+//! that tell of a message still waiting at the point of the copy, and of a hold that is in force
+//! there (their sequences are then missing).
 //!
 //! A background job that ended in the copied log goes along as ended, with its log, so that its
 //! output can still be read. Any other job is the source's process and stays out: its start is left
@@ -42,7 +44,9 @@ use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreErr
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
 use ish_caps::output_fork::{ForkedOutputs, Named};
-use ish_data_plane::events::{kind, limits, payload, CoreEvent, SessionForked, TitleSource};
+use ish_data_plane::events::{
+    kind, limits, payload, CoreEvent, QueueChange, QueueChanged, SessionForked, TitleSource,
+};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -243,6 +247,63 @@ impl LoggedJobs {
     }
 }
 
+/// What the log before one event says of messages that still wait there. They are the source's: a copy
+/// whose log told of them would show a message it does not have.
+#[derive(Default)]
+struct LoggedQueue {
+    /// The `queue_changed` events of the messages that wait at the end.
+    waiting: BTreeSet<u64>,
+    /// The `queue_changed` that held the queue, when it is held at the end.
+    held: Option<u64>,
+}
+
+impl LoggedQueue {
+    fn before(conn: &Connection, id: &str, before: u64) -> Result<Self, StoreError> {
+        let mut statement = conn.prepare(
+            "SELECT sequence, payload_json FROM ui_events WHERE session_id=?1 AND sequence<?2 AND kind=?3 ORDER BY sequence",
+        )?;
+        let mut rows = statement.query(params![id, sql_integer(before), kind::QUEUE_CHANGED])?;
+        let mut waiting: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+        let mut held = None;
+        while let Some(row) = rows.next()? {
+            let sequence = u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0);
+            let event: QueueChanged = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            let message = event.message_id;
+            match (event.change, message) {
+                (QueueChange::Added | QueueChange::Updated, Some(message)) => {
+                    waiting.entry(message).or_default().push(sequence);
+                }
+                (QueueChange::Delivered | QueueChange::Removed, Some(message)) => {
+                    waiting.remove(&message);
+                }
+                (QueueChange::Held, _) => held = Some(sequence),
+                (QueueChange::Released, _) => held = None,
+                _ => {}
+            }
+        }
+        Ok(Self {
+            waiting: waiting.into_values().flatten().collect(),
+            held,
+        })
+    }
+
+    fn leaves_out(&self, sequence: u64) -> bool {
+        self.held == Some(sequence) || self.waiting.contains(&sequence)
+    }
+
+    /// `event` as the copy has it: nothing is held there.
+    fn told(&self, event: &CoreEvent, text: String) -> Result<String, StoreError> {
+        let held = self.held.is_some_and(|since| event.sequence > since)
+            && event.kind == kind::QUEUE_CHANGED;
+        if !held {
+            return Ok(text);
+        }
+        let mut payload: Value = serde_json::from_str(&text)?;
+        payload["held"] = false.into();
+        Ok(payload.to_string())
+    }
+}
+
 /// What a copy takes, as the store is now.
 struct Plan {
     /// The source's state cut back to the copy's.
@@ -252,6 +313,7 @@ struct Plan {
     /// The epoch of the source's conversation that `state.history` begins with.
     epoch: i64,
     jobs: LoggedJobs,
+    queue: LoggedQueue,
 }
 
 impl Plan {
@@ -388,6 +450,7 @@ impl SessionStore {
             before,
             epoch,
             jobs,
+            queue,
         } = plan;
         let before = before.min(last.saturating_add(1));
         // Bringing files can take long, so it is done before the store is written.
@@ -415,7 +478,9 @@ impl SessionStore {
             keep: false,
         };
         let now = Self::now_ms();
-        let copied = self.copy_events((id, new_id), before, &jobs, &outputs, &renames)?;
+        let logged = (&jobs, &queue);
+        let (copied, written) =
+            self.copy_events((id, new_id), before, logged, &outputs, &renames)?;
         let indexed = self.copy_index((id, new_id), before)?;
 
         let conn = self.conn.lock();
@@ -427,6 +492,18 @@ impl SessionStore {
         let source = Self::load_state_on(&tx, id)?;
         if source.is_none_or(|source| source.closed_reason.as_deref() == Some("deleted")) {
             return Ok(Copied::NoSession);
+        }
+        // without a mark, another process may have taken the pieces for the leftovers of a delete
+        let stored: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM ui_events WHERE session_id=?1",
+            [new_id],
+            |row| row.get(0),
+        )?;
+        if u64::try_from(stored).ok() != Some(written) {
+            return Err(std::io::Error::other(format!(
+                "events of the copy {new_id} were removed while it was made"
+            ))
+            .into());
         }
         self.insert_session(&tx, new_id, &state, now)?;
         copy_checkpoints(&tx, id, new_id, before, (epoch, state.history.len()))?;
@@ -459,21 +536,21 @@ impl SessionStore {
     }
 
     /// Write the events of session `id` before event `before` into the log of its copy, a piece at a
-    /// time: the log is never held whole. The sequence of the last one.
+    /// time: the log is never held whole. The sequence of the last one, and how many were written.
     fn copy_events(
         &self,
         (id, new_id): (&str, &str),
         before: u64,
-        jobs: &LoggedJobs,
+        (jobs, queue): (&LoggedJobs, &LoggedQueue),
         outputs: &ForkedOutputs,
         renames: &Renames,
-    ) -> Result<u64, StoreError> {
-        let mut last = 0;
+    ) -> Result<(u64, u64), StoreError> {
+        let (mut last, mut written) = (0, 0);
         loop {
             let mut events = self.events_after(id, last, FORK_PAGE)?;
             events.retain(|event| event.sequence < before);
             let Some(end) = events.last().map(|event| event.sequence) else {
-                return Ok(last);
+                return Ok((last, written));
             };
             let texts = events
                 .iter()
@@ -493,9 +570,10 @@ impl SessionStore {
                         let Some((event, mut text)) = rows.next() else {
                             break;
                         };
-                        if jobs.leaves_out(event.sequence) {
+                        if jobs.leaves_out(event.sequence) || queue.leaves_out(event.sequence) {
                             continue;
                         }
+                        text = queue.told(&event, text)?;
                         if !outputs.is_empty() {
                             text = renames.of(outputs, &text);
                         }
@@ -506,6 +584,7 @@ impl SessionStore {
                             ..event
                         };
                         put_event(&tx, &copy, &text)?;
+                        written += 1;
                     }
                     tx.commit()?;
                 }
@@ -621,6 +700,7 @@ impl SessionStore {
             checkpoint_id: point.checkpoint(),
         });
         let jobs = LoggedJobs::before(conn, id, before)?;
+        let queue = LoggedQueue::before(conn, id, before)?;
         state
             .jobs
             .retain(|job| job.state == "exited" && jobs.ended.contains(&job.job_id));
@@ -634,6 +714,7 @@ impl SessionStore {
             before,
             epoch,
             jobs,
+            queue,
         }))
     }
 }
