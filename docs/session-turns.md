@@ -3,6 +3,7 @@
 What a client can do with a session during a turn: send more messages, answer the model's questions, decide on a plan,
 watch a command print and read what the session used. Every form does the same thing in the Rust core; the SDK names
 are Python's, the other five spell them in their own style (`enqueue`, `Enqueue`, `updateQueued`, ...).
+All operations and events of a session are in the [UI contract](ui-contract.md).
 
 | | SDK (`AgentSession`) | HTTP (`/api/sessions/{id}`) | ACP |
 | --- | --- | --- | --- |

@@ -3,6 +3,7 @@
 What a client can do with a session beside its turns: name it, read its history, copy it, shorten it, follow its
 background jobs, search all of them and delete one. Every form does the same thing in the Rust core; the SDK names are
 Python's, the other five spell them in their own style (`job_output`, `jobOutput`, `JobOutput`, ...).
+All operations and events of a session are in the [UI contract](ui-contract.md).
 
 | | SDK | HTTP | ACP |
 | --- | --- | --- | --- |
