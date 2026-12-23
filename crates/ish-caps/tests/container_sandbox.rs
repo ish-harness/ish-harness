@@ -522,7 +522,8 @@ mod inside {
         second.close().await;
     }
 
-    /// Other options make another container: the session is told once that the one it had is gone, and that one is.
+    /// Other options make another container: the session is told once that the one it had is gone. That one is left
+    /// alone, because nothing tells it from the container of another sandbox of the session; it goes with the session.
     #[tokio::test]
     async fn a_session_whose_options_changed_is_told_that_its_container_is_gone() {
         let engine = Engine::new();
@@ -545,8 +546,46 @@ mod inside {
         assert_eq!(error.code(), Some(SANDBOX_GONE), "{error}");
         assert_eq!(in_session(changed.clone()).await.unwrap().trim(), "1");
         assert_eq!(in_session(changed.clone()).await.unwrap().trim(), "2");
-        assert_eq!(engine.containers().len(), 1);
+        assert_eq!(engine.containers().len(), 3);
         assert!(changed.close_session("s1").await.is_empty());
+        assert_eq!(engine.containers().len(), 0);
+        // Loaded again, it hears that its container is gone.
+        let again = engine.sandbox(|options| options.network = true);
+        let error = in_session(again.clone()).await.unwrap_err();
+        assert_eq!(error.code(), Some(SANDBOX_GONE), "{error}");
+        assert_eq!(in_session(again).await.unwrap().trim(), "1");
+    }
+
+    /// An agent and its subagent may each have a sandbox: a later process finds both containers, whichever is used first,
+    /// and one that another sandbox still uses outlives the close of the first.
+    #[tokio::test]
+    async fn two_sandboxes_of_a_session_keep_their_files_in_a_later_process() {
+        let engine = Engine::new();
+        let both = || {
+            ["img:a", "img:b"].map(|image| engine.sandbox(|options| options.image = image.into()))
+        };
+        for (sandbox, text) in both().iter().zip(["a", "b"]) {
+            owned("s", sandbox.tool_write("kept", text)).await.unwrap();
+        }
+        for order in [[0, 1], [1, 0]] {
+            let sandboxes = both();
+            for at in order {
+                let read = owned("s", sandboxes[at].tool_bash("cat kept", None, None)).await;
+                assert_eq!(read.unwrap(), ["a", "b"][at], "{order:?}");
+            }
+            assert_eq!(engine.containers().len(), 2);
+        }
+        let [first, second] = both();
+        for sandbox in [&first, &second] {
+            owned("s", sandbox.tool_bash("cat kept", None, None))
+                .await
+                .unwrap();
+        }
+        assert!(first.close_session("s").await.is_empty());
+        assert_eq!(engine.containers().len(), 1);
+        let read = owned("s", second.tool_bash("cat kept", None, None));
+        assert_eq!(read.await.unwrap(), "b");
+        assert!(second.close_session("s").await.is_empty());
         assert_eq!(engine.containers().len(), 0);
     }
 

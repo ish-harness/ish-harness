@@ -612,21 +612,22 @@ impl SandboxPlaces for ContainerPlaces {
     }
 
     async fn close_session(&self, session: &str) -> Vec<String> {
-        if let Some(place) = self.known(session) {
-            return place.close().await;
-        }
         if !self.shared.options.per_session {
             return Vec::new();
         }
         // Not used by this process: one an earlier process made is still this session's.
-        let place = Container::new(self.shared.clone(), Some(session.to_string()));
-        let left = if place.has_record() {
+        let place = self
+            .known(session)
+            .unwrap_or_else(|| Arc::new(Container::new(self.shared.clone(), Some(session.into()))));
+        let left = if place.has_record() || place.name.get().is_some() {
             place.close().await
         } else {
             Vec::new()
         };
-        if let (Ok(records), Ok(engine)) = (place.records(), place.engine()) {
-            remove_former(engine, records, session, "").await;
+        if let (Ok(records), Ok(engine), Some(name)) =
+            (place.records(), place.engine(), place.name.get())
+        {
+            remove_others(engine, records, session, name).await;
         }
         left
     }
@@ -851,7 +852,7 @@ impl Container {
         sweep(engine, records, &installation).await;
         let was_stopped = matches!(*state, State::Stopped(_));
         if let (Some(session), State::None) = (&self.session, &*state) {
-            if remove_former(engine, records, session, name).await {
+            if first_of_new_name(records, session, name) {
                 return Err(gone());
             }
         }
@@ -1313,36 +1314,49 @@ fn own_user() -> Option<String> {
     }
 }
 
-/// Removes the containers `session` had under other names than `name`, which other options gave it, and notes that it
-/// has `name` now; whether one was there. One that a process uses is another sandbox of the same session.
-async fn remove_former(engine: &Engine, records: &Records, session: &str, name: &str) -> bool {
+/// Notes that `session` has the container `name` now. `true` once, when a sandbox of the session that nobody uses has a
+/// container under another name and `name` never had one: other options gave it that name. The other container is left
+/// alone, since it may as well be that of a second sandbox of the session, which is not used yet in this process. It
+/// stops itself, and is removed after its idle limit.
+fn first_of_new_name(records: &Records, session: &str, name: &str) -> bool {
     let key = digest(session);
     let mut names = records.names_of(&key);
-    let mut removed = false;
+    let known = names.iter().any(|known| known == name) || records.has_made(name);
+    names.retain(|known| known != name);
+    let left_alone = !known
+        && names.iter().any(|other| {
+            records.has_made(other)
+                && records
+                    .left_behind(other, true, SystemTime::now())
+                    .is_some()
+        });
+    names.push(name.to_string());
+    records.set_names(&key, &names);
+    left_alone
+}
+
+/// Removes the containers of `session`, which is over, but for `name`, whose place removes it itself, and those another
+/// sandbox of the session still uses in some process: they go when that one is closed.
+async fn remove_others(engine: &Engine, records: &Records, session: &str, name: &str) {
+    let key = digest(session);
     let mut kept = Vec::new();
-    for former in names.drain(..).filter(|former| former != name) {
-        let Some(left) = records.left_behind(&former, true, SystemTime::now()) else {
-            kept.push(former);
-            continue;
-        };
-        if !records.has_made(&former) {
-            continue;
+    for other in records.names_of(&key) {
+        if other != name {
+            let Some(left) = records.left_behind(&other, true, SystemTime::now()) else {
+                kept.push(other);
+                continue;
+            };
+            let remove = ["rm", "--force", "--volumes", &other].map(String::from);
+            let done = engine.run(&remove, None, ENGINE_ANSWER).await;
+            drop(left);
+            if done.is_ok_and(|done| done.ok() || no_such(&done)) {
+                records.forget(&other);
+                continue;
+            }
         }
-        let remove = ["rm", "--force", "--volumes", &former].map(String::from);
-        let done = engine.run(&remove, None, ENGINE_ANSWER).await;
-        drop(left);
-        if done.is_ok_and(|done| done.ok() || no_such(&done)) {
-            records.forget(&former);
-            removed = true;
-        } else {
-            kept.push(former);
-        }
-    }
-    if !name.is_empty() {
-        kept.push(name.to_string());
+        kept.push(other);
     }
     records.set_names(&key, &kept);
-    removed
 }
 
 /// Removes the containers earlier processes of this installation left, once in this process.
