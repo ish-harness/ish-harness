@@ -414,6 +414,8 @@ pub struct SessionOwner {
 /// another process that writes the file, waits on the caller's thread for up to some seconds. On a
 /// multi-thread tokio runtime the other tasks go on meanwhile; a runtime of one thread
 /// (`flavor = "current_thread"`) stands still for that time, streams, cancels and timers included.
+/// On a multi-thread runtime, a task of a `LocalSet` that `block_on` drives must not use the store:
+/// the wait is `tokio::task::block_in_place`, which panics there.
 pub struct SessionStore {
     pub(super) conn: Mutex<Connection>,
     path: Option<PathBuf>,

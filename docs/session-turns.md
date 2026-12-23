@@ -182,4 +182,5 @@ on. A request to the session that waits is answered once the store is free.
 
 This needs a runtime with more than one worker thread, which every SDK and `ish-server` have. A Rust program that uses
 `ish-engine` directly on a runtime of one thread (`#[tokio::main(flavor = "current_thread")]`) stands still while a
-session waits: its streams, cancels and timers come late.
+session waits: its streams, cancels and timers come late. On a runtime with more than one thread, the tasks of a tokio
+`LocalSet` that `block_on` drives must not use the engine's sessions: tokio panics when one of them has to wait there.
