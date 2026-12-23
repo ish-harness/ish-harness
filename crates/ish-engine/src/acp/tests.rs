@@ -2495,7 +2495,7 @@ async fn a_cancelled_or_closed_delegated_command_is_killed_and_its_terminal_rele
         assert!(content.iter().all(|c| c["type"] != "terminal"), "{end}");
         assert_eq!(
             content[0]["content"]["text"],
-            "the call was cancelled before it finished"
+            crate::history_shape::UNFINISHED_CALL_RESULT
         );
         s.client.finish().await;
     }
