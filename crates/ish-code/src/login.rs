@@ -5,7 +5,6 @@ use crate::acp::EnvFn;
 use crate::cli::Options;
 use crate::config::{KeySource, ProviderApi, RunSettings};
 use crate::credentials::{address, provider_name, Credentials, Place, Secret};
-use ish_data_plane::types::ChatMessage;
 use ish_engine::session::{SignIn, TerminalAuth};
 use serde_json::{json, Value};
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
@@ -50,12 +49,12 @@ fn credentials(settings: &RunSettings, env: &dyn Fn(&str) -> Option<String>) -> 
 }
 
 /// Runs `login` (also `serve-acp --login`), `logout` or `status`; the exit status.
-pub(crate) async fn run(options: &Options) -> i32 {
+pub(crate) fn run(options: &Options) -> i32 {
     let env = crate::cli::process_env;
     let done = match options.command.as_str() {
         "logout" => logout(options, &env),
         "status" => status_text(options, &env).map(|text| println!("{text}")),
-        _ => login(options, &env).await,
+        _ => login(options, &env),
     };
     match done {
         Ok(()) => 0,
@@ -99,7 +98,7 @@ fn ask_key(question: &str) -> Result<Secret, String> {
     }
 }
 
-async fn login(options: &Options, env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
+fn login(options: &Options, env: &dyn Fn(&str) -> Option<String>) -> Result<(), String> {
     let settings = settings(options, env)?;
     let configured = settings.provider_api;
     let answer = ask(&format!(
@@ -115,32 +114,10 @@ async fn login(options: &Options, env: &dyn Fn(&str) -> Option<String>) -> Resul
     } else {
         ish_models::config::default_base_url_with(api.provider(), env)
     };
-    if options.check && !same {
-        return Err(format!(
-            "--check calls the configured model: pass --provider-api {} and --model to check this key",
-            api.name()
-        ));
-    }
     let key = ask_key(&format!(
         "API key for {} (not shown): ",
         shown(api, &base_url)
     ))?;
-    if options.check {
-        let mut checked = settings.clone();
-        checked.provider_api = api;
-        checked.api_key = key.clone();
-        crate::model::build_model(&checked)
-            .generate(&[ChatMessage::user("Reply with the word OK.")])
-            .await
-            .map_err(|error| {
-                let error = error.replace(&*key, "[redacted]");
-                format!(
-                    "the key was not stored: the check with {} failed: {error}",
-                    checked.model
-                )
-            })?;
-        eprintln!("The key works with {}.", checked.model);
-    }
     let (place, warning) = credentials(&settings, env).store(api.provider(), &base_url, &key)?;
     if let Some(warning) = warning {
         eprintln!("ish code: warning: {warning}");
@@ -148,12 +125,8 @@ async fn login(options: &Options, env: &dyn Fn(&str) -> Option<String>) -> Resul
     eprintln!("Stored the key for {} in {place}.", shown(api, &base_url));
     if matches!(place, Place::File(_)) {
         eprintln!(
-            "This is a file{}, not a system credential store: programs you run can read it.",
-            if cfg!(unix) {
-                " that only you can read"
-            } else {
-                " in your own folder"
-            }
+            "This is a file that only you can read, not a system credential store: programs you \
+             run can read it."
         );
     }
     if !same {
@@ -253,7 +226,28 @@ fn status_text(options: &Options, env: &dyn Fn(&str) -> Option<String>) -> Resul
             text.push_str(&format!("\nNot used: a key {stored}"));
         }
     }
+    // every key of the file, also one of another provider or address
+    match credentials(&settings, env).in_file() {
+        Ok(None) => {}
+        Ok(Some((path, accounts))) => {
+            text.push_str(&format!("\nKeys in the file {}:", path.display()));
+            for account in accounts {
+                text.push_str(&format!("\n  {account}"));
+            }
+        }
+        Err(error) => text.push_str(&format!("\nNot used: {error}")),
+    }
     Ok(text)
+}
+
+/// Sets where the key of a run would come from, for the settings record; the key itself is not
+/// kept. The error is why a stored one is not used.
+pub(crate) fn find_key_source(
+    settings: &mut RunSettings,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    settings.key_source = source(settings, env)?;
+    Ok(())
 }
 
 /// The sign-in of `ish code serve-acp`.

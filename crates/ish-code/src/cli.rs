@@ -30,8 +30,6 @@ pub struct Options {
     pub format: String,
     /// `serve-acp --login`: the client runs the server's command line this way to sign in.
     pub login: bool,
-    /// `--check`: try the key with one model call before `login` stores it.
-    pub check: bool,
 }
 
 /// Splits `--flag=value` into the flag and its value.
@@ -72,7 +70,6 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
         flags: RawFlags::default(),
         format: "json".into(),
         login: false,
-        check: false,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = split_flag(&arg);
@@ -93,7 +90,6 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
             "--effort" => out.flags.effort = Some(value("--effort")?),
             "--models" => out.flags.models.push(value("--models")?),
             "--login" => out.login = true,
-            "--check" => out.check = true,
             "--context-window" => out.flags.context_window = Some(value("--context-window")?),
             "--max-output-tokens" => {
                 out.flags.max_output_tokens = Some(value("--max-output-tokens")?)
@@ -195,9 +191,6 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
     }
     if out.login && out.command != "serve-acp" {
         return Err("--login is only supported by serve-acp".into());
-    }
-    if out.check && !(out.command == "login" || out.login) {
-        return Err("--check is only supported by login".into());
     }
     out.prompt = prompt;
     Ok(out)
@@ -927,6 +920,17 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
             return 2;
         }
     };
+    let calls = !matches!(
+        options.command.as_str(),
+        "help" | "version" | "settings" | "login" | "logout" | "status"
+    );
+    if calls && !options.login {
+        if let Some(warning) =
+            ish_models::transport::root_certificates_warning(&|name| std::env::var_os(name))
+        {
+            eprintln!("ish code: warning: {warning}");
+        }
+    }
     match options.command.as_str() {
         "help" => {
             println!("{HELP}");
@@ -938,8 +942,8 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
         }
         "run" => return headless::run(options).await,
         "settings" => return headless::print_settings(&options),
-        "login" | "logout" | "status" => return crate::login::run(&options).await,
-        "serve-acp" if options.login => return crate::login::run(&options).await,
+        "login" | "logout" | "status" => return crate::login::run(&options),
+        "serve-acp" if options.login => return crate::login::run(&options),
         "serve-acp" => {
             return match crate::acp::serve_stdio(&options).await {
                 Ok(()) => 0,
@@ -1007,12 +1011,12 @@ pub async fn run_with_model(
 }
 
 pub const HELP: &str = "ish code [code] | run <prompt> | run --task-file <path|-> | settings | eval <jsonl> | serve-acp | serve-mcp
-                 login [--check] | logout | status
+                 login | logout | status
 
 Sign-in: `ish code login` asks for the provider and its key and stores it (macOS Keychain, Windows Credential Manager,
-  the Secret Service of a Linux desktop, else a file only you can read) for the provider's address; `logout` removes it;
-  `status` says where the key comes from. A variable wins over a stored key. `serve-acp ... --login` is the same login,
-  as ACP clients start it.
+  elsewhere a file only you can read) for the provider's address; `logout` removes it; `status` says where the key comes
+  from. A variable wins over a stored key. ISH_CREDENTIAL_STORE=file keeps keys in the file on every system.
+  `serve-acp ... --login` is the same login, as ACP clients start it.
 
 Headless task run (no prompts, all tools auto-run, task text passed as written):
   ish code run --task-file TASK.md --workspace DIR --model MODEL --output-format json

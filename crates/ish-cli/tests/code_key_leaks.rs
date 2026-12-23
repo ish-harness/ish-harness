@@ -875,27 +875,6 @@ fn a_key_given_as_an_argument_is_refused_without_repeating_it() {
     }
 }
 
-#[test]
-fn a_login_check_does_not_repeat_the_key_of_the_providers_answer() {
-    let dir = Scratch::new("leak-check");
-    let mut replies = refusals();
-    replies.push(Reply::Status(400, repeating()));
-    let count = replies.len();
-    let stub = Stub::start(replies);
-    for _ in 0..count {
-        let mut cmd = ish_code(&dir, &stub, "login");
-        cmd.arg("--check");
-        let login = fed(cmd, &format!("\n{KEY}\n"));
-        let said = clean_text(&login);
-        assert!(!login.status.success(), "{said}");
-        assert!(said.contains("not stored"), "{said}");
-        assert!(said.contains(REPLY_WORD), "{said}");
-        assert_files_clean(&dir, &[]);
-    }
-    assert!(!dir.path("config").join("credentials.json").exists());
-    assert_key_was_sent(&stub, count);
-}
-
 /// A key file someone edited: the messages about it do not quote it.
 #[test]
 fn a_broken_key_file_is_not_quoted() {

@@ -4,7 +4,9 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, RequestBuilder, Response};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsString;
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
@@ -104,20 +106,26 @@ fn quantized_connect_timeout(seconds: f64) -> f64 {
 /// It follows no redirect: every request it sends carries a provider credential (`Authorization`,
 /// `x-api-key`, `x-goog-api-key` or a gateway's own header), and a redirect would take it to
 /// another location. A redirect is answered with [`redirect_refusal`]'s error instead.
-pub fn http_client_for(connect_timeout_seconds: f64) -> Client {
+/// The error says why there is no client, and is a configuration error of the call: root
+/// certificates none of which can be used, most often.
+pub fn http_client_for(connect_timeout_seconds: f64) -> Result<Client, String> {
     let seconds = quantized_connect_timeout(connect_timeout_seconds);
     let key = (seconds / CONNECT_TIMEOUT_STEP_SECONDS).round() as u64;
     let mut shared = shared_clients()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(client) = shared.clients.get(&key) {
-        return client.clone();
+        return Ok(client.clone());
     }
     let client = Client::builder()
         .connect_timeout(Duration::from_secs_f64(seconds))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .expect("valid shared HTTP client configuration");
+        .map_err(|error| {
+            no_client(&transport_error_text(&error), &|name| {
+                std::env::var_os(name)
+            })
+        })?;
     while shared.order.len() >= MAX_SHARED_CLIENTS {
         if let Some(oldest) = shared.order.pop_front() {
             shared.clients.remove(&oldest);
@@ -125,7 +133,70 @@ pub fn http_client_for(connect_timeout_seconds: f64) -> Client {
     }
     shared.order.push_back(key);
     shared.clients.insert(key, client.clone());
-    client
+    Ok(client)
+}
+
+/// The variables that name the root certificates to trust in place of the system's.
+const ROOT_VARIABLES: [&str; 2] = ["SSL_CERT_FILE", "SSL_CERT_DIR"];
+
+type EnvOs<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+/// The variables of [`ROOT_VARIABLES`] that are set, each with what it names.
+fn named_roots(env: EnvOs<'_>) -> Vec<(&'static str, OsString)> {
+    ROOT_VARIABLES
+        .into_iter()
+        .filter_map(|name| Some((name, env(name).filter(|value| !value.is_empty())?)))
+        .collect()
+}
+
+fn no_client(error: &str, env: EnvOs<'_>) -> String {
+    let named: Vec<String> = named_roots(env)
+        .iter()
+        .map(|(name, value)| format!("{name} ({})", value.to_string_lossy()))
+        .collect();
+    let from = match named.is_empty() {
+        true => String::new(),
+        false => format!(" with the root certificates of {}", named.join(" and ")),
+    };
+    format!("HTTPS cannot be set up{from}: {error}")
+}
+
+/// One line that says which of `SSL_CERT_FILE` and `SSL_CERT_DIR` gives no certificate (it cannot
+/// be read, or holds none): the calls then trust the built-in roots alone. `None` when there is
+/// nothing to say, and in a build that does not read them.
+pub fn root_certificates_warning(env: EnvOs<'_>) -> Option<String> {
+    // with both stacks compiled in, `native-tls` is the one used
+    if !cfg!(feature = "rustls-tls-native-roots") || cfg!(feature = "native-tls") {
+        return None;
+    }
+    without_certificates(env)
+}
+
+fn without_certificates(env: EnvOs<'_>) -> Option<String> {
+    let has_one = |path: &Path| {
+        std::fs::read(path).is_ok_and(|text| {
+            let mark = b"-----BEGIN CERTIFICATE-----";
+            text.windows(mark.len()).any(|part| part == mark)
+        })
+    };
+    let empty: Vec<String> = named_roots(env)
+        .into_iter()
+        .filter(|(name, value)| match *name {
+            "SSL_CERT_DIR" => !std::env::split_paths(value)
+                .filter_map(|folder| std::fs::read_dir(folder).ok())
+                .flatten()
+                .flatten()
+                .any(|entry| entry.path().is_file() && has_one(&entry.path())),
+            _ => !has_one(Path::new(value)),
+        })
+        .map(|(name, value)| format!("{name} ({})", value.to_string_lossy()))
+        .collect();
+    (!empty.is_empty()).then(|| {
+        format!(
+            "{} gives no root certificate: HTTPS trusts the built-in ones only",
+            empty.join(" and ")
+        )
+    })
 }
 
 /// How many shared clients are kept now.
@@ -409,7 +480,7 @@ pub(crate) fn request_headers(extra: &HeaderMap, own: HeaderMap) -> HeaderMap {
     headers
 }
 
-pub fn shared_http_client() -> Client {
+pub fn shared_http_client() -> Result<Client, String> {
     http_client_for(DEFAULT_CONNECT_TIMEOUT_SECONDS)
 }
 
@@ -550,7 +621,7 @@ impl TransportOptions {
     }
 
     /// The HTTP client for these settings: the shared client of this connect timeout.
-    pub fn client(&self) -> Client {
+    pub fn client(&self) -> Result<Client, String> {
         http_client_for(self.connect_timeout())
     }
 }
@@ -746,6 +817,7 @@ pub(super) async fn send_with_retries(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn huge_configured_seconds_are_durations_that_fit_a_deadline() {
@@ -766,13 +838,66 @@ mod tests {
     }
 
     #[test]
+    fn a_named_place_without_a_root_certificate_is_told() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        let pem = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+        std::fs::write(path("empty.pem"), "nothing\n").unwrap();
+        for (name, held) in [("full", pem), ("none", "nothing\n")] {
+            std::fs::create_dir(path(name)).unwrap();
+            std::fs::write(path(name).join("one.0"), held).unwrap();
+        }
+        let told = |file: Option<PathBuf>, dir: Option<PathBuf>| {
+            without_certificates(&|name| {
+                let set = if name == "SSL_CERT_FILE" { &file } else { &dir };
+                set.clone().map(Into::into)
+            })
+        };
+        assert_eq!(told(None, None), None);
+        assert_eq!(told(Some(path("full/one.0")), Some(path("full"))), None);
+        for file in ["empty.pem", "missing.pem"] {
+            let text = told(Some(path(file)), Some(path("full"))).unwrap();
+            assert!(
+                text.starts_with("SSL_CERT_FILE") && text.contains(file),
+                "{text}"
+            );
+            assert!(
+                !text.contains("SSL_CERT_DIR") && !text.contains('\n'),
+                "{text}"
+            );
+        }
+        for dir in ["none", "missing"] {
+            let text = told(None, Some(path(dir))).unwrap();
+            assert!(text.starts_with("SSL_CERT_DIR"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_client_that_cannot_be_built_is_told_with_the_roots_it_was_given() {
+        let failure = "zero valid certificates";
+        let named = no_client(failure, &|name| {
+            (name == "SSL_CERT_FILE").then(|| "/etc/own.pem".into())
+        });
+        assert!(named.contains("SSL_CERT_FILE (/etc/own.pem)"), "{named}");
+        assert!(
+            named.contains(failure) && !named.contains("SSL_CERT_DIR"),
+            "{named}"
+        );
+        let plain = no_client(failure, &|_| None);
+        assert!(
+            plain.contains(failure) && !plain.contains("SSL_CERT"),
+            "{plain}"
+        );
+    }
+
+    #[test]
     fn many_connect_timeouts_keep_a_bounded_number_of_clients() {
         // values a caller could send, including ones a client cannot be built with
         for index in 0..20 {
-            http_client_for(0.05 + index as f64 * 1.7);
+            http_client_for(0.05 + index as f64 * 1.7).unwrap();
         }
         for value in [f64::MAX, 1e300, -5.0, 0.0, f64::NAN, f64::INFINITY] {
-            http_client_for(value);
+            http_client_for(value).unwrap();
         }
         assert!(shared_client_count() <= MAX_SHARED_CLIENTS);
         // nearby values share one client

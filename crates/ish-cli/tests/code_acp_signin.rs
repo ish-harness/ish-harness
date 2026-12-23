@@ -417,41 +417,49 @@ fn status_and_logout_say_where_the_key_is_and_a_variable_wins() {
     assert!(!text(&pasted).contains(KEY), "{}", text(&pasted));
 }
 
+/// `status` lists what the key file holds, for whatever provider and address, and `settings` says
+/// where a run's key comes from; neither shows a key.
 #[test]
-fn login_with_check_stores_a_key_only_when_the_provider_takes_it() {
-    let dir = Scratch::new("signin-check");
-    // a provider that repeats the key in its error
-    let stub = Stub::start(vec![
-        Reply::Status(401, format!("bad key {KEY}")),
-        Reply::Text("OK".into()),
-    ]);
-    let login = |input: &str| {
-        let mut command = ish_code(&dir, &stub, "login");
-        command.arg("--check");
-        fed(command, input)
+fn status_lists_every_stored_key_and_settings_names_the_source() {
+    let dir = Scratch::new("signin-list");
+    let stub = Stub::start(vec![]);
+    for input in [format!("\n{KEY}\n"), format!("anthropic\n{KEY}\n")] {
+        let login = fed(ish_code(&dir, &stub, "login"), &input);
+        assert!(login.status.success(), "{}", text(&login));
+    }
+    let status = text(&ish_code(&dir, &stub, "status").output().unwrap());
+    let stub_address = stub.base_url.trim_end_matches("/v1");
+    for account in [
+        format!("openai at {stub_address}"),
+        "anthropic at https://api.anthropic.com".to_string(),
+    ] {
+        assert!(status.contains(&format!("\n  {account}")), "{status}");
+    }
+    assert!(!status.contains(KEY), "{status}");
+
+    let record = |key: Option<&str>| {
+        let mut command = ish_code(&dir, &stub, "settings");
+        command.args(["--format", "json", "--models", "second,third"]);
+        if let Some(key) = key {
+            command.env("STUB_KEY", key);
+        }
+        let output = command.output().unwrap();
+        assert!(!text(&output).contains(KEY), "{}", text(&output));
+        let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+        move |name: &str| {
+            let list = record["settings"].as_array().unwrap();
+            let entry = list.iter().find(|entry| entry["name"] == name).unwrap();
+            assert!(entry["source"].is_string(), "{entry}");
+            entry["value"].clone()
+        }
     };
-    let stored = dir.path("config").join("credentials.json");
-
-    let refused = login(&format!("\n{KEY}\n"));
-    assert!(!refused.status.success());
-    assert!(text(&refused).contains("not stored"), "{}", text(&refused));
-    assert!(!text(&refused).contains(KEY), "{}", text(&refused));
-    assert!(!stored.exists());
-
-    // another provider's key is not sent to the configured endpoint
-    let other = login(&format!("anthropic\n{KEY}\n"));
-    assert!(!other.status.success(), "{}", text(&other));
-    assert_eq!(stub.requests().len(), 1);
-
-    let taken = login(&format!("\n{KEY}\n"));
-    assert!(taken.status.success(), "{}", text(&taken));
-    assert!(stored.exists());
-    assert_eq!(stub.requests().len(), 2);
-
-    // without --check nothing is called
-    let plain = fed(ish_code(&dir, &stub, "login"), &format!("\n{KEY}\n"));
-    assert!(plain.status.success(), "{}", text(&plain));
-    assert_eq!(stub.requests().len(), 2);
+    let stored = record(None);
+    assert_eq!(stored("models"), json!(["second", "third"]));
+    assert_eq!(stored("key_source")["kind"], "file");
+    assert_eq!(
+        record(Some(KEY))("key_source"),
+        json!({"kind": "variable", "name": "STUB_KEY"})
+    );
 }
 
 #[cfg(unix)]
@@ -549,6 +557,19 @@ fn a_session_takes_another_model_from_the_next_turn_and_keeps_it_on_load() {
     );
     assert_eq!(option(&loaded, "model")["currentValue"], "stub-model");
     assert_eq!(values(option(&loaded, "model")), ["stub-model"]);
+    // and the client is told, as of any other change
+    let told = server
+        .seen
+        .iter()
+        .rfind(|m| {
+            m["method"] == "_ish/session_event" && m["params"]["event"]["kind"] == "config_changed"
+        })
+        .expect("a config_changed event");
+    assert_eq!(told["params"]["event"]["payload"]["key"], "model", "{told}");
+    assert_eq!(
+        told["params"]["event"]["payload"]["value"], "stub-model",
+        "{told}"
+    );
     server.finish();
 
     let asked: Vec<Value> = stub

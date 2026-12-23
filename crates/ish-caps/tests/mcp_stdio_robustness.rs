@@ -1438,6 +1438,21 @@ async fn a_sessions_stored_results_stay_until_it_is_deleted() {
         client.close().await;
         output.stored.unwrap().raw_output_path
     };
+    // of a stored session: where the caller says, and private
+    let root = tempfile::tempdir().unwrap();
+    let results = root.path().join("sessions.db.mcp");
+    let stored = McpOutputStore::for_session_in(results.clone(), &id);
+    assert!(!stored.remove().unwrap());
+    let beside = store_one(Arc::new(stored)).await;
+    let folder = ish_data_plane::paths::canonicalize(results.join(&id)).unwrap();
+    assert_eq!(beside.parent().unwrap(), folder);
+    #[cfg(unix)]
+    for folder in [&results, &folder] {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{}", folder.display());
+    }
+
     let session = Arc::new(McpOutputStore::for_session(&id));
     let kept = store_one(session.clone()).await;
     drop(session);
@@ -1459,6 +1474,20 @@ async fn a_sessions_stored_results_stay_until_it_is_deleted() {
     assert!(kept.exists(), "an old session's results were swept");
     assert!(McpOutputStore::for_session(&id).remove().unwrap());
     assert!(!kept.exists(), "{} is left", kept.display());
+
+    assert!(beside.exists());
+    let stored = McpOutputStore::for_session_in(results.clone(), &id);
+    assert!(stored.remove().unwrap());
+    assert!(!folder.exists() && results.exists());
+    // a link in its place is left alone, with what it names
+    #[cfg(unix)]
+    {
+        let other = root.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        std::os::unix::fs::symlink(&other, &folder).unwrap();
+        assert!(stored.remove().is_err());
+        assert!(other.exists());
+    }
 }
 
 /// A message that waits for the pipe longer than its own time limit fails alone: the message

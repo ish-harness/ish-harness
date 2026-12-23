@@ -8,15 +8,31 @@
 //! elsewhere is neither, and one left by a process that was killed is both.
 
 use super::store::SessionStore;
+use ish_caps::mcp::McpOutputStore;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 
 /// The folder of the mark files of `store`; `None` for a store in memory, which no other process
 /// can open.
 fn marks_dir(store: &SessionStore) -> Option<PathBuf> {
-    let mut folder = store.path()?.as_os_str().to_owned();
-    folder.push(".open");
-    Some(PathBuf::from(folder))
+    beside(store, ".open")
+}
+
+/// `<store file><ending>`; `None` for a store in memory.
+fn beside(store: &SessionStore, ending: &str) -> Option<PathBuf> {
+    let mut path = store.path()?.as_os_str().to_owned();
+    path.push(ending);
+    Some(PathBuf::from(path))
+}
+
+/// Where session `id` keeps its cut MCP results: `<store file>.mcp/<session id>`, which nothing
+/// cleans but the delete of the session. A session of a store in memory ends with its process:
+/// it has a folder in the temporary folder.
+pub(crate) fn mcp_outputs(store: &SessionStore, id: &str) -> McpOutputStore {
+    match beside(store, ".mcp").filter(|_| plain(id)) {
+        Some(folder) => McpOutputStore::for_session_in(folder, id),
+        None => McpOutputStore::for_session(id),
+    }
 }
 
 /// A session id that can be a file name as it is (the ids the host makes are).
@@ -497,5 +513,28 @@ mod tests {
             host.delete_session(&id).await.unwrap();
             assert!(!mark_path(&db, &id).exists(), "{id}");
         }
+    }
+
+    /// A session's cut MCP results are beside the store file, and go with the session only.
+    #[tokio::test]
+    async fn the_mcp_results_of_a_session_are_beside_its_store_until_it_is_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let db = folder.path().join("sessions.db");
+        let (host, _) = host(Some(&db), "a");
+        let (one, other) = (closed(&host).await, closed(&host).await);
+        let result = |id: &str| {
+            let folder = folder.path().join("sessions.db.mcp").join(id);
+            std::fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("mcp-tool-1.out");
+            std::fs::write(&file, "whole").unwrap();
+            file
+        };
+        let (first, second) = (result(&one), result(&other));
+        host.load_session(&one, None).await.unwrap();
+        host.close_session(&one).await.unwrap();
+        assert!(first.exists());
+        host.delete_session(&one).await.unwrap();
+        assert!(!first.parent().unwrap().exists());
+        assert!(second.exists());
     }
 }

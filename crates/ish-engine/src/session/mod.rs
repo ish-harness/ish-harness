@@ -1041,7 +1041,7 @@ impl SessionHost {
             state.cwd = cwd;
         }
         self.apply_load(&mut state, &settings, origin.is_some())?;
-        self.apply_definition(id, &mut state);
+        let replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on.
         state.queue.hold(queue::HoldReason::Reloaded);
         state.answer_open_calls(INTERRUPTED_CALL);
@@ -1066,6 +1066,15 @@ impl SessionHost {
             .insert(id.to_string(), session.clone());
         session.save_state();
         session.apply_interrupted_rules();
+        // a choice of the client that no longer holds: the log and every client are told
+        for key in replaced {
+            let options = session.config();
+            let value = options.iter().find(|o| o.key == key).map(|o| &o.value);
+            session.emit(
+                kind::CONFIG_CHANGED,
+                json!({"key": key, "value": value, "options": options}),
+            );
+        }
         session.adopt_jobs().await;
         session.spawn_job_listener();
         session.start_mcp_servers().await;
@@ -1081,9 +1090,11 @@ impl SessionHost {
     /// The config of a session as it is loaded under this host's definition: every option the
     /// definition has, with the definition's value unless the client set that option at run time
     /// (`set_config`) to a value the definition still accepts. Options the definition no longer
-    /// has are dropped.
-    fn apply_definition(&self, id: &str, state: &mut SessionState) {
+    /// has are dropped. Returns the options whose value the client had set and which now have
+    /// another: they are the definition's again.
+    fn apply_definition(&self, id: &str, state: &mut SessionState) -> Vec<String> {
         let mut config = BTreeMap::new();
+        let mut replaced = Vec::new();
         let context = info::context(Some(id), state, None);
         for option in self.factory.config_options(&context) {
             let chosen = state
@@ -1093,10 +1104,14 @@ impl SessionHost {
                 .flatten()
                 .filter(|value| option.validate(value).is_ok());
             let value = chosen.cloned().unwrap_or_else(|| option.value.clone());
+            if chosen.is_none() && state.config_set.remove(&option.key) {
+                replaced.push(option.key.clone());
+            }
             config.insert(option.key, value);
         }
         state.config_set.retain(|key| config.contains_key(key));
         state.config = config;
+        replaced
     }
 
     pub fn list_sessions(&self) -> Result<Vec<SessionSummary>, UiError> {
@@ -1515,7 +1530,7 @@ impl Session {
         last_sequence: u64,
         mark: Option<open_mark::OpenMark>,
     ) -> Arc<Self> {
-        let mcp_outputs = Arc::new(ish_caps::mcp::McpOutputStore::for_session(&id));
+        let mcp_outputs = Arc::new(open_mark::mcp_outputs(&host.store, &id));
         let meter = meter::SessionMeter::new(state.meter());
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();

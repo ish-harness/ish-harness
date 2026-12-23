@@ -136,6 +136,32 @@ async fn a_change_of_the_sign_in_is_sent_once() {
     assert_eq!(states, ["authenticated", "unauthenticated"]);
 }
 
+/// A login elsewhere is also seen by a `session/load`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_load_reports_a_change_of_the_sign_in() {
+    let sign_in = Arc::new(Fake::default());
+    let (client, host) = serve_sign_in(&sign_in);
+    client.initialize(terminal()).await;
+    client.request("auth/status", json!({})).await.unwrap();
+    let session = host.start_session(Default::default()).await.unwrap();
+    *sign_in.key.lock() = true;
+    assert!(client.params_of("auth/status_update").is_empty());
+    let folder = std::env::temp_dir();
+    client
+        .request(
+            "session/load",
+            json!({"sessionId": session.id(), "cwd": folder, "mcpServers": []}),
+        )
+        .await
+        .unwrap();
+    client
+        .wait_until("the update", |_| {
+            client.params_of("auth/status_update").len() == 1
+        })
+        .await;
+    client.finish().await;
+}
+
 /// A credential store may ask the person first: meanwhile the server serves everything else.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sign_in_that_takes_its_time_holds_up_no_other_request() {

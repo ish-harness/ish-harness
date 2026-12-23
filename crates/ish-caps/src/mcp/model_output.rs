@@ -127,7 +127,15 @@ pub struct McpOutputStore {
     /// The most bytes kept; `None` in a session's, where nothing is removed to make room.
     limit: Option<u64>,
     min_free: u64,
-    session: Option<String>,
+    session: Option<SessionFolder>,
+}
+
+/// Where a session's results are.
+enum SessionFolder {
+    /// In the temporary folder, by the name [`LocalSandbox`] knows it under.
+    Temporary(String),
+    /// A folder of a private folder that stays.
+    Kept { root: PathBuf, folder: PathBuf },
 }
 
 impl Default for McpOutputStore {
@@ -150,24 +158,47 @@ impl McpOutputStore {
         }
     }
 
-    /// The store of session `id`: the same folder for every store of that session, so that a
-    /// stored path stays readable after the session is closed and loaded again.
+    /// The store of session `id` in the temporary folder, for one that is kept in memory only:
+    /// the same folder for every store of that session, so that a stored path stays readable
+    /// after the session is closed and loaded again.
     pub fn for_session(id: &str) -> Self {
+        let name = session_output_id(id);
         let mut store = Self::default();
-        store.sandbox = store
-            .sandbox
-            .with_session_output_dir(&session_output_id(id));
+        store.sandbox = store.sandbox.with_session_output_dir(&name);
         store.limit = None;
-        store.session = Some(id.to_string());
+        store.session = Some(SessionFolder::Temporary(name));
+        store
+    }
+
+    /// The store of session `id` in the folder `<root>/<id>`, for a session that is stored:
+    /// nothing but [`McpOutputStore::remove`] takes it away. `id` must be a plain file name.
+    pub fn for_session_in(root: PathBuf, id: &str) -> Self {
+        let folder = root.join(id);
+        let mut store = Self::default();
+        store.sandbox = store.sandbox.with_output_dir(&folder);
+        store.limit = None;
+        store.session = Some(SessionFolder::Kept { root, folder });
         store
     }
 
     /// Removes a session's folder of results, for a deleted session.
     pub fn remove(&self) -> std::io::Result<bool> {
-        let Some(id) = &self.session else {
-            return Ok(false);
-        };
-        LocalSandbox::remove_session_output_dir(&session_output_id(id))
+        match &self.session {
+            None => Ok(false),
+            Some(SessionFolder::Temporary(name)) => LocalSandbox::remove_session_output_dir(name),
+            Some(SessionFolder::Kept { folder, .. }) => {
+                // a link is not followed: neither the folder itself nor one inside it
+                match std::fs::symlink_metadata(folder) {
+                    Ok(found) if found.is_dir() => std::fs::remove_dir_all(folder).map(|()| true),
+                    Ok(_) => Err(std::io::Error::other(format!(
+                        "{} is not a folder; it is left alone",
+                        folder.display()
+                    ))),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                    Err(error) => Err(error),
+                }
+            }
+        }
     }
 
     /// The folder, once something made it.
@@ -198,8 +229,11 @@ impl McpOutputStore {
     /// the folders of MCP results beside it whose owner is gone. Neither is needed to store a
     /// result, so a failure of either is left.
     fn claim(&self, folder: &Path) {
-        if self.session.is_none() && !self.mark(folder) {
-            return;
+        match self.session {
+            None if !self.mark(folder) => return,
+            // nobody else's folder is beside it
+            Some(SessionFolder::Kept { .. }) => return,
+            _ => {}
         }
         if !self.swept.swap(true, std::sync::atomic::Ordering::Relaxed) {
             if let Some(root) = folder.parent() {
@@ -237,6 +271,12 @@ impl McpOutputStore {
 
     /// Stores `bytes` as `name`; `None` when the disk is nearly full.
     fn write(&self, name: &str, bytes: &[u8]) -> Result<Option<PathBuf>, String> {
+        if let Some(SessionFolder::Kept { root, .. }) = &self.session {
+            // on its own, so that it is as private as the folders in it
+            crate::private::create_dir_all(root).map_err(|error| {
+                format!("could not create the folder {}: {error}", root.display())
+            })?;
+        }
         let folder = self.sandbox.output_folder()?;
         self.claim(&folder);
         let needed = self.min_free.saturating_add(bytes.len() as u64);

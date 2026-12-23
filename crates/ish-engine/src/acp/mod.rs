@@ -635,6 +635,7 @@ impl Server {
                     if let Err(error) = server.session_load(&id, &params, resumed).await {
                         server.link.respond_error(&id, &error);
                     }
+                    server.report_auth();
                 });
             }
             method::SESSION_CLOSE => {

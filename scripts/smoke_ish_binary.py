@@ -35,7 +35,7 @@ SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CERTIFICATE|ENDPOINT|BASE_
 def clean_environment(home: pathlib.Path) -> dict[str, str]:
     env = {name: value for name, value in os.environ.items() if not SECRET_NAMES.search(name)}
     env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "appdata"), LOCALAPPDATA=str(home / "localappdata"),
-               ISH_CACHE_DIR=str(home / "cache"), NO_PROXY="127.0.0.1,localhost")
+               ISH_CACHE_DIR=str(home / "cache"), NO_PROXY="127.0.0.1,localhost", ISH_CREDENTIAL_STORE="file")
     return env
 
 
@@ -139,7 +139,18 @@ def smoke_roots(ish: pathlib.Path, root: pathlib.Path, env: dict[str, str], work
     tls.threading.Thread(target=plain.serve_forever, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{plain.server_address[1]}/v1"
-        require_answer("with roots that cannot be read", call(url, {"SSL_CERT_FILE": str(root / "missing.pem")}))
+        missing = call(url, {"SSL_CERT_FILE": str(root / "missing.pem")})
+        require_answer("with roots that cannot be read", missing)
+        told = [line for line in missing.stderr.splitlines() if "SSL_CERT_FILE" in line]
+        if len(told) != 1 or "gives no root certificate" not in told[0]:
+            raise SystemExit(f"roots that cannot be read were not told in one line:\n{missing.stderr}")
+        # a certificate that cannot be parsed: the call says which variable to look at, and nothing panics
+        broken = root / "broken.pem"
+        broken.write_text("-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n", encoding="ascii")
+        failed = call(url, {"SSL_CERT_FILE": str(broken)})
+        said = failed.stdout + failed.stderr
+        if failed.returncode == 0 or "panicked" in said or "SSL_CERT_FILE" not in said:
+            raise SystemExit(f"broken roots gave no error that names SSL_CERT_FILE: exit status {failed.returncode}\n{said}")
     finally:
         plain.shutdown()
         plain.server_close()

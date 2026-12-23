@@ -1373,6 +1373,11 @@ mod private_replace {
     /// and keeps it when moved; elsewhere passwordless sudo is needed (the CI runner).
     fn give_foreign_group(path: &Path) -> Option<String> {
         let own = own_groups();
+        if is_root() {
+            let foreign = (65_000..).find(|gid| !own.contains(gid))?;
+            std::os::unix::fs::chown(path, None, Some(foreign)).ok()?;
+            return Some(format!("chown as root (group {foreign})"));
+        }
         let scratch = tempfile::tempdir_in("/tmp").ok()?;
         let made = scratch.path().join("made-here");
         std::fs::write(&made, std::fs::read(path).unwrap()).ok()?;
@@ -1419,13 +1424,18 @@ mod private_replace {
         );
         edited.unwrap();
         written.unwrap();
-        assert_eq!(
-            tried.load(Ordering::SeqCst),
-            0,
-            "{how}: a new file was written first"
-        );
         let after = std::fs::metadata(&path).unwrap();
-        assert_eq!(after.ino(), before.ino(), "{how}: not written in place");
+        if is_root() {
+            // root can give a new file the group, so it need not write in place
+            assert_eq!(tried.load(Ordering::SeqCst), 2, "{how}");
+        } else {
+            assert_eq!(
+                tried.load(Ordering::SeqCst),
+                0,
+                "{how}: a new file was written first"
+            );
+            assert_eq!(after.ino(), before.ino(), "{how}: not written in place");
+        }
         assert_eq!(after.gid(), before.gid(), "{how}: the file lost its group");
         assert_eq!(after.uid(), before.uid());
         assert_eq!(after.permissions().mode() & 0o777, 0o660);

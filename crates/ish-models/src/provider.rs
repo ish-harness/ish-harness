@@ -88,7 +88,8 @@ pub struct ProviderModel {
     timeout: Option<Duration>,
     /// A timeout that was set and is not a positive finite number: the call is refused.
     invalid_timeout: bool,
-    client: Client,
+    /// The error is a configuration error of every call.
+    client: Result<Client, String>,
     transport: TransportOptions,
     observer: Option<Arc<dyn ModelObserver>>,
     extra_headers: HeaderMap,
@@ -453,7 +454,11 @@ impl ProviderModel {
     }
 
     fn validate(&self) -> Result<(), ModelError> {
-        if let Some(error) = &self.gateway_config_error {
+        if let Some(error) = self
+            .gateway_config_error
+            .as_ref()
+            .or(self.client.as_ref().err())
+        {
             return Err(ModelError::Configuration(error.clone()));
         }
         if let Some(message) =
@@ -540,7 +545,7 @@ impl ProviderModel {
         }
     }
 
-    fn http_request(&self, body: &Value) -> RequestBuilder {
+    fn http_request(&self, body: &Value) -> Result<RequestBuilder, ModelError> {
         let url = self.endpoint();
         let mut own = HeaderMap::new();
         own.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -564,10 +569,13 @@ impl ProviderModel {
         let body = serde_json::to_vec(body).unwrap_or_default();
         // no client timeout here: `attempt` holds the one configured deadline, so a late request
         // ends the same way whichever part of it was slow
-        self.client
+        Ok(self
+            .client
+            .as_ref()
+            .map_err(|error| ModelError::Configuration(error.clone()))?
             .post(&url)
             .headers(request_headers(&self.extra_headers, own))
-            .body(body)
+            .body(body))
     }
 
     /// The temperature a request carries: the caller's, except on an Anthropic model that accepts
@@ -1533,7 +1541,9 @@ impl ProviderModel {
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
         reported: &mut Usage,
     ) -> Result<(Parsed, Option<f64>), AttemptError> {
-        let request = self.http_request(body);
+        let request = self
+            .http_request(body)
+            .map_err(|error| AttemptError::Fatal(error, Usage::default()))?;
         let sent = tokio::time::timeout(self.transport.headers_timeout(), request.send()).await;
         let response = match sent {
             Err(_) => {
@@ -1987,5 +1997,27 @@ impl ModelBackend for ProviderModel {
     ) -> Result<ModelReply, ModelError> {
         self.observed_call(messages, tools, schema, options, on_event, true)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No HTTPS client: a configuration error of the call, with nothing sent.
+    #[test]
+    fn a_model_without_a_client_fails_with_a_configuration_error() {
+        let mut model = ProviderModel::new(
+            "openai_chat".into(),
+            "m".into(),
+            "http://127.0.0.1:9/v1".into(),
+            "k".into(),
+            None,
+        );
+        model.client = Err("HTTPS cannot be set up".into());
+        assert!(matches!(
+            model.validate(),
+            Err(ModelError::Configuration(error)) if error.contains("HTTPS cannot be set up")
+        ));
     }
 }

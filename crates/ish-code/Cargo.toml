@@ -42,13 +42,9 @@ rusqlite.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-# The system credential stores `ish code login` uses (all MIT or Apache-2.0). `secret-service` speaks D-Bus in Rust: it
-# links no C library, so the static musl binary has it too.
-[target.'cfg(target_os = "linux")'.dependencies]
-secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }
-
+# The system credential stores `ish code login` uses (MIT or Apache-2.0).
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
