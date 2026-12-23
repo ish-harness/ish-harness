@@ -666,7 +666,7 @@ mod tests {
             // Fine in the user's own file, but a folder's rule stays in the folder.
             rule(json!({"kind": "edit", "path": "/etc", "effect": "allow"})),
             rule(
-                json!({"kind": "command_exact", "command": "make", "folder": "/etc", "effect": "allow"}),
+                json!({"kind": "command_exact", "command": "make", "folder": work.path("elsewhere"), "effect": "allow"}),
             ),
             // Kept for good, a command would run outside the sandbox for good.
             rule(

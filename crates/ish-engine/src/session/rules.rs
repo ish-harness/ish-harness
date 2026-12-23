@@ -969,14 +969,19 @@ mod tests {
         let mut bound = make;
         bound["folder"] = json!("work/app");
         assert!(Rule::from_json(&bound, RuleSource::User).is_err());
-        #[cfg(unix)]
-        {
-            bound["folder"] = json!("/work/app");
-            let read = Rule::from_json(&bound, RuleSource::User).unwrap();
-            assert_eq!(read.to_json(), bound);
-            // Kept for one project, it is not about another one.
-            assert!(Rule::from_json(&bound, RuleSource::Folder("/other".into())).is_err());
+        if cfg!(windows) {
+            // of no drive, or of no folder of it: neither says where
+            for folder in [r"\work\app", "/work/app", "C:work"] {
+                bound["folder"] = json!(folder);
+                assert!(Rule::from_json(&bound, RuleSource::User).is_err());
+            }
         }
+        bound["folder"] = json!(absolute("work"));
+        let read = Rule::from_json(&bound, RuleSource::User).unwrap();
+        assert_eq!(read.to_json(), bound);
+        // Kept for one project, it is not about another one.
+        let other = RuleSource::Folder(absolute("other").into());
+        assert!(Rule::from_json(&bound, other).is_err());
     }
 
     #[test]
@@ -999,11 +1004,17 @@ mod tests {
         }
     }
 
+    /// An absolute path of this system.
+    fn absolute(name: &str) -> String {
+        let root = if cfg!(windows) { r"C:\" } else { "/" };
+        format!("{root}{name}")
+    }
+
     #[test]
     fn no_rule_stores_a_secret() {
         const PLANTED: &str = "q7Zx9Lm2Vb4Nk8Rt6Yw1";
         for value in [
-            json!({"kind": "command_exact", "command": format!("curl --token {PLANTED}"), "folder": "/p", "effect": "allow"}),
+            json!({"kind": "command_exact", "command": format!("curl --token {PLANTED}"), "folder": absolute("p"), "effect": "allow"}),
             json!({"kind": "command_prefix", "words": ["curl", "--token", PLANTED], "effect": "allow"}),
             json!({"kind": "command_prefix", "words": ["curl", format!("sk-{PLANTED}")], "effect": "reject"}),
             json!({"kind": "tool", "tool": format!("ghp_{PLANTED}"), "effect": "ask"}),

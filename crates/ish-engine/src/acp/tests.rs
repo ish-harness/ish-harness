@@ -1936,7 +1936,7 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     let load = |id: String| {
         client.request(
             "session/load",
-            json!({"sessionId": id, "cwd": "/", "mcpServers": []}),
+            json!({"sessionId": id, "cwd": std::env::temp_dir(), "mcpServers": []}),
         )
     };
     load(before.id().to_string()).await.unwrap();
@@ -1948,7 +1948,7 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     let _hold = s.host.session(&held).unwrap().hold();
     let making = client.start_request(
         "session/new",
-        json!({"cwd": "/", "mcpServers": [
+        json!({"cwd": std::env::temp_dir(), "mcpServers": [
             {"type": "http", "name": "slow", "url": stub.spec("slow", "127.0.0.1").url, "headers": []}]}),
     );
     while stub.seen("POST initialize") == 0 {

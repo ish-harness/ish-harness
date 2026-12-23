@@ -950,7 +950,8 @@ fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
 fn an_agents_bash_is_confined_as_its_session_says() {
     use super::sse_fixtures::chat_tool_call_reply;
     let place = tempfile::tempdir().unwrap();
-    let top = place.path().canonicalize().unwrap();
+    // (not std's form of it: a shell on Windows does not read `\\?\C:\...`)
+    let top = dunce::canonicalize(place.path()).unwrap();
     let (root, beside) = (top.join("root"), top.join("beside"));
     for folder in [&root, &beside] {
         std::fs::create_dir(folder).unwrap();
@@ -3412,7 +3413,7 @@ fn serve_acp_once(agent: &Value) -> String {
         let client = tokio::spawn(async move {
             let asked = [
                 json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}),
-                json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": "/", "mcpServers": []}}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": {"cwd": std::env::temp_dir(), "mcpServers": []}}),
             ];
             for message in asked {
                 let line = format!("{message}\n");

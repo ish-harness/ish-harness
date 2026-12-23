@@ -2056,7 +2056,8 @@ mod tests {
         assert_eq!(names(&tools), ["grep", "read"]);
         let cut = tools[0].call(json!({"pattern": "needle"})).await.unwrap();
         let path = cut
-            .split(|c: char| c.is_whitespace() || "'\"`,;:[]()".contains(c))
+            .split(|c: char| c.is_whitespace() || "'\"`,;[]()".contains(c))
+            .map(|word| word.trim_end_matches(':')) // (a drive has one in it)
             .find(|word| {
                 let path = std::path::Path::new(word);
                 path.is_absolute() && path.is_file()

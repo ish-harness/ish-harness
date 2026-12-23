@@ -89,7 +89,9 @@ impl World {
     }
 
     fn at(&self, name: &str) -> PathBuf {
-        self.dir.path().canonicalize().unwrap().join(name)
+        // not std's form of it: a shell on Windows does not read `\\?\C:\...`
+        let dir = ish_data_plane::paths::canonicalize(self.dir.path()).unwrap();
+        name.split('/').fold(dir, |path, part| path.join(part))
     }
 
     /// A host over the world's store whose model calls `bash` with each of `calls` in a turn of its own.

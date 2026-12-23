@@ -2081,8 +2081,16 @@ async fn a_secret_cut_by_two_chunks_is_not_in_the_index() {
 #[test]
 fn a_folder_no_session_names_is_not_looked_for() {
     let store = memory();
+    // a folder of this system: on Windows with a drive
+    let at = |path: &str| match cfg!(windows) {
+        true => format!("C:{}", path.replace('/', r"\")),
+        false => path.to_string(),
+    };
+    let (elsewhere, w, app) = (at("/elsewhere"), at("/w"), at("/w/app"));
+    let (through, around) = (at("/w/app/link/.."), at("/elsewhere/.."));
+    let the_app = json!([app]).to_string();
     for (id, folder) in [
-        ("a", "/w/app"),
+        ("a", app.as_str()),
         ("b", r"\\server\share"),
         ("c", "//server/share"),
     ] {
@@ -2091,14 +2099,14 @@ fn a_folder_no_session_names_is_not_looked_for() {
     let asked = std::cell::RefCell::new(Vec::new());
     let resolve = |folder: &str| {
         asked.borrow_mut().push(folder.to_string());
-        "/w/app".to_string()
+        app.clone()
     };
     for (folder, looked_for, found) in [
-        ("/elsewhere", false, "[]"),
-        ("/w", false, r#"["/w/app"]"#),
-        ("/w/app", true, r#"["/w/app"]"#),
-        ("/w/app/link/..", true, r#"["/w/app"]"#),
-        ("/elsewhere/..", false, "[]"),
+        (elsewhere.as_str(), false, "[]"),
+        (&w, false, &the_app),
+        (&app, true, &the_app),
+        (&through, true, &the_app),
+        (&around, false, "[]"),
         (r"\\server\share\x", false, "[]"),
         ("//server/share/x", false, "[]"),
         (r"\\server\share", false, r#"["\\\\server\\share"]"#),
