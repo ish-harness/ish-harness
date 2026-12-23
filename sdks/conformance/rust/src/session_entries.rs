@@ -42,6 +42,12 @@ impl Calls {
                 if let Some(interactive) = call["interactive"].as_bool() {
                     options = options.interactive(interactive);
                 }
+                if let Some(commands) = call["commands"].as_bool() {
+                    options = options.commands(commands);
+                }
+                if let Some(read) = call["settings_files"].as_bool() {
+                    options = options.settings_files(read);
+                }
                 let started = self
                     .agent
                     .start_session_with(SessionStartRequest::new().options(options))?;
@@ -90,6 +96,8 @@ impl Calls {
                     .message_id(text("message_id"));
                 host::to_json(session.enqueue_with([part], options)?)
             }
+            "add_folder" => host::to_json(session.register_folder(text("path"))?),
+            "set_trust" => host::to_json(session.set_trust(text("path"), ish_harness::types::TrustDecision::from(text("decision")), text("content_hash"))?),
             "jobs" => host::to_json(session.jobs()?),
             "end_job" => host::to_json(session.end_job(text("job_id"))?),
             "close" => session.close().map(|()| Value::Null),
@@ -133,6 +141,7 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
         Some("http") => {
             let options = SessionHttpServerOptions::new()
                 .allow_session_cwd(true)
+                .allow_stdio_mcp_servers(true)
                 .auth_token("conformance");
             let server = agent.serve_http_with(SessionServeHttpRequest::new().options(options))?;
             println!("{}", json!({"port": server.address()?.port}));

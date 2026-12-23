@@ -39,11 +39,11 @@ from pathlib import Path
 
 WAIT_SECONDS = 20
 ENTRIES = ("sdk", "http", "acp")
-ROW_OPTIONS = {"interactive"}  # the members of a row's `options` that all six runners hand on
+ROW_OPTIONS = {"commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
 AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
 #: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
 VOLATILE = {"job_id": "<job>", "pid": "<pid>", "started_at": "<time>", "request_id": "<request>", "duration_ms": "<time>", "latency_ms": "<time>",
-            "trace_id": "<trace>", "log_path": "<log>", "delay_ms": "<time>", "compaction_id": "<compaction>"}
+            "trace_id": "<trace>", "log_path": "<log>", "delay_ms": "<time>", "compaction_id": "<compaction>", "created_at": "<time>", "rule_id": "<rule>", "run_id": "<run>", "from_session_id": "<source>"}
 
 SECRET_TOKEN = re.compile(r"\[SECRET:[0-9a-f]{6}\]")  # what ish shows in the place of a secret: another one in every run
 
@@ -98,6 +98,21 @@ class Entry:
             if time.monotonic() > deadline:
                 raise AssertionError(f"no call {call!r} within {WAIT_SECONDS} s, only {self.calls()}")
             time.sleep(0.01)
+
+    def settings_file(self, settings):
+        """The folder's own settings file, which counts once the folder is trusted."""
+        (Path(self.folder) / ".ish").mkdir()
+        (Path(self.folder) / ".ish" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+
+    def other_folder(self):
+        folder = Path(self.storage) / "other"
+        folder.mkdir(exist_ok=True)
+        return str(folder)
+
+    def trusted(self):
+        """What `set_trust` takes to trust what the last `trust_changed` showed."""
+        shown = next(event["payload"] for event in reversed(self.log) if event["kind"] == "trust_changed")
+        return {"path": shown["path"], "decision": "trusted", "content_hash": shown["content_hash"]}
 
     def release(self):
         self.calls_file.with_suffix(".release").touch()
@@ -198,6 +213,13 @@ class SdkEntry(Entry):
     def clear_checkpoint_files(self):
         self.call("clear_checkpoint_files")
 
+    def add_folder(self):
+        self.call("add_folder", path=self.other_folder())
+
+    def trust_folder(self):
+        self.call("set_trust", **self.trusted())
+
+
     def steer(self, text):
         self.call("enqueue", text=text, delivery="steer", message_id="m1")
 
@@ -297,6 +319,17 @@ class HttpEntry(Entry):
 
     def clear_checkpoint_files(self):
         self.ask("POST", f"/{self.session_id}/checkpoints/clear_files")
+
+    def add_folder(self):
+        self.ask("POST", f"/{self.session_id}/folders", {"path": self.other_folder()})
+
+    def trust_folder(self):
+        self.ask("PUT", f"/{self.session_id}/trust", self.trusted())
+
+    def fork(self):
+        self.session_id = self.ask("POST", f"/{self.session_id}/fork")["session_id"]
+        self.forget()
+        self.load()  # HTTP copies the session and does not open the copy
 
     def steer(self, text):
         self.ask("POST", f"/{self.session_id}/queue", {"parts": [{"type": "text", "text": text}], "delivery": "steer", "message_id": "m1"})
@@ -410,6 +443,18 @@ class AcpEntry(Entry):
     def clear_checkpoint_files(self):
         self.request("_ish/session/checkpoints/clear_files", sessionId=self.session_id)
 
+    def add_folder(self):
+        self.request("_ish/session/folders/add", sessionId=self.session_id, path=self.other_folder())
+
+    def trust_folder(self):
+        self.request("_ish/session/trust/set", sessionId=self.session_id, **self.trusted())
+
+    def fork(self):
+        source, self.session_id = self.session_id, None
+        self.session_id = self.request("_ish/session/fork", sessionId=source)["session_id"]
+        self.forget()
+        self.load()
+
     def steer(self, text):
         self.request("_ish/session/queue/add", sessionId=self.session_id, parts=[{"type": "text", "text": text}], delivery="steer",
                      message_id="m1")
@@ -480,10 +525,17 @@ def core_event(meta, update, options=None, outcome=None):
         payload = {"mode": update["currentModeId"], **extra}
     elif kind == "turn_start":  # of a replay
         payload = {"prompt": [update["content"]], **extra}
+    elif kind == "available_commands":
+        payload = extra
     elif kind == "permission_requested":
+        plain = [{"option_id": option["optionId"], "name": option["name"], "kind": option["kind"]} for option in options]
+        # ish's own copy adds the rules an answer would keep
+        offered = extra.get("options", plain)
+        if [{name: option[name] for name in ("option_id", "name", "kind")} for option in offered] != plain:
+            raise AssertionError(f"the options shown are not the event's: {plain} {offered}")
         payload = {**extra, "tool_call_id": update["toolCallId"], "tool": update["name"], "title": update["title"],
                    "kind": update["kind"], "arguments": update["rawInput"], "locations": extra.get("locations", update["locations"]),
-                   "options": [{"option_id": option["optionId"], "name": option["name"], "kind": option["kind"]} for option in options]}
+                   "options": offered}
     else:
         raise AssertionError(f"no ACP message of ish stands for {kind}")
     return {"event_id": meta["event_id"], "sequence": meta["sequence"], "kind": kind, "payload": payload, "time_ms": meta["time_ms"]}
@@ -509,6 +561,13 @@ def check_log(log, session_id):
         elif event["kind"] == "turn_end" and turn not in (None, event["payload"]["turn_id"]):
             raise AssertionError(f"turn {turn} ends as {event['payload']['turn_id']}")
     return log
+
+
+def of_every_system(event):
+    """The payload of `event` without what the confinement of commands is on this system."""
+    if event["kind"] != "sandbox_state":
+        return event["payload"]
+    return {name: value if name in ("mode", "write_roots") else "<system>" for name, value in event["payload"].items()}
 
 
 def comparable(value, storage):
@@ -543,7 +602,8 @@ def run_row(entry, row, case, errors):
         shutil.rmtree(left) if left.is_dir() else left.unlink()
     for left in (entry.calls_file, entry.calls_file.with_suffix(".release")):
         left.unlink(missing_ok=True)
-    entry.options = row.get("options", {})
+    # an ACP session always has commands, so every session asks for them: the three logs are then one
+    entry.options = {"commands": True, **row.get("options", {})}
     entry.start()
     for name, *arguments in row["steps"]:
         if name == "signal":
@@ -557,9 +617,14 @@ def run_row(entry, row, case, errors):
         else:
             if name == "load":
                 entry.forget()
+            if name == "fork":
+                source = entry.session_id
             getattr(entry, name)(*arguments)
     entry.settle()
-    log = [[event["kind"], comparable(event["payload"], entry.storage)] for event in check_log(entry.log, entry.session_id)]
+    for event in entry.log:
+        if event["kind"] == "session_forked" and event["payload"]["from_session_id"] != source:
+            raise AssertionError(f"the copy of {source} says it is one of {event['payload']['from_session_id']}")
+    log = [[event["kind"], comparable(of_every_system(event), entry.storage)] for event in check_log(entry.log, entry.session_id)]
     with entry.state.lock:
         requests = entry.state.requests[entry.requests_before:]
     if "secret" in case:

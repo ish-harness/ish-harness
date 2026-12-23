@@ -52,7 +52,7 @@ final class SessionEntries {
     }
     if (entry.equals("http")) {
       AgentHttpServer server = agent.serveHttp(
-          new SessionServeHttpRequest().withOptions(new SessionHttpServerOptions().withAllowSessionCwd(true).withAuthToken("conformance")));
+          new SessionServeHttpRequest().withOptions(new SessionHttpServerOptions().withAllowSessionCwd(true).withAllowStdioMcpServers(true).withAuthToken("conformance")));
       stdout.println(Host.MAPPER.createObjectNode().put("port", server.address().getPort()));
       System.in.readAllBytes();
       server.close();
@@ -77,6 +77,12 @@ final class SessionEntries {
         AgentSessionOptions options = new AgentSessionOptions().withCwd(call.get("cwd").asText());
         if (call.has("interactive")) {
           options = options.withInteractive(call.get("interactive").asBoolean());
+        }
+        if (call.has("commands")) {
+          options = options.withCommands(call.get("commands").asBoolean());
+        }
+        if (call.has("settings_files")) {
+          options = options.withSettingsFiles(call.get("settings_files").asBoolean());
         }
         return opened(agent.startSession(new SessionStartRequest().withOptions(options)));
       case "load":
@@ -113,6 +119,11 @@ final class SessionEntries {
       case "enqueue":
         return session.enqueue(java.util.List.of(new TextPart().withType("text").withText(call.get("text").asText())),
             new SessionEnqueueRequest().withDelivery(call.get("delivery").asText()).withMessageId(call.get("message_id").asText()));
+      case "add_folder":
+        return session.registerFolder(call.get("path").asText());
+      case "set_trust":
+        return session.setTrust(call.get("path").asText(), io.github.ishharness.types.TrustDecision.of(call.get("decision").asText()),
+            call.get("content_hash").asText());
       case "jobs":
         return session.jobs();
       case "end_job":

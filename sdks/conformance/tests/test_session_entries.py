@@ -16,7 +16,7 @@ import session_entries  # noqa: E402
 CASES = {case["id"]: case for case in json.loads((HERE / "cases.json").read_text(encoding="utf-8"))["cases"]}
 EVENTS = CASES["every_session_event_kind_is_the_same_through_the_sdk_http_and_acp"]
 # No session of an SDK agent emits them (the case's description says why).
-NOT_EMITTED = {"available_commands", "tool_update"}
+NOT_EMITTED = {"tool_update"}
 
 
 def test_every_event_kind_of_the_core_has_a_row():

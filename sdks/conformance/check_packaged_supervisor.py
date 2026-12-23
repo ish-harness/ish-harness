@@ -332,7 +332,7 @@ func main() {
 	}
 	fmt.Println("CONTENT", strings.Join(strings.Fields(must(turn.Result()).Content), " "))
 	for _, job := range must(session.Jobs()) {
-		fmt.Println("JOB", job.Pid, job.State, job.Tracking)
+		fmt.Println("JOB", job.Pid, job.State, *job.Tracking)
 	}
 	fmt.Println("READY")
 	must(input.ReadString('\\n'))
@@ -420,7 +420,7 @@ fn main() -> Result<(), Error> {
     while turn.next()?.is_some() {}
     println!("CONTENT {}", turn.result()?.content.split_whitespace().collect::<Vec<_>>().join(" "));
     for job in session.jobs()? {
-        println!("JOB {} {} {}", job.pid, job.state.as_str(), job.tracking.as_str());
+        println!("JOB {} {} {}", job.pid, job.state.as_str(), job.tracking.expect("a tracking").as_str());
     }
     println!("READY");
     wait();

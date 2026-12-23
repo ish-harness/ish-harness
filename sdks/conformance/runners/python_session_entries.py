@@ -41,6 +41,8 @@ def _sdk_calls(agent: Agent) -> dict[str, Callable[[dict], Any]]:
         "clear_checkpoint_files": lambda _call: held["session"].clear_checkpoint_files(),
         "enqueue": lambda call: held["session"].enqueue([{"type": "text", "text": call["text"]}], delivery=call["delivery"],
                                                        message_id=call["message_id"]),
+        "add_folder": lambda call: held["session"].register_folder(call["path"]),
+        "set_trust": lambda call: held["session"].set_trust(call["path"], call["decision"], call["content_hash"]),
         "jobs": lambda _call: held["session"].jobs(),
         "end_job": lambda call: held["session"].end_job(call["job_id"]),
         "close": lambda _call: held["session"].close(),
@@ -68,7 +70,7 @@ def run_session_entries(case: dict) -> None:
         agent.serve_acp()
         return
     if case["entry"] == "http":
-        server = agent.serve_http(allow_session_cwd=True, auth_token="conformance")
+        server = agent.serve_http(allow_session_cwd=True, allow_stdio_mcp_servers=True, auth_token="conformance")
         _say({"port": server.address().port})
         sys.stdin.read()
         server.close()

@@ -43,7 +43,7 @@ internal sealed class SessionEntries
                 agent.ServeAcp();
                 return;
             case "http":
-                var server = agent.ServeHttp(allowSessionCwd: true, authToken: "conformance");
+                var server = agent.ServeHttp(allowSessionCwd: true, allowStdioMcpServers: true, authToken: "conformance");
                 Say(Js.Obj(("port", server.Address().Port)));
                 Console.In.ReadToEnd();
                 server.Close();
@@ -69,7 +69,7 @@ internal sealed class SessionEntries
         string Text(string member) => (string)call[member]!;
         switch (Text("do"))
         {
-            case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>()));
+            case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>(), settingsFiles: call["settings_files"]?.GetValue<bool>(), commands: call["commands"]?.GetValue<bool>()));
             case "load": return Opened(_agent.LoadSession(Text("session_id")));
             case "event": return _events!.Next();
             case "prompt": _turn = _session!.Prompt(Text("text")); return null;
@@ -87,6 +87,8 @@ internal sealed class SessionEntries
             case "enqueue":
                 return _session!.Enqueue(new ContentPart[] { new TextPart { Type = "text", Text = Text("text") } },
                     delivery: new MessageDelivery(Text("delivery")), messageId: Text("message_id"));
+            case "add_folder": return _session!.RegisterFolder(Text("path"));
+            case "set_trust": return _session!.SetTrust(Text("path"), new TrustDecision(Text("decision")), Text("content_hash"));
             case "jobs": return _session!.Jobs();
             case "end_job": return _session!.EndJob(Text("job_id"));
             case "close": _session!.Close(); return null;
