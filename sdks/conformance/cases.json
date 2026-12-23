@@ -11274,6 +11274,16 @@
           ]
         },
         {
+          "key": "e0_checkpoint",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -11406,6 +11416,9 @@
           },
           "context_closed_again": {
             "closed": false
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -11524,6 +11537,16 @@
           ]
         },
         {
+          "key": "e0_checkpoint",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -11629,6 +11652,9 @@
             "error_contains": "closed or never opened",
             "code": "invalid_argument",
             "error_type": "InvalidArgument"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -26784,6 +26810,16 @@
           ]
         },
         {
+          "key": "e0_checkpoint",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -26853,6 +26889,17 @@
           ]
         },
         {
+          "key": "log_first_checkpoint",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.sequence",
+            "event.kind"
+          ]
+        },
+        {
           "key": "parts_turn",
           "operation": "session.prompt_parts",
           "payload": {
@@ -26868,6 +26915,14 @@
         },
         {
           "key": "p0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:parts_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "p0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:parts_turn.stream"
@@ -27134,6 +27189,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
+          },
           "e1": {
             "event.event_type": "token"
           },
@@ -27152,6 +27210,10 @@
           "log_first": {
             "event.sequence": 1,
             "event.kind": "turn_start"
+          },
+          "log_first_checkpoint": {
+            "event.sequence": 2,
+            "event.kind": "checkpoint_created"
           },
           "parts_result": {
             "content": "ok",
@@ -27211,7 +27273,7 @@
             "error_type": "SessionNotFound"
           },
           "loaded_last_sequence": {
-            "last_sequence": 8
+            "last_sequence": 10
           }
         }
       }
@@ -28145,6 +28207,16 @@
           ]
         },
         {
+          "key": "e0_checkpoint",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -28257,6 +28329,14 @@
         },
         {
           "key": "next_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:next.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "next_drain_0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:next.stream"
@@ -28395,6 +28475,9 @@
           "next_result": {
             "content": "done",
             "stop_reason": "end_turn"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -28714,6 +28797,16 @@
           ]
         },
         {
+          "key": "e0_checkpoint",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "e1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -28995,6 +29088,9 @@
           "turn_result": {
             "content": "none ran",
             "stop_reason": "end_turn"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -29080,6 +29176,16 @@
         },
         {
           "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream"
@@ -29332,6 +29438,9 @@
           "turn_result": {
             "content": "written",
             "stop_reason": "end_turn"
+          },
+          "e0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -29851,6 +29960,16 @@
           ]
         },
         {
+          "key": "t0_checkpoint",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
           "key": "t1",
           "operation": "agent.stream.advance",
           "payload": {
@@ -29912,6 +30031,9 @@
             "error": "ModelConfigurationError: no API key for provider 'openai_chat': pass api_key or set OPENAI_API_KEY or AZURE_AI_KEY",
             "code": "auth_required",
             "error_type": "AuthRequired"
+          },
+          "t0_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -29962,6 +30084,14 @@
         },
         {
           "key": "turn_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "turn_drain_0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream"
@@ -30027,6 +30157,16 @@
         },
         {
           "key": "log_0",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
+          "key": "log_0_checkpoint",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream"
@@ -30126,6 +30266,9 @@
               "OPENAI_API_KEY",
               "AZURE_AI_KEY"
             ]
+          },
+          "log_0_checkpoint": {
+            "event.kind": "checkpoint_created"
           }
         }
       }
@@ -30320,6 +30463,16 @@
           ]
         },
         {
+          "key": "log_0_checkpoint",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
           "key": "log_1",
           "operation": "session.events.advance",
           "payload": {
@@ -30341,6 +30494,14 @@
         },
         {
           "key": "next_drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:next.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "next_drain_0_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:next.stream"
@@ -30446,6 +30607,9 @@
           "next_result": {
             "content": "ok",
             "stop_reason": "end_turn"
+          },
+          "log_0_checkpoint": {
+            "event.kind": "checkpoint_created"
           }
         }
       }
@@ -33695,22 +33859,26 @@
             "details.reason": "not_built"
           },
           "checkpoints": {
-            "error": "session.checkpoints is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "files": "unavailable",
+            "reason": "folder_missing",
+            "checkpoints.0.checkpoint_id": "cp-1",
+            "checkpoints.0.source": "turn",
+            "checkpoints.0.prompt_preview": "hello",
+            "checkpoints.0.changed_files": 0
           },
           "preview_checkpoint": {
-            "error": "session.preview_checkpoint is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error": "no checkpoint 'checkpoint_missing'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "checkpoint",
+            "details.id": "checkpoint_missing"
           },
           "restore_checkpoint": {
-            "error": "session.restore_checkpoint is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "error": "no checkpoint 'checkpoint_missing'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "checkpoint",
+            "details.id": "checkpoint_missing"
           },
           "restore_unknown_scope": {
             "error_contains": "unknown variant",
@@ -33718,16 +33886,12 @@
             "error_type": "InvalidArgument"
           },
           "clear_checkpoint_files": {
-            "error": "session.clear_checkpoint_files is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "checkpoints_cleared": 0,
+            "freed_bytes": 0
           },
           "changes": {
-            "error": "session.changes is not part of this build yet",
-            "code": "unavailable",
-            "error_type": "Unavailable",
-            "details.reason": "not_built"
+            "files": [],
+            "truncated": false
           },
           "set_title": {
             "error": "session.set_title is not part of this build yet",
@@ -33749,7 +33913,7 @@
           },
           "fork": {
             "files": "unchanged",
-            "last_sequence": 4
+            "last_sequence": 6
           },
           "fork_at_checkpoint": {
             "error": "session.fork is not part of this build yet",
@@ -33770,33 +33934,33 @@
             "details.reason": "not_built"
           },
           "info": {
-            "last_sequence": 4,
+            "mode": "ask",
+            "last_sequence": 6,
+            "turn_running": false,
+            "queue_held": false,
             "folders": [],
             "pending.permissions": [],
             "pending.questions": [],
             "sandbox.mode": "workspace_network",
-            "mode": "ask",
-            "turn_running": false,
-            "queue_held": false,
             "options.interactive": true,
             "options.commands": false,
             "options.settings_files": false,
             "options.sandbox": "workspace_network"
           },
           "listed": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.last_sequence": 7,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": [],
-            "sessions.1.last_sequence": 4,
+            "sessions.1.last_sequence": 6,
             "sessions.1.folders": []
           },
           "first_page": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.last_sequence": 7,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": []
           },
           "second_page": {
-            "sessions.0.last_sequence": 4,
+            "sessions.0.last_sequence": 6,
             "sessions.0.folders": []
           },
           "list_of_none": {
@@ -33809,7 +33973,7 @@
             "warnings": []
           },
           "listed_after_delete": {
-            "sessions.0.last_sequence": 5,
+            "sessions.0.last_sequence": 7,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": []
           },
@@ -34248,7 +34412,115 @@
         "request_temperature": null,
         "content": "ok",
         "model_calls": 3,
-        "operation_sequence_results": {}
+        "operation_sequence_results": {
+          "drain_0": {
+            "event.event_type": "turn_start"
+          },
+          "drain_1": {
+            "event.event_type": "checkpoint_created"
+          },
+          "drain_2": {
+            "event.event_type": "usage"
+          },
+          "drain_3": {
+            "event.event_type": "tool_start"
+          },
+          "drain_4": {
+            "event.event_type": "tool_end"
+          },
+          "drain_5": {
+            "event.event_type": "token"
+          },
+          "drain_6": {
+            "event.event_type": "usage"
+          },
+          "drain_7": {
+            "event.event_type": "files_changed"
+          },
+          "drain_8": {
+            "event.event_type": "turn_end"
+          },
+          "drain_9": {},
+          "turn_result": {
+            "content": "written"
+          },
+          "listed": {
+            "files": "available",
+            "checkpoints.0.checkpoint_id": "cp-1",
+            "checkpoints.0.number": 1,
+            "checkpoints.0.source": "turn",
+            "checkpoints.0.prompt_preview": "write the note",
+            "checkpoints.0.changed_files": 1,
+            "checkpoints.0.files": "available"
+          },
+          "changes": {
+            "files.0.status": "added",
+            "files.0.attribution": "tool",
+            "files.0.certain": true,
+            "files.0.current": true,
+            "files.0.binary": false,
+            "files.0.additions": 1,
+            "files.0.deletions": 0,
+            "files.0.diff": "diff --git a/note.txt b/note.txt\nnew file mode 100644\n--- /dev/null\n+++ b/note.txt\n@@ -0,0 +1,1 @@\n+hello\n",
+            "truncated": false
+          },
+          "since": {
+            "since.checkpoint_id": "cp-1",
+            "files.0.status": "added"
+          },
+          "preview": {
+            "checkpoint_id": "cp-1",
+            "restore": "both",
+            "files.0.action": "delete",
+            "files.0.state": "ready",
+            "conversation.turns": 1,
+            "jobs_running": false
+          },
+          "paths_of_a_conversation": {
+            "error": "`paths` names files, which a restore of the conversation leaves alone",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "missing": {
+            "error": "no checkpoint 'cp-9'",
+            "code": "item_not_found",
+            "error_type": "ItemNotFound",
+            "details.kind": "checkpoint",
+            "details.id": "cp-9"
+          },
+          "restored": {
+            "checkpoint_id": "cp-1",
+            "restore": "both",
+            "undo_checkpoint_id": "cp-2",
+            "files.restored": [],
+            "files.left": [],
+            "files.failed": [],
+            "conversation.turns": 1,
+            "conversation.prompt.0.text": "write the note",
+            "head_moved": false
+          },
+          "nothing_left": {
+            "files": []
+          },
+          "undone": {
+            "undo_checkpoint_id": "cp-3",
+            "files.deleted": [],
+            "files.left": [],
+            "conversation.turns": 0
+          },
+          "again": {
+            "files.0.status": "added"
+          },
+          "cleared": {
+            "checkpoints_cleared": 1
+          },
+          "too_late": {
+            "error": "the files of checkpoint 'cp-1' cannot be restored (cleared)",
+            "code": "unavailable",
+            "error_type": "Unavailable",
+            "details.reason": "cleared"
+          }
+        }
       }
     },
     {
