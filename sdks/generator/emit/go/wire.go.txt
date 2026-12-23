@@ -116,18 +116,26 @@ func MarkerOf(value reflect.Value) func(reflect.Value, func(reflect.Value) any) 
 	if walk, typed := MarkedTypes[value.Type()]; typed {
 		return walk
 	}
-	if writesItself(value.Type()) {
-		return MarkedItself
-	}
-	// As encoding/json, a method on the pointer counts only where the value can be addressed.
-	if value.CanAddr() && writesItself(reflect.PointerTo(value.Type())) {
-		return MarkedAddress
+	if walk, own := selfWriter(value); own {
+		return walk
 	}
 	walk, known := MarkedKinds[value.Kind()]
 	if !known {
 		return MarkedItself
 	}
 	return walk
+}
+
+// selfWriter is the walker of a value that writes itself. As encoding/json, a method on the pointer counts only where the value can be
+// addressed.
+func selfWriter(value reflect.Value) (func(reflect.Value, func(reflect.Value) any) any, bool) {
+	if writesItself(value.Type()) {
+		return MarkedItself, true
+	}
+	if value.CanAddr() && writesItself(reflect.PointerTo(value.Type())) {
+		return MarkedAddress, true
+	}
+	return nil, false
 }
 
 func writesItself(t reflect.Type) bool {
@@ -246,11 +254,19 @@ func markedItems(value reflect.Value, mark func(reflect.Value) any) []any {
 }
 
 func MarkedStruct(value reflect.Value, mark func(reflect.Value) any) any {
-	path := value.Type().PkgPath()
-	generated := strings.HasPrefix(path, GeneratedTypes)
-	if !generated && !strings.HasPrefix(path, InternalTypes) {
+	if !ownType(value.Type().PkgPath()) {
 		return markedCaller(value, mark)
 	}
+	return markedOwn(value, mark)
+}
+
+// ownType is whether the struct is one of the SDK's own, not a caller's.
+func ownType(path string) bool {
+	return strings.HasPrefix(path, GeneratedTypes) || strings.HasPrefix(path, InternalTypes)
+}
+
+func markedOwn(value reflect.Value, mark func(reflect.Value) any) any {
+	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes)
 	out := map[string]any{}
 	nulls := value.FieldByName("nulls")
 	for index := range value.NumField() {
@@ -337,91 +353,68 @@ const GeneratedTypes = "github.com/ish-harness/ish-harness/sdks/go/ish"
 // InternalTypes is the package path prefix of the SDK's internal types.
 const InternalTypes = "github.com/ish-harness/ish-harness/sdks/go/internal"
 
-// callerField is one field of a caller's struct that could supply a member: how deep it is embedded and whether its tag names it.
-type callerField struct {
-	value   reflect.Value
-	depth   int
-	tagged  bool
-	options string
-}
-
 // markedCaller is a caller's own struct with the members encoding/json writes for it (names, "-", omitempty, omitzero, string, the
-// fields of embedded structs), its values walked by the codec.
+// fields of embedded structs, promoted by Go's own rule), its values walked by the codec.
 func markedCaller(value reflect.Value, mark func(reflect.Value) any) any {
-	found := map[string][]callerField{}
-	collectFields(value, 0, map[reflect.Type]bool{}, found)
 	out := map[string]any{}
-	for name, fields := range found {
-		if field, ok := dominantField(fields); ok && !omitted(field) {
-			out[name] = written(field, mark(field.value))
+	for _, field := range reflect.VisibleFields(value.Type()) {
+		name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if !supplies(value.Type(), field) {
+			continue
+		}
+		if held, sent := memberValue(value, field.Index, options); sent {
+			out[memberName(field, name)] = written(held, options, mark(held))
 		}
 	}
 	return out
 }
 
-func collectFields(value reflect.Value, depth int, within map[reflect.Type]bool, found map[string][]callerField) {
-	if within[value.Type()] {
-		return
+// memberName is the name of a field's member: the one its tag gives, else the field's own.
+func memberName(field reflect.StructField, tagged string) string {
+	if tagged != "" {
+		return tagged
 	}
-	within[value.Type()] = true
-	defer delete(within, value.Type())
-	for index := range value.NumField() {
-		field := value.Type().Field(index)
-		tag := field.Tag.Get("json")
-		name, options, _ := strings.Cut(tag, ",")
-		if tag == "-" {
-			continue
-		}
-		if inner, ok := embeddedStruct(field); ok && name == "" {
-			held := value.Field(index)
-			if held.Kind() == reflect.Pointer {
-				if held.IsNil() {
-					continue
-				}
-				held = held.Elem()
-			}
-			if held.Type() == inner {
-				collectFields(held, depth+1, within, found)
-			}
-			continue
-		}
-		if !field.IsExported() {
-			continue
-		}
-		member := callerField{value: value.Field(index), depth: depth, tagged: name != "", options: options}
-		if name == "" {
-			name = field.Name
-		}
-		found[name] = append(found[name], member)
-	}
+	return field.Name
 }
 
-// embeddedStruct is the struct type an anonymous field embeds, by value or by pointer.
-func embeddedStruct(field reflect.StructField) (reflect.Type, bool) {
+// supplies is whether the field is a member of its own: exported, not "-", not an embedded struct whose fields stand for it, and not
+// inside an embedded struct that is a member itself.
+func supplies(owner reflect.Type, field reflect.StructField) bool {
+	return field.IsExported() && field.Tag.Get("json") != "-" && !promotes(field) && !insideNamed(owner, field.Index)
+}
+
+func tagName(field reflect.StructField) string {
+	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+	return name
+}
+
+// promotes is whether the field is an untagged embedded struct, by value or by pointer.
+func promotes(field reflect.StructField) bool {
 	t := field.Type
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	return t, field.Anonymous && t.Kind() == reflect.Struct
+	return field.Anonymous && tagName(field) == "" && t.Kind() == reflect.Struct
 }
 
-// dominantField is the field that supplies a name several fields carry: the least embedded, a tagged one before the others; none
-// when two are still equal.
-func dominantField(fields []callerField) (callerField, bool) {
-	best, ties := fields[0], 0
-	for _, field := range fields[1:] {
-		switch {
-		case field.depth < best.depth || field.depth == best.depth && field.tagged && !best.tagged:
-			best, ties = field, 0
-		case field.depth == best.depth && field.tagged == best.tagged:
-			ties++
+// insideNamed is whether an embedded struct on the way to the field has a tag (a name of its own, or "-").
+func insideNamed(owner reflect.Type, index []int) bool {
+	for depth := 1; depth < len(index); depth++ {
+		if owner.FieldByIndex(index[:depth]).Tag.Get("json") != "" {
+			return true
 		}
 	}
-	return best, ties == 0
+	return false
 }
 
-func omitted(field callerField) bool {
-	return hasOption(field.options, "omitempty") && empty(field.value) || hasOption(field.options, "omitzero") && zero(field.value)
+// memberValue is the field's value and whether it is sent: not behind a nil embedded pointer, not left out by its tag.
+func memberValue(value reflect.Value, index []int, options string) (reflect.Value, bool) {
+	held, err := value.FieldByIndexErr(index)
+	return held, err == nil && !omitted(held, options)
+}
+
+func omitted(value reflect.Value, options string) bool {
+	return hasOption(options, "omitempty") && empty(value) || hasOption(options, "omitzero") && zero(value)
 }
 
 func hasOption(options, option string) bool {
@@ -450,10 +443,14 @@ func zero(value reflect.Value) bool {
 	return value.IsZero()
 }
 
-// written is the member value, inside a string when the tag says so (a bool, number or string field).
-func written(field callerField, marked any) any {
-	kind := field.value.Kind()
-	if !hasOption(field.options, "string") || kind < reflect.Bool || kind > reflect.Float64 && kind != reflect.String {
+// quotedKinds are the kinds the "string" tag option writes inside a string.
+var quotedKinds = map[reflect.Kind]bool{reflect.Bool: true, reflect.Int: true, reflect.Int8: true, reflect.Int16: true, reflect.Int32: true,
+	reflect.Int64: true, reflect.Uint: true, reflect.Uint8: true, reflect.Uint16: true, reflect.Uint32: true, reflect.Uint64: true,
+	reflect.Uintptr: true, reflect.Float32: true, reflect.Float64: true, reflect.String: true}
+
+// written is the member value, inside a string when the tag says so.
+func written(value reflect.Value, options string, marked any) any {
+	if !hasOption(options, "string") || !quotedKinds[value.Kind()] {
 		return marked
 	}
 	text, err := EncodePlain(marked)
@@ -657,11 +654,16 @@ func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
 	if err != nil || len(kept) == 0 {
 		return base, err
 	}
+	return besideKept(base, kept)
+}
+
+// besideKept is the written value `base` with the kept members beside its own.
+func besideKept(base []byte, kept map[string]any) ([]byte, error) {
 	members := map[string]json.RawMessage{}
-	if err = json.Unmarshal(base, &members); err != nil {
+	if err := json.Unmarshal(base, &members); err != nil {
 		return nil, err
 	}
-	members, err = keptMembers(members, kept)
+	members, err := keptMembers(members, kept)
 	if err != nil {
 		return nil, err
 	}
