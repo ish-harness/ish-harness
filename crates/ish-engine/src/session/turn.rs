@@ -1628,7 +1628,7 @@ impl Session {
     /// Runs the hooks for the end of a turn, then ends it.
     async fn end_with_hooks(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
         Box::pin(self.turn_end_hooks(outcome.reason.as_str())).await;
-        *self.settings.turn_id.lock() = None;
+        self.settings_turn_over();
         self.end_turn(turn_id, outcome);
     }
 

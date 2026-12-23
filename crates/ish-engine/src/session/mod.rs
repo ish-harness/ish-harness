@@ -2524,6 +2524,7 @@ impl Session {
         done: &Arc<CancellationToken>,
         panic: &(dyn std::any::Any + Send),
     ) {
+        self.settings_turn_over();
         let what = panic
             .downcast_ref::<&str>()
             .map(|text| text.to_string())
@@ -2755,6 +2756,9 @@ impl Session {
             ));
             Ok::<_, UiError>(())
         })?;
+        if key == "sandbox" {
+            self.sandbox_changed();
+        }
         Ok(options.swap_remove(index))
     }
 
