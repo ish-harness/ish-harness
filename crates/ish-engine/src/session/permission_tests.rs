@@ -2518,6 +2518,47 @@ async fn a_command_does_not_change_ishs_own_files_in_a_folder_of_the_session() {
     }
 }
 
+/// A command could make the user's settings file, or the folder hooks start from, where they are missing in a folder it
+/// writes in, and what they name runs outside the sandbox: ish makes them first, and changes none that is there.
+#[tokio::test]
+async fn the_files_that_name_programs_are_not_missing_where_commands_write() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: the_files_that_name_programs_are_not_missing");
+        return;
+    }
+    let work = work();
+    let data = work.root.join("data");
+    let (settings, copies) = (data.join("settings.json"), data.join("hook-files"));
+    let session = work.start(Some("auto"), true).await;
+    assert!(
+        !settings.exists() && !copies.exists(),
+        "made where no command writes"
+    );
+    session.add_folder(&work.path("data")).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{}\n");
+    assert!(copies.is_dir());
+    #[cfg(unix)]
+    for (path, mode) in [(&settings, 0o600), (&copies, 0o700)] {
+        use std::os::unix::fs::PermissionsExt;
+        let is = path.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(is, mode, "{}", path.display());
+    }
+    let only = ish_caps::confine::ConfinementSettings {
+        folders: vec![data],
+        own_files: vec![settings.clone(), copies],
+        ..Default::default()
+    };
+    let limits = ish_caps::confine::describe(&only, &[]).1.limits;
+    // (Landlock without a mount namespace keeps no single file, also one that is there)
+    if ish_caps::confine::keeps_files() {
+        let open = ish_caps::confine::Limit::CredentialsReadable;
+        assert!(!limits.contains(&open), "{limits:?}");
+    }
+    std::fs::write(&settings, "{ }").unwrap();
+    work.bash(&session, "ls", "").await;
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), "{ }");
+}
+
 /// A folder added during a turn: its commands write where its file tools do, which is not there yet, and do from the
 /// next turn.
 #[tokio::test]

@@ -71,7 +71,11 @@ the option.
   `~/.pypirc` and `~/.gem/credentials`, in `$HOME` and in the home folder the system records for you. `~/.npmrc` stays
   readable, because npm needs it to install.
 - ish's own folders: its settings, sessions and stored outputs, `--config-dir`, `--log-dir` and the `--db` database.
-  The file tools do not open them either.
+  The file tools do not open them either. Where one of its files lies in a folder commands write in, as `sessions.db`
+  in the project does, macOS and Linux with a mount namespace keep it closed; Linux without one cannot, and nowhere on
+  Linux can a file be kept that does not exist yet. ish therefore makes its `settings.json` and `hook-files`, from which
+  hooks and servers start, before the first command. For what stays open, `session.info` lists the limit
+  `credentials_readable`.
 
 Every other file you can read, a command can read. On Linux the names of the hidden files stay visible and only their
 contents are closed. A key file that is made later in a folder commands may write in is not covered in calls that are
