@@ -30591,6 +30591,17 @@
           ]
         },
         {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:o4.sequence"
+          },
+          "fields": [
+            "event"
+          ]
+        },
+        {
           "key": "turn_result",
           "operation": "agent.stream.result",
           "payload": {
@@ -30722,7 +30733,8 @@
           "turn_result": {
             "stop_reason": "end_turn",
             "content": "done"
-          }
+          },
+          "end_of_stream": {}
         }
       }
     },
@@ -31282,6 +31294,17 @@
           ]
         },
         {
+          "key": "end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:s6.sequence"
+          },
+          "fields": [
+            "event"
+          ]
+        },
+        {
           "key": "turn_result",
           "operation": "agent.stream.result",
           "payload": {
@@ -31426,7 +31449,8 @@
           "queue": {
             "held": false,
             "messages": []
-          }
+          },
+          "end_of_stream": {}
         }
       }
     },
