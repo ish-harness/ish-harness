@@ -98,6 +98,21 @@ final class SessionEntries {
         return session.setMode(SessionMode.of(call.get("mode").asText()));
       case "set_config":
         return session.setConfig(call.get("key").asText(), call.get("value").asText());
+      case "answer_question": {
+        var selected = new java.util.ArrayList<String>();
+        call.get("selected").forEach(item -> selected.add(item.asText()));
+        return session.answerQuestion(call.get("request_id").asText(), new SessionAnswerQuestionRequest().withSelected(selected));
+      }
+      case "answer_plan":
+        return session.answerPlan(call.get("request_id").asText(), PlanDecision.of(call.get("decision").asText()),
+            new SessionAnswerPlanRequest().withMode(call.get("mode").asText()));
+      case "restore_checkpoint":
+        return session.restoreCheckpoint(call.get("checkpoint_id").asText(), RestoreScope.of(call.get("restore").asText()));
+      case "clear_checkpoint_files":
+        return session.clearCheckpointFiles();
+      case "enqueue":
+        return session.enqueue(java.util.List.of(new TextPart().withType("text").withText(call.get("text").asText())),
+            new SessionEnqueueRequest().withDelivery(call.get("delivery").asText()).withMessageId(call.get("message_id").asText()));
       case "jobs":
         return session.jobs();
       case "end_job":

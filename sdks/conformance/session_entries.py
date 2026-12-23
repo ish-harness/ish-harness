@@ -43,7 +43,7 @@ ROW_OPTIONS = {"interactive"}  # the members of a row's `options` that all six r
 AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
 #: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
 VOLATILE = {"job_id": "<job>", "pid": "<pid>", "started_at": "<time>", "request_id": "<request>", "duration_ms": "<time>", "latency_ms": "<time>",
-            "trace_id": "<trace>", "log_path": "<log>", "delay_ms": "<time>"}
+            "trace_id": "<trace>", "compaction_id": "<compaction>", "created_at": "<time>", "log_path": "<log>", "delay_ms": "<time>"}
 
 SECRET_TOKEN = re.compile(r"\[SECRET:[0-9a-f]{6}\]")  # what ish shows in the place of a secret: another one in every run
 
@@ -186,9 +186,24 @@ class SdkEntry(Entry):
     def set_config(self, key, value):
         self.call("set_config", key=key, value=value)
 
+    def answer_question(self, *selected):
+        self.call("answer_question", request_id=self.last("question_requested", "request_id"), selected=list(selected))
+
+    def answer_plan(self, decision, mode):
+        self.call("answer_plan", request_id=self.last("plan_presented", "request_id"), decision=decision, mode=mode)
+
+    def restore_checkpoint(self, restore):
+        self.call("restore_checkpoint", checkpoint_id=self.last("checkpoint_created", "checkpoint_id"), restore=restore)
+
+    def clear_checkpoint_files(self):
+        self.call("clear_checkpoint_files")
+
+    def steer(self, text):
+        self.call("enqueue", text=text, delivery="steer", message_id="m1")
+
     def end_job(self):
         job = self.last("background_job_started", "job_id")
-        if [known["id"] for known in self.call("jobs")] != [job]:
+        if [known["job_id"] for known in self.call("jobs")] != [job]:
             raise AssertionError(f"jobs does not list {job}")
         self.call("end_job", job_id=job)
 
@@ -270,6 +285,22 @@ class HttpEntry(Entry):
     def set_config(self, key, value):
         self.ask("PATCH", f"/{self.session_id}/config", {"key": key, "value": value})
 
+    def answer_question(self, *selected):
+        self.ask("POST", f"/{self.session_id}/questions/{self.last('question_requested', 'request_id')}", {"selected": list(selected)})
+
+    def answer_plan(self, decision, mode):
+        self.ask("POST", f"/{self.session_id}/plans/{self.last('plan_presented', 'request_id')}", {"decision": decision, "mode": mode})
+
+    def restore_checkpoint(self, restore):
+        checkpoint = self.last("checkpoint_created", "checkpoint_id")
+        self.ask("POST", f"/{self.session_id}/checkpoints/{checkpoint}/restore", {"restore": restore})
+
+    def clear_checkpoint_files(self):
+        self.ask("POST", f"/{self.session_id}/checkpoints/clear_files")
+
+    def steer(self, text):
+        self.ask("POST", f"/{self.session_id}/queue", {"parts": [{"type": "text", "text": text}], "delivery": "steer", "message_id": "m1"})
+
     def end_job(self):
         job = self.last("background_job_started", "job_id")
         if [known["job_id"] for known in self.ask("GET", f"/{self.session_id}/jobs")["jobs"]] != [job]:
@@ -284,7 +315,8 @@ class AcpEntry(Entry):
     def __init__(self, *arguments):
         super().__init__(*arguments)
         self.received, self.answers, self.asked, self.count, self.prompted = self.lines(), {}, {}, 0, None
-        version = self.request("initialize", protocolVersion=1, clientCapabilities={})["protocolVersion"]
+        capabilities = {"elicitation": {"form": {}}}  # without it a question is no request the client can answer
+        version = self.request("initialize", protocolVersion=1, clientCapabilities=capabilities)["protocolVersion"]
         if version != 1:
             raise AssertionError(f"the agent speaks version {version} of the protocol")
 
@@ -317,9 +349,13 @@ class AcpEntry(Entry):
             meta = params["update"].get("_meta", {}).get("ish", {})
             self.extensions({"ext": meta.get("ext", [])})
             self.log.append(core_event(meta["event"], params["update"], outcome=meta.get("outcome")))
+        elif method == "elicitation/create":
+            event = core_event(params["_meta"]["ish"]["event"], params)
+            self.log.append(event)
+            self.asked[event["payload"]["request_id"]] = message["id"]
         elif method == "session/request_permission":
             event = core_event(params["_meta"]["ish"]["event"], params["toolCall"], params["options"])
-            if "locations" not in params["_meta"]["ish"]["event"].get("extra", {}):
+            if event["kind"] == "permission_requested" and "locations" not in params["_meta"]["ish"]["event"].get("extra", {}):
                 # ACP has absolute paths, and this message does not say how the event had them: relative to the session's folder
                 for location in event["payload"]["locations"]:
                     location["path"] = os.path.relpath(location["path"], self.folder)
@@ -356,6 +392,27 @@ class AcpEntry(Entry):
     def answer_permission(self, option):
         request = self.asked.pop(self.last("permission_requested", "request_id"))
         self.write({"jsonrpc": "2.0", "id": request, "result": {"outcome": {"outcome": "selected", "optionId": option}}})
+
+    def answer_question(self, *selected):
+        request = self.asked.pop(self.last("question_requested", "request_id"))
+        self.write({"jsonrpc": "2.0", "id": request, "result": {"action": "accept", "content": {"choice": selected[0]}}})
+
+    def answer_plan(self, decision, mode):
+        """ACP has one permission-style option per way to answer a plan."""
+        request = self.asked.pop(self.last("plan_presented", "request_id"))
+        option = {("approved", "auto"): "approve_auto", ("approved", "ask"): "approve_ask"}[(decision, mode)]
+        self.write({"jsonrpc": "2.0", "id": request, "result": {"outcome": {"outcome": "selected", "optionId": option}}})
+
+    def restore_checkpoint(self, restore):
+        checkpoint = self.last("checkpoint_created", "checkpoint_id")
+        self.request("_ish/session/checkpoints/restore", sessionId=self.session_id, checkpoint_id=checkpoint, restore=restore)
+
+    def clear_checkpoint_files(self):
+        self.request("_ish/session/checkpoints/clear_files", sessionId=self.session_id)
+
+    def steer(self, text):
+        self.request("_ish/session/queue/add", sessionId=self.session_id, parts=[{"type": "text", "text": text}], delivery="steer",
+                     message_id="m1")
 
     def set_mode(self, mode):
         self.request("session/set_mode", sessionId=self.session_id, modeId=mode)
@@ -398,7 +455,11 @@ def core_event(meta, update, options=None, outcome=None):
     """The core event an ACP message stands for: what ACP has a member for is read from there, the rest from
     `_meta.ish.event`, and how a call ended from `_meta.ish.outcome` (ACP knows only completed and failed)."""
     kind, extra = meta["kind"], dict(meta.get("extra") or {})
-    if kind in ("token", "thought"):
+    if isinstance(extra.get("payload"), dict):  # the message has no members for these: the whole payload rides along
+        payload = extra["payload"]
+        if kind == "usage" and (update["used"], update["size"]) != (payload["context_used"], payload["context_window"]):
+            raise AssertionError(f"usage_update says {update}, the event {payload}")
+    elif kind in ("token", "thought"):
         payload = {"text": update["content"]["text"], **extra}
     elif kind == "tool_start":
         payload = {"id": update["toolCallId"], "name": update["name"], "kind": update["kind"], "title": update["title"],
@@ -418,12 +479,8 @@ def core_event(meta, update, options=None, outcome=None):
         payload = {"entries": update["entries"]}
     elif kind == "mode_changed":
         payload = {"mode": update["currentModeId"], **extra}
-    elif kind == "usage":  # the whole payload rides in `extra`; the standard members have to say the same
-        payload = extra["payload"]
-        if (update["used"], update["size"]) != (payload["context_used"], payload["context_window"]):
-            raise AssertionError(f"usage_update says {update}, the event {payload}")
     elif kind == "turn_start":  # of a replay
-        payload = {"prompt": [update["content"]]}
+        payload = {"prompt": [update["content"]], **extra}
     elif kind == "permission_requested":
         payload = {"request_id": extra["request_id"], "tool_call_id": update["toolCallId"], "tool": update["name"], "title": update["title"],
                    "kind": update["kind"], "arguments": update["rawInput"], "locations": extra.get("locations", update["locations"]),

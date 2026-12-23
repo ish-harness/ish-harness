@@ -129,7 +129,7 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 	case "start":
 		options := types.AgentSessionOptions{Cwd: text("cwd")}
 		if interactive, ok := call["interactive"].(bool); ok {
-			options.Interactive = &interactive
+			options.Interactive = interactive
 		}
 		return c.opened(c.agent.StartSessionWith(options))
 	case "load":
@@ -150,6 +150,24 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		return c.session.SetMode(types.SessionMode(text("mode")))
 	case "set_config":
 		return c.session.SetConfig(text("key"), text("value"))
+	case "answer_question":
+		items, _ := call["selected"].([]any)
+		selected := make([]string, len(items))
+		for i, item := range items {
+			selected[i] = asString(item)
+		}
+		return c.session.AnswerQuestionWith(text("request_id"), types.SessionAnswerQuestionRequest{Selected: selected})
+	case "answer_plan":
+		mode := types.ApprovedPlanMode(text("mode"))
+		return c.session.AnswerPlanWith(text("request_id"), types.PlanDecision(text("decision")), types.SessionAnswerPlanRequest{Mode: &mode})
+	case "restore_checkpoint":
+		return c.session.RestoreCheckpoint(text("checkpoint_id"), types.RestoreScope(text("restore")))
+	case "clear_checkpoint_files":
+		return c.session.ClearCheckpointFiles()
+	case "enqueue":
+		delivery, id := types.MessageDelivery(text("delivery")), text("message_id")
+		parts := []types.ContentPart{types.TextPart{Type: "text", Text: text("text")}}
+		return c.session.EnqueueWith(parts, types.SessionEnqueueRequest{Delivery: &delivery, MessageID: &id})
 	case "jobs":
 		return c.session.Jobs()
 	case "end_job":
