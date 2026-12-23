@@ -96,7 +96,7 @@ fn is_invisible(c: char) -> bool {
 }
 
 /// `text` as one line, without secrets and invisible marks.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     let visible: String = text.chars().filter(|c| !is_invisible(*c)).collect();
     let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     without_secrets(&line)

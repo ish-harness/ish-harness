@@ -141,6 +141,9 @@ pub struct ClientLimits {
     /// Clients may turn a session's sandbox off and let a command run outside it. Refused with 403
     /// otherwise.
     pub allow_unconfined: bool,
+    /// Clients may delete a stored session with its history and outputs. Refused with 403
+    /// otherwise; closing one is always allowed.
+    pub allow_session_delete: bool,
 }
 
 impl ClientLimits {
@@ -152,6 +155,7 @@ impl ClientLimits {
             allow_private_mcp_servers: true,
             allow_cwd: true,
             allow_trust: true,
+            allow_session_delete: true,
             ..Self::default()
         }
     }
@@ -169,6 +173,7 @@ impl Default for ClientLimits {
             allow_cwd: false,
             allow_trust: false,
             allow_unconfined: false,
+            allow_session_delete: false,
         }
     }
 }
@@ -1033,6 +1038,7 @@ impl SessionApi {
         let query = request.query.as_deref();
         match query_param(query, "stored")?.as_deref() {
             _ if deletes_stored(query) => {
+                routes::may_delete(self.limits)?;
                 let mut deleted = json!(self.host.delete_session(id).await?);
                 hide_log_paths(&mut deleted["jobs_not_ended"]);
                 return Ok(ok(deleted));

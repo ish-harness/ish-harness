@@ -92,7 +92,7 @@ async fn titles_history_copies_and_search_answer_for_open_and_stored_sessions() 
             .iter()
             .map(|found| &found["kind"])
             .collect();
-        assert_eq!(kinds, ["title", "reply", "prompt"]);
+        assert_eq!(kinds, ["title", "prompt", "reply"]);
         assert_eq!(
             find("horse").await["results"][0]["session_id"],
             other.as_str()
@@ -150,17 +150,11 @@ async fn a_compaction_is_asked_for_through_the_route() {
     assert_eq!(ended.payload["compaction_id"], done["compaction_id"]);
     // the other session has nothing to compact, and asked nobody
     let calls = model.seen.lock().len();
-    let none = ok(
-        &api,
-        "POST",
-        &format!("/api/sessions/{other}/compact"),
-        None,
-    )
-    .await;
-    assert_eq!(
-        (&none["status"], &none["messages_after"]),
-        (&json!("completed"), &json!(0))
-    );
+    let none = format!("/api/sessions/{other}/compact");
+    let (status, none) = json(&api, request("POST", &none, None)).await;
+    assert_eq!(status, 409, "{none}");
+    assert_eq!(none["code"], "unavailable");
+    assert_eq!(none["details"]["reason"], "nothing_to_compact");
     assert_eq!(model.seen.lock().len(), calls);
     let wrong = Some(json!({"instructions": "x".repeat(4_001)}));
     let refusal = refused(&api, "POST", &path, wrong).await;

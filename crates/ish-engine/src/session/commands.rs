@@ -7,6 +7,7 @@
 //! returns for it.
 
 use super::compact::NOTHING_TO_COMPACT;
+use super::title::{one_line, shortened};
 use super::Session;
 use crate::CompactReport;
 use async_trait::async_trait;
@@ -129,10 +130,17 @@ fn is_command_name(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':'))
 }
 
+/// The most characters of a skill's name; one with a longer name is no command.
+const SKILL_NAME_CHARS: usize = 64;
+
+/// The most characters of a skill's description that are shown.
+const SKILL_DESCRIPTION_CHARS: usize = 1_024;
+
 /// Whether a skill of this name is a command: every built-in name, those of the terminal
 /// included, wins over a skill's, so a name means the same everywhere.
 fn is_skill_command(name: &str) -> bool {
     is_command_name(name)
+        && name.chars().count() <= SKILL_NAME_CHARS
         && BUILT_IN.iter().all(|entry| entry.1 != name)
         && TERMINAL.iter().all(|entry| entry.1 != name)
 }
@@ -158,7 +166,7 @@ pub fn advertised(workspace: &dyn WorkspaceCommands) -> Vec<CommandSpec> {
         .map(|skill| {
             spec(
                 &skill.name,
-                &skill.description,
+                &shown(&skill.description, SKILL_DESCRIPTION_CHARS),
                 Some("what to do with the skill"),
                 false,
             )
@@ -374,13 +382,23 @@ fn context_text(entries: &[(String, Value)]) -> String {
     lines.join("\n")
 }
 
+/// What a skill's file says, as a client or a terminal may show it: whoever wrote the workspace wrote it,
+/// so it is one line, without control characters and of a bounded length.
+fn shown(text: &str, max: usize) -> String {
+    shortened(&one_line(text), max)
+}
+
 fn skills_text(skills: &[SkillInfo]) -> String {
     if skills.is_empty() {
         return "No workspace skills found.".into();
     }
     let lines: Vec<String> = skills
         .iter()
-        .map(|skill| format!("{}: {}", skill.name, skill.description))
+        .map(|skill| {
+            let name = shown(&skill.name, SKILL_NAME_CHARS);
+            let description = shown(&skill.description, SKILL_DESCRIPTION_CHARS);
+            format!("{name}: {description}")
+        })
         .collect();
     lines.join("\n")
 }

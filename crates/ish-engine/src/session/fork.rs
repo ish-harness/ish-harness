@@ -33,7 +33,7 @@ use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreErr
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
 use ish_caps::output_fork::{ForkedOutputs, Named};
-use ish_data_plane::events::{kind, limits, payload, CoreEvent, SessionForked};
+use ish_data_plane::events::{kind, limits, payload, CoreEvent, SessionForked, TitleSource};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -236,6 +236,8 @@ struct Plan {
     state: SessionState,
     /// The copy has the events before this one.
     before: u64,
+    /// The epoch of the source's conversation that `state.history` begins with.
+    epoch: i64,
     jobs: LoggedJobs,
 }
 
@@ -309,6 +311,34 @@ pub(super) fn sweep_unfinished(store: &Arc<SessionStore>) {
         .spawn(work);
 }
 
+/// The `compaction_started` of session `id` that no `compaction` has followed.
+fn open_compaction(conn: &Connection, id: &str) -> rusqlite::Result<Option<u64>> {
+    let started: Option<i64> = conn.query_row(
+        "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?2 AND sequence>(SELECT COALESCE(MAX(sequence), 0) FROM ui_events WHERE session_id=?1 AND kind=?3)",
+        [id, kind::COMPACTION_STARTED, kind::COMPACTION],
+        |row| row.get(0),
+    )?;
+    Ok(started.and_then(|sequence| u64::try_from(sequence).ok()))
+}
+
+/// Give the copy the checkpoints of session `id` before event `before`, so that it can go back and be
+/// copied as its source. Its conversation is of one epoch: the first `messages` of `epoch` there. A
+/// checkpoint of another epoch (one from before a compaction) has no conversation in the copy and is left
+/// out. The files belong to the source.
+fn copy_checkpoints(
+    conn: &Connection,
+    id: &str,
+    new_id: &str,
+    before: u64,
+    (epoch, messages): (i64, usize),
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json, restore_json) SELECT ?2, checkpoint_id, number, source, turn_id, created_ms, before_sequence, 0, history_len, undone_json, prompt_json, json_set(files_json,'$.unavailable','forked'), json_remove(json_set(restore_json,'$.conversation',json('false')),'$.files','$.interrupted') FROM ui_checkpoints WHERE session_id=?1 AND before_sequence<?3 AND history_epoch=?4 AND history_len<=?5",
+        params![id, new_id, sql_integer(before), epoch, messages as i64],
+    )?;
+    Ok(())
+}
+
 impl SessionStore {
     /// Copy a session under a new id, whole or up to a checkpoint (see the module's description), in
     /// one transaction: the copy is there complete, or not at all. No host owns it yet.
@@ -351,6 +381,7 @@ impl SessionStore {
         let Plan {
             mut state,
             before,
+            epoch,
             jobs,
         } = plan;
         let renames = match outputs.is_empty() {
@@ -361,6 +392,7 @@ impl SessionStore {
             job.log_path = log;
         }
         self.insert_session(&tx, new_id, &state, now)?;
+        copy_checkpoints(&tx, id, new_id, before, (epoch, state.history.len()))?;
         // the log is copied a page at a time: it is never held whole
         let mut last = 0;
         'pages: loop {
@@ -437,6 +469,7 @@ impl SessionStore {
         let Some(mut state) = Self::load_state_on(conn, id)? else {
             return Ok(Err(Copied::NoSession));
         };
+        let mut epoch = state.history_epoch;
         let before = match point {
             ForkPoint::Whole => match open_prompt(conn, id)? {
                 Some((sequence, turn_id)) => {
@@ -445,10 +478,12 @@ impl SessionStore {
                     if let Some(mark) = mark.filter(|mark| mark.turn_id == turn_id) {
                         let head = Self::history_head(conn, id, mark.epoch, mark.messages)?;
                         state.cut_to(head);
+                        epoch = mark.epoch;
                     }
                     sequence
                 }
-                None => u64::MAX,
+                // a compaction that runs has changed nothing yet, and does not end in the copy
+                None => open_compaction(conn, id)?.unwrap_or(u64::MAX),
             },
             ForkPoint::Checkpoint(checkpoint) => {
                 let found: Option<(i64, i64, i64, String)> = conn
@@ -458,9 +493,10 @@ impl SessionStore {
                         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                     )
                     .optional()?;
-                let Some((before, epoch, messages, undone)) = found else {
+                let Some((before, of, messages, undone)) = found else {
                     return Ok(Err(Copied::NoCheckpoint));
                 };
+                epoch = of;
                 let messages = usize::try_from(messages).unwrap_or(0);
                 let head = Self::history_head(conn, id, epoch, messages)?;
                 state.cut_to(head);
@@ -477,6 +513,7 @@ impl SessionStore {
         state.checkpoint_files = Default::default();
         state.closed_reason = None;
         state.title = state.title.as_deref().map(fork_title);
+        state.title_source = state.title.is_some().then_some(TitleSource::Auto);
         state.forked_from = Some(ForkedFrom {
             session_id: id.to_string(),
             checkpoint_id: point.checkpoint(),
@@ -493,6 +530,7 @@ impl SessionStore {
         Ok(Ok(Plan {
             state,
             before,
+            epoch,
             jobs,
         }))
     }

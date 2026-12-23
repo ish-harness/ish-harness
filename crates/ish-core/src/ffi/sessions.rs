@@ -1276,6 +1276,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
                 limits.allow_trust = limits.allow_stdio_mcp_servers;
             }
             "allow_unconfined" => limits.allow_unconfined = flag(key, value)?,
+            "allow_session_delete" => limits.allow_session_delete = flag(key, value)?,
             "allow_private_mcp_servers" => limits.allow_private_mcp_servers = flag(key, value)?,
             "allow_session_cwd" => limits.allow_cwd = flag(key, value)?,
             other => {

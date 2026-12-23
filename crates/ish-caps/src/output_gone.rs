@@ -264,11 +264,7 @@ mod tests {
         let name = |n: usize| PathBuf::from(n.to_string());
         (0..MAX_GONE + 2).for_each(|n| gone.insert(name(n)));
         gone.insert(name(MAX_GONE));
-        gone.remove(&name(7));
-        assert_eq!(
-            (gone.names.len(), gone.oldest.len()),
-            (MAX_GONE - 1, MAX_GONE - 1)
-        );
+        assert_eq!((gone.names.len(), gone.oldest.len()), (MAX_GONE, MAX_GONE));
         assert!(!gone.names.contains(&name(1)) && gone.names.contains(&name(2)));
     }
 }

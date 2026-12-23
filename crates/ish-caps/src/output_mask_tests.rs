@@ -345,6 +345,31 @@ fn a_link_is_not_followed_and_files_are_the_owners_alone() {
     assert_eq!(mode(&call.dir.path().join(MARKS)), 0o600);
 }
 
+type Pause = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+
+/// The folders in which the next masking stops once it has its files.
+static PAUSES: parking_lot::Mutex<Vec<(PathBuf, Pause)>> = parking_lot::const_mutex(Vec::new());
+
+/// The next masking in `folder` says when it has its files, and goes on when it is told to.
+fn pause_at(folder: &Path) -> (std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+    let (taken, has_taken) = std::sync::mpsc::channel();
+    let (go, goes) = std::sync::mpsc::channel();
+    PAUSES.lock().push((folder.to_path_buf(), (taken, goes)));
+    (has_taken, go)
+}
+
+/// A masking has its files.
+pub(super) fn files_taken(folder: &Path) {
+    let mut pauses = PAUSES.lock();
+    let at = pauses.iter().position(|(of, _)| of == folder);
+    let pause = at.map(|at| pauses.swap_remove(at).1);
+    drop(pauses);
+    if let Some((taken, goes)) = pause {
+        taken.send(()).unwrap();
+        goes.recv().unwrap();
+    }
+}
+
 /// A masking that is under way when its log is removed writes its marks after they were looked for.
 #[test]
 fn a_log_removed_while_it_is_masked_leaves_nothing_behind() {
@@ -354,14 +379,15 @@ fn a_log_removed_while_it_is_masked_leaves_nothing_behind() {
     fs::write(&other, "text").unwrap();
     let of = |log: &Path| CallOutput::of_log(log).unwrap();
     of(&other).mask(&masker, Reach::Forms).unwrap();
-    // large enough that the removal comes while it is read
-    fs::write(&mine, "a line\n".repeat(400_000)).unwrap();
+    fs::write(&mine, "a line\n").unwrap();
+    let (taken, went_on) = pause_at(dir.path());
     let masking = std::thread::spawn({
         let call = of(&mine);
         move || call.mask(&SecretMasker::default(), Reach::Forms).unwrap()
     });
-    std::thread::sleep(Duration::from_millis(5));
+    taken.recv_timeout(Duration::from_secs(20)).unwrap();
     crate::jobs::output::remove_log(&mine).unwrap();
+    went_on.send(()).unwrap();
     masking.join().unwrap();
     let marks = fs::read_to_string(dir.path().join(MARKS)).unwrap();
     assert_eq!(marks, "f 4 bash-2.log\n");
@@ -470,14 +496,38 @@ fn a_file_another_masking_has_for_long_is_not_given_up() {
     };
     let output = call.output();
     let masking = std::thread::spawn(move || {
-        // no time for a writer, a moment for another masking
-        output.mask_until(&by, Duration::ZERO, Duration::from_millis(1));
+        // no time for a writer, a moment for one look at another masking
+        let others = (Duration::from_millis(1), Duration::from_secs(60));
+        output.mask_until(&by, Duration::ZERO, others);
     });
     std::thread::sleep(Duration::from_millis(100));
     assert!(!masking.is_finished());
     drop(other);
     masking.join().unwrap();
     assert_eq!(call.text(OUT), stars(KNOWN.len()));
+}
+
+/// One that hangs with the file does not keep this one's thread for ever.
+#[test]
+fn a_file_another_masking_never_lets_go_is_given_up_at_last() {
+    let call = Call::new(KNOWN, "", "");
+    let Taken::File(other, _) = take(&call.path(OUT), Instant::now()).unwrap() else {
+        panic!("nobody has it");
+    };
+    let by = OutputMasker {
+        masker: Arc::new(masker()),
+        reach: Reach::Session,
+    };
+    let output = call.output();
+    let (ended, end) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let others = (Duration::from_millis(1), Duration::from_millis(50));
+        output.mask_until(&by, Duration::ZERO, others);
+        ended.send(()).unwrap();
+    });
+    end.recv_timeout(Duration::from_secs(20)).unwrap();
+    drop(other);
+    assert_eq!(call.text(OUT), KNOWN);
 }
 
 /// The end of a run waits for the maskings of its files, not for those of another run, and not for ever.

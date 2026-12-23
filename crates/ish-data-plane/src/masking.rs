@@ -257,7 +257,8 @@ const SHORTEST_FORM: usize = 8;
 const BESIDE: usize = 4;
 
 /// The places in `text` where one of `values` stands, a part of it already masked in place by a
-/// masker that knew only its form.
+/// masker that knew only its form. It is known by the [`BESIDE`] bytes next to the masked part: a value of
+/// which fewer are left on either side of it is not found.
 fn half_masked<'a>(text: &str, values: impl Iterator<Item = &'a String>) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let mut runs = Vec::new();

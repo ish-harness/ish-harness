@@ -192,6 +192,32 @@ fn a_client_is_offered_the_built_in_commands_and_the_skills_a_line_can_name() {
     assert!(help.contains("/review [what to do with the skill]: Review a change"));
 }
 
+/// The workspace's files say what a skill is called and does: neither can move a terminal's cursor, set its
+/// title, start a line of its own or fill the list.
+#[test]
+fn what_a_skill_says_of_itself_is_one_bounded_line_of_plain_text() {
+    let long: &'static str = "x".repeat(5_000).leak();
+    let bench = with_skills(&[
+        ("deploy", "Ship\x1b]0;x\x07 it\n/quit: \u{202e}now"),
+        ("two\nlines\x1b[2J", "b"),
+        (long, long),
+    ]);
+    let offered = advertised(&bench);
+    let skill = offered.last().unwrap();
+    let line = "Ship]0;x it /quit: now";
+    assert_eq!(
+        (skill.name.as_str(), skill.description.as_str()),
+        ("deploy", line)
+    );
+    let text = skills_text(&bench.skills());
+    let lines: Vec<&str> = text.split('\n').collect();
+    assert_eq!(lines.len(), 3, "{text:?}");
+    assert_eq!(lines[0], format!("deploy: {line}"));
+    assert_eq!(lines[1], "two lines[2J: b");
+    assert!(lines[2].chars().count() <= SKILL_NAME_CHARS + 2 + SKILL_DESCRIPTION_CHARS);
+    assert_eq!(parse(&format!("/{long}"), &bench), None);
+}
+
 async fn say(host: &mut SessionCommands, line: &str) -> String {
     let call = parse(line, host.workspace()).expect(line);
     match run(call, host).await {

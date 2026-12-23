@@ -415,33 +415,35 @@ pub async fn with_output_masker<F: std::future::Future>(
 }
 
 /// The masker [`with_output_masker`] set for the running task, if any; for a call that is part of no run,
-/// that of the host tools at work ([`HostToolAtWork`]). Code that moves work to another task or thread reads
+/// that of the host tools at work ([`HostCallbackAtWork`]). Code that moves work to another task or thread reads
 /// it first and sets it again there.
 pub fn current_run_masker() -> Option<Arc<SecretMasker>> {
     let set = RUN_MASKER.try_with(|masker| masker.clone()).ok();
     let in_run = || current_job_run().is_some() || current_job_owner().is_some();
-    set.or_else(|| (!in_run()).then(HostToolAtWork::masker).flatten())
+    set.or_else(|| (!in_run()).then(HostCallbackAtWork::masker).flatten())
 }
 
-/// The maskers of the runs whose host tools are at work, once for each such call.
-static HOST_TOOLS: parking_lot::Mutex<Vec<Arc<SecretMasker>>> =
+/// The maskers of the runs whose host callbacks are at work, once for each such call.
+static HOST_CALLBACKS: parking_lot::Mutex<Vec<Arc<SecretMasker>>> =
     parking_lot::const_mutex(Vec::new());
 
-/// A tool that the host runs for a call is at work, until this is dropped. What it asks of a sandbox comes
-/// back from a thread of the host, which does not say what run it is part of: what it leaves in files is
-/// masked with the secrets of every run that has such a tool at work.
-pub struct HostToolAtWork(Option<Arc<SecretMasker>>);
+/// A function of the host (a tool, a hook, an approval, a model) is at work for a run, until this is dropped.
+/// What it asks of a sandbox comes back from a thread of the host, which does not say what run it is part of:
+/// what it leaves in files is masked with the secrets of every run that has such a function at work.
+pub struct HostCallbackAtWork(Option<Arc<SecretMasker>>);
 
-impl HostToolAtWork {
-    /// To be called where the tool is, not on the thread that calls the host.
+impl HostCallbackAtWork {
+    /// To be called where the run is, not on the thread that calls the host.
     pub fn begin() -> Self {
         let masker = current_output_masker().map(|by| by.masker);
-        HOST_TOOLS.lock().extend(masker.clone());
+        HOST_CALLBACKS.lock().extend(masker.clone());
         Self(masker)
     }
 
+    /// The masker of a call that says no run: with the secrets of all runs that have a function of the host at
+    /// work, since any of them may have made it.
     fn masker() -> Option<Arc<SecretMasker>> {
-        let mut maskers = HOST_TOOLS.lock().clone();
+        let mut maskers = HOST_CALLBACKS.lock().clone();
         maskers.dedup_by(|next, last| Arc::ptr_eq(next, last));
         if maskers.len() < 2 {
             return maskers.pop();
@@ -454,10 +456,10 @@ impl HostToolAtWork {
     }
 }
 
-impl Drop for HostToolAtWork {
+impl Drop for HostCallbackAtWork {
     fn drop(&mut self) {
         let Some(masker) = self.0.take() else { return };
-        let mut maskers = HOST_TOOLS.lock();
+        let mut maskers = HOST_CALLBACKS.lock();
         if let Some(at) = maskers.iter().position(|other| Arc::ptr_eq(other, &masker)) {
             maskers.swap_remove(at);
         }

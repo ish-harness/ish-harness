@@ -77,7 +77,7 @@ impl Log {
 fn checkpoint(store: &SessionStore, id: &str, sequence: u64, (epoch, messages): (i64, usize)) {
     store.execute_batch(&format!(
         "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json) \
-         VALUES ('{id}', 'c{sequence}', {sequence}, 'turn', 't', 1, {sequence}, {epoch}, {messages}, '[]', '[]', '[]')"
+         VALUES ('{id}', 'c{sequence}', {sequence}, 'turn', 't', 1, {sequence}, {epoch}, {messages}, '[]', '[]', '{{}}')"
     ));
 }
 
@@ -174,6 +174,7 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
     log.checkpoint(first, 1);
     let copy = log.before(first);
     let title = Some("Mine (fork)".to_string());
+    let title_source = Some(TitleSource::Auto);
     let from = |checkpoint: Option<&str>| {
         Some(ForkedFrom {
             session_id: "s".into(),
@@ -183,6 +184,7 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
     let expected = SessionState {
         jobs: Vec::new(),
         title: title.clone(),
+        title_source,
         forked_from: from(Some("c1")),
         context: Default::default(),
         cost: Default::default(),
@@ -205,6 +207,7 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
         SessionState {
             jobs: Vec::new(),
             title,
+            title_source,
             forked_from: from(None),
             cost: Default::default(),
             ..state
@@ -352,6 +355,156 @@ fn a_copy_that_fails_half_way_leaves_nothing() {
     assert!(log.store.all_events("copy").unwrap().is_empty());
     log.store.execute_batch("DROP TRIGGER refuse");
     assert_eq!(log.store.fork("s", "copy", point).unwrap(), Copied::Made);
+}
+
+/// The copy has the source's checkpoints as far as it goes: copied at one of them, it is the source copied
+/// there. One whose conversation the copy does not hold is not there.
+#[test]
+fn a_copy_can_be_copied_at_its_checkpoints() {
+    let mut state = SessionState {
+        history: values(&["system:s", "user:old"]),
+        ..Default::default()
+    };
+    let mut log = Log::new(&state);
+    let old = log.prompt("old");
+    log.checkpoint(old, 1);
+    log.end("end_turn", "");
+    state.rewrite_history(values(&["system:s", "user:summary"]));
+    let first = log.prompt("one");
+    checkpoint(&log.store, "s", first, (1, 2));
+    state.history.extend(values(&["user:one", "assistant:1"]));
+    log.end("end_turn", "1");
+    let second = log.prompt("two");
+    checkpoint(&log.store, "s", second, (1, 4));
+    state.history.extend(values(&["user:two", "assistant:2"]));
+    log.end("end_turn", "2");
+    log.store.save_state("s", &state, HOST).unwrap();
+    let points = |id: &str| -> Vec<(String, i64, String)> {
+        let conn = log.store.conn.lock();
+        let sql = "SELECT checkpoint_id, history_epoch, files_json FROM ui_checkpoints WHERE session_id=?1 ORDER BY number";
+        let mut rows = conn.prepare(sql).unwrap();
+        let rows = rows.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+        rows.unwrap().collect::<Result<_, _>>().unwrap()
+    };
+    let fork = |from: &str, to: &str, point: ForkPoint<'_>| {
+        assert_eq!(log.store.fork(from, to, point).unwrap(), Copied::Made);
+        log.store.load_state(to).unwrap().unwrap().history
+    };
+    let (one, two) = (format!("c{first}"), format!("c{second}"));
+    let mark = |id: &str| {
+        (
+            id.to_string(),
+            0,
+            json!({"unavailable": "forked"}).to_string(),
+        )
+    };
+    fork("s", "whole", ForkPoint::Whole);
+    assert_eq!(points("whole"), [mark(&one), mark(&two)]);
+    fork("s", "part", ForkPoint::Checkpoint(&two));
+    assert_eq!(points("part"), [mark(&one)]);
+    let at_first = fork("s", "at first", ForkPoint::Checkpoint(&one));
+    assert_eq!(told(&at_first), ["system: s", "user: summary"]);
+    for (from, to) in [("whole", "of whole"), ("part", "of part")] {
+        assert_eq!(
+            fork(from, to, ForkPoint::Checkpoint(&one)),
+            at_first,
+            "{from}"
+        );
+        let last = |id: &str| log.store.last_sequence(id).unwrap();
+        assert_eq!(last(to), last("at first"));
+        assert_eq!(points(to), []);
+    }
+}
+
+/// What a restore hides in the source is hidden in the copy: in its pages, in a search and in what the
+/// model is sent; at a checkpoint it is what was hidden then.
+#[tokio::test]
+async fn a_copy_hides_what_a_restore_hid() {
+    let mut state = SessionState {
+        history: values(&["system:s", "user:needle one", "assistant:1"]),
+        ..Default::default()
+    };
+    let mut log = Log::new(&state);
+    log.prompt("needle one");
+    log.end("end_turn", "1");
+    let first = log.prompt("needle two");
+    log.end("end_turn", "2");
+    let hidden = (first, log.last);
+    // the prompt that took the place of the second, which a later restore hid as well
+    let third = log.prompt("needle three");
+    checkpoint(&log.store, "s", third, (0, 3));
+    let undone = format!(
+        "UPDATE ui_checkpoints SET undone_json='[[{},{}]]'",
+        hidden.0, hidden.1
+    );
+    log.store.execute_batch(&undone);
+    log.end("end_turn", "3");
+    state.undone = vec![hidden, (third, log.last)];
+    let last = log.prompt("needle four");
+    log.end("end_turn", "4");
+    state
+        .history
+        .extend(values(&["user:needle four", "assistant:4"]));
+    log.store.save_state("s", &state, HOST).unwrap();
+    let model = ScriptModel::new(vec![]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(log.store),
+        factory: TestFactory::new(model.clone(), vec![]),
+        jobs: Arc::new(super::super::NoJobs),
+    });
+    let owner = host.factory().agent_info().0;
+    let sql = format!("UPDATE ui_sessions SET state_json=json_set(state_json, '$.agent_name', '{owner}'), updated_ms=updated_ms+1");
+    host.store().execute_batch(&sql);
+    let prompts = |id: &str| -> Vec<u64> {
+        let page = host.history(id, Default::default()).unwrap();
+        let prompts = page.events.iter().filter(|e| e.kind == "turn_start");
+        prompts.map(|e| e.sequence).collect()
+    };
+    let point = format!("c{third}");
+    for (point, shown, sent) in [
+        (None, vec![1, last], vec!["needle one", "needle four"]),
+        (Some(point.as_str()), vec![1], vec!["needle one"]),
+    ] {
+        let copy = host.fork("s", point).await.unwrap().session_id;
+        assert_eq!(prompts(&copy), shown);
+        let ask = ish_data_plane::events::SearchRequest {
+            query: "needle".into(),
+            ..Default::default()
+        };
+        let found = host.search(ask).await.unwrap().results;
+        let found = found.iter().find(|result| result.session_id == copy);
+        let mut found: Vec<_> = (found.unwrap().matches.iter())
+            .filter_map(|found| found.sequence)
+            .collect();
+        found.sort_unstable();
+        assert_eq!(found, shown);
+        let loaded = host.load_session(&copy, None).await.unwrap().session;
+        turn(&loaded, "go on").await;
+        let seen = model.seen.lock().last().unwrap().history.clone();
+        for text in ["needle one", "needle two", "needle three", "needle four"] {
+            assert_eq!(seen.contains(text), sent.contains(&text), "{text}: {seen}");
+        }
+    }
+}
+
+/// A compaction that runs has changed nothing yet, and will not end in the copy.
+#[test]
+fn a_whole_copy_stops_before_a_compaction_that_runs() {
+    let mut log = Log::new(&SessionState::default());
+    log.put("compaction_started", json!({"compaction_id": "a"}));
+    log.put("compaction", json!({"compaction_id": "a"}));
+    let ended = log.last;
+    log.put("compaction_started", json!({"compaction_id": "b"}));
+    log.put("usage", json!({}));
+    log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    let kinds: Vec<_> = (log.store.all_events("copy").unwrap().into_iter())
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        ["compaction_started", "compaction", "session_forked"]
+    );
+    assert_eq!(log.store.last_sequence("copy").unwrap(), ended + 1);
 }
 
 // ----- sessions -----

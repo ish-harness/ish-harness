@@ -231,6 +231,8 @@ impl CallOutput {
                 return Ok(Masked::Written);
             }
         }
+        #[cfg(test)]
+        tests::files_taken(&self.folder);
         if !self.finish_noted(&mut parts)? {
             return Ok(Masked::Written);
         }
@@ -343,7 +345,7 @@ impl CallOutput {
         let pending = run.map(Pending::new);
         let work = move || {
             let _pending = pending;
-            self.mask_until(&by, WRITER_WAITS, OTHER_MASKING);
+            self.mask_until(&by, WRITER_WAITS, (OTHER_MASKING, OTHERS_WAIT));
         };
         let _ = std::thread::Builder::new()
             .name("ish-output-mask".into())
@@ -351,15 +353,21 @@ impl CallOutput {
     }
 
     /// Mask the files once nobody writes them, for `writer` at most; the next host that opens its store
-    /// does it otherwise. A file that another masking has is waited for without an end, in steps of
-    /// `other`: when that is done the secrets only this one knows are still in the file.
-    fn mask_until(&self, by: &OutputMasker, writer: Duration, other: Duration) {
+    /// does it otherwise. A file that another masking has is waited for in steps of `other`, for `others` in
+    /// all: when that is done the secrets only this one knows are still in the file.
+    fn mask_until(
+        &self,
+        by: &OutputMasker,
+        writer: Duration,
+        (other, others): (Duration, Duration),
+    ) {
+        let began = Instant::now();
         let mut deadline = Instant::now() + writer;
         let mut wait = Duration::from_millis(5);
         loop {
             match self.mask_by(&by.masker, by.reach, Instant::now() + other) {
                 Ok(Masked::Written) if Instant::now() < deadline => {}
-                Ok(Masked::Busy) => deadline = Instant::now() + writer,
+                Ok(Masked::Busy) if began.elapsed() < others => deadline = Instant::now() + writer,
                 _ => return,
             }
             std::thread::sleep(wait);
@@ -370,6 +378,10 @@ impl CallOutput {
 
 /// How long a masking waits for a process that still writes.
 const WRITER_WAITS: Duration = Duration::from_secs(60);
+
+/// How long a masking waits for others in all: far longer than any takes, so that only a process that hangs
+/// with a file is given up.
+const OTHERS_WAIT: Duration = Duration::from_secs(60 * 60);
 
 /// The maskings under way of each run, by its id.
 static PENDING: parking_lot::Mutex<BTreeMap<String, usize>> =

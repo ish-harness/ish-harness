@@ -250,9 +250,11 @@ where
     F: FnOnce() -> T + Send + 'static,
 {
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
+            let _at_work = at_work;
             let _ = result_tx.send(callback());
         })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?;
@@ -381,9 +383,13 @@ where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
-        .spawn(callback)
+        .spawn(move || {
+            let _at_work = at_work;
+            callback()
+        })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?
         .join()
         .map_err(|_| format!("{name} thread panicked"))
@@ -1753,9 +1759,7 @@ async fn call_host_tool_callback(
     // Keep foreign host callbacks off Tokio workers. A dedicated native
     // thread also avoids leaving Tokio runtime TLS attached to threads that
     // a host runtime (notably Go's cgo bridge on Windows) temporarily adopts.
-    let at_work = crate::caps::jobs::HostToolAtWork::begin();
     run_on_host_callback_thread_for("ish-host-tool-callback", user_data, move || {
-        let _at_work = at_work;
         // A completion-mode host keeps waiting for this request after the run's token fires.
         completion::AWAITED_THROUGH_CANCEL.with(|flag| flag.set(awaited_through_cancel));
         let mut result = std::ptr::null();

@@ -786,6 +786,31 @@ async fn trust_folders_and_the_sandbox_need_the_hosts_option() {
     }
 }
 
+/// A delete cannot be taken back: a server lets its clients only close, unless its host says otherwise.
+#[tokio::test]
+async fn a_stored_session_is_deleted_only_where_the_host_allows_it() {
+    let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let mut limits = ClientLimits::default();
+    let api = SessionApi::new(host.clone(), serve_policy(), limits);
+    let id = create(&api, json!({})).await;
+    let path = format!("/api/sessions/{id}");
+    // open, then only stored
+    for _ in 0..2 {
+        for id in [id.as_str(), "nope"] {
+            let delete = request("DELETE", &format!("/api/sessions/{id}?stored=true"), None);
+            let body = assert_error(&api, delete, 403, "forbidden").await;
+            assert_eq!(body["details"]["option"], "allow_session_delete");
+        }
+        assert_eq!(json(&api, request("GET", &path, None)).await.0, 200);
+        host.close_session(&id).await.ok();
+    }
+    limits.allow_session_delete = true;
+    let api = SessionApi::new(host, serve_policy(), limits);
+    let delete = request("DELETE", &format!("{path}?stored=true"), None);
+    assert_eq!(json(&api, delete).await.0, 200);
+    assert_error(&api, request("GET", &path, None), 404, "session_not_found").await;
+}
+
 #[tokio::test]
 async fn failed_turns_are_error_events_in_the_stream_and_the_session_keeps_working() {
     for (message, code, status) in [

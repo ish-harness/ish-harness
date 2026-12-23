@@ -1533,6 +1533,67 @@ fn the_two_policies_are_read_from_the_environment() {
     );
 }
 
+/// The audit log says who made or removed a session: a copy with its source, a delete as a delete (a plain
+/// `DELETE` closes), each in the caller's tenant. What was refused or failed is no entry.
+#[tokio::test]
+async fn a_copy_and_a_delete_are_in_the_audit_log_with_their_session_and_tenant() {
+    for allowed in [false, true] {
+        let root = policy_root("audit");
+        let env = |name: &str| (allowed && name == "ISH_ALLOW_SESSION_DELETE").then(|| "1".into());
+        let settings = ControlPlaneSettings::default().resolve_with(env);
+        let env = Env::start_with(&root, "control.sqlite3", settings);
+        let ask = |method: &'static str, path: String| {
+            let env = &env;
+            async move { env.json(method, &path, Some(json!({}))).await }
+        };
+        let (_, made) = ask("POST", "/api/sessions".into()).await;
+        let id = made["session_id"].as_str().unwrap().to_string();
+        let path = format!("/api/sessions/{id}");
+        let (status, copy) = ask("POST", format!("{path}/fork")).await;
+        assert_eq!(status, 200, "{copy}");
+        let copy = copy["session_id"].as_str().unwrap();
+        assert_eq!(ask("POST", "/api/sessions/nope/fork".into()).await.0, 404);
+        assert_eq!(ask("DELETE", path.clone()).await.0, 200);
+        let (status, answer) = ask("DELETE", format!("{path}?stored=true")).await;
+        assert_eq!(status, if allowed { 200 } else { 403 }, "{answer}");
+        let mut expected = vec![
+            (
+                "SESSION_CREATED",
+                json!({"session_id": id, "tenant": "default"}),
+            ),
+            (
+                "SESSION_FORKED",
+                json!({"session_id": copy, "source_session_id": id, "tenant": "default"}),
+            ),
+            (
+                "SESSION_CLOSED",
+                json!({"session_id": id, "tenant": "default"}),
+            ),
+        ];
+        if allowed {
+            let deleted = json!({"session_id": id, "tenant": "default"});
+            expected.push(("SESSION_DELETED", deleted));
+        } else {
+            assert_eq!(answer["details"]["option"], "allow_session_delete");
+        }
+        let conn = crate::get_db_conn(&env.state).unwrap();
+        let mut log = conn
+            .prepare("SELECT event_type, payload_json FROM audit_merkle_chain WHERE event_type LIKE 'SESSION_%' ORDER BY sequence")
+            .unwrap();
+        let log: Vec<(String, String)> = log
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(log.len(), expected.len(), "{log:?}");
+        for ((event, details), (name, entry)) in log.iter().zip(&expected) {
+            let details: Value = serde_json::from_str(details).unwrap();
+            assert_eq!((event.as_str(), &details), (*name, entry));
+        }
+        env.stop();
+    }
+}
+
 /// One raw HTTP/1.1 request to `env` with the admin key; the status and body of the reply.
 async fn raw_request(env: &Env, method: &str, target: &str, body: &Value) -> (u16, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
