@@ -4,6 +4,7 @@ pub(crate) use ish_data_plane::{barrier, crypto, interceptors, permissions, type
 pub(crate) use ish_models as models;
 pub(crate) use ish_storage::wal as persistence;
 
+pub mod access;
 pub mod agent;
 pub mod agent_presets;
 pub use agent::{Agent, AgentBuilder};
@@ -15,6 +16,7 @@ pub mod http_api;
 pub mod session;
 pub mod speculative;
 pub mod sse;
+pub mod steering;
 #[cfg(test)]
 mod stream_attempt_tests;
 pub mod subagents;

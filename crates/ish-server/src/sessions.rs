@@ -22,7 +22,7 @@ use ish_data_plane::events::{ConfigOption, McpServerSpec, UiError, UiErrorCode};
 use ish_data_plane::tool_backend::ToolBackend;
 use ish_data_plane::types::{ChatMessage, ModelResponse, ToolCall};
 use ish_engine::http_api::{ApiReply, ApiRequest};
-use ish_engine::session::{SessionFactory, TurnAgent, TurnBuild};
+use ish_engine::session::{SessionContext, SessionFactory, TurnAgent, TurnBuild};
 use ish_engine::sse::{SseNext, SseStream, KEEPALIVE_COMMENT};
 use ish_engine::{ModelBackend, RunnerConfig};
 use parking_lot::Mutex;
@@ -559,7 +559,7 @@ impl SessionFactory for ServerSessionFactory {
         self.forget_session(id);
     }
 
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         vec![
             ConfigOption::model(
                 format!(

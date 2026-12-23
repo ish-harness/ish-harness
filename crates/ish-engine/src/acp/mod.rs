@@ -18,6 +18,7 @@ mod auth;
 #[cfg(test)]
 mod auth_tests;
 mod client;
+mod ext;
 mod link;
 mod pump;
 #[cfg(test)]
@@ -28,14 +29,16 @@ mod tests;
 pub use client::{AcpClientBackend, ANSWER_WAIT};
 pub use link::{Link, MAX_QUEUED_BYTES};
 
-use crate::session::{Session, SessionHost};
+use crate::session::{LoadOptions, Session, SessionHost};
+use ish_data_plane::acp::client::ClientCaps;
 use ish_data_plane::acp::jsonrpc::{self, Incoming, RpcError};
 use ish_data_plane::acp::{mapping, method};
 use ish_data_plane::events::{
-    kind, ContentPart, McpServerSpec, SessionOptions, UiError, UiErrorCode,
+    kind, ContentPart, ListRequest, McpServerSpec, SessionOptions, SettingsChange, UiError,
+    UiErrorCode,
 };
 use parking_lot::Mutex;
-use pump::{Replay, SessionCtx};
+use pump::{LoadAnswer, PromptWaiter, Replay, SessionCtx};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -383,13 +386,6 @@ async fn write_loop<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
-/// What `initialize` told ish about the client.
-#[derive(Default, Clone, Copy)]
-struct ClientCaps {
-    fs: bool,
-    terminal: bool,
-}
-
 /// A `session/prompt` whose turn has not started yet: its images are being checked and the
 /// session's events followed, which the read loop does not wait for.
 #[derive(Clone, Default)]
@@ -399,9 +395,6 @@ struct Starting {
     /// Cancelled once the turn has started or the prompt was refused.
     started: CancellationToken,
 }
-
-/// How many sessions one `session/list` answer holds.
-const LIST_PAGE: usize = 100;
 
 type SessionMap = Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>;
 
@@ -438,10 +431,6 @@ fn prompt_params(params: &Value) -> Result<(Vec<ContentPart>, String), RpcError>
     Ok((parts, id))
 }
 
-fn turn_running() -> UiError {
-    UiError::invalid_request("a turn is already running in this session")
-}
-
 fn rpc(error: UiError) -> RpcError {
     RpcError::from_ui(&error)
 }
@@ -457,16 +446,59 @@ fn session_rpc(params: &Value, error: UiError) -> RpcError {
     error
 }
 
-/// The answer of a `session/load`, once its history has been replayed (or could not be read).
-fn load_answer(
-    link: Link,
-    request: Value,
-    params: Value,
-    session: Arc<Session>,
-) -> Box<dyn FnOnce(Result<(), UiError>) + Send> {
+/// The answer of a `session/load` or `session/resume`, once the client has the history (or it could
+/// not be read).
+fn load_answer(link: Link, request: Value, params: Value, server: LoadedHere) -> LoadAnswer {
     Box::new(move |outcome| match outcome {
-        Ok(()) => link.respond(&request, Server::session_state(&session)),
+        Ok(sequence) => {
+            let LoadedHere {
+                session,
+                caps,
+                resumed,
+            } = server;
+            let mut state = Server::session_state(&session, caps);
+            if resumed {
+                state["_meta"] = json!({"ish": {
+                    "last_sequence": sequence, "turn_running": session.turn_running(),
+                }});
+            }
+            link.respond(&request, state)
+        }
         Err(error) => link.respond_error(&request, &session_rpc(&params, error)),
+    })
+}
+
+/// A session a load or resume opened on this connection.
+struct LoadedHere {
+    session: Arc<Session>,
+    caps: ClientCaps,
+    resumed: bool,
+}
+
+/// `additionalDirectories`: the complete list of the folders added to `cwd`. Left out: none.
+fn additional_folders(params: &Value) -> Result<Vec<String>, RpcError> {
+    let wrong =
+        || RpcError::invalid_params("'additionalDirectories' must be an array of absolute paths");
+    let Some(given) = params.get("additionalDirectories").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let given = given.as_array().ok_or_else(wrong)?;
+    given
+        .iter()
+        .map(|path| {
+            let path = path.as_str().ok_or_else(wrong)?;
+            let absolute = std::path::Path::new(path).is_absolute();
+            absolute.then(|| path.to_string()).ok_or_else(wrong)
+        })
+        .collect()
+}
+
+/// The start options of a session whose client is on this connection: it answers requests.
+fn client_settings(params: &Value) -> Result<SettingsChange, RpcError> {
+    Ok(SettingsChange {
+        interactive: Some(true),
+        additional_folders: Some(additional_folders(params)?),
+        ..SettingsChange::default()
     })
 }
 
@@ -596,10 +628,11 @@ impl Server {
                     server.report_auth();
                 });
             }
-            method::SESSION_LOAD => {
+            method::SESSION_LOAD | method::SESSION_RESUME => {
                 let server = self.clone();
+                let resumed = name == method::SESSION_RESUME;
                 tokio::spawn(async move {
-                    if let Err(error) = server.session_load(&id, &params).await {
+                    if let Err(error) = server.session_load(&id, &params, resumed).await {
                         server.link.respond_error(&id, &error);
                     }
                 });
@@ -615,6 +648,13 @@ impl Server {
                 let server = self.clone();
                 tokio::spawn(async move {
                     let result = server.session_delete(&params).await;
+                    server.answer(&id, result);
+                });
+            }
+            other if ext::operation(other).is_some() => {
+                let server = self.clone();
+                tokio::spawn(async move {
+                    let result = ext::call(&server.host, &name, params).await;
                     server.answer(&id, result);
                 });
             }
@@ -658,10 +698,7 @@ impl Server {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         };
-        *self.caps.lock() = ClientCaps {
-            fs: flag("/fs/readTextFile") && flag("/fs/writeTextFile"),
-            terminal: flag("/terminal"),
-        };
+        *self.caps.lock() = ClientCaps::from_acp(&capabilities);
         self.initialized.store(true, Ordering::SeqCst);
         let (name, version) = self.host.factory().agent_info();
         // only a client that says it can run one is offered a terminal sign-in
@@ -735,6 +772,7 @@ impl Server {
                             session.clone(),
                             after,
                             self.link.clone(),
+                            *self.caps.lock(),
                             self.sessions.clone(),
                             replay.take(),
                         );
@@ -760,7 +798,7 @@ impl Server {
     /// Announce the factory's commands as a core event (so the log and every adapter carry it) when
     /// they differ from the last announcement of this session.
     fn announce_commands(&self, session: &Session) {
-        let commands = self.host.factory().available_commands();
+        let commands = session.available_commands();
         if commands.is_empty() {
             return;
         }
@@ -776,30 +814,38 @@ impl Server {
         }
     }
 
-    fn session_state(session: &Session) -> Value {
+    fn session_state(session: &Session, caps: ClientCaps) -> Value {
         json!({
             "modes": mapping::modes_state(session.mode()),
-            "configOptions": mapping::config_options_acp(&session.config()),
+            "configOptions": mapping::config_options_acp(&session.config(), caps.boolean_options),
         })
+    }
+
+    /// Give a session what this connection's client can do.
+    fn attach(&self, session: &Session) {
+        session.set_client_forms(self.caps.lock().elicitation_form);
+        if let Some(backend) = self.client_backend() {
+            session.set_client_backend(Some(backend));
+        }
     }
 
     async fn session_new(&self, params: &Value) -> Result<Value, RpcError> {
         require_object(params)?;
         let cwd = cwd_param(params)?;
         let mcp_servers = Self::mcp_servers(params)?;
+        let settings = client_settings(params)?;
         let session = self
             .host
             .start_session(SessionOptions {
                 cwd: Some(cwd),
                 mcp_servers,
+                settings,
                 ..Default::default()
             })
             .await
             .map_err(rpc)?;
-        if let Some(backend) = self.client_backend() {
-            session.set_client_backend(Some(backend));
-        }
-        let mut result = Self::session_state(&session);
+        self.attach(&session);
+        let mut result = Self::session_state(&session, *self.caps.lock());
         result["sessionId"] = json!(session.id());
         // the pump starts from the beginning of the log, so a failed MCP server's error event
         // (written during start-up) reaches the client right after this response
@@ -809,27 +855,45 @@ impl Server {
     }
 
     /// `session/load`: the session's pump replays the log, then this request is answered, then the
-    /// pump goes on live. `Ok` means the pump answers (or has answered) the request.
-    async fn session_load(&self, request: &Value, params: &Value) -> Result<(), RpcError> {
+    /// pump goes on live. `session/resume`: the same without the replay. `Ok` means the pump answers
+    /// (or has answered) the request.
+    async fn session_load(
+        &self,
+        request: &Value,
+        params: &Value,
+        resumed: bool,
+    ) -> Result<(), RpcError> {
         require_object(params)?;
         let id = string_param(params, "sessionId")?.to_string();
         let cwd = cwd_param(params)?;
-        let mcp_servers = Self::mcp_servers(params)?;
+        let mcp_servers = match params.get("mcpServers") {
+            // a resume may leave them out
+            None | Some(Value::Null) if resumed => Vec::new(),
+            _ => Self::mcp_servers(params)?,
+        };
+        let options = LoadOptions {
+            cwd: Some(cwd),
+            mcp_servers: Some(mcp_servers),
+            settings: client_settings(params)?,
+        };
         let loaded = self
             .host
-            .load_session_in(&id, Some(cwd), Some(mcp_servers))
+            .load_session_with(&id, options)
             .await
             .map_err(|error| session_rpc(params, error))?;
-        if let Some(backend) = self.client_backend() {
-            loaded.session.set_client_backend(Some(backend));
-        }
+        self.attach(&loaded.session);
         let replay = Replay {
             host: self.host.clone(),
+            shown: !resumed,
             answer: load_answer(
                 self.link.clone(),
                 request.clone(),
                 params.clone(),
-                loaded.session.clone(),
+                LoadedHere {
+                    session: loaded.session.clone(),
+                    caps: *self.caps.lock(),
+                    resumed,
+                },
             ),
         };
         self.follow(&loaded.session, loaded.last_sequence, Some(replay))
@@ -865,62 +929,37 @@ impl Server {
         }
     }
 
-    /// `session/list`: the agent's stored sessions, the most recently used first, in pages of
-    /// [`LIST_PAGE`]; `cwd` keeps only that folder's.
+    /// `session/list`: the agent's stored sessions, the most recently used first, in pages; `cwd`
+    /// keeps only that folder's.
     fn session_list(&self, params: &Value) -> Result<Value, RpcError> {
         require_object(params)?;
         let text = |key: &str| match params.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::String(text)) => Ok(Some(text.as_str())),
+            Some(Value::String(text)) => Ok(Some(text.clone())),
             Some(_) => Err(RpcError::invalid_params(format!(
                 "'{key}' must be a string"
             ))),
         };
-        let folder = text("cwd")?.map(std::path::Path::new);
-        if folder.is_some_and(|folder| !folder.is_absolute()) {
-            return Err(RpcError::invalid_params("'cwd' must be an absolute path"));
-        }
-        // the cursor names the last session of the page before it
-        let after = match text("cursor")? {
-            None => None,
-            Some(cursor) => Some(
-                cursor
-                    .split_once(':')
-                    .and_then(|(ms, id)| Some((ms.parse::<i64>().ok()?, id)))
-                    .ok_or_else(|| {
-                        RpcError::invalid_params("'cursor' is not one this agent gave")
-                    })?,
-            ),
+        let request = ListRequest {
+            cwd: text("cwd")?,
+            cursor: text("cursor")?,
+            limit: None,
         };
-        let mut sessions = self.host.listed_sessions().map_err(rpc)?;
-        sessions.retain(|session| {
-            folder.is_none_or(|folder| std::path::Path::new(&session.cwd) == folder)
-                && after.is_none_or(|(ms, id)| {
-                    session.updated_ms < ms
-                        || (session.updated_ms == ms && session.id.as_str() > id)
-                })
+        let page = self.host.list(&request).map_err(rpc)?;
+        let listed = page.sessions.into_iter().filter_map(|session| {
+            // ACP has no form for a session without a folder
+            let mut info = json!({"sessionId": session.session_id, "cwd": session.cwd?,
+                                  "updatedAt": session.updated_at});
+            if let Some(title) = session.title {
+                info["title"] = json!(title);
+            }
+            if !session.folders.is_empty() {
+                info["additionalDirectories"] = json!(session.folders);
+            }
+            Some(info)
         });
-        let more = sessions.len() > LIST_PAGE;
-        sessions.truncate(LIST_PAGE);
-        let next = sessions
-            .last()
-            .filter(|_| more)
-            .map(|last| format!("{}:{}", last.updated_ms, last.id));
-        let listed: Vec<Value> = sessions
-            .into_iter()
-            .map(|session| {
-                let mut info = json!({"sessionId": session.id, "cwd": session.cwd});
-                if let Some(title) = session.title {
-                    info["title"] = json!(title);
-                }
-                if let Some(updated) = chrono::DateTime::from_timestamp_millis(session.updated_ms) {
-                    info["updatedAt"] = json!(updated.to_rfc3339());
-                }
-                info
-            })
-            .collect();
-        let mut answer = json!({"sessions": listed});
-        if let Some(next) = next {
+        let mut answer = json!({"sessions": listed.collect::<Vec<_>>()});
+        if let Some(next) = page.next_cursor {
             answer["nextCursor"] = json!(next);
         }
         Ok(answer)
@@ -941,7 +980,7 @@ impl Server {
         {
             let mut all = self.starting.lock();
             if all.contains_key(&session_id) {
-                return self.link.respond_error(&id, &rpc(turn_running()));
+                return self.link.respond_error(&id, &rpc(UiError::turn_running()));
             }
             all.insert(session_id.clone(), starting.clone());
         }
@@ -989,18 +1028,28 @@ impl Server {
         let (session, _) = self.live(params)?;
         let ctx = self.follow(&session, session.last_sequence(), None).await;
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let turn_id = uuid::Uuid::new_v4().to_string();
         {
             let mut waiter = ctx.waiter.lock();
             if waiter.is_some() {
-                return Err(rpc(turn_running()));
+                return Err(rpc(UiError::turn_running()));
             }
-            *waiter = Some(tx);
+            *waiter = Some(PromptWaiter {
+                turn_id: turn_id.clone(),
+                done: tx,
+            });
         }
-        match session.prompt_cancellable(parts, cancel).await {
+        match session.prompt_cancellable(parts, cancel, turn_id).await {
             // the pump follows the turn through the session's log
             Ok(_handle) => Ok(rx),
             Err(error) => {
-                ctx.waiter.lock().take();
+                let waiter = ctx.waiter.lock().take();
+                if crate::session::is_prompt_cancelled(&error) {
+                    if let Some(waiter) = waiter {
+                        let _ = waiter.done.send(Ok(json!({"stopReason": "cancelled"})));
+                    }
+                    return Ok(rx);
+                }
                 Err(session_rpc(params, lost_to_close(&session, error)))
             }
         }
@@ -1028,10 +1077,14 @@ impl Server {
             }
         };
         let (session, _) = self.live(params)?;
+        // `on` and `off` for a client that has no switch
+        let value = mapping::option_value(&session.config(), key, value);
         session
             .set_config(key, value)
             .map_err(|error| session_rpc(params, lost_to_close(&session, error)))?;
-        Ok(json!({"configOptions": mapping::config_options_acp(&session.config())}))
+        Ok(
+            json!({"configOptions": mapping::config_options_acp(&session.config(), self.caps.lock().boolean_options)}),
+        )
     }
 
     /// The client disconnected: cancel running turns, give them a moment to end, stop the pumps.

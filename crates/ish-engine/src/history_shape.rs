@@ -24,6 +24,12 @@ pub(crate) const UNFINISHED_CALL_RESULT: &str =
     "The call was cancelled before it finished: it may not \
      have run, or may have run in part. Check its effects before you rely on them.";
 
+/// Whether a run with `system_prompt` puts it before a history that starts with `first`.
+pub(crate) fn lacks_system(first: Option<&ChatMessage>, system_prompt: Option<&str>) -> bool {
+    system_prompt.is_some_and(|prompt| !prompt.is_empty())
+        && first.is_none_or(|message| message.role != "system")
+}
+
 fn calls_of(message: &ChatMessage) -> &[crate::types::ToolCall] {
     if message.role == "assistant" {
         message.tool_calls.as_deref().unwrap_or_default()

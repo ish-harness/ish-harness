@@ -421,6 +421,11 @@ pub trait ToolBackend: Send + Sync {
     fn parallel_safe(&self) -> bool {
         self.read_only()
     }
+    /// Whether a call hands work to a run the core does not control (a subagent the host runs), so
+    /// that no declaration of this tool says what the call may change.
+    fn hands_off_work(&self) -> bool {
+        false
+    }
     /// Return the tool result as the agent's final answer without another model call.
     fn return_direct(&self) -> bool {
         false

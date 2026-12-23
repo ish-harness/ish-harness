@@ -168,6 +168,10 @@ pub(crate) async fn call_tool_parts_with_cancellation(
     if cancelled() {
         return ToolPartsCompletion::Cancelled { started: false };
     }
+    // Asked again here: the calls of a reply may wait for each other, and the answer can change.
+    if let Some(refusal) = crate::access::refusal(&*tool) {
+        return ToolPartsCompletion::Completed(Err(ToolCallError::RecoverableObservation(refusal)));
+    }
     if tool.uses_staged_invocation() {
         let invocation = match tool.prepare_invocation(arguments).await {
             Ok(invocation) => invocation,
@@ -307,7 +311,7 @@ impl CoreRunner {
         let mut names: Vec<String> = self
             .tools
             .values()
-            .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+            .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
             .map(|tool| tool.name().to_string())
             .collect();
         names.sort();
@@ -328,13 +332,13 @@ impl CoreRunner {
         let tool = self
             .tools
             .get(&call.name)
-            .filter(|tool| tool.available_to_model())
+            .filter(|tool| crate::access::offered(&***tool))
             .cloned()
             .or_else(|| {
                 self.tools
                     .iter()
                     .find(|(name, tool)| {
-                        name.eq_ignore_ascii_case(&call.name) && tool.available_to_model()
+                        name.eq_ignore_ascii_case(&call.name) && crate::access::offered(&***tool)
                     })
                     .map(|(_, tool)| tool.clone())
             });
@@ -661,9 +665,10 @@ impl CoreRunner {
         let scopes: Vec<Option<crate::subagents::CallScope>> = calls
             .iter()
             .map(|item| match item {
-                PreparedCall::Run { call, .. } => {
-                    Some(crate::subagents::CallScope::new(call.id.clone()))
-                }
+                PreparedCall::Run { call, .. } => Some(crate::subagents::CallScope::among(
+                    call.id.clone(),
+                    calls.len(),
+                )),
                 PreparedCall::Reject { .. } => None,
             })
             .collect();

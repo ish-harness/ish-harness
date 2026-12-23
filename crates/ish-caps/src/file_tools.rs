@@ -859,7 +859,12 @@ impl LocalSandbox {
             background_log_path,
         };
         let started = Instant::now();
+        // Whoever watches the call reads the same file beside the capture; without one, nothing runs.
+        let live = crate::live_output::watch(&output_path);
         let outcome = self.launcher().run(request).await?;
+        if let Some(live) = live {
+            live.finish().await;
+        }
         let took = started.elapsed().as_secs_f64();
         *self.last_output_path.lock() = Some(output_path.clone());
 

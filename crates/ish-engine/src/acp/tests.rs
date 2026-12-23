@@ -5,7 +5,7 @@ use super::pump::answer_from_client;
 use super::test_support::*;
 use super::{serve_acp, AcpServerConfig};
 use crate::session::tests::{call, host_with, response, text, FixedTool, WaitTool};
-use crate::session::{ProcessJobs, SessionHost, SessionHostConfig, SessionStore};
+use crate::session::{LoadOptions, ProcessJobs, SessionHost, SessionHostConfig, SessionStore};
 use crate::types::ModelResponse;
 use ish_data_plane::acp::mapping::{self, Mapper, Outbound};
 use ish_data_plane::events::{
@@ -803,12 +803,7 @@ async fn permission_allow_once_runs_the_call_and_asks_again_next_time() {
         .collect();
     assert_eq!(
         options,
-        [
-            ("allow_once", "allow_once"),
-            ("allow_always", "allow_always"),
-            ("reject_once", "reject_once"),
-            ("reject_always", "reject_always")
-        ]
+        [("allow_once", "allow_once"), ("reject_once", "reject_once"),]
     );
     s.client.finish().await;
 }
@@ -823,46 +818,11 @@ async fn permission_reject_once_blocks_the_call_and_asks_again() {
 }
 
 #[tokio::test]
-async fn permission_allow_always_asks_once_per_session() {
-    let (s, bash, id, reply) = ask_mode_turn("allow_always", 2).await;
+async fn permission_allow_once_runs_the_call_and_asks_again() {
+    let (s, bash, _, reply) = ask_mode_turn("allow_once", 2).await;
     assert_eq!(reply["stopReason"], "end_turn");
     assert_eq!(bash_calls(&bash), 2);
-    assert_eq!(permission_requests(&s.client).len(), 1);
-    // the decision is the session's: a second session still asks
-    assert_eq!(
-        s.host
-            .session(&id)
-            .unwrap()
-            .always_decisions()
-            .get("bash")
-            .map(String::as_str),
-        Some("allow")
-    );
-    let other = s.client.new_session(json!([])).await;
-    assert!(s
-        .host
-        .session(&other)
-        .unwrap()
-        .always_decisions()
-        .is_empty());
-    s.client.finish().await;
-}
-
-#[tokio::test]
-async fn permission_reject_always_never_asks_again() {
-    let (s, bash, id, reply) = ask_mode_turn("reject_always", 2).await;
-    assert_eq!(reply["stopReason"], "end_turn");
-    assert_eq!(bash_calls(&bash), 0);
-    assert_eq!(permission_requests(&s.client).len(), 1);
-    assert_eq!(
-        s.host
-            .session(&id)
-            .unwrap()
-            .always_decisions()
-            .get("bash")
-            .map(String::as_str),
-        Some("reject")
-    );
+    assert_eq!(permission_requests(&s.client).len(), 2);
     s.client.finish().await;
 }
 
@@ -1082,7 +1042,7 @@ fn replay_expectation(history: &[ish_data_plane::events::CoreEvent]) -> (Vec<Val
             match out {
                 Outbound::Update(params) => updates.push(params),
                 Outbound::Extension(params) => extensions.push(params),
-                Outbound::Permission { .. } => panic!("a replay never asks"),
+                _ => panic!("nothing was asked"),
             }
         }
     }
@@ -4305,7 +4265,11 @@ async fn a_load_that_loses_its_session_names_it_in_the_error() {
         super::Link::new(out, 1_000_000),
         json!(7),
         json!({"sessionId": id}),
-        s.host.session(&id).unwrap(),
+        super::LoadedHere {
+            session: s.host.session(&id).unwrap(),
+            caps: Default::default(),
+            resumed: false,
+        },
     );
     answer(Err(ish_data_plane::events::UiError::session_not_found(&id)));
     let line: Value = serde_json::from_slice(&lines.try_recv().unwrap()).unwrap();
@@ -4455,10 +4419,12 @@ async fn a_load_into_another_folder_starts_the_live_sessions_mcp_servers_again()
     let pid = || std::fs::read_to_string(&pid_file).unwrap();
     let before = pid();
     let loaded = host
-        .load_session_in(
+        .load_session_with(
             session.id(),
-            Some(second.to_string_lossy().into_owned()),
-            None,
+            LoadOptions {
+                cwd: Some(second.to_string_lossy().into_owned()),
+                ..LoadOptions::default()
+            },
         )
         .await
         .unwrap();

@@ -3,8 +3,10 @@
 //! Per event it decides what the client sees, so a prompt and the between-turn traffic cooperate
 //! without sending an event twice or dropping one:
 //! * a standard event → `session/update`;
-//! * a permission request → the agent-to-client request `session/request_permission`, answered
-//!   by a separate task so the pump keeps reading;
+//! * a permission request or a plan → the agent-to-client request `session/request_permission`, a
+//!   question → `elicitation/create`; a separate task waits for the answer, so the pump keeps
+//!   reading. One that was answered elsewhere is taken back with `$/cancel_request`;
+//! * the start of a turn this client did not send → its prompt, as `user_message_chunk`;
 //! * an extension event inside a turn → queued, to ride in `_meta.ish.ext` of the next update or
 //!   of the prompt response;
 //! * an extension event outside a turn → `_ish/session_event` at once;
@@ -14,12 +16,16 @@
 //! A `session/load` is served by the pump too ([`Replay`]): it replays the log up to the last
 //! event it delivered, the load is answered, and it goes on with the event after that one. Every
 //! event therefore reaches the client once and in log order, also when a turn runs during the load.
+//! A `session/resume` is the same without the replay. Both ask again what is still open.
 
 use super::link::Link;
 use crate::session::{EventCursor, Session, SessionHost};
+use ish_data_plane::acp::client::{plan_answer, question_answer, ClientCaps};
 use ish_data_plane::acp::mapping::{prompt_response, Mapper, Outbound};
 use ish_data_plane::acp::method;
-use ish_data_plane::events::{history_view, kind, UiError};
+use ish_data_plane::events::{
+    history_view, kind, CoreEvent, PermissionOption, QuestionAnswer, UiError,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -35,18 +41,31 @@ pub(crate) type PromptResult = Result<Value, UiError>;
 /// new pump of the same session id takes over.
 const DRAIN: Duration = Duration::from_secs(5);
 
-/// A `session/load` for the pump to serve: it sends the history view of the log up to the last
-/// event it delivered, then calls `answer` (which queues the load's response, or its error when
-/// the log cannot be read), then goes on with the events after it.
+/// What answers a load or a resume. It gets the sequence of the last event the client was sent.
+pub(crate) type LoadAnswer = Box<dyn FnOnce(Result<u64, UiError>) + Send>;
+
+/// A `session/load` or `session/resume` for the pump to serve: for a load it sends the history view
+/// of the log up to the last event it delivered, then it calls `answer` (which queues the response,
+/// or its error when the log cannot be read), then goes on with the events after it.
 pub(crate) struct Replay {
     pub host: SessionHost,
-    pub answer: Box<dyn FnOnce(Result<(), UiError>) + Send>,
+    /// False for a resume: the client has the history.
+    pub shown: bool,
+    pub answer: LoadAnswer,
+}
+
+/// The `session/prompt` waiting for the end of its turn.
+pub(crate) struct PromptWaiter {
+    pub turn_id: String,
+    pub done: oneshot::Sender<PromptResult>,
 }
 
 pub(crate) struct SessionCtx {
     pub session: Arc<Session>,
-    /// The `session/prompt` waiting for the running turn's end.
-    pub waiter: Mutex<Option<oneshot::Sender<PromptResult>>>,
+    pub waiter: Mutex<Option<PromptWaiter>>,
+    caps: ClientCaps,
+    /// The open requests the client was sent: the core's request id, and the id on the wire.
+    asked: Mutex<HashMap<String, i64>>,
     pump: Mutex<Option<JoinHandle<()>>>,
     replays: mpsc::UnboundedSender<Replay>,
     /// Set by [`SessionCtx::finish`]: the rest of the log is queued without waiting for room.
@@ -60,6 +79,7 @@ impl SessionCtx {
         session: Arc<Session>,
         after: u64,
         link: Link,
+        caps: ClientCaps,
         sessions: Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>,
         first: Option<Replay>,
     ) -> Arc<Self> {
@@ -67,6 +87,8 @@ impl SessionCtx {
         let ctx = Arc::new(Self {
             session: session.clone(),
             waiter: Mutex::new(None),
+            caps,
+            asked: Mutex::default(),
             pump: Mutex::new(None),
             replays,
             draining: CancellationToken::new(),
@@ -83,6 +105,14 @@ impl SessionCtx {
     /// Hand a load to the pump. The replay comes back when the pump has ended.
     pub fn replay(&self, replay: Replay) -> Result<(), Replay> {
         self.replays.send(replay).map_err(|refused| refused.0)
+    }
+
+    /// Whether the turn `event` is about was sent by a `session/prompt` of this connection.
+    fn is_waited_for(&self, event: &CoreEvent) -> bool {
+        let waiter = self.waiter.lock();
+        waiter
+            .as_ref()
+            .is_some_and(|waiter| event.payload["turn_id"] == waiter.turn_id.as_str())
     }
 
     pub fn stop(&self) {
@@ -123,7 +153,9 @@ async fn run(
     sessions: Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>,
 ) {
     let session_id = ctx.session.id().to_string();
-    let mut mapper = Mapper::live().with_cwd(ctx.session.cwd().as_deref());
+    let mut mapper = Mapper::live()
+        .with_cwd(ctx.session.cwd().as_deref())
+        .for_client(ctx.caps);
     let mut in_turn = false;
     // the sequence of the last event this pump handled: a replay ends exactly there
     let mut delivered = after;
@@ -146,15 +178,26 @@ async fn run(
         match event.kind.as_str() {
             kind::TURN_START => {
                 in_turn = true;
-                mapper.map(&event);
+                let shown = if ctx.is_waited_for(&event) {
+                    mapper.map(&event)
+                } else {
+                    mapper.announce(&event)
+                };
+                for outbound in shown {
+                    deliver(&ctx, &link, outbound);
+                }
             }
             kind::TURN_END => {
                 in_turn = false;
                 let ext = mapper.take_pending();
-                let waiter = ctx.waiter.lock().take();
+                let waiter = if ctx.is_waited_for(&event) {
+                    ctx.waiter.lock().take()
+                } else {
+                    None
+                };
                 match waiter {
-                    Some(tx) => {
-                        let _ = tx.send(prompt_response(&event, ext));
+                    Some(waiter) => {
+                        let _ = waiter.done.send(prompt_response(&event, ext));
                     }
                     None => {
                         for item in ext {
@@ -165,6 +208,14 @@ async fn run(
                 }
             }
             _ => {
+                if let kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED =
+                    event.kind.as_str()
+                {
+                    let id = event.payload_str("request_id").unwrap_or_default();
+                    if let Some(sent) = ctx.asked.lock().remove(id) {
+                        link.withdraw(sent);
+                    }
+                }
                 for outbound in mapper.map(&event) {
                     deliver(&ctx, &link, outbound);
                 }
@@ -193,9 +244,10 @@ async fn run(
     }
 }
 
-/// Serve one load: replay the history view of the events up to `delivered`, answer, and leave
-/// `mapper` ready for the event after `delivered`. A permission request in the replay is shown as
-/// its tool call's update and never asked again.
+/// Serve one load: replay the history view of the events up to `delivered` (not for a resume),
+/// answer, and leave `mapper` ready for the event after `delivered`. A request in the replay is
+/// shown as its tool call's update; one that is still open, and that this connection was not sent
+/// yet, is asked after the answer.
 async fn serve_replay(
     ctx: &Arc<SessionCtx>,
     link: &Link,
@@ -219,7 +271,10 @@ async fn serve_replay(
     // relative paths of earlier turns are resolved against the folder the session works in now,
     // which a load may have changed
     // extension events the live mapper still held are part of the replay
-    let mut replayed = Mapper::replay(&events).with_cwd(ctx.session.cwd().as_deref());
+    let mut replayed = Mapper::replay(&events)
+        .with_cwd(ctx.session.cwd().as_deref())
+        .for_client(ctx.caps);
+    let mut requests = Vec::new();
     *in_turn = false;
     for event in &events {
         match event.kind.as_str() {
@@ -227,16 +282,31 @@ async fn serve_replay(
             kind::TURN_END => *in_turn = false,
             _ => {}
         }
-        room(ctx, link).await;
+        if replay.shown {
+            room(ctx, link).await;
+        }
         for outbound in replayed.map(event) {
             match outbound {
+                Outbound::Update(_) | Outbound::Extension(_) if !replay.shown => {}
                 Outbound::Update(params) => link.notify(method::SESSION_UPDATE, params),
                 Outbound::Extension(params) => link.notify(method::ISH_SESSION_EVENT, params),
-                Outbound::Permission { .. } => {}
+                request => requests.push(request),
             }
         }
     }
-    (replay.answer)(Ok(()));
+    (replay.answer)(Ok(delivered));
+    let open = ctx.session.open_requests();
+    for request in requests {
+        let (Outbound::Permission { request_id, .. }
+        | Outbound::Question { request_id, .. }
+        | Outbound::Plan { request_id, .. }) = &request
+        else {
+            continue;
+        };
+        if open.contains(request_id) && !ctx.asked.lock().contains_key(request_id) {
+            deliver(ctx, link, request);
+        }
+    }
     *mapper = replayed.follow();
 }
 
@@ -252,19 +322,89 @@ fn deliver(ctx: &Arc<SessionCtx>, link: &Link, outbound: Outbound) {
         Outbound::Update(params) => link.notify(method::SESSION_UPDATE, params),
         Outbound::Extension(params) => link.notify(method::ISH_SESSION_EVENT, params),
         Outbound::Permission { request_id, params } => {
-            let session = ctx.session.clone();
-            let link = link.clone();
-            tokio::spawn(async move { ask_client(session, link, request_id, params).await });
+            ask_client(ctx, link, request_id, params, Asked::Permission)
+        }
+        Outbound::Question { request_id, params } => {
+            ask_client(ctx, link, request_id, params, Asked::Question)
+        }
+        Outbound::Plan { request_id, params } => {
+            ask_client(ctx, link, request_id, params, Asked::Plan)
         }
     }
 }
 
-/// Send `session/request_permission` and apply the client's answer to the session.
-async fn ask_client(session: Arc<Session>, link: Link, request_id: String, params: Value) {
-    let outcome = link
-        .request(method::SESSION_REQUEST_PERMISSION, params)
-        .await;
-    answer_from_client(&session, &request_id, outcome.map_err(|e| e.message));
+#[derive(Clone, Copy)]
+enum Asked {
+    Permission,
+    Question,
+    Plan,
+}
+
+/// Send the client a request of the session, and apply its answer when it comes.
+fn ask_client(ctx: &Arc<SessionCtx>, link: &Link, request_id: String, params: Value, what: Asked) {
+    let method = match what {
+        Asked::Permission | Asked::Plan => method::SESSION_REQUEST_PERMISSION,
+        Asked::Question => method::ELICITATION_CREATE,
+    };
+    // A connection that is gone ends its turns itself.
+    let Ok(sent) = link.start_request(method, params) else {
+        return;
+    };
+    ctx.asked.lock().insert(request_id.clone(), sent.id());
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        let outcome = sent.answer().await.map_err(|error| error.message);
+        if !ctx.session.open_requests().contains(&request_id) {
+            // already resolved (a cancel, or an answer given elsewhere): nothing to apply
+            return;
+        }
+        match what {
+            Asked::Permission => answer_from_client(&ctx.session, &request_id, outcome),
+            Asked::Question => question_from_client(&ctx.session, &request_id, outcome),
+            Asked::Plan => plan_from_client(&ctx.session, &request_id, outcome),
+        }
+    });
+}
+
+/// The option a client selected; `None` when it dismissed the request.
+fn selected(outcome: &Value) -> Option<&str> {
+    let chosen = outcome.pointer("/outcome/outcome").and_then(Value::as_str) == Some("selected");
+    let option = outcome.pointer("/outcome/optionId").and_then(Value::as_str);
+    chosen.then(|| option.unwrap_or(""))
+}
+
+/// The client's answer to a question. One that cannot be used, or an error, counts as declined.
+fn question_from_client(session: &Session, request_id: &str, outcome: Result<Value, String>) {
+    let answered = outcome.and_then(|result| {
+        let answer = question_answer(&result).map_err(|error| error.message)?;
+        let applied = session.answer_question(request_id, answer);
+        applied.map_err(|error| error.message)
+    });
+    if let Err(why) = answered {
+        session.emit(
+            kind::WARNING,
+            json!({"code": "question_not_answered",
+                   "message": format!("the client did not answer a question: {why}")}),
+        );
+        let declined = QuestionAnswer {
+            declined: Some(true),
+            ..QuestionAnswer::default()
+        };
+        if session.answer_question(request_id, declined).is_err() {
+            session.cancel();
+        }
+    }
+}
+
+/// The client's answer to a plan. A dismissal or an error cancels the turn, as for a permission.
+fn plan_from_client(session: &Arc<Session>, request_id: &str, outcome: Result<Value, String>) {
+    let answer = outcome
+        .ok()
+        .and_then(|result| selected(&result).and_then(plan_answer));
+    let applied = answer.map(|answer| session.answer_plan(request_id, answer));
+    if !matches!(applied, Some(Ok(_))) {
+        session.cancel();
+    }
 }
 
 /// The client's answer to a permission request. A selected option is passed to the session; a
@@ -275,11 +415,11 @@ pub(crate) fn answer_from_client(
     request_id: &str,
     outcome: Result<Value, String>,
 ) {
-    let pending = session
+    if !session
         .pending_permissions()
         .iter()
-        .any(|id| id == request_id);
-    if !pending {
+        .any(|id| id == request_id)
+    {
         // already resolved (a cancel withdrew it): nothing to apply
         return;
     }
@@ -290,19 +430,15 @@ pub(crate) fn answer_from_client(
             return;
         }
     };
-    match result.pointer("/outcome/outcome").and_then(Value::as_str) {
-        Some("selected") => {
-            let option = result
-                .pointer("/outcome/optionId")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+    match selected(&result) {
+        Some(option) => {
             if let Err(error) = session.answer_permission(request_id, option) {
                 eprintln!(
                     "ish acp: permission answer for {request_id} rejected: {}",
                     error.message
                 );
                 if session
-                    .answer_permission(request_id, "reject_once")
+                    .answer_permission(request_id, PermissionOption::REJECT_ONCE)
                     .is_err()
                 {
                     // withdrawn meanwhile (a cancel): nothing is left waiting
@@ -332,6 +468,7 @@ mod tests {
             session.clone(),
             after,
             link.clone(),
+            ClientCaps::default(),
             Default::default(),
             None,
         );

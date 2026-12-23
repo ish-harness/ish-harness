@@ -5,7 +5,7 @@ use crate::models::ModelBackend;
 use crate::types::{ChatMessage, ModelResponse, ToolCall};
 use async_trait::async_trait;
 use futures::FutureExt;
-use ish_data_plane::events::StopReason;
+use ish_data_plane::events::{SettingsChange, StopReason};
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;
 use std::sync::atomic::AtomicU64;
@@ -98,80 +98,15 @@ impl ModelBackend for ScriptModel {
     }
 }
 
+/// The start options of a session whose requests are answered.
+pub(crate) fn asking() -> SettingsChange {
+    SettingsChange {
+        interactive: Some(true),
+        ..SettingsChange::default()
+    }
+}
+
 /// A tool that returns a fixed string; `read_only` decides how modes treat it.
-/// A [`FixedTool`] as an app's own function.
-struct AppTool(Arc<FixedTool>);
-
-#[async_trait]
-impl ToolBackend for AppTool {
-    fn name(&self) -> &str {
-        self.0.name()
-    }
-    fn description(&self) -> &str {
-        self.0.description()
-    }
-    async fn call(&self, arguments: Value) -> Result<String, String> {
-        self.0.call(arguments).await
-    }
-    fn schema_json(&self) -> Option<Value> {
-        self.0.schema_json()
-    }
-    fn host_function(&self) -> Option<bool> {
-        Some(self.0.read_only)
-    }
-}
-
-/// A decision about the built-in `bash` says nothing of an app's function named `bash`, and the other
-/// way round; a fork has the tools and the decisions of its source.
-#[tokio::test]
-async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name() {
-    let one_call = || {
-        ScriptModel::new(vec![
-            response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
-            response(Some("ok"), vec![]),
-            response(None, vec![call("c2", "bash", json!({"command": "a"}))]),
-            response(Some("ok"), vec![]),
-        ])
-    };
-    async fn requests(session: &Arc<Session>) -> usize {
-        let mut turn = session.prompt(text("go")).await.unwrap();
-        let mut requests = 0;
-        while let Some(event) = turn.next().await {
-            if event.kind == "permission_requested" {
-                requests += 1;
-                let id = event.payload_str("request_id").unwrap();
-                session.answer_permission(id, "allow_always").unwrap();
-            }
-        }
-        requests
-    }
-    let bash = FixedTool::new("bash", false, "ran");
-    let tools: [Arc<dyn ToolBackend>; 2] = [bash.clone(), Arc::new(AppTool(bash.clone()))];
-    for (own, other) in [(0, "app:bash"), (1, "bash")] {
-        let (host, _) = host_with(TestFactory::new(one_call(), vec![tools[own].clone()]));
-        let session = host
-            .start_session(SessionOptions {
-                mode: Some("ask".into()),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        session
-            .state
-            .lock()
-            .always
-            .insert(other.into(), "allow".into());
-        assert_eq!(requests(&session).await, 1, "{other} is another tool");
-        assert_eq!(session.always_decisions().len(), 2);
-
-        let fork = host.fork_session(session.id()).unwrap();
-        let fork = host.load_session(&fork, None).await.unwrap().session;
-        let before = bash.calls.load(Ordering::SeqCst);
-        assert_eq!(requests(&fork).await, 0, "the decision came with the fork");
-        assert_eq!(bash.calls.load(Ordering::SeqCst), before + 1);
-    }
-}
-
 pub(crate) struct FixedTool {
     name: &'static str,
     read_only: bool,
@@ -305,7 +240,7 @@ impl TestFactory {
 }
 
 impl SessionFactory for TestFactory {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         vec![ConfigOption {
             key: "effort".into(),
             name: "Effort".into(),
@@ -453,6 +388,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: asking(),
             ..Default::default()
         })
         .await
@@ -480,10 +416,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
         .iter()
         .map(|o| o["option_id"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        options,
-        ["allow_once", "allow_always", "reject_once", "reject_always"]
-    );
+    assert_eq!(options, ["allow_once", "reject_once"]);
     // an unknown option is an error and the request stays pending
     let id = request.payload["request_id"].as_str().unwrap().to_string();
     let err = session.answer_permission(&id, "maybe").unwrap_err();
@@ -502,8 +435,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
 }
 
 #[tokio::test]
-async fn permission_options_once_always_reject() {
-    // allow_always: asks once, then never for that tool in the session
+async fn a_rejected_call_does_not_run_and_the_next_one_asks_again() {
     let model = ScriptModel::new(vec![
         response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
         response(None, vec![call("c2", "bash", json!({"command": "b"}))]),
@@ -514,67 +446,57 @@ async fn permission_options_once_always_reject() {
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: asking(),
             ..Default::default()
         })
         .await
         .unwrap();
     let mut turn = session.prompt(text("go")).await.unwrap();
-    let mut requests = 0;
-    while let Some(event) = turn.next().await {
-        if event.kind == "permission_requested" {
-            requests += 1;
-            session
-                .answer_permission(event.payload_str("request_id").unwrap(), "allow_always")
-                .unwrap();
-        }
-    }
-    assert_eq!(requests, 1, "always allows the second call without asking");
-    assert_eq!(bash.calls.load(Ordering::SeqCst), 2);
-    assert_eq!(
-        session.always_decisions().get("bash").map(String::as_str),
-        Some("allow")
-    );
-
-    // reject_once returns a rejection to the model and asks again; reject_always never asks
-    let model = ScriptModel::new(vec![
-        response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
-        response(None, vec![call("c2", "bash", json!({"command": "b"}))]),
-        response(None, vec![call("c3", "bash", json!({"command": "c"}))]),
-        response(Some("ok"), vec![]),
-    ]);
-    let bash = FixedTool::new("bash", false, "ran");
-    let (host, _) = host_with(TestFactory::new(model, vec![bash.clone()]));
-    let session = host
-        .start_session(SessionOptions {
-            mode: Some("ask".into()),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    let mut turn = session.prompt(text("go")).await.unwrap();
-    let mut answers = vec!["reject_once", "reject_always"].into_iter();
-    let mut asked = 0;
+    let mut answers = vec!["reject_once", "allow_once"].into_iter();
     let mut ends = Vec::new();
     while let Some(event) = turn.next().await {
         if event.kind == "permission_requested" {
-            asked += 1;
             session
                 .answer_permission(
                     event.payload_str("request_id").unwrap(),
-                    answers.next().unwrap(),
+                    answers.next().expect("two requests"),
                 )
                 .unwrap();
         }
         if event.kind == "tool_end" {
-            ends.push(event);
+            ends.push(event.payload_str("status").unwrap().to_string());
         }
     }
-    assert_eq!(
-        asked, 2,
-        "reject_once asked again; reject_always did not ask for the third call"
-    );
+    assert_eq!(answers.next(), None, "each call asked");
+    assert_eq!(ends, ["failed", "completed"]);
+    assert_eq!(bash.calls.load(Ordering::SeqCst), 1);
+}
+
+/// A session nobody answers for does not wait: the call is refused, and the log says why.
+#[tokio::test]
+async fn a_session_that_is_not_interactive_refuses_what_it_would_ask() {
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
+        response(Some("ok"), vec![]),
+    ]);
+    let bash = FixedTool::new("bash", false, "ran");
+    let (host, _) = host_with(TestFactory::new(model, vec![bash.clone()]));
+    let session = host
+        .start_session(SessionOptions {
+            mode: Some("ask".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let events = collect(session.prompt(text("go")).await.unwrap()).await;
+    assert!(events.iter().all(|e| e.kind != "permission_requested"));
+    let resolved = events
+        .iter()
+        .find(|e| e.kind == "permission_resolved")
+        .unwrap();
+    assert_eq!(resolved.payload["outcome"], "not_interactive");
+    assert_eq!(resolved.payload["tool_call_id"], "c1");
     assert_eq!(bash.calls.load(Ordering::SeqCst), 0);
-    assert!(ends.iter().all(|e| e.payload["status"] == "failed"));
 }
 
 /// An `edit` whose calls can run together.
@@ -612,6 +534,7 @@ async fn two_pending_calls_of_one_tool_answered_out_of_order_keep_their_own_outc
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: asking(),
             ..Default::default()
         })
         .await
@@ -647,7 +570,7 @@ async fn two_pending_calls_of_one_tool_answered_out_of_order_keep_their_own_outc
 }
 
 #[tokio::test]
-async fn permissions_and_always_rules_are_scoped_to_their_session() {
+async fn a_mode_is_scoped_to_its_session() {
     let model = ScriptModel::new(vec![]);
     let (host, _) = host_with(TestFactory::new(
         model,
@@ -656,6 +579,7 @@ async fn permissions_and_always_rules_are_scoped_to_their_session() {
     let a = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: asking(),
             ..Default::default()
         })
         .await
@@ -667,8 +591,6 @@ async fn permissions_and_always_rules_are_scoped_to_their_session() {
         })
         .await
         .unwrap();
-    a.state.lock().always.insert("bash".into(), "allow".into());
-    assert_eq!(b.always_decisions().len(), 0);
     assert_eq!(a.mode(), Mode::Ask);
     assert_eq!(b.mode(), Mode::Auto);
     b.set_mode("readonly").unwrap();
@@ -758,8 +680,8 @@ struct CompactingFactory {
 }
 
 impl SessionFactory for CompactingFactory {
-    fn config_options(&self) -> Vec<ConfigOption> {
-        self.inner.config_options()
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        self.inner.config_options(context)
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         let mut agent = self.inner.build_turn(build)?;
@@ -881,6 +803,7 @@ async fn cancel_withdraws_a_pending_permission_request() {
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: asking(),
             ..Default::default()
         })
         .await
@@ -1116,16 +1039,12 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         let session = host
             .start_session(SessionOptions {
                 mode: Some("ask".into()),
+                settings: asking(),
                 ..Default::default()
             })
             .await
             .unwrap();
         id = session.id().to_string();
-        session
-            .state
-            .lock()
-            .always
-            .insert("read".into(), "allow".into());
         session.save_state();
         // the process "dies" in the middle of a turn: a call in flight and a permission pending
         session.emit("turn_start", json!({"turn_id": "t1", "prompt": []}));
@@ -1133,6 +1052,16 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}));
         session.emit("permission_requested", json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}));
     }
+    // decisions as an older build saved them
+    let decisions = json!({"bash": "allow", "app:bash": "allow",
+        r#"mcp:["docs","http","","","https://docs.example/mcp","probe"]"#: "allow"});
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE ui_sessions SET state_json = json_set(state_json, '$.always', json(?1))",
+            [decisions.to_string()],
+        )
+        .unwrap();
     // a new process
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open(&path).unwrap()),
@@ -1163,15 +1092,14 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         ]
     );
     assert_gapless(&all, 1);
-    // stored mode, config and "always" decisions survive
+    // the stored mode and config survive; of the old "always" decisions, the one about an MCP tool
     assert_eq!(loaded.session.mode(), Mode::Ask);
+    let rules = loaded.session.state.lock().rules.clone();
+    let kept: Vec<_> = rules.iter().map(|rule| rule.tool.as_deref()).collect();
+    assert_eq!(kept, [Some("probe")]);
     assert_eq!(
-        loaded
-            .session
-            .always_decisions()
-            .get("read")
-            .map(String::as_str),
-        Some("allow")
+        rules[0].server.as_deref(),
+        Some(r#"["docs","http","","","https://docs.example/mcp"]"#)
     );
     // the loaded session continues from the next number
     let next = collect(loaded.session.prompt(text("hi")).await.unwrap()).await;

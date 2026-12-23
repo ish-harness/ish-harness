@@ -6,8 +6,9 @@
 //! with [`Link::resolve`], so a request never blocks the read loop.
 
 use ish_data_plane::acp::jsonrpc::{self, RpcError};
+use ish_data_plane::acp::method;
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -49,6 +50,23 @@ pub struct Link {
 struct WaitGuard {
     waiting: Waiting,
     id: i64,
+}
+
+/// A request the client was sent and has not answered yet.
+pub(crate) struct Sent {
+    guard: WaitGuard,
+    answer: oneshot::Receiver<Result<Value, RpcError>>,
+}
+
+impl Sent {
+    pub(crate) fn id(&self) -> i64 {
+        self.guard.id
+    }
+
+    pub(crate) async fn answer(self) -> Result<Value, RpcError> {
+        let outcome = self.answer.await;
+        outcome.unwrap_or_else(|_| Err(connection_closed()))
+    }
 }
 
 impl Drop for WaitGuard {
@@ -145,17 +163,29 @@ impl Link {
 
     /// Send a request to the client and wait for its response.
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
+        self.start_request(method, params)?.answer().await
+    }
+
+    /// Send a request to the client; the answer is waited for separately.
+    pub(crate) fn start_request(&self, method: &str, params: Value) -> Result<Sent, RpcError> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        let (tx, rx) = oneshot::channel();
+        let (tx, answer) = oneshot::channel();
         self.waiting.lock().insert(id, tx);
-        let _guard = WaitGuard {
+        let guard = WaitGuard {
             waiting: self.waiting.clone(),
             id,
         };
         if !self.send(jsonrpc::request(&Value::from(id), method, params)) {
             return Err(connection_closed());
         }
-        rx.await.unwrap_or_else(|_| Err(connection_closed()))
+        Ok(Sent { guard, answer })
+    }
+
+    /// Take back a request the client has not answered: it is told, and a later answer is dropped.
+    pub(crate) fn withdraw(&self, id: i64) {
+        if self.waiting.lock().remove(&id).is_some() {
+            self.notify(method::CANCEL_REQUEST, json!({ "requestId": id }));
+        }
     }
 
     /// Send a request whose answer nobody waits for (it is dropped when it comes).

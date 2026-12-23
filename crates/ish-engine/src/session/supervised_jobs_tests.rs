@@ -992,8 +992,11 @@ async fn closing_a_session_ends_a_process_found_after_its_call_returned() {
 struct KeepsJobs(Arc<TestFactory>);
 
 impl crate::session::SessionFactory for KeepsJobs {
-    fn config_options(&self) -> Vec<crate::session::ConfigOption> {
-        self.0.config_options()
+    fn config_options(
+        &self,
+        context: &crate::session::SessionContext,
+    ) -> Vec<crate::session::ConfigOption> {
+        self.0.config_options(context)
     }
     fn build_turn(
         &self,

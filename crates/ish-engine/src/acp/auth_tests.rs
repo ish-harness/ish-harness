@@ -4,7 +4,9 @@
 use super::test_support::*;
 use super::AcpServerConfig;
 use crate::session::tests::{host_with, response, ScriptModel, TestFactory};
-use crate::session::{SessionFactory, SessionHost, SignIn, TerminalAuth, TurnAgent, TurnBuild};
+use crate::session::{
+    SessionContext, SessionFactory, SessionHost, SignIn, TerminalAuth, TurnAgent, TurnBuild,
+};
 use ish_data_plane::events::{ConfigOption, UiError};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -49,7 +51,7 @@ impl SignIn for Fake {
 struct FreeModel(Arc<TestFactory>, Arc<Fake>);
 
 impl SessionFactory for FreeModel {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         vec![ConfigOption {
             key: "model".into(),
             name: "Model".into(),

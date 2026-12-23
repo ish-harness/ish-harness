@@ -147,6 +147,12 @@ pub struct RunnerConfig {
     pub structured_output_retries: usize,
     pub structured_output_config_error: Option<String>,
     pub termination_policy: TerminationPolicy,
+    /// Who stores this run's history at its safe points and sends messages into it. For this run
+    /// alone: a subagent's run and a speculative draft have none.
+    pub safe_points: Option<crate::steering::SharedSafePoints>,
+    /// The session's meter, told what this run's context takes. For this run alone, like
+    /// `safe_points`.
+    pub meter: Option<Arc<crate::session::meter::SessionMeter>>,
 }
 
 /// Per-invocation checkpoint controls. `execution_fingerprint` is an opaque
@@ -199,7 +205,7 @@ pub(crate) fn checkpoint_identity(
 ) -> String {
     let mut schemas: Vec<_> = tools
         .values()
-        .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+        .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
         .filter_map(|tool| tool.openai_schema_json())
         .collect();
     schemas.sort_by(|a, b| {
@@ -1044,6 +1050,8 @@ impl Default for RunnerConfig {
             structured_output_retries: 1,
             structured_output_config_error: None,
             termination_policy: TerminationPolicy::ImmediateOnEmptyTools,
+            safe_points: None,
+            meter: None,
         }
     }
 }

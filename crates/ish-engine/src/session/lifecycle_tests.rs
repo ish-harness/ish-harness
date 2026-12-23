@@ -164,6 +164,7 @@ async fn a_close_during_a_turn_waiting_on_a_permission_ends_the_turn_cancelled_b
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         })
         .await

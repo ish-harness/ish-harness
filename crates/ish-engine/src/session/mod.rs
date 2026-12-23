@@ -5,18 +5,37 @@
 //! Every adapter (ACP, the HTTP/SSE servers, the SDK streaming API) is a thin layer over
 //! [`SessionHost`] and [`Session`].
 
+// Not wired into the session yet: only its tests use it.
+mod call;
 mod delegate;
 pub mod gate;
+mod info;
 pub mod jobs;
 pub mod mcp;
+pub mod meter;
+#[cfg(test)]
+mod meter_tests;
 mod open_mark;
+mod operations;
+#[cfg_attr(not(test), allow(dead_code))]
+mod questions;
+// No plan is presented yet.
+#[cfg_attr(not(test), allow(dead_code))]
+mod plan;
+// Questions and plans are not asked yet.
+#[cfg_attr(not(test), allow(dead_code))]
+mod pause;
 #[cfg(test)]
 pub(crate) mod process_jobs;
 mod sign_in;
+// Not wired into the session yet: only its tests use it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod queue;
 pub mod store;
 pub mod supervised_jobs;
 mod turn;
 
+pub use call::{call, call_host};
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 #[cfg(test)]
@@ -27,18 +46,19 @@ pub use store::{
     SessionStore, SessionSummary,
 };
 pub use supervised_jobs::SupervisedJobs;
+pub(crate) use turn::is_prompt_cancelled;
 pub use turn::{current_scope, forward_child_event, SessionScope};
 
 use crate::models::ModelBackend;
 use crate::RunnerConfig;
 use async_trait::async_trait;
-use futures::FutureExt as _;
 use ish_data_plane::events::{
-    kind, ConfigOption, ContentPart, CoreEvent, HistoryView, JobInfo, McpServerSpec, Mode,
-    SessionOptions, UiError, UiErrorCode,
+    kind, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind, JobInfo, McpServerSpec,
+    Mode, PermissionOption, SessionOptions, SessionSettings, SettingsChange, UiError, UiErrorCode,
 };
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
+use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, PermissionAsk, Settled, Withdrawal};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -106,16 +126,48 @@ impl<'a> TurnBuild<'a> {
     }
 }
 
+/// What a load changes of a stored session; what it does not name stays as it is stored.
+#[derive(Debug, Clone, Default)]
+pub struct LoadOptions {
+    /// The folder the session works in from now on; its MCP servers start there.
+    pub cwd: Option<String>,
+    /// `None`: the saved definitions; `Some(empty)`: none; `Some(list)`: replace and save.
+    pub mcp_servers: Option<Vec<McpServerSpec>>,
+    pub settings: SettingsChange,
+}
+
+impl From<Option<Vec<McpServerSpec>>> for LoadOptions {
+    fn from(mcp_servers: Option<Vec<McpServerSpec>>) -> Self {
+        Self {
+            mcp_servers,
+            ..Self::default()
+        }
+    }
+}
+
+/// The session a factory is asked about, as it is now.
+#[derive(Clone, Default)]
+pub struct SessionContext {
+    /// `None` before the session has an id.
+    pub session_id: Option<String>,
+    pub cwd: Option<String>,
+    /// The folders added to `cwd`.
+    pub folders: Vec<String>,
+    pub config: BTreeMap<String, Value>,
+    /// The ACP client's files and terminals, when it advertised them.
+    pub client: Option<Arc<dyn ClientBackend>>,
+}
+
 /// Builds the agent for each turn from the session's settings (model id, effort, mode, ...). The
 /// config options, defaults and allowed values come from the factory; an option set on the session
 /// reaches the next turn here.
 pub trait SessionFactory: Send + Sync {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         Vec::new()
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError>;
     /// `available_commands` for a new or loaded session.
-    fn available_commands(&self) -> Vec<Value> {
+    fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
         Vec::new()
     }
     /// The credential environment variables the provider reads (ACP `authMethods`).
@@ -143,6 +195,16 @@ pub trait SessionFactory: Send + Sync {
     /// The mode a new session starts in when its options name none (a server's `--mode`).
     fn default_mode(&self) -> Mode {
         Mode::Auto
+    }
+    /// The start options a session has where its own options say nothing.
+    fn default_settings(&self) -> SessionSettings {
+        SessionSettings::default()
+    }
+    /// The longest time the user may take to answer a permission request, a question or a plan,
+    /// which is also the time they have when the session's options name none; `None`: as long as
+    /// they want. The call gets [`pause::no_answer`] then, and the turn goes on.
+    fn longest_answer_wait(&self) -> Option<Duration> {
+        None
     }
     /// Whether closing a session ends its background jobs (false in an isolated sandbox).
     fn end_jobs_on_close(&self) -> bool {
@@ -666,10 +728,18 @@ impl SessionHost {
         }
         self.factory
             .admit(options.agent.as_ref(), &options.mcp_servers)?;
+        let mut settings = self.factory.default_settings();
+        self.apply_settings(&options.settings, &mut settings)?;
         let mut state = SessionState {
             mode: mode.as_str().into(),
             cwd: options.cwd.clone(),
-            unattended: options.settings.interactive == Some(false),
+            options: settings,
+            sandbox: options.settings.sandbox,
+            folders: options
+                .settings
+                .additional_folders
+                .clone()
+                .unwrap_or_default(),
             agent: options.agent.clone(),
             mcp_servers: options.mcp_servers.clone(),
             agent_name: Some(self.factory.agent_info().0),
@@ -679,7 +749,10 @@ impl SessionHost {
             },
             ..SessionState::default()
         };
-        for option in self.factory.config_options() {
+        for option in self
+            .factory
+            .config_options(&info::context(None, &state, None))
+        {
             state
                 .config
                 .insert(option.key.clone(), option.value.clone());
@@ -748,18 +821,16 @@ impl SessionHost {
         id: &str,
         mcp_servers: Option<Vec<McpServerSpec>>,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, None, mcp_servers, None, false).await
+        self.load(id, mcp_servers.into(), None, false).await
     }
 
-    /// [`Self::load_session`] into a working folder: with `Some(cwd)` the session works in `cwd`
-    /// from now on (its MCP servers start there), wherever it worked before.
-    pub async fn load_session_in(
+    /// [`Self::load_session`] with everything a load can change.
+    pub async fn load_session_with(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: LoadOptions,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, cwd, mcp_servers, None, false).await
+        self.load(id, options, None, false).await
     }
 
     /// [`Self::load_session`] for an owner outside the host (an SDK handle): the session comes
@@ -767,9 +838,9 @@ impl SessionHost {
     pub async fn load_session_held(
         &self,
         id: &str,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: impl Into<LoadOptions>,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, None, mcp_servers, None, true).await
+        self.load(id, options.into(), None, true).await
     }
 
     /// [`Self::load_session`] for a server's client: `origin` is asked about the stored session
@@ -778,21 +849,53 @@ impl SessionHost {
     pub async fn load_session_for_client(
         &self,
         id: &str,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: impl Into<LoadOptions>,
         origin: ClientOrigin,
     ) -> Result<LoadedSession, UiError> {
-        self.load(id, None, mcp_servers, Some(origin), false).await
+        self.load(id, options.into(), Some(origin), false).await
+    }
+
+    /// Put what `change` names into `settings`, unless a value is not allowed.
+    fn apply_settings(
+        &self,
+        change: &SettingsChange,
+        settings: &mut SessionSettings,
+    ) -> Result<(), UiError> {
+        change.check()?;
+        let longest = self.factory.longest_answer_wait();
+        if let (Some(asked), Some(longest)) = (change.answer_timeout_seconds, longest) {
+            if asked > longest.as_secs_f64() {
+                return Err(UiError::invalid_argument(format!(
+                    "answer_timeout_seconds may be at most {} here",
+                    longest.as_secs()
+                )));
+            }
+        }
+        change.apply(settings);
+        Ok(())
+    }
+
+    /// Put the start options a load names into `state`.
+    fn apply_load(&self, state: &mut SessionState, change: &SettingsChange) -> Result<(), UiError> {
+        self.apply_settings(change, &mut state.options)?;
+        if let Some(folders) = &change.additional_folders {
+            state.folders.clone_from(folders);
+        }
+        if let Some(sandbox) = change.sandbox {
+            state.sandbox = Some(sandbox);
+        }
+        Ok(())
     }
 
     async fn load(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: LoadOptions,
         origin: Option<ClientOrigin>,
         held: bool,
     ) -> Result<LoadedSession, UiError> {
-        if let Some(servers) = &mcp_servers {
+        self.apply_settings(&options.settings, &mut SessionSettings::default())?;
+        if let Some(servers) = &options.mcp_servers {
             for server in servers {
                 server.validate()?;
             }
@@ -809,9 +912,7 @@ impl SessionHost {
             // The load lock is kept until the answer is taken: no other caller gets a session that
             // is then closed for want of this one.
             let _load_guard = host.inner.lock_session(&id).await;
-            let loaded = host
-                .load_session_locked(&id, cwd, mcp_servers, origin, held)
-                .await;
+            let loaded = host.load_session_locked(&id, options, origin, held).await;
             let made = loaded
                 .as_ref()
                 .ok()
@@ -828,11 +929,15 @@ impl SessionHost {
     async fn load_session_locked(
         &self,
         id: &str,
-        cwd: Option<String>,
-        mcp_servers: Option<Vec<McpServerSpec>>,
+        options: LoadOptions,
         origin: Option<ClientOrigin>,
         held: bool,
     ) -> Result<LoadedSession, UiError> {
+        let LoadOptions {
+            cwd,
+            mcp_servers,
+            settings,
+        } = options;
         let live = self.inner.live.lock().get(id).cloned();
         if let Some(session) = live {
             if !session.is_closed() {
@@ -850,8 +955,12 @@ impl SessionHost {
                     }
                     moved
                 });
+                let changed = settings != SettingsChange::default();
+                if changed {
+                    self.apply_load(&mut session.state.lock(), &settings)?;
+                }
                 // with servers given, the replacement starts them in the folder of now
-                if moved {
+                if moved || changed {
                     session.save_state();
                 }
                 if let Some(servers) = mcp_servers {
@@ -914,7 +1023,11 @@ impl SessionHost {
             state.client_set.cwd = false;
             state.cwd = cwd;
         }
-        self.apply_definition(&mut state);
+        self.apply_load(&mut state, &settings)?;
+        self.apply_definition(id, &mut state);
+        // What waited when the session ended waits for the user to go on.
+        state.queue.hold(queue::HoldReason::Reloaded);
+        state.answer_open_calls(INTERRUPTED_CALL);
         if let Some(servers) = mcp_servers {
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
             state.mcp_servers = servers;
@@ -952,9 +1065,10 @@ impl SessionHost {
     /// definition has, with the definition's value unless the client set that option at run time
     /// (`set_config`) to a value the definition still accepts. Options the definition no longer
     /// has are dropped.
-    fn apply_definition(&self, state: &mut SessionState) {
+    fn apply_definition(&self, id: &str, state: &mut SessionState) {
         let mut config = BTreeMap::new();
-        for option in self.factory.config_options() {
+        let context = info::context(Some(id), state, None);
+        for option in self.factory.config_options(&context) {
             let chosen = state
                 .config_set
                 .contains(&option.key)
@@ -970,12 +1084,6 @@ impl SessionHost {
 
     pub fn list_sessions(&self) -> Result<Vec<SessionSummary>, UiError> {
         self.inner.store.list().map_err(ui_store_error)
-    }
-
-    /// The agent's own stored sessions that have a working folder, the most recently used first.
-    pub(crate) fn listed_sessions(&self) -> Result<Vec<store::ListedSession>, UiError> {
-        let owner = self.factory.agent_info().0;
-        self.inner.store.listed(&owner).map_err(ui_store_error)
     }
 
     pub fn summary(&self, id: &str) -> Result<SessionSummary, UiError> {
@@ -1120,7 +1228,7 @@ impl SessionHost {
                 if !self.inner.store.exists(id).map_err(ui_store_error)? {
                     return Err(UiError::session_not_found(id));
                 }
-                self.load_session_locked(id, None, Some(Vec::new()), None, false)
+                self.load_session_locked(id, Some(Vec::new()).into(), None, false)
                     .await?
                     .session
             }
@@ -1178,17 +1286,56 @@ impl SessionHost {
     }
 }
 
-struct PendingPermission {
-    tx: oneshot::Sender<String>,
-    tool_call_id: String,
-    /// The options the request offered.
-    options: Value,
+/// The result of a call whose process ended while it ran or waited.
+const INTERRUPTED_CALL: &str = "interrupted: the process ended before this call finished";
+
+/// What the model reads for a call that needs an answer nobody can give.
+const NOT_INTERACTIVE: &str =
+    "Nobody can answer permission requests in this session (option `interactive` is off).";
+
+/// Logs the open requests of a session: what is asked, and how it ended.
+struct RequestLog(Weak<Session>);
+
+impl pause::PauseObserver for RequestLog {
+    fn opened(&self, request: &PauseRequest) -> bool {
+        let Some(session) = self.0.upgrade() else {
+            return false;
+        };
+        let event = session.emit(request.kinds().0, request.payload());
+        !event.event_id.is_empty()
+    }
+
+    fn settled(&self, request: &PauseRequest, how: &Settled) {
+        if let Some(session) = self.0.upgrade() {
+            session.emit(request.kinds().1, request.resolution(how));
+        }
+    }
 }
 
+/// The turn slot's holder: the running turn, or one about to start.
 struct ActiveTurn {
     cancel: CancellationToken,
     /// Cancelled when the turn stops being the running one: whoever looks later still sees it.
     done: Arc<CancellationToken>,
+}
+
+impl ActiveTurn {
+    fn new(cancel: CancellationToken) -> (Self, turn::Slot) {
+        let done = Arc::new(CancellationToken::new());
+        let turn = Self {
+            cancel: cancel.clone(),
+            done: done.clone(),
+        };
+        (turn, turn::Slot { cancel, done })
+    }
+}
+
+/// An event before it has its place in the log.
+struct NewEvent {
+    kind: String,
+    payload: Value,
+    parent_tool_call_id: Option<String>,
+    child_sequence: Option<u64>,
 }
 
 /// A call the engine started (from its `tool_start`), until its `tool_end`.
@@ -1236,11 +1383,19 @@ pub struct Session {
     log: Mutex<u64>,
     seq_tx: watch::Sender<u64>,
     active: Mutex<Option<ActiveTurn>>,
-    pending: Mutex<HashMap<String, PendingPermission>>,
+    /// Every open request to the user: permissions, questions and plans.
+    pub(crate) pauses: Arc<Pauses>,
     pub(crate) in_flight: Mutex<Vec<InFlightCall>>,
     pub(crate) plan_arguments: Mutex<HashMap<String, Value>>,
     pub(crate) usage_streamed: AtomicBool,
+    /// The running turn is to be built again at its next safe point ([`Session::rebuild_turn`]).
+    rebuild: AtomicBool,
+    /// The secret masker of the last turn built: what is stored of a conversation is masked with
+    /// it, as the results of its tools are.
+    masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
+    meter: Arc<meter::SessionMeter>,
     pub(crate) mcp: tokio::sync::Mutex<Vec<mcp::McpConnection>>,
+    client_forms: Mutex<Option<bool>>,
     /// The cut results of the session's MCP servers, whichever list started them.
     mcp_outputs: Arc<ish_caps::mcp::McpOutputStore>,
     closed: AtomicBool,
@@ -1282,7 +1437,7 @@ pub struct Session {
     /// is not logged yet).
     #[cfg(test)]
     control_hook: Mutex<Option<ControlHook>>,
-    weak: Mutex<Weak<Session>>,
+    weak: Weak<Session>,
 }
 
 /// An owner of a session outside its host (an SDK handle): a server does not close a held session
@@ -1344,9 +1499,10 @@ impl Session {
         mark: Option<open_mark::OpenMark>,
     ) -> Arc<Self> {
         let mcp_outputs = Arc::new(ish_caps::mcp::McpOutputStore::for_session(&id));
+        let meter = meter::SessionMeter::new(state.meter);
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();
-        let session = Arc::new(Self {
+        Arc::new_cyclic(|weak: &Weak<Self>| Self {
             open_mark: Mutex::new(mark),
             host,
             factory: Mutex::new(factory),
@@ -1356,10 +1512,14 @@ impl Session {
             log: Mutex::new(last_sequence),
             seq_tx,
             active: Mutex::new(None),
-            pending: Mutex::new(HashMap::new()),
+            pauses: Pauses::new(Arc::new(RequestLog(weak.clone()))),
+            client_forms: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
             plan_arguments: Mutex::new(HashMap::new()),
             usage_streamed: AtomicBool::new(false),
+            rebuild: AtomicBool::new(false),
+            masker: Mutex::new(None),
+            meter,
             mcp: tokio::sync::Mutex::new(Vec::new()),
             mcp_outputs,
             closed: AtomicBool::new(false),
@@ -1381,10 +1541,8 @@ impl Session {
             shutdown: CancellationToken::new(),
             #[cfg(test)]
             control_hook: Mutex::new(None),
-            weak: Mutex::new(Weak::new()),
-        });
-        *session.weak.lock() = Arc::downgrade(&session);
-        session
+            weak: weak.clone(),
+        })
     }
 
     pub fn id(&self) -> &str {
@@ -1506,10 +1664,6 @@ impl Session {
         self.state.lock().mcp_servers.clone()
     }
 
-    pub fn always_decisions(&self) -> BTreeMap<String, String> {
-        self.state.lock().always.clone()
-    }
-
     pub fn history(&self) -> Vec<Value> {
         self.state.lock().history.clone()
     }
@@ -1568,60 +1722,128 @@ impl Session {
         parent_tool_call_id: Option<String>,
         child_sequence: Option<u64>,
     ) -> CoreEvent {
+        let new = NewEvent {
+            kind: kind.to_string(),
+            payload,
+            parent_tool_call_id,
+            child_sequence,
+        };
+        let recorded = self.record(None, vec![new]);
+        recorded
+            .unwrap_or_else(|unstored| unstored)
+            .pop()
+            .expect("one event for one")
+    }
+
+    /// Change the state and record the events that say so, in one write: both are stored, or the
+    /// change did not happen. `change` works on a copy, adds its events to the list, and may
+    /// refuse. Every step of a turn that must not be half done goes through here.
+    pub(crate) fn commit<T, E: From<UiError>>(
+        &self,
+        change: impl FnOnce(&mut SessionState, &mut Vec<(String, Value)>) -> Result<T, E>,
+    ) -> Result<(T, Vec<CoreEvent>), E> {
+        let _save = self.save.lock();
+        let mut state = self.state.lock();
+        let mut next = state.clone();
+        let mut events = Vec::new();
+        let out = change(&mut next, &mut events)?;
+        let events = events
+            .into_iter()
+            .map(|(kind, payload)| NewEvent {
+                kind,
+                payload,
+                parent_tool_call_id: None,
+                child_sequence: None,
+            })
+            .collect();
+        match self.record(Some(&next), events) {
+            Ok(events) => {
+                *state = next;
+                Ok((out, events))
+            }
+            Err(_) => Err(self.unstored_error().into()),
+        }
+    }
+
+    /// Store `state` (when given) and the events under the next sequences, all or none, then
+    /// announce the events. `Err`: nothing is stored; the events carry no id.
+    fn record(
+        &self,
+        state: Option<&SessionState>,
+        new: Vec<NewEvent>,
+    ) -> Result<Vec<CoreEvent>, Vec<CoreEvent>> {
         let mut next = self.log.lock();
         // `session_closed` is the last event of this open: one that comes later (a turn that
         // outlived the close's wait) is not stored and takes no sequence, which a later open of the
         // session may be using by now.
         let ended = self.log_ended.load(Ordering::SeqCst);
-        if kind == kind::SESSION_CLOSED {
+        let closes = new.iter().any(|event| event.kind == kind::SESSION_CLOSED);
+        if closes {
             self.state_sealed.store(true, Ordering::SeqCst);
         }
-        let sequence = if ended { *next } else { next.saturating_add(1) };
-        let event = CoreEvent {
-            event_id: if ended {
-                String::new()
-            } else {
-                CoreEvent::event_id_for(&self.id, sequence)
-            },
-            session_id: self.id.clone(),
-            sequence,
-            kind: kind.to_string(),
-            payload,
-            time_ms: SessionStore::now_ms(),
-            parent_tool_call_id,
-            child_sequence,
+        let first = next.saturating_add(1);
+        let mut events: Vec<CoreEvent> = new
+            .into_iter()
+            .zip(first..)
+            .map(|(event, sequence)| CoreEvent {
+                event_id: CoreEvent::event_id_for(&self.id, sequence),
+                session_id: self.id.clone(),
+                sequence,
+                kind: event.kind,
+                payload: event.payload,
+                time_ms: SessionStore::now_ms(),
+                parent_tool_call_id: event.parent_tool_call_id,
+                child_sequence: event.child_sequence,
+            })
+            .collect();
+        let unstored = |mut events: Vec<CoreEvent>, last: u64| {
+            for event in &mut events {
+                event.event_id = String::new();
+                event.sequence = last;
+            }
+            Err(events)
         };
         if ended {
-            return event;
+            return unstored(events, *next);
         }
-        if let Err(error) =
-            self.host
+        let host = &self.host.owner.host;
+        let stored = match (state, events.as_slice()) {
+            (None, [event]) => self
+                .host
                 .store
-                .append_event_unless(&event, &self.host.owner.host, &|| self.hurry())
-        {
+                .append_event_unless(event, host, &|| self.hurry()),
+            _ => self
+                .host
+                .store
+                .commit_unless(&self.id, host, &|| self.hurry(), state, &events),
+        };
+        if let Err(error) = stored {
+            let Some(event) = events.first() else {
+                report(format_args!("cannot save state of {}: {error}", self.id));
+                return Err(events);
+            };
             // The event is not in the log, so it has no sequence: the log of this open ends at the
             // last stored event, its readers are told why, the running turn is stopped and the
             // session closes (it can be loaded again once the store takes writes).
             self.log_ended.store(true, Ordering::SeqCst);
-            let message = format!("cannot append event {sequence} ('{kind}'): {error}");
+            let message = format!("cannot append event {first} ('{}'): {error}", event.kind);
             report(format_args!("{}: {message}", self.id));
             *self.log_failure.lock() = Some(message);
+            let last = *next;
             drop(next);
             self.seq_tx.send_modify(|_| {});
             self.close_after_log_failure();
-            return CoreEvent {
-                event_id: String::new(),
-                sequence: sequence - 1,
-                ..event
-            };
+            return unstored(events, last);
         }
-        *next = sequence;
-        if kind == kind::SESSION_CLOSED {
-            self.log_ended.store(true, Ordering::SeqCst);
+        if let Some(event) = events.last_mut() {
+            *next = event.sequence;
+            if closes {
+                self.log_ended.store(true, Ordering::SeqCst);
+            }
+            self.seq_tx.send_replace(event.sequence);
+            self.touch();
         }
-        self.seq_tx.send_replace(sequence);
-        self.touch();
-        event
+        Ok(events)
     }
 
     /// Why the log of this open ended before its `session_closed`: the store refused an event.
@@ -1650,7 +1872,7 @@ impl Session {
         {
             turn.cancel.cancel();
         }
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return;
         };
         self.runtime.spawn(async move {
@@ -1680,16 +1902,18 @@ impl Session {
 
     /// Run a turn. Returns once the turn has started; the handle yields the turn's events.
     pub async fn prompt(self: &Arc<Self>, parts: Vec<ContentPart>) -> Result<TurnHandle, UiError> {
-        self.prompt_cancellable(parts, CancellationToken::new())
+        let turn_id = uuid::Uuid::new_v4().to_string();
+        self.prompt_cancellable(parts, CancellationToken::new(), turn_id)
             .await
     }
 
     /// [`Self::prompt`] for a turn that `cancel` cancels: cancelled before the turn started, the
-    /// turn ends `cancelled` without a model call.
+    /// prompt leaves nothing behind ([`turn::is_prompt_cancelled`]).
     pub(crate) async fn prompt_cancellable(
         self: &Arc<Self>,
         parts: Vec<ContentPart>,
         cancel: CancellationToken,
+        turn_id: String,
     ) -> Result<TurnHandle, UiError> {
         self.refuse_closed()?;
         if parts.is_empty() {
@@ -1698,54 +1922,36 @@ impl Session {
             ));
         }
         let parts = turn::decodable_prompt(parts).await?;
-        let done = Arc::new(CancellationToken::new());
-        {
+        let slot = {
             let mut active = self.active.lock();
             // Checked again with the turn slot held: a close that began meanwhile either sees this
             // turn (and ends it) or is seen here.
             self.refuse_closed()?;
             if active.is_some() {
-                return Err(UiError::invalid_request(
-                    "a turn is already running in this session",
-                ));
+                return Err(UiError::turn_running());
             }
-            *active = Some(ActiveTurn {
-                cancel: cancel.clone(),
-                done: done.clone(),
-            });
-        }
-        let turn_id = uuid::Uuid::new_v4().to_string();
-        let start = self.emit(
-            kind::TURN_START,
-            json!({"turn_id": turn_id, "prompt": parts}),
-        );
-        // Not stored (the store refused it, or the log had already ended): there is no turn.
-        if start.event_id.is_empty() {
-            self.finish_turn(&done);
-            return Err(self.unstored_error());
-        }
-        let cursor = EventCursor::new(
-            self.clone(),
-            start.sequence.saturating_sub(1),
-            Some(kind::TURN_END),
-        );
-        let session = self.clone();
-        let life = self.host.life.upgrade();
-        let handle = tokio::spawn(async move {
-            let _life = life;
-            // A turn that panics (a tool, a model backend, the loop itself) still ends: its open
-            // calls and its `turn_end` are logged, the turn slot is freed and the session takes
-            // the next prompt. Only where panics unwind (debug and test builds): a release
-            // build has `panic = "abort"`, so a panic ends the process there, as it does in a
-            // close ([`CloseFinish`]).
-            let turn = session.run_turn(turn_id.clone(), parts, cancel);
-            if let Err(panic) = std::panic::AssertUnwindSafe(turn).catch_unwind().await {
-                session.end_panicked_turn(&turn_id, &done, panic.as_ref());
+            let (turn, slot) = ActiveTurn::new(cancel);
+            *active = Some(turn);
+            slot
+        };
+        let (message, start) = match self.start_prompt(parts, &slot.cancel, turn_id).await {
+            Ok(started) => started,
+            Err(refused) => {
+                if turn::is_prompt_cancelled(&refused) {
+                    // As a cancel of a running turn: what waits, waits on.
+                    let _ = self.commit::<_, UiError>(|state, _| {
+                        state.queue.hold(queue::HoldReason::Cancelled);
+                        Ok(())
+                    });
+                }
+                self.finish_turn(&slot.done);
+                // Someone may have left a message behind it.
+                self.run_waiting();
+                return Err(refused);
             }
-            // `end_turn` already let the turn go as it recorded `turn_end`; this covers a turn that
-            // never reached it, and never touches a turn started since
-            session.finish_turn(&done);
-        });
+        };
+        let handle = self.spawn_turn(slot, message);
+        let cursor = EventCursor::new(self.clone(), start.saturating_sub(1), Some(kind::TURN_END));
         Ok(TurnHandle {
             cursor,
             task: Some(handle),
@@ -1754,7 +1960,7 @@ impl Session {
 
     /// The turn whose `done` this is stops being the running one (nothing when it already
     /// stopped), and whoever waits for its end is woken.
-    fn finish_turn(&self, done: &Arc<CancellationToken>) {
+    pub(super) fn finish_turn(&self, done: &Arc<CancellationToken>) {
         let finished = {
             let mut active = self.active.lock();
             match active.as_ref() {
@@ -1768,7 +1974,7 @@ impl Session {
         }
     }
 
-    fn end_panicked_turn(
+    pub(super) fn end_panicked_turn(
         &self,
         turn_id: &str,
         done: &Arc<CancellationToken>,
@@ -1780,7 +1986,7 @@ impl Session {
             .or_else(|| panic.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "no message".to_string());
         let message = format!("the turn stopped on an internal error: {what}");
-        self.cancel_pending_permissions();
+        self.pauses.withdraw_all(Withdrawal::Cancelled);
         self.end_open_calls("failed");
         self.plan_arguments.lock().clear();
         self.usage_streamed.store(false, Ordering::SeqCst);
@@ -1796,7 +2002,14 @@ impl Session {
                 Some(turn) if Arc::ptr_eq(&turn.done, done) => active.take(),
                 _ => None,
             };
-            self.emit(kind::TURN_END, payload);
+            let _ = self.commit::<_, UiError>(|state, events| {
+                state
+                    .queue
+                    .turn_ended(ish_data_plane::events::StopReason::Error);
+                state.answer_open_calls(crate::history_shape::UNFINISHED_CALL_RESULT);
+                events.push((kind::TURN_END.to_string(), payload));
+                Ok(())
+            });
             finished
         };
         if finished.is_some() {
@@ -1811,7 +2024,7 @@ impl Session {
         if let Some(token) = token {
             token.cancel();
         }
-        self.cancel_pending_permissions();
+        self.pauses.withdraw_all(Withdrawal::Cancelled);
     }
 
     /// How many event readers (cursors, turn streams) are attached right now.
@@ -1823,46 +2036,45 @@ impl Session {
         self.active.lock().is_some()
     }
 
-    fn cancel_pending_permissions(&self) {
-        let pending: Vec<(String, PendingPermission)> = self.pending.lock().drain().collect();
-        for (request_id, request) in pending {
-            self.emit(
-                kind::PERMISSION_RESOLVED,
-                json!({"request_id": request_id, "tool_call_id": request.tool_call_id,
-                       "outcome": "cancelled"}),
-            );
-            drop(request.tx);
-        }
-    }
-
     /// Answer a permission request with one of its options. An unknown option keeps the request
     /// pending (`unknown_permission_option`).
     pub fn answer_permission(&self, request_id: &str, option_id: &str) -> Result<(), UiError> {
-        let mut pending = self.pending.lock();
-        let Some(options) = pending
-            .get(request_id)
-            .map(|request| request.options.clone())
-        else {
-            return Err(UiError::invalid_request(format!(
-                "no pending permission request '{request_id}'"
-            )));
+        let open = self.pauses.pending().into_iter();
+        let ask = open
+            .filter(|request| request.id == request_id)
+            .find_map(|request| match request.ask {
+                Ask::Permission(ask) => Some(ask),
+                _ => None,
+            });
+        let Some(ask) = ask else {
+            return Err(UiError::item_not_found(ItemKind::Permission, request_id));
         };
-        let mut offered = options.as_array().into_iter().flatten();
-        if !offered.any(|o| o["option_id"] == option_id) {
-            return Err(UiError::new(
+        match self
+            .pauses
+            .answer(request_id, &json!({ "option_id": option_id }))
+        {
+            Ok(()) => Ok(()),
+            Err(PauseError::InvalidAnswer { .. }) => Err(UiError::new(
                 UiErrorCode::UnknownPermissionOption,
                 format!("unknown permission option '{option_id}'"),
             )
-            .with_details(json!({"request_id": request_id, "options": options})));
+            .with_details(json!({"request_id": request_id, "options": ask.options}))),
+            // settled just now by someone else
+            Err(_) => Err(UiError::item_not_found(ItemKind::Permission, request_id)),
         }
-        let request = pending.remove(request_id).expect("checked");
-        drop(pending);
-        let _ = request.tx.send(option_id.to_string());
-        Ok(())
+    }
+
+    /// The ids of the requests (permissions, questions, plans) that wait for an answer.
+    pub fn open_requests(&self) -> Vec<String> {
+        let open = self.pauses.pending().into_iter();
+        open.map(|request| request.id).collect()
     }
 
     pub fn pending_permissions(&self) -> Vec<String> {
-        self.pending.lock().keys().cloned().collect()
+        let open = self.pauses.pending().into_iter();
+        open.filter(|request| matches!(request.ask, Ask::Permission(_)))
+            .map(|request| request.id)
+            .collect()
     }
 
     /// Switch mode; acts on a running turn too (the tool list of the next model request).
@@ -1873,7 +2085,7 @@ impl Session {
                 UiErrorCode::InvalidOptionValue,
                 format!("unknown mode '{mode}'"),
             )
-            .with_details(json!({"allowed_values": ["auto", "ask", "readonly"]}))
+            .with_details(json!({"allowed_values": Mode::ALL.map(|mode| mode.as_str())}))
         })?;
         // The state is held until the change is logged: one that is not is taken back before
         // anything else (the close that follows) writes it.
@@ -1885,7 +2097,10 @@ impl Session {
         self.write_state(&save, &state);
         #[cfg(test)]
         self.control_at("written");
-        let event = self.emit(kind::MODE_CHANGED, json!({"mode": parsed.as_str()}));
+        let event = self.emit(
+            kind::MODE_CHANGED,
+            json!({"mode": parsed.as_str(), "reason": "set"}),
+        );
         if event.event_id.is_empty() {
             state.mode = before;
             self.write_state(&save, &state);
@@ -1900,16 +2115,15 @@ impl Session {
     }
 
     fn config_of(&self, state: &SessionState) -> Vec<ConfigOption> {
-        self.factory()
-            .config_options()
-            .into_iter()
-            .map(|mut option| {
-                if let Some(value) = state.config.get(&option.key) {
-                    option.value = value.clone();
-                }
-                option
-            })
-            .collect()
+        let options = self.factory().config_options(&self.context_of(state));
+        with_values(options, state)
+    }
+
+    /// The commands a prompt of this session can start with, `{name, description, input_hint?,
+    /// kind}` each.
+    pub fn available_commands(&self) -> Vec<Value> {
+        let context = self.context_of(&self.state.lock());
+        self.factory().available_commands(&context)
     }
 
     pub fn set_config(&self, key: &str, value: Value) -> Result<ConfigOption, UiError> {
@@ -2012,7 +2226,7 @@ impl Session {
     /// its own, so a caller that stops waiting does not leave the session half closed. A second
     /// close waits for the first.
     pub(crate) async fn close_with(&self, reason: &str) {
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return;
         };
         // Told first: an open that still holds the lock gives up starting its MCP servers.
@@ -2032,7 +2246,7 @@ impl Session {
     /// ([`LoadedSession::hold`]): a session loaded meanwhile is not closed under its new owner.
     /// `true`: the session is closed.
     pub async fn close_unless_held(&self) -> bool {
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return true;
         };
         // nobody to start servers for: a load or create in progress stops waiting for them
@@ -2071,7 +2285,7 @@ impl Session {
     /// begin: a turn, a reader, a holder or a request that came since it was found idle keeps it.
     /// `true`: this call closed it.
     pub async fn close_if_idle(&self, limit: Duration) -> bool {
-        let Some(session) = self.weak.lock().upgrade() else {
+        let Some(session) = self.weak.upgrade() else {
             return false;
         };
         let life = session.host.life.upgrade();
@@ -2115,10 +2329,10 @@ impl Session {
         // stop a running turn and wait for its end event
         if let Some((cancel, done)) = self.running_turn() {
             cancel.cancel();
-            self.cancel_pending_permissions();
+            self.pauses.withdraw_all(Withdrawal::Closed);
             let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(&done)).await;
         }
-        self.cancel_pending_permissions();
+        self.pauses.withdraw_all(Withdrawal::Closed);
         // Tool calls of the turn that have not returned are ended (or, in a session that keeps its jobs,
         // cancelled and waited for), then the jobs; only then is the session reported closed. Ending waits
         // for processes (seconds), so it runs on the blocking pool.
@@ -2165,9 +2379,20 @@ impl Session {
         // A closed session builds no turn: what its factory holds (a host's functions) goes now, also
         // while a reader of its log keeps the session itself, and outside every lock (the host hears
         // that they are gone).
-        let closed = Arc::new(ClosedFactory(factory.config_options()));
+        let closed = Arc::new(ClosedFactory(self.config()));
         let last = std::mem::replace(&mut *self.factory.lock(), closed);
         drop((factory, last));
+    }
+
+    /// Say whether the ACP client shows forms (`elicitation/create`). A session no such client was
+    /// named for is asked about by its `interactive` option alone.
+    pub fn set_client_forms(&self, shows: bool) {
+        *self.client_forms.lock() = Some(shows);
+    }
+
+    /// Whether someone can answer a question now.
+    pub fn can_ask_questions(&self) -> bool {
+        self.state.lock().options.interactive && *self.client_forms.lock() != Some(false)
     }
 
     // ----- permission gate -----
@@ -2209,31 +2434,13 @@ impl Session {
         outcome
     }
 
-    /// The key an "always" decision about `tool` is kept under: an MCP tool's server and own name,
-    /// not the offered name; a host function's own, so that a decision about a built-in tool never
-    /// covers a function of the same name.
-    async fn decision_key(&self, tool: &str, rule: gate::GateRule) -> Option<String> {
-        if rule.host_function {
-            return Some(gate::host_function_key(tool));
-        }
-        let has_servers = !self.state.lock().mcp_servers.is_empty();
-        mcp::always_key(&self.mcp.lock().await, tool, has_servers)
-    }
-
-    /// A call that needs permission in a session nobody answers for (`interactive` was false) is
-    /// refused: it would wait for ever.
-    fn refuse_unattended(&self, rule: gate::GateRule) -> Result<(), String> {
-        if self.state.lock().unattended {
-            let why = if rule.always_ask {
-                "it needs an approval"
-            } else {
-                "no rule allows it"
-            };
-            return Err(format!(
-                "Refused: {why}, and nobody can be asked in this session."
-            ));
-        }
-        Ok(())
+    /// How long the user may take to answer a request of this session.
+    fn answer_limit(&self) -> Option<Duration> {
+        let asked = self.state.lock().options.answer_timeout_seconds;
+        let longest = self.factory().longest_answer_wait();
+        asked.map(Duration::from_secs_f64).map_or(longest, |asked| {
+            Some(longest.map_or(asked, |longest| asked.min(longest)))
+        })
     }
 
     async fn gate_call_inner(
@@ -2245,30 +2452,12 @@ impl Session {
         running: Option<&str>,
     ) -> Result<(), String> {
         let mode = self.mode();
-        if mode == Mode::Readonly && !rule.read_only {
-            return Err(format!("Tool '{tool}' is not available in read-only mode."));
+        if mode.is_read_only() && !rule.read_only {
+            return Err(plan::Limits::of(mode).message(tool));
         }
         if !rule.always_ask && (mode != Mode::Ask || rule.read_only) {
             return Ok(());
         }
-        let always_key = self.decision_key(tool, rule).await;
-        let decision = always_key
-            .as_ref()
-            .and_then(|key| self.state.lock().always.get(key).cloned());
-        match decision.as_deref() {
-            // what requires approval is asked for whatever a stored decision allows
-            Some("allow") if rule.always_ask => {}
-            Some("allow") => return Ok(()),
-            Some(_) => {
-                return Err(format!(
-                    "Permission denied: '{tool}' is always rejected in this session."
-                ))
-            }
-            None => {}
-        }
-        self.refuse_unattended(rule)?;
-        let options = rule.options();
-        let request_id = uuid::Uuid::new_v4().to_string();
         let tool_call_id = {
             let mut calls = self.in_flight.lock();
             let call = match call_id {
@@ -2284,7 +2473,6 @@ impl Session {
                 None => running.unwrap_or_default().to_string(),
             }
         };
-        let (tx, rx) = oneshot::channel();
         let (kind_text, locations) = {
             let calls = self.in_flight.lock();
             calls
@@ -2300,55 +2488,41 @@ impl Session {
                     )
                 })
         };
-        self.pending.lock().insert(
-            request_id.clone(),
-            PendingPermission {
-                tx,
-                tool_call_id: tool_call_id.clone(),
-                options: options.clone(),
-            },
+        if !self.state.lock().options.interactive {
+            self.emit(
+                kind::PERMISSION_RESOLVED,
+                json!({"tool_call_id": tool_call_id, "outcome": "not_interactive"}),
+            );
+            return Err(NOT_INTERACTIVE.to_string());
+        }
+        let limit = self.answer_limit();
+        let ask = Ask::Permission(PermissionAsk {
+            tool: tool.to_string(),
+            kind: kind_text,
+            title: turn::tool_title(tool, arguments),
+            arguments: arguments.clone(),
+            locations,
+            options: PermissionOption::once_options(),
+        });
+        let waiter = self.pauses.open(
+            PauseRequest {
+                tool_call_id: Some(tool_call_id),
+                ..PauseRequest::here(ask)
+            }
+            .for_at_most(limit),
         );
-        self.emit(
-            kind::PERMISSION_REQUESTED,
-            json!({
-                "request_id": request_id,
-                "tool_call_id": tool_call_id,
-                "tool": tool,
-                "kind": kind_text,
-                "title": turn::tool_title(tool, arguments),
-                "arguments": arguments,
-                "locations": locations,
-                "options": options,
-            }),
-        );
-        let option = match rx.await {
-            Ok(option) => option,
-            // withdrawn by a cancel (already announced as `permission_resolved`)
-            Err(_) => return Err("The permission request was cancelled.".to_string()),
+        let how = match waiter {
+            Ok(waiter) => waiter.wait(limit).await,
+            Err(PauseError::Closed) => Settled::Closed,
+            Err(error) => return Err(format!("Permission denied: {error}.")),
         };
-        self.emit(
-            kind::PERMISSION_RESOLVED,
-            json!({"request_id": request_id, "tool_call_id": tool_call_id,
-                   "outcome": option, "option_id": option}),
-        );
+        let option = match how {
+            Settled::Answered(Answer::Permission { option_id }) => option_id,
+            Settled::TimedOut => return Err(pause::no_answer(limit)),
+            _ => return Err("The permission request was cancelled.".to_string()),
+        };
         match option.as_str() {
-            "allow_once" => Ok(()),
-            "allow_always" => {
-                if let Some(key) = always_key {
-                    self.state.lock().always.insert(key, "allow".into());
-                    self.save_state();
-                }
-                Ok(())
-            }
-            "reject_always" => {
-                if let Some(key) = always_key {
-                    self.state.lock().always.insert(key, "reject".into());
-                    self.save_state();
-                }
-                Err(format!(
-                    "Permission denied: the user rejected '{tool}' for this session."
-                ))
-            }
+            PermissionOption::ALLOW_ONCE => Ok(()),
             _ => Err(format!(
                 "Permission denied: the user rejected this '{tool}' call."
             )),
@@ -2546,7 +2720,7 @@ impl Session {
                 json!({"id": call.payload_str("id"), "name": call.payload_str("name"),
                        "status": "interrupted", "kind": call.payload.get("kind"),
                        "locations": call.payload.get("locations").cloned().unwrap_or(json!([])),
-                       "result": "interrupted: the process ended before this call finished"}),
+                       "result": INTERRUPTED_CALL}),
                 call.parent_tool_call_id.clone(),
                 None,
             );
@@ -2846,13 +3020,24 @@ impl TurnHandle {
     }
 }
 
+/// `options` with the values `state` has for them.
+fn with_values(options: Vec<ConfigOption>, state: &SessionState) -> Vec<ConfigOption> {
+    let valued = options.into_iter().map(|mut option| {
+        if let Some(value) = state.config.get(&option.key) {
+            option.value = value.clone();
+        }
+        option
+    });
+    valued.collect()
+}
+
 type BuildFn = Arc<dyn Fn(&TurnBuild<'_>) -> Result<TurnAgent, UiError> + Send + Sync>;
 
 /// The factory of a closed session: only its option ids are still asked for.
 struct ClosedFactory(Vec<ConfigOption>);
 
 impl SessionFactory for ClosedFactory {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         self.0.clone()
     }
     fn build_turn(&self, _build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
@@ -2871,6 +3056,8 @@ pub struct FnSessionFactory {
     pub end_jobs_on_close: bool,
     /// See [`SessionFactory::functions`].
     pub functions: Option<String>,
+    /// See [`SessionFactory::default_settings`].
+    pub settings: SessionSettings,
 }
 
 impl FnSessionFactory {
@@ -2885,18 +3072,19 @@ impl FnSessionFactory {
             info: ("ish".to_string(), env!("CARGO_PKG_VERSION").to_string()),
             end_jobs_on_close: true,
             functions: None,
+            settings: SessionSettings::default(),
         }
     }
 }
 
 impl SessionFactory for FnSessionFactory {
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         self.options.clone()
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         (self.build)(build)
     }
-    fn available_commands(&self) -> Vec<Value> {
+    fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
         self.commands.clone()
     }
     fn auth_env_names(&self) -> Vec<String> {
@@ -2911,6 +3099,9 @@ impl SessionFactory for FnSessionFactory {
     fn functions(&self) -> Option<String> {
         self.functions.clone()
     }
+    fn default_settings(&self) -> SessionSettings {
+        self.settings.clone()
+    }
 }
 
 #[cfg(test)]
@@ -2918,7 +3109,15 @@ pub(crate) mod integrity_tests;
 #[cfg(test)]
 pub(crate) mod lifecycle_tests;
 #[cfg(test)]
+mod pause_tests;
+#[cfg(test)]
+mod plan_tests;
+#[cfg(test)]
+mod queue_tests;
+#[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod turn_order_tests;
 
 /// Tests only: holds a session's first save between taking its state and writing it, until another save of that
 /// session has been written (or a second has passed), so a test can tell which of two saves lands last.

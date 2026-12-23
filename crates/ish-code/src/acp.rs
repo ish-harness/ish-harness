@@ -9,8 +9,8 @@ use crate::model::build_model;
 use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
-    SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn, SupervisedJobs,
-    TurnAgent, TurnBuild,
+    SessionContext, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn,
+    SupervisedJobs, TurnAgent, TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -154,7 +154,7 @@ impl SessionFactory for CodingSessionFactory {
         }))
     }
 
-    fn config_options(&self) -> Vec<ConfigOption> {
+    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         let current = self.started();
         let mut options: Vec<ConfigOption> =
             self.model_option(current.as_ref()).into_iter().collect();

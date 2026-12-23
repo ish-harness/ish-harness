@@ -348,8 +348,8 @@ struct Defined {
 }
 
 impl SessionFactory for Defined {
-    fn config_options(&self) -> Vec<ConfigOption> {
-        let mut options = self.inner.config_options();
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let mut options = self.inner.config_options(context);
         options.push(ConfigOption {
             key: "model".into(),
             name: "Model".into(),
@@ -1404,6 +1404,7 @@ async fn a_running_turn_keeps_its_session_owned_when_the_host_is_dropped() {
     let session = host
         .start_session(SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         })
         .await
@@ -1914,6 +1915,7 @@ async fn a_change_that_was_not_logged_is_not_stored() {
         let (host, _jobs) = host_with(quiet_factory());
         let options = SessionOptions {
             mode: Some("ask".into()),
+            settings: super::tests::asking(),
             ..SessionOptions::default()
         };
         let session = host.start_session(options).await.unwrap();

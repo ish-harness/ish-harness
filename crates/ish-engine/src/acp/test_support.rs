@@ -8,7 +8,9 @@
 use super::{serve_acp, AcpError, AcpServerConfig, EnvLookup};
 use crate::models::ModelBackend;
 use crate::session::tests::{host_with, ScriptModel, TestFactory};
-use crate::session::{ProcessJobs, SessionFactory, SessionHost, TurnAgent, TurnBuild};
+use crate::session::{
+    ProcessJobs, SessionContext, SessionFactory, SessionHost, TurnAgent, TurnBuild,
+};
 use ish_data_plane::acp::schema::{Direction, Validator};
 use ish_data_plane::events::{ConfigOption, UiError};
 use ish_data_plane::tool_backend::ToolBackend;
@@ -424,8 +426,8 @@ pub(crate) struct AcpFactory {
 }
 
 impl SessionFactory for AcpFactory {
-    fn config_options(&self) -> Vec<ConfigOption> {
-        let mut options = self.inner.config_options();
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        let mut options = self.inner.config_options(context);
         options.push(ConfigOption {
             key: "verbose".into(),
             name: "Verbose".into(),
@@ -440,7 +442,7 @@ impl SessionFactory for AcpFactory {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         self.inner.build_turn(build)
     }
-    fn available_commands(&self) -> Vec<Value> {
+    fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
         self.commands.clone()
     }
     fn auth_env_names(&self) -> Vec<String> {

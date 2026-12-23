@@ -7,7 +7,6 @@
 
 use super::Session;
 use async_trait::async_trait;
-use ish_data_plane::events::ToolKind;
 use ish_data_plane::interceptors::LifecycleEntity;
 use ish_data_plane::tool_backend::{
     PreparedToolInvocation, ToolBackend, ToolCallContext, ToolCallError, ToolHandleResolutionMode,
@@ -16,10 +15,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Whether a tool is read-only: by its own declaration, or for ish's own tools by its kind (`update_plan` declares a
-/// change, of the plan). The name of an app's or a server's tool says nothing: their `fetch` can post.
+/// Whether the session counts a tool as read-only.
 pub fn is_read_only(tool: &dyn ToolBackend) -> bool {
-    tool.read_only() || (tool.own_tool() && ToolKind::of_tool(tool.name()).is_read_only())
+    crate::access::reads_only(tool)
 }
 
 pub struct GatedTool {
@@ -43,15 +41,6 @@ pub(crate) struct GateRule {
     pub(crate) read_only: bool,
     /// Ask in every mode: a host function that requires approval.
     pub(crate) always_ask: bool,
-    /// A function of the host application: no decision or rule about the built-in tool of its name
-    /// is about it.
-    pub(crate) host_function: bool,
-}
-
-/// The key a session keeps its "always" decision about the host function `tool` under. No built-in
-/// tool is named so.
-pub(crate) fn host_function_key(tool: &str) -> String {
-    format!("app:{tool}")
 }
 
 impl GateRule {
@@ -61,22 +50,7 @@ impl GateRule {
         Self {
             read_only,
             always_ask: false,
-            host_function: false,
         }
-    }
-
-    /// The options a permission request offers: what requires approval is answered call by call.
-    pub(crate) fn options(self) -> Value {
-        let mut options = ish_data_plane::events::permission_options();
-        if let (true, Some(list)) = (self.always_ask, options.as_array_mut()) {
-            list.retain(|option| {
-                matches!(
-                    option["option_id"].as_str(),
-                    Some("allow_once" | "reject_once")
-                )
-            });
-        }
-        options
     }
 }
 
@@ -120,7 +94,6 @@ impl GatedTool {
             read_only: declared_read_only(&*inner),
             always_ask: inner.host_function().is_some()
                 && inner.requires_approval().unwrap_or(false),
-            host_function: inner.host_function().is_some(),
         };
         Self {
             inner,
@@ -323,6 +296,9 @@ impl ToolBackend for GatedTool {
     }
     fn mutates(&self) -> bool {
         self.inner.mutates()
+    }
+    fn hands_off_work(&self) -> bool {
+        self.inner.hands_off_work()
     }
     fn own_tool(&self) -> bool {
         self.inner.own_tool()

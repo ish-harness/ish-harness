@@ -170,7 +170,7 @@ pub async fn run_prefetch(
         .values()
         .filter(|tool| {
             tool.exposed_to_model()
-                && tool.available_to_model()
+                && crate::access::offered(&***tool)
                 && tool.read_only()
                 && !tool.mutates()
         })
@@ -183,6 +183,8 @@ pub async fn run_prefetch(
 
     let mut config = owner.config.clone();
     config.speculative_draft_model = None;
+    config.safe_points = None;
+    config.meter = None;
     config.max_turns = 1;
     config.structured_output_schema = None;
     config.artifact_barrier = None;

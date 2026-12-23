@@ -4,6 +4,7 @@ pub use os_sandbox as sandbox;
 pub mod coding_tools;
 pub mod file_tools;
 pub mod jobs;
+pub mod live_output;
 pub mod mcp;
 pub mod os_sandbox;
 pub mod output_cap;
