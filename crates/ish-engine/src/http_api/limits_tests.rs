@@ -696,7 +696,7 @@ async fn a_session_used_after_it_was_found_idle_is_not_closed() {
         },
     );
     // the limited server takes the live session on as its own
-    let slot = api.reserve().ok().unwrap();
+    let slot = Arc::new(api.reserve().ok().unwrap());
     api.adopt(&slot, &session);
     load_waits_or(api.host(), &id, || session.is_closed()).await;
     assert!(!session.is_closed());
@@ -832,6 +832,64 @@ async fn an_abandoned_create_or_load_keeps_its_slot_until_its_session_is_closed(
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+    }
+}
+
+/// The server closes while it still makes a session, for a client that waits or one that went away: when the close
+/// returned, another host can open the session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closing_the_server_waits_for_a_create_or_load_in_progress() {
+    use crate::session::integrity_tests::{McpStub, OnDelete};
+    use crate::session::{NoJobs, SessionHost, SessionHostConfig};
+    use std::time::{Duration, Instant};
+    for (load, abandon) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("load {load}, abandon {abandon}");
+        let stub = McpStub::start_with(OnDelete::Answer, true, false).await;
+        let (api, _, _) = api_with(vec![], vec![], serve_policy());
+        let limits = ClientLimits {
+            allow_private_mcp_servers: true,
+            ..ClientLimits::default()
+        };
+        let api = limited(api, limits);
+        let servers = serde_json::to_value([stub.spec("slow", "127.0.0.1")]).unwrap();
+        let asked = if load {
+            let id = create(&api, json!({})).await;
+            api.host().close_session(&id).await.unwrap();
+            let body = json!({ "mcp_servers": servers });
+            request("POST", &format!("/api/sessions/{id}/load"), Some(body))
+        } else {
+            let body = json!({ "options": { "mcp_servers": servers } });
+            request("POST", "/api/sessions", Some(body))
+        };
+        let making = tokio::spawn({
+            let api = api.clone();
+            async move { json(&api, asked).await }
+        });
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while stub.seen("POST initialize") == 0 {
+            assert!(Instant::now() < deadline, "never started");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        if abandon {
+            making.abort();
+        }
+        let releasing = tokio::spawn(async move {
+            loop {
+                stub.release.notify_waiters();
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+        api.close_sessions(Duration::from_secs(20)).await;
+        let next = SessionHost::new(SessionHostConfig {
+            store: api.host().store().clone(),
+            factory: api.host().factory().clone(),
+            jobs: Arc::new(NoJobs),
+        });
+        let stored = next.list_sessions().unwrap();
+        assert_eq!(stored.len(), 1, "{case}");
+        let opened = next.load_session(&stored[0].session_id, Some(vec![])).await;
+        assert!(opened.is_ok(), "{case}: {:?}", opened.err());
+        releasing.abort();
     }
 }
 
