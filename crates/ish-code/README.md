@@ -195,10 +195,11 @@ stores nothing when the call fails. `ish code logout` removes the stored key of 
 
 The key is kept in the macOS Keychain, the Windows Credential Manager or, on Linux, the Secret Service (GNOME Keyring,
 KWallet). Where there is none, as on a server, it is in `credentials.json` in ish code's folder (`--config-dir`, else
-the `ish` folder of your data folder), and `login` says so. Only you can read that file (mode 0600); one that others can
-read or that belongs to another user is refused. `ISH_CREDENTIAL_STORE=file` uses the file on every system. A store that
-is locked or refuses is an error, not a reason to use the file. A command that runs as your user without a sandbox can
-read the file.
+the `ish` folder of your data folder), and `login` says so.
+
+Only you can read that file (mode 0600); one that others can read or that belongs to another user is refused.
+`ISH_CREDENTIAL_STORE=file` uses the file on every system. A store that is locked or refuses is an error, not a reason
+to use the file. A command that runs as your user without a sandbox can read the file.
 
 A stored key belongs to its provider and the address it was entered for (`--base-url`): with another address it is not
 used, and `login` asks for that one's key. The key comes from the flag's variable (`--api-key-env`), else from the
@@ -207,8 +208,8 @@ ish starts.
 
 ### Stored sessions
 
-ish deletes no session on its own: each stays in `sessions.db`, with the full tool outputs stored for it, until you
-delete it, and the storage grows until then. An ACP client deletes one with `session/delete`. With no `ish` running you
+ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
+The full MCP tool results stored for it stay as long, in the temporary folder, unless the system cleans that. An ACP client deletes one with `session/delete`. With no `ish` running you
 can also delete `sessions.db` and the files beside it (`sessions.db-*`), which removes all of them.
 
 ### Benchmarking

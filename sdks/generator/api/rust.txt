@@ -1982,6 +1982,7 @@ field ish.types.ConditionalBranch.when: Condition
 field ish.types.ConditionalEdges.branches: Vec<ConditionalBranch>
 field ish.types.ConditionalEdges.default: String
 field ish.types.ConfigOption.allowed_values: Option<Vec<Json>>
+field ish.types.ConfigOption.category: Option<String>
 field ish.types.ConfigOption.description: Option<String>
 field ish.types.ConfigOption.key: String
 field ish.types.ConfigOption.name: String
@@ -5173,6 +5174,7 @@ fn ish.Fleet::get(&self, job_id: impl Into<String>) -> Result<Option<AsyncJob>, 
 fn ish.Fleet::launch(&self, subagent_name: impl Into<String>, prompt: impl Into<String>) -> Result<AsyncFleetLaunchResponse, Error>
 fn ish.Fleet::list(&self) -> Result<Vec<AsyncJob>, Error>
 fn ish.Fleet::new(subagents: impl IntoIterator<Item = impl Into<Subagent>>, opts: FleetOptions) -> Result<Fleet, Error>
+fn ish.Fleet::warnings(&self) -> Result<Vec<Warning>, Error>
 fn ish.FleetOptions::db_path(mut self, value: impl Into<String>) -> FleetOptions
 fn ish.FleetOptions::max_concurrency(mut self, value: impl Into<i64>) -> FleetOptions
 fn ish.FleetOptions::new() -> FleetOptions
@@ -5457,6 +5459,7 @@ fn ish.RemoteAgent::timeout(mut self, value: impl Into<f64>) -> RemoteAgent
 fn ish.RemoteAgent::url(mut self, value: impl Into<String>) -> RemoteAgent
 fn ish.Sandbox::assess_profile(&self, profile: impl Into<Json>, capabilities: impl Into<Json>) -> Result<SandboxAssessResponse, Error>
 fn ish.Sandbox::close(&self) -> Result<(), Error>
+fn ish.Sandbox::close_warnings(&self) -> Result<Option<Vec<Warning>>, Error>
 fn ish.Sandbox::delete(&self, path: impl Into<String>) -> Result<String, Error>
 fn ish.Sandbox::delete_with(&self, path: impl Into<String>, request: SandboxDeleteRequest) -> Result<String, Error>
 fn ish.Sandbox::edit_file(&self, path: impl Into<String>, target: impl Into<String>) -> Result<String, Error>
@@ -5633,6 +5636,7 @@ fn ish.Workflow::run_step_with(&self, step_name: impl Into<String>, step_key: im
 fn ish.Workflow::step_key(&self, step_name: impl Into<String>) -> Result<String, Error>
 fn ish.Workflow::step_key_with(&self, step_name: impl Into<String>, request: WorkflowStepKeyRequest) -> Result<String, Error>
 fn ish.Workflow::steps(&self) -> Result<PersistenceWorkflowStepsResponse, Error>
+fn ish.Workflow::warnings(&self) -> Result<Vec<Warning>, Error>
 fn ish.WorkflowOptions::capacity(mut self, value: impl Into<i64>) -> WorkflowOptions
 fn ish.WorkflowOptions::mode(mut self, value: impl Into<WalMode>) -> WorkflowOptions
 fn ish.WorkflowOptions::new() -> WorkflowOptions
@@ -6784,6 +6788,7 @@ fn ish.types.ConditionalEdges::branches(mut self, value: impl IntoIterator<Item 
 fn ish.types.ConditionalEdges::default_(mut self, value: impl Into<String>) -> types.ConditionalEdges
 fn ish.types.ConditionalEdges::new() -> types.ConditionalEdges
 fn ish.types.ConfigOption::allowed_values(mut self, value: impl IntoIterator<Item = impl Into<Json>>) -> types.ConfigOption
+fn ish.types.ConfigOption::category(mut self, value: impl Into<String>) -> types.ConfigOption
 fn ish.types.ConfigOption::description(mut self, value: impl Into<String>) -> types.ConfigOption
 fn ish.types.ConfigOption::key(mut self, value: impl Into<String>) -> types.ConfigOption
 fn ish.types.ConfigOption::name(mut self, value: impl Into<String>) -> types.ConfigOption
