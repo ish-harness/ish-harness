@@ -135,6 +135,34 @@ class AssembleTest(Base):
         with self.assertRaises(SystemExit):
             self.assemble(prepared, results)
 
+    def test_a_checksum_file_with_a_windows_line_end_stops(self):
+        prepared, results = self.release()
+        checksum = prepared / "ish-0.2.1-x86_64-pc-windows-msvc.zip.sha256"
+        self.assertTrue(checksum.read_bytes().endswith(b".zip\n"))
+        checksum.write_bytes(checksum.read_bytes().replace(b"\n", b"\r\n"))
+        with self.assertRaises(SystemExit) as failed:
+            self.assemble(prepared, results)
+        self.assertIn(checksum.name, str(failed.exception))
+
+
+class CheckTest(Base):
+    def test_a_truncated_linux_binary_is_refused(self):
+        readelf = self.root / "readelf"
+        readelf.write_text("#!/bin/sh\necho 'There is no dynamic section in this file.'\n"
+                           "echo 'readelf: Error: the dynamic segment offset + size exceeds the size of the file' >&2\n")
+        readelf.chmod(0o755)
+        binary = self.root / "ish"
+        binary.write_bytes(b"\x7fELF".ljust(18, b"\0") + (62).to_bytes(2, "little"))
+        with mock.patch.object(packager.shutil, "which", return_value=str(readelf)):
+            problems = packager.elf_problems(binary, "x86_64-unknown-linux-musl")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("readelf cannot read it", problems[0])
+
+    def test_a_top_folder_with_another_mode_is_refused(self):
+        self.assertEqual(packager.layout_problems([("top", "dir", 0o755, None, 0, 0)], "top", {}), [])
+        self.assertEqual(packager.layout_problems([("top", "dir", 0o700, None, 0, 0)], "top", {}),
+                         ["top has mode 700, expected 755"])
+
 
 if __name__ == "__main__":
     unittest.main()

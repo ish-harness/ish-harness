@@ -102,6 +102,9 @@ def elf_problems(binary, target):
         problems.append("readelf not found: cannot check that the binary is static")
     else:
         done = subprocess.run([readelf, "-d", str(binary)], capture_output=True, text=True)
+        # On a truncated file readelf reports errors, finds no dynamic section and still exits 0.
+        if done.returncode != 0 or "error:" in done.stderr.lower():
+            problems.append(f"{binary}: readelf cannot read it (exit status {done.returncode}): {done.stderr.strip()}")
         needed = [line for line in done.stdout.splitlines() if "NEEDED" in line]
         if needed:
             problems.append(f"{binary} is dynamically linked: {' '.join(n.strip() for n in needed)}")
@@ -274,7 +277,8 @@ def package(args):
     else:
         write_tar(tarball, top, files, sources, mtime)
     digest = sha256_of(tarball)
-    (out / f"{name}.sha256").write_text(f"{digest}  {name}\n")
+    # Bytes, not text: Windows would end the line with CR LF, and `shasum -c` then looks for a file named `<name>\r`.
+    (out / f"{name}.sha256").write_bytes(f"{digest}  {name}\n".encode())
     print(f"{tarball} sha256 {digest}")
     return 0
 
@@ -310,6 +314,8 @@ def layout_problems(members, top, files):
         if name == top:
             if kind != "dir":
                 problems.append(f"{top} is not a directory")
+            elif mode != 0o755:
+                problems.append(f"{top} has mode {mode:o}, expected 755")
         elif name.startswith(f"{top}/") and name[len(top) + 1 :] in files:
             want = files[name[len(top) + 1 :]]
             if kind != "file":
@@ -339,9 +345,8 @@ def verify(tarball):
     if not sha_file.exists():
         problems.append(f"{sha_file} is missing")
     else:
-        fields = sha_file.read_text().split()
-        if fields != [sha256_of(tarball), tarball.name]:
-            problems.append(f"{sha_file.name} does not hold `<sha256>  {tarball.name}` for this archive")
+        if sha_file.read_bytes() != f"{sha256_of(tarball)}  {tarball.name}\n".encode():
+            problems.append(f"{sha_file.name} does not hold exactly `<sha256>  {tarball.name}` and a newline for this archive")
     try:
         members = list((zip_members if tarball.name.endswith(".zip") else tar_members)(tarball))
         layout = layout_problems(members, top, files)

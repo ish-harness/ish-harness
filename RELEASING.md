@@ -23,6 +23,7 @@ Nothing is published unless all of this holds for the exact commit:
    and from `.github/workflows/ish-binaries.yml`, which CI calls (macOS and Windows). Each binary was started on a runner of its
    own system and architecture. macOS and Windows: `--version`, `code --help`, an ACP `initialize` over stdio and one tool call
    against a local stub model. Linux: `--version` and one `code run` against a stub model, in clean Debian and Alpine containers.
+   The release starts all six again with the macOS and Windows steps before it publishes anything.
 4. A reviewer approves the `release-approval` environment.
 5. Each publishing job finds its registry either without this version or holding exactly the prepared files.
 

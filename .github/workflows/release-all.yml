@@ -498,6 +498,41 @@ jobs:
       - name: Confirm the prepared release
         run: echo "The tested release packages are prepared; approval authorizes publication to all registries and creation of the Go module tag."
 
+  start-linux:
+    name: Start the ish binary (${{ matrix.platform }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { platform: linux-aarch64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    permissions:
+      actions: read
+      contents: read
+    env:
+      TARGET: ${{ matrix.target }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ish-prepared-release
+          path: dist/prepared
+      - name: Unpack the tested archive and start its binary (version, help, ACP initialize over stdio, one tool call)
+        run: |
+          set -euo pipefail
+          top="ish-${RELEASE_VERSION}-${TARGET}"
+          python3 scripts/package_ish_release.py unpack "dist/prepared/ish/${top}.tar.gz" dist/unpacked
+          python3 scripts/smoke_ish_binary.py "dist/unpacked/${top}/ish" --version "$RELEASE_VERSION"
+
   sign-binaries:
     name: Sign and start the ish binary (${{ matrix.platform }})
     # After the approval and before every publish: a signing or notarization failure stops the release with nothing published.
@@ -585,7 +620,7 @@ jobs:
 
   binaries:
     name: Assemble the ish release files
-    needs: [approve, prepare, sign-binaries]
+    needs: [approve, prepare, start-linux, sign-binaries]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1117,7 +1152,13 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${RELEASE_VERSION}"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if draft="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            # `gh release create` uploads to a draft and publishes it last. One that was cut off leaves the draft, which nobody
+            # else can see and which has no tag: it is not a published release.
+            if [[ "$draft" != "false" ]]; then
+              echo "$tag is an unpublished draft release, left by an interrupted run. Delete the draft, then re-run this job." >&2
+              exit 1
+            fi
             # A rerun: the published assets must be the tested ones.
             mkdir -p dist/existing
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir dist/existing --pattern '*.sha256' --clobber

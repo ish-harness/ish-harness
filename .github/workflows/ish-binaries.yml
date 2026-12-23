@@ -82,9 +82,9 @@ jobs:
           codesign --verify --strict --verbose=2 "$BINARY"
           codesign -dv "$BINARY" 2>&1 | tee "$RUNNER_TEMP/signature.txt"
           grep -q '^Signature=adhoc$' "$RUNNER_TEMP/signature.txt"
-      - name: Test the packager, the signing script and the install script on macOS
+      - name: Test the packager, the signing script, the install script and the release workflows on macOS
         if: runner.os == 'macOS'
-        run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py
+        run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py scripts/test_ish_release_workflows.py
       - name: The install script installs this archive (macOS)
         if: runner.os == 'macOS'
         run: |

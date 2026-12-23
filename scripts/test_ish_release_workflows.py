@@ -26,6 +26,8 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
         self.assertEqual(sorted(target for _, _, target in built),
                          sorted(target for target in packager.TARGETS if packager.system_of(target) != "linux"))
         self.assertEqual(built, signed)
+        started = MATRIX.findall(job(RELEASE, "start-linux")) + signed
+        self.assertEqual(sorted(target for _, _, target in started), sorted(packager.TARGETS))
 
     def test_the_release_requires_every_archive(self):
         prepare = job(RELEASE, "prepare")
@@ -35,7 +37,7 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
             self.assertIn(f'"{target}{packager.suffix_of(target)}"', prepare)
 
     def test_nothing_is_published_before_every_binary_is_signed_and_started(self):
-        self.assertIn("needs: [approve, prepare, sign-binaries]", job(RELEASE, "binaries"))
+        self.assertIn("needs: [approve, prepare, start-linux, sign-binaries]", job(RELEASE, "binaries"))
         publishing = re.findall(r"(?m)^  (publish-[a-z-]+):$", RELEASE)
         self.assertEqual(len(publishing), 7)
         for name in publishing:

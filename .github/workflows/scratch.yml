@@ -113,6 +113,29 @@ jobs:
           otool -l "$BINARY" | grep -A3 LC_BUILD_VERSION
           otool -L "$BINARY"
           spctl --assess --type execute -v "$BINARY" 2>&1 || true
+      - name: The README's PowerShell commands install a good archive and refuse a changed one (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $readme = Get-Content -Raw crates/ish-code/README.md
+          $block = [regex]::Match($readme, '(?s)```powershell\r?\n(.*?)```').Groups[1].Value
+          $arch = ($env:TARGET -split '-')[0]
+          $block = $block.Replace('<version>', $env:ISH_VERSION).Replace('x86_64', $arch)
+          $env:LOCALAPPDATA = "$env:RUNNER_TEMP\local"
+          $installed = "$env:LOCALAPPDATA\Programs\ish\ish-$env:ISH_VERSION-$env:TARGET\ish.exe"
+          Copy-Item -Recurse dist/release "$env:RUNNER_TEMP\download"
+          Set-Location "$env:RUNNER_TEMP\download"
+          $sums = "$env:ARCHIVE.sha256"
+          $good = Get-Content -Raw $sums
+          Set-Content $sums (('0' * 64) + "  $env:ARCHIVE")
+          $refused = $false
+          try { Invoke-Expression $block } catch { $refused = "$_" -match 'checksum mismatch' }
+          if (-not $refused -or (Test-Path $installed)) { throw 'a wrong checksum was accepted' }
+          Set-Content -NoNewline $sums $good
+          Invoke-Expression $block
+          & $installed --version
+          if ($LASTEXITCODE -ne 0) { throw 'the installed ish does not start' }
       - name: Without a certificate nothing is signed
         run: |
           set -euo pipefail
