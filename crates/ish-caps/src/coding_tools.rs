@@ -230,7 +230,14 @@ impl LocalSandbox {
         }
         mounted.tools = coding_tool_catalog(selection)
             .into_iter()
-            .map(|descriptor| {
+            .map(|mut descriptor| {
+                if descriptor["name"] == "bash"
+                    && self.confinement.is_some()
+                    && self.unconfined_gate.is_some()
+                {
+                    descriptor["parameters"]["properties"]["unconfined"] = json!({"type":"boolean","description":"Ask to run this one command outside the sandbox, when it needs what the sandbox refuses. A person may be asked."});
+                    descriptor["parameters"]["properties"]["reason"] = json!({"type":"string","description":"With `unconfined`: why the command needs it."});
+                }
                 Arc::new(CodingTool {
                     sandbox: shared.clone(),
                     descriptor,
@@ -466,10 +473,14 @@ impl CodingTool {
                 Err(error) => return Err(self.bad(&error)),
             };
             let timeout = pick_number(&arguments, TIMEOUT_NAMES);
+            let sandbox = if arguments["unconfined"] == true && self.sandbox.confinement.is_some() {
+                self.allowed_unconfined(&command, &arguments).await?
+            } else {
+                self.sandbox.clone()
+            };
             // Dropping this future (the run was cancelled) cancels the call at its job supervisor, as a
             // timeout would; what survives it is listed as a job (`JobController::run_call`).
-            return self
-                .sandbox
+            return sandbox
                 .tool_bash_output(&command, timeout, cwd.as_deref())
                 .await
                 .map(|(text, record)| (text, Some(record)));
@@ -494,6 +505,30 @@ impl CodingTool {
         })
         .await
         .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
+    }
+
+    /// The sandbox without its confinement, for one command its gate allows.
+    async fn allowed_unconfined(
+        &self,
+        command: &str,
+        arguments: &Value,
+    ) -> Result<Arc<LocalSandbox>, String> {
+        let Some(gate) = &self.sandbox.unconfined_gate else {
+            return Err(
+                "bash: no one can be asked to let a command run unconfined here; it was not run."
+                    .into(),
+            );
+        };
+        let reason = arguments["reason"].as_str().unwrap_or_default().trim();
+        if reason.is_empty() {
+            return Err(self.bad("`unconfined` needs a `reason`"));
+        }
+        let request = crate::confine::UnconfinedRequest {
+            command: command.to_owned(),
+            reason: reason.to_owned(),
+        };
+        gate.allow(&request).await?;
+        Ok(Arc::new(self.sandbox.unconfined()))
     }
 
     /// A copy of the sandbox with a fresh interrupt flag for one call, and a guard that raises
@@ -671,10 +706,11 @@ impl ToolBackend for CodingTool {
     }
 
     /// `bash` gives a command another host runs its own default timeout (300 s unless the
-    /// sandbox sets one).
+    /// sandbox sets one). A confined command is not handed over: nothing would confine it there.
     fn delegated_command_timeout(&self, requested: Option<f64>) -> Option<Result<f64, String>> {
-        (self.descriptor["operation"].as_str() == Some("sandbox.bash"))
-            .then(|| self.sandbox.bash_timeout(requested))
+        (self.descriptor["operation"].as_str() == Some("sandbox.bash")
+            && self.sandbox.confinement.is_none())
+        .then(|| self.sandbox.bash_timeout(requested))
     }
 
     /// `bash` caps and stores the output another host's command printed as its own.

@@ -1087,6 +1087,110 @@ mod tests {
         }
     }
 
+    /// A command that leaves a process running, says `started`, and keeps `held` open in it.
+    #[cfg(windows)]
+    const LEAVES_ONE: &str = "start /b ping -n 300 127.0.0.1 > held & echo started";
+    /// One that leaves two: one of them in a session of its own.
+    #[cfg(unix)]
+    const LEAVES_ONE: &str = "sleep 300 > /dev/null 2>&1 &
+        perl -e 'use POSIX; setsid(); open F, \">up\"; print F 1; close F; exec \"sleep\", \"300\"' > /dev/null 2>&1 &
+        until test -s up; do sleep 0.05; done; echo started";
+
+    /// `Sandbox.execute` leaves its background processes to the sandbox, as `Sandbox.bash` does: the close ends
+    /// them, one that left the command's session included, and names those it could not end.
+    #[test]
+    fn closing_a_sandbox_ends_what_execute_left_running() {
+        for refused in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut cfg = crate::caps::jobs::JobsConfig::new(dir.path().join("jobs"), false);
+            cfg.cache_dir = Some(dir.path().join("cache"));
+            if refused {
+                cfg.test_hooks
+                    .supervisor_env
+                    .push(("ISH_SUPERVISOR_TEST_END_REFUSED".into(), "1".into()));
+            }
+            let jobs = crate::caps::jobs::JobController::new(cfg);
+            let sandbox =
+                LocalSandbox::new(&dir.path().to_string_lossy()).with_job_controller(jobs.clone());
+            let registry = UniversalHandleRegistry::default();
+            registry.sandboxes.insert("sb_execute".into(), sandbox);
+            let payload = serde_json::json!({"handle": "sb_execute", "command": LEAVES_ONE});
+            let said = super::super::sandbox_fs::dispatch("sandbox.execute", &payload, &registry)
+                .unwrap()
+                .unwrap();
+            assert_eq!(said["output"], "started\n[exit_code: 0]", "{said}");
+            let procs: Vec<(u32, u64)> = super::super::run_on_shared_ffi_runtime(async {
+                jobs.jobs()
+                    .await
+                    .into_iter()
+                    .flat_map(|j| j.procs)
+                    .collect()
+            })
+            .unwrap();
+            assert!(procs.len() >= if cfg!(unix) { 2 } else { 1 }, "{procs:?}");
+            let response = close_handle_now(&registry, "sb_execute");
+            let alive: Vec<u32> = procs
+                .iter()
+                .filter(|(pid, start)| crate::caps::jobs::procid::may_be_alive(*pid, *start))
+                .map(|(pid, _)| *pid)
+                .collect();
+            for (pid, start) in &procs {
+                #[cfg(unix)]
+                let _ = crate::caps::jobs::procid::signal_if_same(*pid, *start, 9);
+                #[cfg(windows)]
+                let _ = crate::caps::jobs::procid::terminate_if_same(*pid, *start);
+            }
+            let response = response.unwrap();
+            if refused {
+                assert_eq!(alive.len(), procs.len());
+                assert_eq!(response["warnings"][0]["code"], "cleanup_incomplete");
+                let message = response["warnings"][0]["message"].as_str().unwrap();
+                for pid in alive {
+                    assert!(message.contains(&pid.to_string()), "{message} names {pid}");
+                }
+            } else {
+                assert!(alive.is_empty(), "{alive:?} outlived the close");
+                assert_eq!(response, serde_json::json!({"closed": true}));
+            }
+        }
+    }
+
+    /// A close does not wait for a command that `execute` still runs: it ends it, and the call returns its exit code.
+    #[test]
+    fn closing_a_sandbox_stops_a_running_execute() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = std::sync::Arc::new(UniversalHandleRegistry::default());
+        let sandbox = LocalSandbox::new(&dir.path().to_string_lossy());
+        registry.sandboxes.insert("sb_busy".into(), sandbox);
+        #[cfg(unix)]
+        let command = "echo up > up; sleep 60";
+        #[cfg(windows)]
+        let command = "echo up > up & ping -n 60 127.0.0.1 > held";
+        let running = {
+            let registry = registry.clone();
+            std::thread::spawn(move || {
+                let payload =
+                    serde_json::json!({"handle": "sb_busy", "command": command, "timeout": 60});
+                super::super::sandbox_fs::dispatch("sandbox.execute", &payload, &registry).unwrap()
+            })
+        };
+        let began = std::time::Instant::now();
+        while !dir.path().join("up").exists() {
+            assert!(began.elapsed().as_secs() < 30, "the command never started");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let response = close_handle_now(&registry, "sb_busy").unwrap();
+        assert_eq!(response, serde_json::json!({"closed": true}));
+        let said = running.join().unwrap();
+        assert!(began.elapsed().as_secs() < 50, "{:?}", began.elapsed());
+        let said = said.unwrap();
+        let output = said["output"].as_str().unwrap();
+        assert!(
+            output.starts_with("[exit_code: ") && output != "[exit_code: 0]",
+            "{said}"
+        );
+    }
+
     /// A release is what a finalizer calls: it does not wait for the processes of a sandbox to end, however
     /// long the job supervisor takes, and they still end.
     #[test]

@@ -90,6 +90,51 @@ pub fn windows_device_name(component: &str) -> Option<String> {
     device.then_some(upper)
 }
 
+/// Where the open `file` lies, as the system tells it now; `None` when it does not.
+fn opened_path(file: &std::fs::File) -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let fd = std::os::fd::AsRawFd::as_raw_fd(file);
+        std::fs::read_link(format!("/proc/self/fd/{fd}")).ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut path = [0u8; libc::PATH_MAX as usize];
+        let fd = std::os::fd::AsRawFd::as_raw_fd(file);
+        // SAFETY: `F_GETPATH` writes at most `PATH_MAX` bytes, a closing zero among them.
+        let result = unsafe { libc::fcntl(fd, libc::F_GETPATH, path.as_mut_ptr()) };
+        let end = path.iter().position(|byte| *byte == 0)?;
+        (result != -1).then(|| std::ffi::OsStr::from_bytes(&path[..end]).into())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        extern "system" {
+            fn GetFinalPathNameByHandleW(
+                file: *mut std::ffi::c_void,
+                path: *mut u16,
+                size: u32,
+                flags: u32,
+            ) -> u32;
+        }
+        let mut path = vec![0u16; 32 * 1024]; // the longest path there is
+        let handle = std::os::windows::io::AsRawHandle::as_raw_handle(file);
+        // SAFETY: an open handle, and a buffer of the size named.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(handle.cast(), path.as_mut_ptr(), path.len() as u32, 0)
+        };
+        let path = path.get(..length as usize).filter(|p| !p.is_empty())?;
+        let path = PathBuf::from(std::ffi::OsString::from_wide(path));
+        Some(ish_data_plane::paths::simplify_windows_verbatim_path(path))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = file;
+        None
+    }
+}
+
 /// Refuses a path with a Windows device name in it (Windows only; elsewhere these are ordinary
 /// names).
 fn refuse_device_names(path: &str) -> Result<(), String> {
@@ -135,6 +180,8 @@ pub struct ToolOutputRecord {
     pub omitted_chars: usize,
     /// Warnings the call raised, as (code, message).
     pub warnings: Vec<(String, String)>,
+    /// What the OS held a `bash` call to; `None` when it was not confined.
+    pub confinement: Option<crate::confine::ConfinementStatus>,
 }
 
 impl ToolOutputRecord {
@@ -147,14 +194,16 @@ impl ToolOutputRecord {
 
 impl LocalSandbox {
     /// The absolute path a file tool call names. A path outside the workspace (absolute, through
-    /// a symlink, or with `..`) is refused unless the sandbox is `isolated` (B.0).
+    /// a symlink, or with `..`) is refused unless the sandbox is `isolated` (B.0); one in ish's own folders always is.
     pub fn tool_path(&self, path: &str) -> Result<PathBuf, String> {
         if path.trim().is_empty() {
             return Err("path must not be empty".into());
         }
         refuse_device_names(path)?;
         if self.isolated {
-            Ok(self.resolve_unchecked(path))
+            let resolved = self.resolve_unchecked(path);
+            self.refuse_own_folder(&resolved, path)?;
+            Ok(resolved)
         } else {
             self.resolve(path)
         }
@@ -236,6 +285,11 @@ impl LocalSandbox {
                 options.open(resolved).map_err(OpenFailure::Io)?
             }
         };
+        // A link put in place after the path was checked.
+        if let Some(real) = opened_path(&file) {
+            self.refuse_own_folder(&real, &real.to_string_lossy())
+                .map_err(|refusal| OpenFailure::Io(std::io::Error::other(refusal)))?;
+        }
         let metadata = file.metadata().map_err(OpenFailure::Io)?;
         if metadata.is_dir() {
             return Err(OpenFailure::Directory);
@@ -577,6 +631,7 @@ impl LocalSandbox {
                 - crate::output_cap::OUTPUT_HEAD_CHARS
                 - crate::output_cap::OUTPUT_TAIL_CHARS,
             warnings: Vec::new(),
+            confinement: None,
         };
         Ok((capped, Some(record)))
     }
@@ -817,6 +872,26 @@ impl LocalSandbox {
         env.extend(identity);
         let call_id = short_id();
         let folder = self.output_folder()?;
+        let confinement = match self.confinement.clone() {
+            None => None,
+            Some(settings) => {
+                let (root, folder, vars) =
+                    (self.root_dir.clone(), self.output_dir.clone(), env.clone());
+                // Reads folders, and tries the OS the first time.
+                let own = self.own_folders.clone();
+                let plan = move || crate::confine::for_call(&settings, &own, &root, &folder, &vars);
+                let (confinement, set) = tokio::task::spawn_blocking(plan)
+                    .await
+                    .map_err(|e| format!("could not plan the confinement: {e}"))??;
+                env.extend(set);
+                Some(confinement)
+            }
+        };
+        let launcher = self.launcher();
+        if confinement.is_some() && !launcher.confines() {
+            return Err("this sandbox's shell launcher cannot confine commands".into());
+        }
+        let status = confinement.as_ref().map(|c| c.status().clone());
         let output_path = folder.join(format!("bash-{call_id}.out"));
         let background_log_path = folder.join("jobs").join(format!("bash-{call_id}.log"));
         let request = ShellCallRequest {
@@ -827,14 +902,15 @@ impl LocalSandbox {
             env: env.into_iter().collect(),
             timeout: Duration::try_from_secs_f64(timeout_seconds)
                 .map_err(|e| format!("invalid timeout: {e}"))?,
-            limits: self.command_defaults.limits(),
+            limits: self.bash_limits(),
             output_path: output_path.clone(),
             background_log_path,
+            confinement,
         };
         let started = Instant::now();
         // Whoever watches the call reads the same file beside the capture; without one, nothing runs.
         let live = crate::live_output::watch(&output_path);
-        let outcome = self.launcher().run(request).await?;
+        let outcome = launcher.run(request).await?;
         if let Some(live) = live {
             live.finish().await;
         }
@@ -876,6 +952,11 @@ impl LocalSandbox {
         if took >= 30.0 {
             notes.push(format!("[took {} s]", took.round() as u64));
         }
+        if let (Some(settings), Some(status)) = (&self.confinement, &status) {
+            if outcome.exit_code.is_some_and(|code| code != 0) && !outcome.timed_out {
+                notes.push(crate::confine::failure_note(settings, status, command));
+            }
+        }
         if !notes.is_empty() {
             if !result.is_empty() && !result.ends_with('\n') {
                 result.push('\n');
@@ -891,6 +972,7 @@ impl LocalSandbox {
                 crate::output_cap::OUTPUT_HEAD_CHARS + crate::output_cap::OUTPUT_TAIL_CHARS,
             ) * usize::from(chars > crate::output_cap::OUTPUT_INLINE_LIMIT),
             warnings: outcome.warnings,
+            confinement: status,
         };
         Ok((result, record))
     }
@@ -944,9 +1026,10 @@ impl LocalSandbox {
         Ok(result)
     }
 
-    /// Limits used by `bash` when the sandbox sets none.
+    /// The limits every `bash` call runs under.
     pub fn bash_limits(&self) -> ProcessLimits {
-        self.command_defaults.limits()
+        self.command_limits
+            .unwrap_or_else(|| self.command_defaults.limits())
     }
 
     /// Search tools over a folder that may lie outside the workspace (isolated only): a sandbox
@@ -2862,6 +2945,25 @@ mod tests {
                 sandbox: self.sandbox.with_isolated(isolated),
                 _outputs: self._outputs,
             }
+        }
+    }
+
+    /// What an open file is, is asked of the file: a link may have been put in its path after that was checked.
+    #[test]
+    fn a_file_opened_in_an_own_folder_is_refused_whatever_path_led_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        let file = own.join("secret");
+        std::fs::write(&file, "x").unwrap();
+        let place = tempfile::tempdir().unwrap();
+        let sandbox = sandbox(&place).with_isolated(true);
+        assert!(sandbox.open_regular(&file, Access::Read).is_ok());
+        let sandbox = sandbox.sandbox.clone().with_own_folders(vec![own]);
+        match sandbox.open_regular(&file, Access::Read) {
+            Err(OpenFailure::Io(error)) => {
+                assert!(error.to_string().contains("ish's own folders"), "{error}")
+            }
+            _ => panic!("it was opened"),
         }
     }
 

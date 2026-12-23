@@ -530,6 +530,7 @@ async fn a_timed_out_call_names_only_its_owners_running_jobs() {
         limits: Default::default(),
         output_path: e.dir.path().join(format!("{id}.out")),
         background_log_path: e.dir.path().join("jobs").join(format!("{id}.log")),
+        confinement: None,
     };
     let server = "sleep 300 > /dev/null 2>&1 &";
     let mine = with_job_owner(
@@ -604,6 +605,7 @@ async fn a_timed_out_call_without_a_session_names_only_its_runs_running_jobs() {
         limits: Default::default(),
         output_path: e.dir.path().join(format!("{id}.out")),
         background_log_path: e.dir.path().join("jobs").join(format!("{id}.log")),
+        confinement: None,
     };
     let server = "sleep 300 > /dev/null 2>&1 &";
     let mine = run_a.run(call("c1", server, 20)).await.unwrap();

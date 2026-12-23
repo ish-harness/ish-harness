@@ -216,6 +216,7 @@ The `ProcessSandbox` profile defaults (15 CPU seconds and 512 MiB) are resolved 
 
 Security limits:
 
+- A process that a command leaves in the background ends when the sandbox is closed (not with `isolated`); one that cannot be ended is named in the close warnings.
 - Shell children do not directly inherit arbitrary application variables; they receive a small environment allowlist.
 - This reduces ambient credential exposure, but it is not a complete secret boundary, because host-shell execution can inspect other host resources.
 - Kernel-isolated execution denies network access unless enabled, but current profiles still allow host filesystem reads.

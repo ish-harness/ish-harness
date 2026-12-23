@@ -32476,6 +32476,99 @@
       }
     },
     {
+      "id": "closing_a_sandbox_ends_what_execute_left_running",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A process that a sandbox.execute command left in the background ends when the sandbox is closed, and the close has no warnings; the command itself returns without waiting for it. A second sandbox on the same folder looks for it.",
+      "operation_sequence": [
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "command": "sleep 300 > /dev/null 2>&1 & echo $! > held; echo started"
+          },
+          "payload_on": {
+            "windows": {
+              "command": "start /b ping -n 300 127.0.0.1 > held & echo started"
+            }
+          }
+        },
+        {
+          "key": "before",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:sandbox.handle",
+            "command": "if kill -0 $(cat held); then echo running; else echo ended; fi"
+          },
+          "payload_on": {
+            "windows": {
+              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+            }
+          }
+        },
+        {
+          "key": "closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "raw": true
+        },
+        {
+          "key": "second",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "after",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:second.handle",
+            "command": "if kill -0 $(cat held) 2> /dev/null; then echo running; else echo ended; fi"
+          },
+          "payload_on": {
+            "windows": {
+              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "started": {
+            "output": "started\n[exit_code: 0]"
+          },
+          "before": {
+            "output": "running\n[exit_code: 0]"
+          },
+          "closed": {
+            "closed": true
+          },
+          "after": {
+            "output": "ended\n[exit_code: 0]"
+          }
+        }
+      }
+    },
+    {
       "id": "a_sandbox_that_left_nothing_running_holds_no_close_warnings",
       "kind": "basic",
       "level": "sdk",

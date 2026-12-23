@@ -5,9 +5,9 @@
 //! libc and the Win32 API) and embedded into the native library.
 //!
 //! Command line (written by ish-caps, not meant for people):
-//!   ish-job-supervisor --id ID --socket PATH --ready-fd N --out FILE --bglog FILE
+//!   ish-job-supervisor --id ID --socket PATH --ready-fd N --out FILE [--err FILE] --bglog FILE
 //!       [--cwd DIR] [--timeout-ms N] [--term-grace-ms N] [--rotate-bytes N]
-//!       [--call-command TEXT] -- SHELL ARG...
+//!       [--call-command TEXT] [--verbatim] [--confine-… VALUE]... -- SHELL ARG...
 //!
 //! Control protocol: one request per line, replies end with a line `END`.
 //!   WAIT          block until the call has returned, then reply DONE + JOB lines
@@ -28,6 +28,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::time::Instant;
+
+/// Confining the shell, shared with the library.
+#[path = "../src/confine/apply.rs"]
+mod confine;
 
 /// Open a file ish's output goes to, owner-only. Unix: mode 0600 from the moment it is created.
 /// Windows: nothing to do; new files inherit the ACL of the folder they are created in.
@@ -81,6 +85,8 @@ struct Args {
     socket: PathBuf,
     ready_fd: i64,
     out: PathBuf,
+    /// Where the call's stderr goes when not to `out` too.
+    err: Option<PathBuf>,
     bglog: PathBuf,
     cwd: Option<PathBuf>,
     timeout_ms: u64,
@@ -91,7 +97,18 @@ struct Args {
     rlimit_as: u64,
     rlimit_strict_cpu: bool,
     rlimit_strict_as: bool,
+    /// What the shell and every job are confined to (never the supervisor).
+    confine: Option<confine::Policy>,
+    /// Windows: the command's last argument goes on its command line as it is (`cmd.exe /C` takes no quoting).
+    verbatim: bool,
     command: Vec<std::ffi::OsString>,
+}
+
+impl Args {
+    /// The files of the call's output, in the order of its pipes: stdout's, and stderr's when it has its own.
+    fn outputs(&self) -> Vec<&Path> {
+        [Some(&self.out), self.err.as_ref()].into_iter().flatten().map(PathBuf::as_path).collect()
+    }
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -101,6 +118,7 @@ fn parse_args() -> Result<Args, String> {
         socket: PathBuf::new(),
         ready_fd: -1,
         out: PathBuf::new(),
+        err: None,
         bglog: PathBuf::new(),
         cwd: None,
         timeout_ms: 0,
@@ -111,6 +129,8 @@ fn parse_args() -> Result<Args, String> {
         rlimit_as: 0,
         rlimit_strict_cpu: false,
         rlimit_strict_as: false,
+        confine: None,
+        verbatim: false,
         command: Vec::new(),
     };
     while let Some(flag) = it.next() {
@@ -126,6 +146,8 @@ fn parse_args() -> Result<Args, String> {
             "--socket" => a.socket = PathBuf::from(raw()?),
             "--ready-fd" => a.ready_fd = text(raw()?)?.parse().map_err(|_| "bad --ready-fd")?,
             "--out" => a.out = PathBuf::from(raw()?),
+            "--err" => a.err = Some(PathBuf::from(raw()?)),
+            "--verbatim" => a.verbatim = true,
             "--bglog" => a.bglog = PathBuf::from(raw()?),
             "--cwd" => a.cwd = Some(PathBuf::from(raw()?)),
             "--timeout-ms" => a.timeout_ms = text(raw()?)?.parse().map_err(|_| "bad --timeout-ms")?,
@@ -136,6 +158,8 @@ fn parse_args() -> Result<Args, String> {
             "--rlimit-as" => a.rlimit_as = text(raw()?)?.parse().map_err(|_| "bad --rlimit-as")?,
             "--rlimit-strict-cpu" => a.rlimit_strict_cpu = true,
             "--rlimit-strict-as" => a.rlimit_strict_as = true,
+            #[cfg(unix)]
+            confined if confined.starts_with("--confine-") => a.confine.get_or_insert_with(Default::default).argument(confined, raw()?)?,
             other => return Err(format!("unknown flag {other}")),
         }
     }
@@ -294,7 +318,7 @@ mod unix {
     use std::collections::HashSet;
     use std::ffi::CString;
     use std::io::Read;
-    use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+    use std::os::fd::{AsRawFd, RawFd};
     use std::os::raw::{c_char, c_int};
     #[cfg(target_os = "linux")]
     use std::os::raw::c_long;
@@ -886,7 +910,8 @@ mod unix {
         kill_sent: bool,
         group_deadline: Option<Instant>,
         stopped: Vec<(i32, String)>,
-        out: Option<File>,
+        /// The files of the call's output: one, or one for stdout and one for stderr.
+        outs: Vec<Option<File>>,
         bg: BgSink,
         started: Instant,
         warnings: Vec<String>,
@@ -965,14 +990,14 @@ mod unix {
         #[cfg(target_os = "linux")]
         let cg = Cgroup::create(&a.id);
         let _output_folder = hold_output_folder(&a.out); // until this process exits
-        let (out, out_error) = match private_open(&a.out, false) {
-            Ok(f) => (Some(f), None),
-            Err(e) => (None, Some(output_warning(&a.out, &e))),
-        };
-        let (pr, pw) = match std::io::pipe() {
-            Ok(p) => p,
-            Err(_) => return 2,
-        };
+        let (mut outs, mut out_error) = (Vec::new(), None);
+        let (mut sources, mut writers) = (Vec::new(), Vec::new());
+        for path in a.outputs() {
+            outs.push(private_open(path, false).map_err(|e| out_error = Some(output_warning(path, &e))).ok());
+            let Ok((r, w)) = std::io::pipe() else { return 2 };
+            sources.push(Source { file: File::from(std::os::fd::OwnedFd::from(r)), open: true });
+            writers.push(w);
+        }
 
         // Readiness: the socket is listening; tell ish and detach from its stdio
         // before bash starts.
@@ -1015,7 +1040,7 @@ mod unix {
             kill_sent: false,
             group_deadline: None,
             stopped: Vec::new(),
-            out,
+            outs,
             out_failed: out_error.is_some(),
             started: Instant::now(),
             warnings: out_error.into_iter().collect(),
@@ -1034,9 +1059,9 @@ mod unix {
         {
             s.cgroup_on = s.cg.is_some();
         }
-        s.spawn(pw.as_raw_fd());
-        drop(pw); // the write end lives on in bash and its descendants only
-        s.main_loop(listener, pr);
+        s.spawn(writers[0].as_raw_fd(), writers[writers.len() - 1].as_raw_fd());
+        drop(writers); // the write ends live on in bash and its descendants only
+        s.main_loop(listener, sources);
         #[cfg(target_os = "linux")]
         if let Some(cg) = &s.cg {
             for _ in 0..20 {
@@ -1053,11 +1078,20 @@ mod unix {
         0
     }
 
+    /// The steps of confining the shell, in the report of a start that failed, are above this.
+    const CONFINE_STEP: u8 = 16;
+
+    /// One of the call's output pipes, read here.
+    struct Source {
+        file: File,
+        open: bool,
+    }
+
     impl Sup {
-        fn spawn(&mut self, out_fd: RawFd) {
+        fn spawn(&mut self, out_fd: RawFd, stderr_fd: RawFd) {
             use std::os::unix::ffi::OsStrExt;
             let cstr = |s: &std::ffi::OsStr| CString::new(s.as_bytes().iter().copied().filter(|b| *b != 0).collect::<Vec<u8>>()).unwrap();
-            let argv_c: Vec<CString> = self.a.command.iter().map(|s| cstr(s)).collect();
+            let argv_c: Vec<CString> = confine::command(self.a.confine.as_ref(), &self.a.command).iter().map(|s| cstr(s)).collect();
             let mut argv: Vec<*const c_char> = argv_c.iter().map(|c| c.as_ptr()).collect();
             argv.push(std::ptr::null());
             let env_c: Vec<CString> = std::env::vars_os()
@@ -1076,6 +1110,13 @@ mod unix {
             let (rl_cpu, rl_as) = (self.a.rlimit_cpu, self.a.rlimit_as);
             let (rl_strict_cpu, rl_strict_as) = (self.a.rlimit_strict_cpu, self.a.rlimit_strict_as);
             let path_c = argv_c[0].clone();
+            let confined = match self.a.confine.as_ref().map(|policy| confine::Prepared::new(policy, self.a.cwd.as_deref())).transpose() {
+                Ok(confined) => confined,
+                Err(e) => {
+                    self.spawn_error = Some(format!("could not confine the command: {e}"));
+                    return;
+                }
+            };
             let null = OpenOptions::new().read(true).open("/dev/null").ok();
             let null_fd = null.as_ref().map(|f| f.as_raw_fd()).unwrap_or(-1);
             let (er, ew) = match std::io::pipe() {
@@ -1099,7 +1140,12 @@ mod unix {
             // The child runs between fork and exec: raw calls only.
             let child_body = move |place_in_cgroup: bool| -> ! {
                 unsafe {
-                    setsid();
+                    // Out of the terminal ish runs in; a confined command may not start in it.
+                    if setsid() < 0 && confined.is_some() {
+                        let e = [CONFINE_STEP + confine::OWN_SESSION, errno() as u8];
+                        write(err_fd, e.as_ptr().cast(), 2);
+                        _exit(127);
+                    }
                     if place_in_cgroup && cg_procs_fd_value() >= 0 && place_fails {
                         let e = [1u8, 13u8]; // EACCES
                         write(err_fd, e.as_ptr().cast(), 2);
@@ -1161,8 +1207,15 @@ mod unix {
                         dup2(null_fd, 0);
                     }
                     dup2(out_fd, 1);
-                    dup2(out_fd, 2);
+                    dup2(stderr_fd, 2);
                     signal(SIGPIPE, 0);
+                    if let Some(confined) = &confined {
+                        if let Err((step, errno)) = confined.apply() {
+                            let e = [CONFINE_STEP + step, errno as u8];
+                            write(err_fd, e.as_ptr().cast(), 2);
+                            _exit(127);
+                        }
+                    }
                     execve(path_c.as_ptr(), argv.as_ptr(), envp.as_ptr());
                     let e = [3u8, errno() as u8];
                     write(err_fd, e.as_ptr().cast(), 2);
@@ -1220,12 +1273,13 @@ mod unix {
                     self.warnings.push(format!("WARN cgroup_unavailable text={}", hex(&format!("the shell could not be placed in the call's cgroup ({why}): the call's processes are tracked without it"))));
                     CG_PROCS_FD.store(-1, std::sync::atomic::Ordering::SeqCst);
                     drop((cg_dir_file, cg_procs_file));
-                    return self.spawn(out_fd);
+                    return self.spawn(out_fd, stderr_fd);
                 }
                 let what = match b[0] {
                     1 => "could not place the shell in its cgroup",
                     2 => "could not change to the working directory",
                     4 => "could not apply the resource limits",
+                    step if step > CONFINE_STEP => confine::Prepared::step(step - CONFINE_STEP),
                     _ => "could not execute the shell",
                 };
                 self.spawn_error = Some(format!("{what}: {}", std::io::Error::from_raw_os_error(b[1] as i32)));
@@ -1251,18 +1305,19 @@ mod unix {
             self.entries.insert(pid, e);
         }
 
-        fn main_loop(&mut self, listener: UnixListener, pipe_r: std::io::PipeReader) {
+        fn main_loop(&mut self, listener: UnixListener, mut sources: Vec<Source>) {
             let mut clients: Vec<Client> = Vec::new();
-            let mut pipe_open = true;
             let mut idle_since: Option<Instant> = None;
             let mut last_scan = Instant::now();
-            let pr_fd = pipe_r.as_raw_fd();
-            let mut pr_file = unsafe { File::from_raw_fd(libc_dup(pr_fd)) };
-            drop(pipe_r);
             loop {
                 let mut fds: Vec<PollFd> = vec![PollFd { fd: listener.as_raw_fd(), events: POLLIN, revents: 0 }];
-                if pipe_open {
-                    fds.push(PollFd { fd: pr_file.as_raw_fd(), events: POLLIN, revents: 0 });
+                // The place of each open pipe in `fds`.
+                let mut place = Vec::new();
+                for source in &sources {
+                    place.push(source.open.then_some(fds.len()));
+                    if source.open {
+                        fds.push(PollFd { fd: source.file.as_raw_fd(), events: POLLIN, revents: 0 });
+                    }
                 }
                 let base = fds.len();
                 let polled = clients.len();
@@ -1277,19 +1332,22 @@ mod unix {
                         clients.push(Client { stream: s, buf: Vec::new(), waiting: false, dead: false });
                     }
                 }
-                if pipe_open && fds[1].revents != 0 {
+                for (i, source) in sources.iter_mut().enumerate() {
+                    if !place[i].is_some_and(|at| fds[at].revents != 0) {
+                        continue;
+                    }
                     // What the pipe holds now (up to a bound, so requests and timers are still served).
                     let mut taken = 0;
-                    while pipe_open && taken < READ_PER_TURN {
+                    while source.open && taken < READ_PER_TURN {
                         let mut buf = [0u8; 65536];
-                        match pr_file.read(&mut buf) {
-                            Ok(0) | Err(_) => pipe_open = false,
+                        match source.file.read(&mut buf) {
+                            Ok(0) | Err(_) => source.open = false,
                             Ok(n) => {
-                                self.sink(&buf[..n]);
+                                self.sink(i, &buf[..n]);
                                 taken += n;
                             }
                         }
-                        let mut more = [PollFd { fd: pr_file.as_raw_fd(), events: POLLIN, revents: 0 }];
+                        let mut more = [PollFd { fd: source.file.as_raw_fd(), events: POLLIN, revents: 0 }];
                         if unsafe { poll(more.as_mut_ptr(), 1 as Nfds, 0) } <= 0 || more[0].revents == 0 {
                             break;
                         }
@@ -1314,7 +1372,7 @@ mod unix {
                     while let Some(pos) = clients[i].buf.iter().position(|b| *b == b'\n') {
                         let line: Vec<u8> = clients[i].buf.drain(..=pos).collect();
                         let line = String::from_utf8_lossy(&line).trim().to_string();
-                        self.request(&line, &mut clients[i], &mut pipe_open, &mut pr_file);
+                        self.request(&line, &mut clients[i]);
                     }
                     i += 1;
                 }
@@ -1330,8 +1388,8 @@ mod unix {
                 if self.bash_exit.is_some() || self.spawn_error.is_some() {
                     if !self.call_done {
                         // Everything bash wrote before it exited is part of the call's output.
-                        if pipe_open {
-                            self.drain_now(&mut pr_file, &mut pipe_open);
+                        for (i, source) in sources.iter_mut().enumerate().filter(|(_, source)| source.open) {
+                            self.drain_now(i, source);
                         }
                         self.maybe_finish_call();
                     }
@@ -1369,14 +1427,14 @@ mod unix {
             self.entries.values().filter(|e| e.seen).count()
         }
 
-        fn sink(&mut self, data: &[u8]) {
+        fn sink(&mut self, stream: usize, data: &[u8]) {
             if !self.call_done {
-                if let Some(f) = self.out.as_mut() {
+                if let Some(f) = self.outs[stream].as_mut() {
                     slow_sink();
                     if let Err(e) = f.write_all(data) {
                         if !self.out_failed {
                             self.out_failed = true;
-                            self.warnings.push(output_warning(&self.a.out, &e));
+                            self.warnings.push(output_warning(self.a.outputs()[stream], &e));
                         }
                     }
                 }
@@ -1388,7 +1446,8 @@ mod unix {
         /// Takes into the call's output the bytes that were in the pipe when the shell's exit was seen; what
         /// the call's background processes write after that is theirs. Bounded by that count and by time (as on
         /// Windows), so a background writer at pipe speed (`yes &`) cannot hold the call.
-        fn drain_now(&mut self, pr: &mut File, open: &mut bool) {
+        fn drain_now(&mut self, stream: usize, source: &mut Source) {
+            let Source { file: pr, open } = source;
             let mut queued: c_int = 0;
             let mut left = if unsafe { ioctl(pr.as_raw_fd(), FIONREAD, &mut queued as *mut c_int) } == 0 {
                 queued.max(0) as usize
@@ -1410,7 +1469,7 @@ mod unix {
                         break;
                     }
                     Ok(n) => {
-                        self.sink(&buf[..n]);
+                        self.sink(stream, &buf[..n]);
                         left -= n;
                     }
                 }
@@ -1809,14 +1868,14 @@ mod unix {
 
         fn finish_call(&mut self) {
             self.call_done = true;
-            self.out = None; // the call's full-output file is closed and never changes again
+            self.outs.fill_with(|| None); // the call's full-output files are closed and never change again
             self.last_change = Instant::now();
             self.update_jobs();
         }
 
         // ── control requests ──
 
-        fn request(&mut self, line: &str, c: &mut Client, _pipe_open: &mut bool, _pr: &mut File) {
+        fn request(&mut self, line: &str, c: &mut Client) {
             let (cmd, arg) = match line.split_once(' ') {
                 Some((a, b)) => (a, b.trim()),
                 None => (line, ""),
@@ -2125,13 +2184,6 @@ mod unix {
 
     fn join(v: &[i32]) -> String {
         v.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",")
-    }
-
-    fn libc_dup(fd: RawFd) -> RawFd {
-        extern "C" {
-            fn dup(fd: c_int) -> c_int;
-        }
-        unsafe { dup(fd) }
     }
 
     static CG_PROCS_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
@@ -2723,6 +2775,26 @@ mod win {
         dirty: bool,
     }
 
+    /// One of the call's output pipes.
+    struct Stream {
+        out: Option<File>,
+        path: PathBuf,
+        /// The reader has passed everything the shell wrote before it ended: later output is background output.
+        closed: bool,
+        /// Bytes the reader has taken from the pipe so far.
+        consumed: u64,
+        /// How many bytes of the pipe belong to the call: set by the reader when it first sees `exited` (what
+        /// it had taken plus what was waiting in the pipe), the same cut as the Unix supervisor's drain.
+        cutoff: Option<u64>,
+    }
+
+    impl Stream {
+        fn close(&mut self) {
+            self.out = None;
+            self.closed = true;
+        }
+    }
+
     struct State {
         job: usize, // Job Object handle
         call_done: bool,
@@ -2748,21 +2820,14 @@ mod win {
         reported: Vec<u32>,
         warnings: Vec<String>,
         cmd: String,
-        out: Option<File>,
-        out_path: PathBuf,
+        /// The call's output pipes: one, or one for stdout and one for stderr.
+        streams: Vec<Stream>,
         /// The call's output file could not be opened or written; reported once, as a warning.
         out_failed: bool,
-        /// The reader has passed everything the shell wrote before it ended: later output is background output.
-        out_closed: bool,
         /// The shell has ended.
         exited: bool,
         /// ish has been given the call's result (the reply to `WAIT`).
         waited: bool,
-        /// Bytes the reader has taken from the output pipe so far.
-        consumed: u64,
-        /// How many bytes of the pipe belong to the call: set by the reader when it first sees `exited` (what
-        /// it had taken plus what was waiting in the pipe), the same cut as the Unix supervisor's drain.
-        cutoff: Option<u64>,
         bg: BgSink,
         ended_all: bool,
         /// The shell's own Windows command line, read through its handle once it has started. A process the
@@ -2797,7 +2862,7 @@ mod win {
     /// one that was never run (`bash_pid` 0) needs nothing.
     fn hold_while_starting(s: &State, live: &[Proc]) -> Option<Held> {
         let own = s.shell.file_name()?.to_string_lossy().to_lowercase();
-        let started = s.bash_pid == 0 || s.exited || s.consumed > 0 || live.iter().any(|p| !p.name.is_empty() && p.name != own && !is_system_helper(p));
+        let started = s.bash_pid == 0 || s.exited || s.streams.iter().any(|stream| stream.consumed > 0) || live.iter().any(|p| !p.name.is_empty() && p.name != own && !is_system_helper(p));
         (!started).then(|| hold(&s.shell))
     }
 
@@ -3279,12 +3344,9 @@ mod win {
 
     /// Everything of the call's output the reader holds is in the call's output file once it has taken the
     /// bytes that were in the pipe when the shell ended; the rest is background output.
-    fn close_call_output(s: &mut State) {
-        if let Some(c) = s.cutoff {
-            if !s.out_closed && s.consumed >= c {
-                s.out = None;
-                s.out_closed = true;
-            }
+    fn close_call_output(stream: &mut Stream) {
+        if stream.cutoff.is_some_and(|c| stream.consumed >= c) {
+            stream.close();
         }
     }
 
@@ -3304,15 +3366,16 @@ mod win {
         });
     }
 
-    fn route_output(s: &mut State, data: &[u8]) {
-        let call = if s.out_closed { 0 } else { s.cutoff.map(|c| c.saturating_sub(s.consumed) as usize).unwrap_or(data.len()).min(data.len()) };
+    fn route_output(s: &mut State, i: usize, data: &[u8]) {
+        let stream = &mut s.streams[i];
+        let call = if stream.closed { 0 } else { stream.cutoff.map(|c| c.saturating_sub(stream.consumed) as usize).unwrap_or(data.len()).min(data.len()) };
         if call > 0 {
-            if let Some(f) = s.out.as_mut() {
+            if let Some(f) = stream.out.as_mut() {
                 slow_sink();
                 if let Err(e) = f.write_all(&data[..call]) {
                     if !s.out_failed {
                         s.out_failed = true;
-                        let w = output_warning(&s.out_path, &e);
+                        let w = output_warning(&stream.path, &e);
                         s.warnings.push(w);
                     }
                 }
@@ -3321,8 +3384,9 @@ mod win {
         if call < data.len() {
             s.bg.write(&data[call..]);
         }
-        s.consumed += data.len() as u64;
-        close_call_output(s);
+        let stream = &mut s.streams[i];
+        stream.consumed += data.len() as u64;
+        close_call_output(stream);
     }
 
     /// A request's reply, with the jobs whose change it carries (`reported`).
@@ -3470,10 +3534,19 @@ mod win {
             let announced: Announced = Arc::new(Mutex::new(Vec::new()));
             announce(job, announced.clone());
             let rotate = a.rotate_bytes;
-            let (out, out_error) = match private_open(&a.out, false) {
-                Ok(f) => (Some(f), None),
-                Err(e) => (None, Some(output_warning(&a.out, &e))),
-            };
+            let mut out_error = None;
+            let streams: Vec<Stream> = a
+                .outputs()
+                .into_iter()
+                .map(|path| Stream {
+                    out: private_open(path, false).map_err(|e| out_error = Some(output_warning(path, &e))).ok(),
+                    path: path.to_path_buf(),
+                    closed: false,
+                    consumed: 0,
+                    cutoff: None,
+                })
+                .collect();
+            let count = streams.len();
             let state = Arc::new(Mutex::new(State {
                 job: job as usize,
                 call_done: false,
@@ -3494,29 +3567,28 @@ mod win {
                 reported: Vec::new(),
                 warnings: out_error.iter().cloned().collect(),
                 cmd: a.call_command.clone(),
-                out,
-                out_path: a.out.clone(),
+                streams,
                 out_failed: out_error.is_some(),
-                out_closed: false,
                 exited: false,
                 waited: false,
-                consumed: 0,
-                cutoff: None,
                 bg: BgSink::new(a.bglog.clone(), rotate),
                 ended_all: false,
                 shell_line: None,
             }));
 
-            // Output pipe (inheritable write end) read by a thread.
-            let mut r: Handle = std::ptr::null_mut();
-            let mut w: Handle = std::ptr::null_mut();
-            let mut ia = SecurityAttributes { len: std::mem::size_of::<SecurityAttributes>() as u32, desc: std::ptr::null_mut(), inherit: 1 };
-            CreatePipe(&mut r, &mut w, &mut ia, 0);
-            SetHandleInformation(r, 1, 0); // the read end is ours alone
-            let r_us = r as usize;
-            let reader = {
+            // Output pipes (inheritable write ends), each read by a thread.
+            let mut writers: Vec<Handle> = Vec::new();
+            let mut reader_threads = Vec::new();
+            for i in 0..count {
+                let mut r: Handle = std::ptr::null_mut();
+                let mut w: Handle = std::ptr::null_mut();
+                let mut ia = SecurityAttributes { len: std::mem::size_of::<SecurityAttributes>() as u32, desc: std::ptr::null_mut(), inherit: 1 };
+                CreatePipe(&mut r, &mut w, &mut ia, 0);
+                SetHandleInformation(r, 1, 0); // the read end is ours alone
+                writers.push(w);
+                let r_us = r as usize;
                 let st = state.clone();
-                std::thread::spawn(move || {
+                let reader = std::thread::spawn(move || {
                     let r = r_us as Handle;
                     let mut buf = vec![0u8; 65536];
                     let mut idle_ms = 1u64;
@@ -3531,15 +3603,15 @@ mod win {
                         }
                         {
                             let mut s = st.lock().unwrap();
-                            if s.exited && s.cutoff.is_none() {
+                            if s.exited && s.streams[i].cutoff.is_none() {
                                 // The shell may have written its last output, and exited, after the look above:
                                 // look again now that the exit is known. A look that fails (every writer gone,
                                 // nothing left) leaves 0.
                                 avail = 0;
                                 PeekNamedPipe(r, std::ptr::null_mut(), 0, std::ptr::null_mut(), &mut avail, std::ptr::null_mut());
-                                s.cutoff = Some(s.consumed + avail as u64);
+                                s.streams[i].cutoff = Some(s.streams[i].consumed + avail as u64);
                             }
-                            close_call_output(&mut s);
+                            close_call_output(&mut s.streams[i]);
                         }
                         if avail == 0 {
                             std::thread::park_timeout(Duration::from_millis(idle_ms));
@@ -3552,39 +3624,44 @@ mod win {
                             break;
                         }
                         let mut s = st.lock().unwrap();
-                        route_output(&mut s, &buf[..n as usize]);
+                        route_output(&mut s, i, &buf[..n as usize]);
                     }
                     CloseHandle(r);
-                    let mut s = st.lock().unwrap();
-                    s.out = None;
-                    s.out_closed = true;
-                })
-            };
-            let reader_thread = reader.thread().clone();
+                    st.lock().unwrap().streams[i].close();
+                });
+                reader_threads.push(reader.thread().clone());
+            }
 
             // Start the shell suspended, assign it to the call's Job Object, then resume it.
-            let mut cmdline = a.command.iter().map(|s| quote(&s.to_string_lossy())).collect::<Vec<_>>().join(" ");
+            let last = a.command.len() - 1;
+            let mut cmdline = a
+                .command
+                .iter()
+                .enumerate()
+                .map(|(i, s)| if a.verbatim && i == last { s.to_string_lossy().into_owned() } else { quote(&s.to_string_lossy()) })
+                .collect::<Vec<_>>()
+                .join(" ");
             let mut cmdw = wide(&cmdline);
             cmdline.clear();
-            // Only the NUL stdin and the output pipe are inherited by the shell.
+            // Only the NUL stdin and the output pipes are inherited by the shell.
             #[repr(C)]
             struct StartupInfoExW {
                 base: StartupInfoW,
                 attrs: *mut c_void,
             }
-            let mut inherit: [Handle; 2] = [shell_stdin, w];
+            let mut inherit: Vec<Handle> = std::iter::once(shell_stdin).chain(writers.iter().copied()).collect();
             let mut list_size: usize = 0;
             InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut list_size);
             let mut list_buf = vec![0u64; list_size / 8 + 1];
             let list = list_buf.as_mut_ptr() as *mut c_void;
             InitializeProcThreadAttributeList(list, 1, 0, &mut list_size);
-            UpdateProcThreadAttribute(list, 0, 0x0002_0002, inherit.as_mut_ptr() as *mut c_void, std::mem::size_of_val(&inherit), std::ptr::null_mut(), std::ptr::null_mut()); // PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+            UpdateProcThreadAttribute(list, 0, 0x0002_0002, inherit.as_mut_ptr() as *mut c_void, std::mem::size_of_val(inherit.as_slice()), std::ptr::null_mut(), std::ptr::null_mut()); // PROC_THREAD_ATTRIBUTE_HANDLE_LIST
             let mut si: StartupInfoExW = std::mem::zeroed();
             si.base.cb = std::mem::size_of::<StartupInfoExW>() as u32;
             si.base.flags = 0x100; // STARTF_USESTDHANDLES
             si.base.stdin = shell_stdin;
-            si.base.stdout = w;
-            si.base.stderr = w;
+            si.base.stdout = writers[0];
+            si.base.stderr = writers[count - 1];
             si.attrs = list;
             let mut pi: ProcessInformation = std::mem::zeroed();
             let cwdw = a.cwd.as_deref().map(|c| wide_os(c.as_os_str()));
@@ -3603,8 +3680,10 @@ mod win {
                 &mut pi,
             );
             DeleteProcThreadAttributeList(list);
-            // The write end lives on in the shell and its descendants only: the reader ends with the last of them.
-            CloseHandle(w);
+            // The write ends live on in the shell and its descendants only: a reader ends with the last of them.
+            for w in writers {
+                CloseHandle(w);
+            }
             CloseHandle(shell_stdin);
             if ok == 0 {
                 let mut s = state.lock().unwrap();
@@ -3669,16 +3748,15 @@ mod win {
                     let drain_until = std::time::Instant::now() + Duration::from_secs(2);
                     loop {
                         let mut s = st.lock().unwrap();
-                        if s.out_closed {
+                        if s.streams.iter().all(|stream| stream.closed) {
                             break;
                         }
                         if std::time::Instant::now() >= drain_until {
-                            s.out = None;
-                            s.out_closed = true;
+                            s.streams.iter_mut().for_each(Stream::close);
                             break;
                         }
                         drop(s);
-                        reader_thread.unpark();
+                        reader_threads.iter().for_each(std::thread::Thread::unpark);
                         std::thread::sleep(Duration::from_millis(1));
                     }
                     let mut s = st.lock().unwrap();

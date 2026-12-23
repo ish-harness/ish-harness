@@ -238,6 +238,9 @@ pub trait SessionFactory: Send + Sync {
     fn end_jobs_on_close(&self) -> bool {
         true
     }
+    /// Called when session `id` opens (new or loaded), before anything runs in it, and when it moves to another
+    /// folder: the place to settle where `cwd` lies, which a later turn must not look up anew.
+    fn session_opened(&self, _id: &str, _cwd: Option<&str>) {}
     /// Called once session `id` was deleted (closed, its log and state being removed): the place
     /// to remove what the factory kept for it, such as its stored tool-output folder.
     fn session_deleted(&self, _id: &str) {}
@@ -1105,6 +1108,7 @@ impl SessionHost {
                     let moved = state.cwd.as_deref() != Some(cwd.as_str());
                     state.cwd = Some(cwd);
                     if moved {
+                        self.factory.session_opened(id, state.cwd.as_deref());
                         state.client_set.cwd = false;
                     }
                     moved
@@ -1718,6 +1722,7 @@ impl Session {
         last_sequence: u64,
         mark: Option<open_mark::OpenMark>,
     ) -> Arc<Self> {
+        factory.session_opened(&id, state.cwd.as_deref());
         let mcp_outputs = Arc::new(open_mark::mcp_outputs(&host.store, &id));
         let meter = meter::SessionMeter::new(state.meter());
         let redactor = Redactor::new(factory.secrets());

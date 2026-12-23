@@ -392,6 +392,14 @@ pub async fn run_with_model_interruptible(
             return report_failure_after(&failure, &setup_warnings, json_mode, log_dir.as_deref());
         }
     };
+    if let Some(warning) = &agent.sandbox_warning {
+        log.line(&format!("warning {warning}"));
+        eprintln!("ish code: warning: {warning}");
+        setup_warnings.push(warning.clone());
+    }
+    if let Some(notice) = &agent.sandbox_notice {
+        log.line(notice);
+    }
     // The task is passed as written: no `@path` expansion in a headless run.
     let task = options.prompt.clone().unwrap_or_default();
     log.line(&format!(
@@ -491,6 +499,7 @@ pub async fn run_with_model_interruptible(
     // (`keep_background_on_exit`). Either way they are listed in the result.
     let (was_interrupted, ended) =
         flag_then_clean_up(&interrupted, agent.jobs.finish_run(&run_id, false)).await;
+    agent.remove_temp_dir();
     // Processes that survived the end are reported (`cleanup_incomplete`).
     if !ended.left.is_empty() {
         let warning = format!(

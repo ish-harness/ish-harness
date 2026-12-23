@@ -22,7 +22,7 @@ pub mod embedded;
 #[cfg(unix)]
 mod fallback;
 mod launch;
-#[cfg(unix)]
+#[cfg(all(unix, any(test, ish_test_hooks)))]
 pub(crate) use launch::memory_limit_where;
 mod launcher;
 mod lost;
@@ -233,12 +233,17 @@ pub struct CallRequest {
     pub shell: PathBuf,
     /// Arguments after the shell path, for example `["-c", command]`.
     pub shell_args: Vec<OsString>,
+    /// Windows: the last argument is put on the shell's command line as it is, for a shell that reads the line
+    /// itself (`cmd.exe /C`).
+    pub verbatim: bool,
     pub cwd: PathBuf,
     /// The complete environment bash starts with (the supervisor adds nothing).
     pub env: Vec<(OsString, OsString)>,
     pub timeout: Option<Duration>,
     /// The call's full-output file: every byte stdout and stderr receive until the call returns.
     pub output_path: PathBuf,
+    /// The file stderr goes to instead, when it is kept apart.
+    pub error_path: Option<PathBuf>,
     /// SIGTERM-to-SIGKILL delay on timeout (5 s).
     pub term_grace: Duration,
     /// Resource limits applied to the shell and everything it starts (Unix `setrlimit`).
@@ -248,6 +253,9 @@ pub struct CallRequest {
     pub strict_cpu: bool,
     /// A memory limit that cannot be applied fails the call instead of being skipped.
     pub strict_memory: bool,
+    /// What the shell and every job of the call are confined to; the supervisor itself is not. A call whose
+    /// confinement cannot be applied fails.
+    pub confinement: Option<crate::confine::Confinement>,
 }
 
 impl CallRequest {
@@ -264,17 +272,20 @@ impl CallRequest {
             run_id: current_job_run(),
             owner: current_job_owner(),
             shell_args: vec!["-c".into(), command.clone().into()],
+            verbatim: false,
             command,
             shell: shell.into(),
             cwd: cwd.into(),
             env: std::env::vars_os().collect(),
             timeout: Some(Duration::from_secs(300)),
             output_path: output_path.into(),
+            error_path: None,
             term_grace: Duration::from_secs(5),
             cpu_seconds: None,
             memory_bytes: None,
             strict_cpu: false,
             strict_memory: false,
+            confinement: None,
         }
     }
 }
@@ -694,6 +705,12 @@ impl JobController {
         };
         #[cfg(not(unix))]
         let unlimited = false;
+        #[cfg(not(unix))]
+        if req.confinement.is_some() {
+            return Err(JobError::Launch(
+                "commands cannot be confined on this system".into(),
+            ));
+        }
         let cfg = &self.inner.cfg;
         let mut outcome = match launch::start(cfg, &req, key, &log_path, cfg.rotate_bytes) {
             Ok(l) => self.run_supervised(req, key, log_path, l),

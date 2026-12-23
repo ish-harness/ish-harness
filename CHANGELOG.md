@@ -21,6 +21,9 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### Sessions and agents
 
+- `ish code --sandbox workspace|workspace_network|off` (`ISH_SANDBOX`): `bash` runs under an OS sandbox on Linux and macOS. On for `ish code`, `serve-acp` and `serve-mcp` with the network off; off for `run` and `eval`. Where there is no sandbox (Windows, Linux before 5.19) a warning says so.
+- `Sandbox.execute` runs its command as `Sandbox.bash` does: it returns when the command ends, without waiting for processes left in the background, and `close()` ends those, including ones in a session of their own and on Windows. What cannot be ended is named in `close_warnings()`.
+- The `bash` of a `Sandbox` with `kernel_isolation` runs isolated too, background jobs included. File tools never open ish's own folders, also with `isolated`.
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
 - An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session started with `interactive` false refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.

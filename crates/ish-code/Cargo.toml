@@ -37,7 +37,10 @@ url.workspace = true
 rpassword = "7"
 
 [dev-dependencies]
+# With the hook that takes the OS sandbox away.
+ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
 rusqlite.workspace = true
+tempfile = "3.10"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

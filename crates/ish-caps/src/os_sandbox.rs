@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Stdio;
 use std::thread;
 use std::time::Duration;
 
@@ -154,7 +153,7 @@ pub enum SandboxIsolationLevel {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct SandboxCapabilities {
-    /// Stable, implementation-defined identifier such as `bwrap` or `job_object`.
+    /// Stable, implementation-defined identifier such as `landlock` or `job_object`.
     pub backend: Option<String>,
     pub isolation_level: SandboxIsolationLevel,
     pub read_roots: bool,
@@ -354,9 +353,18 @@ pub struct LocalSandbox {
     /// `secret_env_vars`, but a value too short to be a real key (a placeholder) is not looked for
     /// in other variables ([`crate::shell::child_environment`]).
     pub provider_key_vars: Vec<String>,
+    /// The limits of `bash` calls, in place of those of `command_defaults`.
+    pub command_limits: Option<ProcessLimits>,
     /// Launches `bash` tool calls. `None`: the job supervisor, created at the first call (its
     /// own fallback is process-group-only control).
     pub shell_launcher: Option<std::sync::Arc<dyn crate::shell::ShellLauncher>>,
+    /// What `bash` calls and `execute_process` are confined to by the OS; `None` (the default): nothing. See [`crate::confine`].
+    pub confinement: Option<std::sync::Arc<crate::confine::ConfinementSettings>>,
+    /// Folders of ish's own besides the ones it always has (a chosen config folder, logs): no confined command
+    /// and no file tool reads or changes them.
+    pub own_folders: Vec<PathBuf>,
+    /// Who decides whether a `bash` call may run without it; `None`: no call may.
+    pub unconfined_gate: Option<std::sync::Arc<dyn crate::confine::UnconfinedGate>>,
     default_launcher:
         std::sync::Arc<std::sync::OnceLock<std::sync::Arc<crate::jobs::SupervisorLauncher>>>,
     /// Path of the full-output file of the latest `bash` call (for the `tool_end` event).
@@ -729,12 +737,16 @@ impl LocalSandbox {
         Self {
             root_dir: canon,
             command_defaults: SandboxCommandDefaults::default(),
+            command_limits: None,
             isolated: false,
             output_dir: output_root(&folder),
             private_root: per_user_root(),
             secret_env_vars: Vec::new(),
             provider_key_vars: Vec::new(),
             shell_launcher: None,
+            confinement: None,
+            own_folders: Vec::new(),
+            unconfined_gate: None,
             output_owner: Some(std::sync::Arc::new(OutputFolderOwner {
                 name: folder,
                 lock: Default::default(),
@@ -808,6 +820,20 @@ impl LocalSandbox {
     /// [`with_session_output_dir`]: Self::with_session_output_dir
     pub fn remove_session_output_dir(id: &str) -> std::io::Result<bool> {
         remove_output_folder(&session_folder_name(id))
+    }
+
+    /// Removes the temporary folder confined commands of session `id` used, once the session closed and its jobs
+    /// ended. The stored outputs stay, and a session loaded again gets a new temporary folder.
+    pub fn remove_session_temp_dir(id: &str) -> std::io::Result<()> {
+        match output_base()? {
+            Some(base) => crate::confine::remove_call_folders(&base.join(session_folder_name(id))),
+            None => Ok(()),
+        }
+    }
+
+    /// [`Self::remove_session_temp_dir`] for a sandbox whose output folder the caller chose, which is kept.
+    pub fn remove_temp_dir(&self) -> std::io::Result<()> {
+        crate::confine::remove_call_folders(&self.output_dir)
     }
 }
 
@@ -909,12 +935,97 @@ impl LocalSandbox {
         self
     }
 
+    /// Confine every command (`bash` and `execute_process`) as `settings` says. A command on a machine that cannot do it fails.
+    /// Where its folders lie is settled here: a later call finds a link in the place of one, and is refused.
+    pub fn with_confinement(mut self, mut settings: crate::confine::ConfinementSettings) -> Self {
+        let settled = self.confinement.take();
+        for folder in &mut settings.folders {
+            // Not again when this sandbox had it already.
+            if settled.as_ref().is_some_and(|s| s.folders.contains(folder)) {
+                continue;
+            }
+            *folder = crate::confine::settled(folder);
+        }
+        self.confinement = Some(std::sync::Arc::new(settings));
+        self
+    }
+
+    /// More folders of ish's own, closed to file tools and confined commands ([`Self::own_folders`]).
+    pub fn with_own_folders(mut self, folders: Vec<PathBuf>) -> Self {
+        // One named from the folder ish was started in, too.
+        let full = |folder: PathBuf| std::path::absolute(&folder).unwrap_or(folder);
+        self.own_folders = folders.into_iter().map(full).collect();
+        self
+    }
+
+    /// ish's own folders as they are on the disk.
+    fn closed_folders(&self) -> Vec<PathBuf> {
+        let env = crate::shell::process_environment();
+        crate::confine::resolved(&crate::confine::own_folders(&self.own_folders, &env))
+    }
+
+    /// Refuses `resolved` (named `shown`) in one of ish's own folders, which hold its settings, credentials and
+    /// sessions, whatever `isolated` says. This sandbox's stored outputs are open, and so is a workspace that lies
+    /// in such a folder.
+    pub(crate) fn refuse_own_folder(&self, resolved: &Path, shown: &str) -> Result<(), String> {
+        let lies_in = |folder: &Path| {
+            ish_data_plane::paths::strip_canonical_prefix(resolved, folder).is_some()
+        };
+        let closed = self.closed_folders().iter().any(|folder| {
+            let holds_root = ish_data_plane::paths::strip_canonical_prefix(&self.root_dir, folder);
+            let in_root = holds_root.is_some() && lies_in(&self.root_dir);
+            lies_in(folder) && !in_root
+        });
+        let output = || ish_data_plane::paths::canonicalize(&self.output_dir);
+        if closed && !output().is_ok_and(|output| lies_in(&output)) {
+            return Err(format!(
+                "Access denied: '{shown}' is in one of ish's own folders."
+            ));
+        }
+        Ok(())
+    }
+
+    /// What a walk of the workspace leaves out, relative to it: the output folder and ish's own.
+    fn left_out_of_walks(&self) -> Vec<PathBuf> {
+        let mut folders = self.closed_folders();
+        folders.extend(ish_data_plane::paths::canonicalize(&self.output_dir));
+        let relative = folders.iter().filter_map(|folder| {
+            ish_data_plane::paths::strip_canonical_prefix(folder, &self.root_dir)
+                .filter(|relative| !relative.as_os_str().is_empty())
+                .map(Path::to_path_buf)
+        });
+        relative.collect()
+    }
+
+    /// Offer the `bash` of a confined sandbox the arguments `unconfined` and `reason`, and let `gate` decide each
+    /// call that uses them.
+    pub fn with_unconfined_gate(
+        mut self,
+        gate: std::sync::Arc<dyn crate::confine::UnconfinedGate>,
+    ) -> Self {
+        self.unconfined_gate = Some(gate);
+        self
+    }
+
+    /// The same sandbox (workspace, output folder, jobs) without confinement: the one blocked command a person
+    /// allowed is run again on this copy, and the next one is confined as before.
+    pub fn unconfined(&self) -> Self {
+        LocalSandbox {
+            confinement: None,
+            ..self.clone()
+        }
+    }
+
     /// The launcher `bash` calls use: the one set with `with_shell_launcher`, else the job
     /// supervisor over `<output_dir>/jobs`, built once and shared by clones of this sandbox.
     pub fn launcher(&self) -> std::sync::Arc<dyn crate::shell::ShellLauncher> {
         if let Some(launcher) = &self.shell_launcher {
             return launcher.clone();
         }
+        self.default_launcher()
+    }
+
+    fn default_launcher(&self) -> std::sync::Arc<crate::jobs::SupervisorLauncher> {
         self.default_launcher
             .get_or_init(|| {
                 std::sync::Arc::new(crate::jobs::SupervisorLauncher::new(
@@ -951,87 +1062,15 @@ impl LocalSandbox {
         self
     }
 
-    /// Reports the host kernel sandbox available to this runtime, if any.
+    /// A sandbox whose `bash` calls run under exactly `limits`.
+    pub fn with_command_limits(mut self, limits: ProcessLimits) -> Self {
+        self.command_limits = Some(limits);
+        self
+    }
+
+    /// The OS sandbox this machine confines commands with ([`crate::confine::status`]), if it has one.
     pub fn kernel_isolation_backend(&self) -> Option<&'static str> {
-        #[cfg(target_os = "macos")]
-        let candidates = &["sandbox-exec"];
-        #[cfg(target_os = "linux")]
-        let candidates = &["bwrap"];
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let candidates: &[&str] = &[];
-        candidates
-            .iter()
-            .copied()
-            .find(|name| executable_available(name))
-    }
-
-    /// Executes a command only through the detected kernel sandbox backend.
-    /// If no backend is available, execution fails closed.
-    pub fn execute_kernel_process(
-        &self,
-        command: &str,
-        timeout: Duration,
-        limits: ProcessLimits,
-        network: bool,
-    ) -> Result<ProcessExecution, String> {
-        let (wrapped, backend) = self.kernel_isolated_command(command, network)?;
-        let mut result = self.execute_process(&wrapped, timeout, limits)?;
-        result.isolation_backend = Some(backend.to_string());
-        Ok(result)
-    }
-
-    /// The shell command that runs `command` under this host's kernel isolation backend, and that
-    /// backend's name; an error when the host has none (commands never run unrestricted).
-    pub fn kernel_isolated_command(
-        &self,
-        command: &str,
-        network: bool,
-    ) -> Result<(String, &'static str), String> {
-        let backend = self.kernel_isolation_backend().ok_or_else(|| {
-            "Kernel isolation is unavailable; refusing to run unrestricted.".to_string()
-        })?;
-        let wrapped = match backend {
-            "sandbox-exec" => {
-                let root = sandbox_profile_escape(&self.root_dir.to_string_lossy())?;
-                let temp_root = ish_data_plane::paths::canonicalize(std::env::temp_dir())
-                    .ok()
-                    .and_then(|path| approved_macos_temp_root(&path))
-                    .map(|path| sandbox_profile_escape(&path.to_string_lossy()))
-                    .transpose()?;
-                // ish's own per-user folder (stored outputs, job state) lies in the temp folder
-                // the command may write; it stays out of reach.
-                let private_root = per_user_root()
-                    .map(|root| {
-                        let parent = root.parent().map(Path::to_path_buf).unwrap_or_default();
-                        ish_data_plane::paths::canonicalize(&parent)
-                            .map(|parent| parent.join(root.file_name().unwrap_or_default()))
-                            .unwrap_or(root)
-                    })
-                    .map(|path| sandbox_profile_escape(&path.to_string_lossy()))
-                    .transpose()?;
-                let profile = macos_sandbox_profile(
-                    &root,
-                    temp_root.as_deref(),
-                    private_root.as_deref(),
-                    network,
-                );
-                format!(
-                    "sandbox-exec -p {} /bin/sh -c {}",
-                    shell_quote(&profile),
-                    shell_quote(command)
-                )
-            }
-            "bwrap" => {
-                let network_namespace = if network { "" } else { "--unshare-net " };
-                format!(
-                    "bwrap --ro-bind / / --tmpfs /tmp --dir /tmp/workspace --bind {} /tmp/workspace --dev /dev --proc /proc {network_namespace}--chdir /tmp/workspace /bin/sh -c {}",
-                    shell_quote(&self.root_dir.to_string_lossy()),
-                    shell_quote(command)
-                )
-            }
-            _ => return Err("Kernel isolation backend is unsupported".into()),
-        };
-        Ok((wrapped, backend))
+        crate::confine::status().backend
     }
 
     pub fn resolve(&self, rel: &str) -> Result<PathBuf, String> {
@@ -1044,6 +1083,7 @@ impl LocalSandbox {
                 self.root_dir.display()
             ));
         }
+        self.refuse_own_folder(&resolved, rel)?;
         Ok(resolved)
     }
 
@@ -1102,9 +1142,9 @@ impl LocalSandbox {
             .map_err(|error| format!("Sandbox root directory could not be opened: {error}"))
     }
 
-    /// Execute a shell command with its working directory set to this
-    /// sandbox's root. The directory is a working-directory constraint, not
-    /// an OS filesystem sandbox. Use a sandbox worker or WASI for isolation.
+    /// Execute a shell command with its working directory set to this sandbox's root, confined by the OS when the
+    /// sandbox is ([`with_confinement`](Self::with_confinement)); it does not run where that cannot be done.
+    /// Otherwise the directory is a working-directory constraint, not an OS filesystem sandbox.
     pub fn execute_process(
         &self,
         command: &str,
@@ -1134,8 +1174,9 @@ impl LocalSandbox {
         .map_err(|_| "shell process worker panicked".to_string())?
     }
 
-    /// Async process execution for host bindings. Dropping the future kills
-    /// the child process group, so cancellation also stops shell descendants.
+    /// Runs `command` in the system's own shell (`/bin/sh`, `cmd.exe`) as a call of this sandbox's job controller
+    /// that no session owns, confined as `bash` is. What it leaves running is a background job, which closing the
+    /// sandbox ends. Dropping the future stops the command.
     pub async fn execute_process_async(
         &self,
         command: String,
@@ -1152,40 +1193,88 @@ impl LocalSandbox {
             return Err("process resource limits must be greater than zero when specified".into());
         }
 
-        let mut process = shell_command(&command);
-        process
-            .current_dir(&self.root_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        configure_child_environment(&mut process);
-        configure_process_limits(process.as_std_mut(), limits)?;
-        prepare_child_signal();
-        let child = process
-            .spawn()
-            .map_err(|error| format!("could not start shell process: {error}"))?;
-        let mut process_group = ProcessGroupGuard::new(child.id());
-        match tokio::time::timeout(timeout, child.wait_with_output()).await {
-            Ok(Ok(output)) => {
-                process_group.disarm();
-                Ok(ProcessExecution {
-                    stdout: String::from_utf8_lossy(&output.stdout).trim().to_string(),
-                    stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-                    exit_code: process_exit_code(&output.status),
-                    timed_out: false,
-                    isolation_backend: None,
-                })
-            }
-            Ok(Err(error)) => Err(format!("could not wait for shell process: {error}")),
-            Err(_) => Ok(ProcessExecution {
+        let output = self.output_folder()?;
+        let mut env: BTreeMap<std::ffi::OsString, std::ffi::OsString> =
+            command_environment().collect();
+        let mut confinement = None;
+        if let Some(settings) = self.confinement.clone() {
+            let (root, folder) = (self.root_dir.clone(), self.output_dir.clone());
+            let own = self.own_folders.clone();
+            // Reads folders, and tries the OS the first time.
+            let plan = move || {
+                let env = crate::shell::process_environment();
+                crate::confine::for_call(&settings, &own, &root, &folder, &env)
+            };
+            let (planned, set) = tokio::task::spawn_blocking(plan)
+                .await
+                .map_err(|e| format!("could not plan the confinement: {e}"))??;
+            env.extend(set.into_iter().map(|(k, v)| (k.into(), v.into())));
+            confinement = Some(planned);
+        }
+        let isolation_backend = confinement
+            .as_ref()
+            .and_then(|planned| planned.status().backend)
+            .map(str::to_owned);
+        let call = format!("execute-{}", uuid::Uuid::new_v4().simple());
+        let kept = CallOutput([
+            output.join(format!("{call}.out")),
+            output.join(format!("{call}.err")),
+        ]);
+        let (shell, option) = system_shell();
+        let request = crate::jobs::CallRequest {
+            run_id: None,
+            owner: None,
+            shell_args: vec![option.into(), command.clone().into()],
+            verbatim: true,
+            env: env.into_iter().collect(),
+            timeout: Some(timeout),
+            error_path: Some(kept.0[1].clone()),
+            // Nothing of a command that ran out of time is shown: it is not given time to end by itself.
+            term_grace: Duration::ZERO,
+            cpu_seconds: limits.cpu_time_seconds,
+            memory_bytes: limits.memory_bytes,
+            strict_cpu: limits.strict_cpu,
+            strict_memory: limits.strict_memory,
+            confinement,
+            ..crate::jobs::CallRequest::bash(&call, command, shell, &self.root_dir, &kept.0[0])
+        };
+        let log = output.join("jobs").join(format!("{call}.log"));
+        let jobs = self.default_launcher().controller();
+        let outcome = jobs
+            .run_call_with_log(request, log)
+            .await
+            .map_err(|error| error.to_string())?;
+        if outcome.timed_out {
+            return Ok(ProcessExecution {
                 stdout: String::new(),
                 stderr: String::new(),
                 exit_code: None,
                 timed_out: true,
-                isolation_backend: None,
-            }),
+                isolation_backend,
+            });
         }
+        // The result is the only place the output is given: a part of it is not passed off as all of it.
+        let lost = |(code, _): &&(String, String)| code == "output_incomplete";
+        if let Some((_, text)) = outcome.warnings.iter().find(lost) {
+            return Err(text.clone());
+        }
+        let read = tokio::task::spawn_blocking(move || {
+            let text = |path: &Path| {
+                let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                Ok::<_, String>(String::from_utf8_lossy(&bytes).trim().to_string())
+            };
+            Ok::<_, String>((text(&kept.0[0])?, text(&kept.0[1])?))
+        });
+        let (stdout, stderr) = read
+            .await
+            .map_err(|e| format!("could not read the command's output: {e}"))??;
+        Ok(ProcessExecution {
+            stdout,
+            stderr,
+            exit_code: outcome.exit_code.or(outcome.signal.map(|signal| -signal)),
+            timed_out: false,
+            isolation_backend,
+        })
     }
 
     /// `sandbox.read_file`: lines `offset..offset+limit` of a regular file, numbered from 1. The
@@ -1403,6 +1492,12 @@ impl LocalSandbox {
         if relative == Path::new(".") {
             return Ok("Error: Cannot delete the sandbox root directory.".to_string());
         }
+        let holds = |folder: &PathBuf| folder.starts_with(self.root_dir.join(&relative));
+        if self.closed_folders().iter().any(holds) {
+            return Err(format!(
+                "Access denied: '{path}' holds one of ish's own folders."
+            ));
+        }
         let metadata = match root.symlink_metadata(&relative) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -1495,25 +1590,18 @@ impl LocalSandbox {
     }
 
     /// Every entry under `dir`, links not followed; stops early when the call is interrupted
-    /// (the caller checks the flag afterwards). The sandbox's own output folder, when it lies
-    /// inside the root, is left out with everything in it (stored outputs and job logs are not
+    /// (the caller checks the flag afterwards). ish's own folders and the sandbox's output folder, when they lie
+    /// inside the root, are left out with everything in them (stored outputs and job logs are not
     /// workspace content); a walk that starts inside it still lists it.
     fn walk_all(&self, root: &cap_std::fs::Dir, dir: &Path, out: &mut Vec<PathBuf>) {
-        let output_folder = ish_data_plane::paths::canonicalize(&self.output_dir)
-            .ok()
-            .and_then(|folder| {
-                ish_data_plane::paths::strip_canonical_prefix(&folder, &self.root_dir)
-                    .filter(|relative| !relative.as_os_str().is_empty())
-                    .map(Path::to_path_buf)
-            });
-        self.walk_skipping(root, dir, output_folder.as_deref(), out);
+        self.walk_skipping(root, dir, &self.left_out_of_walks(), out);
     }
 
     fn walk_skipping(
         &self,
         root: &cap_std::fs::Dir,
         dir: &Path,
-        skip: Option<&Path>,
+        skip: &[PathBuf],
         out: &mut Vec<PathBuf>,
     ) {
         let Ok(rd) = root.read_dir(dir) else {
@@ -1529,7 +1617,7 @@ impl LocalSandbox {
             } else {
                 dir.join(name)
             };
-            if skip == Some(relative.as_path()) {
+            if skip.contains(&relative) {
                 continue;
             }
             out.push(relative.clone());
@@ -1539,7 +1627,7 @@ impl LocalSandbox {
         }
     }
 
-    /// The files under `dir` a folder search reads: links not followed, the output folder,
+    /// The files under `dir` a folder search reads: links not followed, the output folder, ish's own folders,
     /// version-control folders and (from `/`) `/proc`, `/sys` and `/dev` left out, and no more
     /// than the file limit (one more is collected so that reaching it is noticed) or the time.
     fn walk_search(&self, walk: &mut SearchWalk<'_>, dir: &Path, top: bool) {
@@ -1564,7 +1652,7 @@ impl LocalSandbox {
             } else {
                 dir.join(&name)
             };
-            if walk.output_folder == Some(relative.as_path()) {
+            if walk.left_out.contains(&relative) {
                 continue;
             }
             let is_dir = entry.file_type().map(|ty| ty.is_dir()).unwrap_or(false);
@@ -1667,16 +1755,10 @@ impl LocalSandbox {
             let folder = virtual_path(&relative);
             let skip_system =
                 self.root_dir.parent().is_none() && (folder == "." || folder.is_empty());
-            let output_folder = ish_data_plane::paths::canonicalize(&self.output_dir)
-                .ok()
-                .and_then(|folder| {
-                    ish_data_plane::paths::strip_canonical_prefix(&folder, &self.root_dir)
-                        .filter(|relative| !relative.as_os_str().is_empty())
-                        .map(Path::to_path_buf)
-                });
+            let left_out = self.left_out_of_walks();
             let mut walk = SearchWalk {
                 root: &root,
-                output_folder: output_folder.as_deref(),
+                left_out: &left_out,
                 skip_system,
                 limits,
                 started,
@@ -1832,7 +1914,7 @@ impl GrepLimits {
 /// The state of a `grep` folder walk.
 struct SearchWalk<'a> {
     root: &'a cap_std::fs::Dir,
-    output_folder: Option<&'a Path>,
+    left_out: &'a [PathBuf],
     skip_system: bool,
     limits: GrepLimits,
     started: std::time::Instant,
@@ -2239,7 +2321,7 @@ pub(crate) fn network_or_device_path(path: &str, root: &Path) -> Option<String> 
 /// appended as named (with `..` removing the previous name). A link loop stops the walk; the
 /// rest is appended as named, and opening the result then fails.
 pub(crate) fn resolve_through_links(path: &Path) -> PathBuf {
-    let resolved = walk_links(path, &mut |_| true);
+    let resolved = walk_links(path, &mut |_, _| true);
     // The folders that exist are spelled as the file system spells them (on a file system that
     // ignores case, `resolved` may hold a name written in another case), so the result compares
     // with a canonical workspace path; the names that do not exist yet follow as written.
@@ -2270,7 +2352,7 @@ pub(crate) fn resolve_through_links(path: &Path) -> PathBuf {
 /// Only the text of the links is read: a link to such a place is not followed.
 pub(crate) fn link_to_network_path(path: &Path, root: &Path) -> Option<String> {
     let mut found = None;
-    walk_links(path, &mut |target| {
+    walk_links(path, &mut |_, target| {
         let text = target.to_string_lossy().replace('/', "\\");
         // `\\?\C:\…`, how Windows stores some links, is an ordinary folder of a drive.
         let drive = text
@@ -2284,9 +2366,9 @@ pub(crate) fn link_to_network_path(path: &Path, root: &Path) -> Option<String> {
     found
 }
 
-/// The walk of [`resolve_through_links`]. `follow` gets the target of each link and says whether
+/// The walk of [`resolve_through_links`]. `follow` gets each link with its target and says whether
 /// to go on; when it says no, the walk ends there.
-fn walk_links(path: &Path, follow: &mut dyn FnMut(&Path) -> bool) -> PathBuf {
+pub(crate) fn walk_links(path: &Path, follow: &mut dyn FnMut(&Path, &Path) -> bool) -> PathBuf {
     enum Part {
         Root(PathBuf),
         Parent,
@@ -2342,7 +2424,7 @@ fn walk_links(path: &Path, follow: &mut dyn FnMut(&Path) -> bool) -> PathBuf {
                             Ok(target) => {
                                 let target =
                                     ish_data_plane::paths::simplify_windows_verbatim_path(target);
-                                if !follow(&target) {
+                                if !follow(&candidate, &target) {
                                     return candidate;
                                 }
                                 // A relative target continues from the link's folder (`resolved`).
@@ -2375,6 +2457,28 @@ fn virtual_path(path: &Path) -> String {
         .map(|component| component.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// The files a call of [`LocalSandbox::execute_process_async`] writes; they go once the result has been read.
+struct CallOutput([PathBuf; 2]);
+
+impl Drop for CallOutput {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// The system's own shell and the option its command follows. `cmd.exe` takes the command as it is, as `sh -c`
+/// does: quoted, its inner quotes would be written `\"`, which it does not understand.
+fn system_shell() -> (PathBuf, &'static str) {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        (Path::new(&root).join("System32").join("cmd.exe"), "/C")
+    } else {
+        ("/bin/sh".into(), "-c")
+    }
 }
 
 /// Installs tokio's SIGCHLD handler (it reaps child processes through signal-hook-registry, which sets
@@ -2413,13 +2517,10 @@ pub(crate) fn prepare_child_signal() {
 #[cfg(not(unix))]
 pub(crate) fn prepare_child_signal() {}
 
-/// Do not pass the parent application's credentials or other ambient
-/// environment to child processes. Preserve ordinary process-discovery,
-/// locale, and temporary-directory settings; a caller may then add explicit
-/// child-specific environment values.
-pub(crate) fn configure_child_environment(process: &mut tokio::process::Command) {
-    process.env_clear();
-    for key in [
+/// What a command of [`LocalSandbox::execute_process_async`] gets of this process's environment: the ordinary
+/// process-discovery, locale and temporary-directory settings, and nothing else, so no credentials.
+fn command_environment() -> impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)> {
+    [
         "PATH",
         "PATHEXT",
         // Runtime roots are installation paths, not credentials. Some managed
@@ -2435,110 +2536,20 @@ pub(crate) fn configure_child_environment(process: &mut tokio::process::Command)
         "LANG",
         "LC_ALL",
         "TERM",
-    ] {
-        if let Some(value) = std::env::var_os(key) {
-            process.env(key, value);
-        }
-    }
+    ]
+    .into_iter()
+    .filter_map(|key| Some((key.into(), std::env::var_os(key)?)))
 }
 
-#[cfg(unix)]
-fn shell_command(command: &str) -> tokio::process::Command {
-    use std::os::unix::process::CommandExt;
-    let mut process = tokio::process::Command::new("/bin/sh");
-    process.arg("-c").arg(command);
-    process.as_std_mut().process_group(0);
-    process
-}
-
-fn executable_available(name: &str) -> bool {
-    std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
-        .map(|directory| directory.join(name))
-        .any(|candidate| {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                candidate.is_file()
-                    && fs::metadata(candidate)
-                        .map(|metadata| metadata.permissions().mode() & 0o111 != 0)
-                        .unwrap_or(false)
-            }
-            #[cfg(not(unix))]
-            {
-                candidate.is_file()
-            }
-        })
-}
-
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
-fn sandbox_profile_escape(value: &str) -> Result<String, String> {
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn sandbox_profile_escape(value: &str) -> Result<String, String> {
     if value.contains(['\n', '\r', '\0']) {
         return Err("sandbox root path contains a control character".into());
     }
     Ok(value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn approved_macos_temp_root(path: &Path) -> Option<PathBuf> {
-    let per_user_temp = Path::new("/private/var/folders");
-    if !path.starts_with(per_user_temp) {
-        return None;
-    }
-    path.ancestors()
-        .find(|ancestor| {
-            ancestor.file_name().is_some_and(|name| name == "T")
-                && ancestor.starts_with(per_user_temp)
-        })
-        .map(Path::to_path_buf)
-}
-
-fn macos_sandbox_profile(
-    escaped_root: &str,
-    escaped_temp_root: Option<&str>,
-    escaped_private_root: Option<&str>,
-    network: bool,
-) -> String {
-    let network_rule = if network {
-        "(allow network*)"
-    } else {
-        "(deny network*)"
-    };
-    // Start from a deny-by-default policy. The former `(allow default)` policy
-    // only denied writes to a short list of system directories, which left
-    // unrelated host paths (including user data) writable from the sandbox.
-    let temp_rule = escaped_temp_root
-        .map(|path| format!("(allow file-write* (subpath \"{path}\"))\n"))
-        .unwrap_or_default();
-    // The last matching rule wins: ish's own folder is denied after the temp folders are allowed.
-    let private_rule = escaped_private_root
-        .map(|path| format!("(deny file-write* (subpath \"{path}\"))\n"))
-        .unwrap_or_default();
-    format!(
-        "(version 1)\n(deny default)\n(allow process*)\n(allow file-read*)\n{network_rule}\n(allow file-write* (subpath \"{escaped_root}\"))\n{temp_rule}(allow file-write* (subpath \"/private/tmp\"))\n(allow file-write* (subpath \"/tmp\"))\n{private_rule}"
-    )
-}
-
-#[cfg(windows)]
-fn shell_command(command: &str) -> tokio::process::Command {
-    use std::os::windows::process::CommandExt;
-    let mut process = tokio::process::Command::new("cmd.exe");
-    // The command line goes to cmd.exe verbatim, as `sh -c` receives it: `arg` would quote it
-    // and escape its inner quotes as `\"`, which cmd.exe does not understand.
-    process.arg("/C");
-    process.as_std_mut().raw_arg(command);
-    process
-}
-
-#[cfg(not(any(unix, windows)))]
-fn shell_command(_command: &str) -> tokio::process::Command {
-    tokio::process::Command::new("unsupported-shell")
-}
-
-#[cfg(unix)]
+#[cfg(all(unix, any(test, ish_test_hooks)))]
 pub(crate) fn configure_process_limits(
     process: &mut std::process::Command,
     limits: ProcessLimits,
@@ -2547,8 +2558,8 @@ pub(crate) fn configure_process_limits(
 }
 
 /// [`configure_process_limits`] on an OS that can (`memory_enforced`) or cannot hold a process to a memory
-/// limit: the one rule of the `bash` tool (`jobs::memory_limit_where`).
-#[cfg(unix)]
+/// limit: the one rule of the `bash` tool (`jobs::memory_limit_where`). For the tests-only launcher.
+#[cfg(all(unix, any(test, ish_test_hooks)))]
 fn configure_process_limits_where(
     memory_enforced: bool,
     process: &mut std::process::Command,
@@ -2602,67 +2613,6 @@ fn configure_process_limits_where(
     Ok(())
 }
 
-#[cfg(not(unix))]
-pub(crate) fn configure_process_limits(
-    _process: &mut std::process::Command,
-    limits: ProcessLimits,
-) -> Result<(), String> {
-    if (limits.cpu_time_seconds.is_some() && limits.strict_cpu)
-        || (limits.memory_bytes.is_some() && limits.strict_memory)
-    {
-        return Err("process resource limits are unavailable on this platform".into());
-    }
-    Ok(())
-}
-
-struct ProcessGroupGuard {
-    #[cfg(unix)]
-    process_id: Option<u32>,
-}
-
-impl ProcessGroupGuard {
-    fn new(process_id: Option<u32>) -> Self {
-        // Only unix tracks the child's process group; elsewhere the id is unused by design.
-        #[cfg(not(unix))]
-        let _ = process_id;
-        Self {
-            #[cfg(unix)]
-            process_id,
-        }
-    }
-
-    fn disarm(&mut self) {
-        #[cfg(unix)]
-        {
-            self.process_id = None;
-        }
-    }
-}
-
-impl Drop for ProcessGroupGuard {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        if let Some(pid) = self.process_id.and_then(|value| i32::try_from(value).ok()) {
-            // The child was placed in its own process group by shell_command.
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
-        }
-    }
-}
-
-fn process_exit_code(status: &std::process::ExitStatus) -> Option<i32> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status
-            .code()
-            .or_else(|| status.signal().map(|signal| -signal))
-    }
-    #[cfg(not(unix))]
-    {
-        status.code()
-    }
-}
-
 #[cfg(test)]
 mod profile_tests {
     use super::*;
@@ -2695,29 +2645,70 @@ mod profile_tests {
 
     #[tokio::test]
     async fn shell_process_does_not_inherit_application_credentials() {
+        // Set by cargo for this process, as an application's own variables are for it.
+        assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
         #[cfg(unix)]
-        let command = "test -z \"${ISH_HARNESS_AUDIT_CANARY+x}\"";
+        let command = "test -z \"${CARGO_MANIFEST_DIR+x}\" && test -n \"$PATH\"";
         #[cfg(windows)]
-        let command = "if defined ISH_HARNESS_AUDIT_CANARY exit /b 1";
-        let mut process = shell_command(command);
-        process.env("ISH_HARNESS_AUDIT_CANARY", "harmless-canary-value");
-        configure_child_environment(&mut process);
-        let output = process.output().await.unwrap();
-        assert!(output.status.success());
-        assert!(output.stdout.is_empty());
+        let command = "if defined CARGO_MANIFEST_DIR exit /b 1";
+        let root = temporary_root();
+        let sandbox = LocalSandbox::new(&root.to_string_lossy());
+        let limit = Duration::from_secs(60);
+        let result = sandbox
+            .execute_process_async(command.into(), limit, ProcessLimits::default())
+            .await
+            .unwrap();
+        assert_eq!(result.exit_code, Some(0));
+        assert!(result.stdout.is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
+    /// Both streams come back whole and apart, under the supervisor and without one, and what a process left
+    /// running writes later is in neither.
+    #[cfg(unix)]
     #[tokio::test]
-    async fn explicit_child_environment_survives_parent_environment_clearing() {
-        #[cfg(unix)]
-        let command = "test \"$ISH_CHILD_CONFIG\" = explicit-value";
-        #[cfg(windows)]
-        let command = "if not \"%ISH_CHILD_CONFIG%\"==\"explicit-value\" exit /b 1";
-        let mut process = shell_command(command);
-        configure_child_environment(&mut process);
-        process.env("ISH_CHILD_CONFIG", "explicit-value");
-        let output = process.output().await.unwrap();
-        assert!(output.status.success());
+    async fn execute_keeps_the_two_streams_apart() {
+        for without_supervisor in [false, true] {
+            let root = temporary_root();
+            let folder = root.join("out/jobs");
+            let mut cfg = crate::jobs::JobsConfig::new(&folder, false);
+            cfg.cache_dir = Some(root.join("cache"));
+            cfg.test_hooks.supervisor_unavailable = without_supervisor;
+            let jobs = crate::jobs::JobController::new(cfg);
+            let sandbox =
+                LocalSandbox::new(&root.to_string_lossy()).with_job_controller(jobs.clone());
+            let command = "(sleep 1; echo late; echo late >&2; sleep 300) &
+                i=0; while [ $i -lt 9000 ]; do echo out-$i; echo err-$i >&2; i=$((i+1)); done; exit 3";
+            let result = sandbox
+                .execute_process_async(command.into(), Duration::from_secs(60), Default::default())
+                .await
+                .unwrap();
+            let lines = |stream: &str| {
+                let lines: Vec<String> = (0..9000).map(|i| format!("{stream}-{i}")).collect();
+                lines.join("\n")
+            };
+            assert!(result.stdout == lines("out"), "stdout is not whole");
+            assert!(result.stderr == lines("err"), "stderr is not whole");
+            assert_eq!(result.exit_code, Some(3));
+            assert_eq!(jobs.jobs().await.len(), 1);
+            // The files the output went through are gone.
+            let kept = fs::read_dir(&sandbox.output_dir).unwrap().flatten();
+            let kept: Vec<_> = kept.map(|e| e.file_name()).collect();
+            assert!(
+                !kept
+                    .iter()
+                    .any(|name| name.to_string_lossy().starts_with("execute-")),
+                "{kept:?}"
+            );
+            assert!(jobs.end_unowned().await.is_empty());
+            let left = jobs.jobs_now();
+            assert!(
+                left.iter()
+                    .all(|j| j.state == crate::jobs::JobState::Exited),
+                "{left:?}"
+            );
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
@@ -2735,95 +2726,6 @@ mod profile_tests {
             sandbox_profile_escape("/tmp/safe\\root\"quoted").unwrap(),
             "/tmp/safe\\\\root\\\"quoted"
         );
-    }
-
-    #[test]
-    fn macos_kernel_profile_denies_by_default_and_scopes_writes() {
-        let profile = macos_sandbox_profile(
-            "/workspace/project",
-            Some("/private/var/folders/user/T"),
-            Some("/private/var/folders/user/T/ish-501"),
-            false,
-        );
-        // ish's own folder is denied after the temp folder is allowed (the last rule wins).
-        assert!(profile.ends_with(
-            "(allow file-write* (subpath \"/private/var/folders/user/T\"))\n(allow file-write* (subpath \"/private/tmp\"))\n(allow file-write* (subpath \"/tmp\"))\n(deny file-write* (subpath \"/private/var/folders/user/T/ish-501\"))\n"
-        ));
-        assert!(profile.contains("(deny default)"));
-        assert!(!profile.contains("(allow default)"));
-        assert!(profile.contains("(allow process*)"));
-        assert!(profile.contains("(allow file-read*)"));
-        assert!(profile.contains("(deny network*)"));
-        assert!(profile.contains("(allow file-write* (subpath \"/workspace/project\"))"));
-        assert!(profile.contains("(allow file-write* (subpath \"/private/var/folders/user/T\"))"));
-        assert!(profile.contains("(allow file-write* (subpath \"/private/tmp\"))"));
-        assert!(profile.contains("(allow file-write* (subpath \"/tmp\"))"));
-        assert!(!profile.contains("/Users/"));
-
-        let network_profile = macos_sandbox_profile(
-            "/workspace/project",
-            Some("/private/var/folders/user/T"),
-            None,
-            true,
-        );
-        assert!(network_profile.contains("(allow network*)"));
-        assert!(!network_profile.contains("(deny network*)"));
-    }
-
-    #[test]
-    fn macos_temp_exception_requires_per_user_temporary_root() {
-        assert_eq!(
-            approved_macos_temp_root(Path::new("/private/var/folders/98/abcd/T/build-cache")),
-            Some(PathBuf::from("/private/var/folders/98/abcd/T"))
-        );
-        assert_eq!(
-            approved_macos_temp_root(Path::new("/Users/example/Documents")),
-            None
-        );
-        assert_eq!(
-            approved_macos_temp_root(Path::new("/private/var/folders/98/abcd/C")),
-            None
-        );
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn macos_kernel_sandbox_allows_workspace_writes_and_blocks_other_host_writes() {
-        if !executable_available("sandbox-exec") || !Path::new("/private/var/tmp").is_dir() {
-            return;
-        }
-        let workspace = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir_in("/private/var/tmp").unwrap();
-        let outside_file = outside.path().join("must-not-be-created");
-        let sandbox = LocalSandbox::new(workspace.path().to_str().unwrap());
-
-        let allowed = sandbox
-            .execute_kernel_process(
-                "printf allowed > inside.txt",
-                Duration::from_secs(3),
-                ProcessLimits::default(),
-                false,
-            )
-            .unwrap();
-        assert_eq!(allowed.exit_code, Some(0), "{allowed:?}");
-        assert_eq!(
-            fs::read_to_string(workspace.path().join("inside.txt")).unwrap(),
-            "allowed"
-        );
-
-        let blocked = sandbox
-            .execute_kernel_process(
-                &format!(
-                    "printf blocked > {}",
-                    shell_quote(&outside_file.to_string_lossy())
-                ),
-                Duration::from_secs(3),
-                ProcessLimits::default(),
-                false,
-            )
-            .unwrap();
-        assert_ne!(blocked.exit_code, Some(0), "{blocked:?}");
-        assert!(!outside_file.exists());
     }
 
     #[test]

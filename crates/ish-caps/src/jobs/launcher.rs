@@ -87,6 +87,7 @@ impl ShellLauncher for SupervisorLauncher {
         req.memory_bytes = request.limits.memory_bytes;
         req.strict_cpu = request.limits.strict_cpu;
         req.strict_memory = request.limits.strict_memory;
+        req.confinement = request.confinement;
         let (owner, run, call) = (req.owner.clone(), req.run_id.clone(), req.call_id.clone());
         // The background log's name is the caller's (`jobs/<call_id>.log` in the output folder).
         let out = self
@@ -126,5 +127,9 @@ impl ShellLauncher for SupervisorLauncher {
             }
         }
         Ok(outcome)
+    }
+
+    fn confines(&self) -> bool {
+        cfg!(unix)
     }
 }

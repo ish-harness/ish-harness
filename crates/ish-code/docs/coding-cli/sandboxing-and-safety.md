@@ -10,8 +10,83 @@ import TabItem from '@theme/TabItem';
 # Sandboxing and Permissions
 
 Coding agents can apply file-operation rules and mask values that the
-application has registered. These controls do not turn an ordinary shell
-command into a filesystem or network sandbox.
+application has registered. An OS sandbox holds the commands themselves, on
+Linux and macOS.
+
+## Command sandbox
+
+`--sandbox` (or `ISH_SANDBOX`) says what the operating system lets `bash` and everything it starts do:
+
+| Value | Files | Network |
+| --- | --- | --- |
+| `workspace` | written only in the workspace and a temporary folder of the command's own (`$TMPDIR`) | none, `localhost` included |
+| `workspace_network` | the same | TCP and UDP |
+| `off` | whatever your user may do | whatever your user may do |
+
+`ish code`, `serve-acp` and `serve-mcp` start with `workspace` and say so in one line on standard error; `run` and
+`eval` start with `off`. To install packages or reach a local server, start with `--sandbox workspace_network`; to switch
+the sandbox off, use `--sandbox off`. `--isolated` does not switch it off. After a command that failed, the model reads
+one line that says what held it and which option changes that.
+
+- **Linux** (5.19 and later, x86_64 and aarch64): Landlock and seccomp; no program has to be installed. **macOS**:
+  Seatbelt, through `sandbox-exec`, which Apple marks as deprecated and has not replaced.
+- **Windows**, a Linux kernel without Landlock, and Linux 5.13 to 5.18, whose Landlock refuses every rename between two
+  folders: there is no sandbox. The session runs without one and prints a warning that begins `sandbox: not_enforced`.
+- MCP servers and hooks are not confined. Commands do not change a program they are configured to run where the system
+  can keep it, but files such a program loads itself are not covered. Nor is a file outside the workspace that already
+  has a second name (a hard link) inside it: it can be changed through that name.
+
+### What a command does not read
+
+- Your keys and logins: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.config/gh`,
+  `~/.docker/config.json`, `~/.netrc`, `~/.git-credentials`, `~/.cargo/credentials.toml`, `~/.cargo/credentials`,
+  `~/.pypirc` and `~/.gem/credentials`, in `$HOME` and in the home folder the system records for you. `~/.npmrc` stays
+  readable, because npm needs it to install.
+- ish's own folders: its settings, sessions and stored outputs, `--config-dir`, `--log-dir` and the `--db` database.
+  The file tools do not open them either.
+
+Every other file you can read, a command can read. On Linux the names of the hidden files stay visible and only their
+contents are closed. A key file that is made later in a folder commands may write in is not covered in calls that are
+already running.
+
+### What a command does not change
+
+- `.ish`, git's settings and hooks, and those of submodules, where the system can keep them. Linux needs a mount
+  namespace for that and cannot keep a file that does not exist yet. `git config` and changes to submodules may fail for
+  this reason. On macOS, a submodule or a hook program with a non-ASCII name can also close a neighbour of a similar
+  name: `müll` closes `mall` too.
+- **Nested repositories are not covered:** the settings and hooks of a repository inside the workspace (not a submodule)
+  can be changed, and a command can make a new one or point git at other settings. Look at what git would run before you
+  use git outside the sandbox in a folder an agent worked in.
+- `/tmp` itself.
+- The place of the workspace folder. ish settles where the folder lies when the session opens and refuses to run commands
+  once something else, such as a link, is in its place. Open the session again to work there.
+
+### The temporary folder
+
+`$TMPDIR` is a folder of the session's own. All its commands share it, and it holds their package caches (npm, pip, Go).
+It is removed when the session closes, or stays while a background job still runs in it and with `--isolated`, whose jobs
+outlive ish. The stored outputs beside it have their own rules.
+
+On Linux, commands find a folder of their own at `/dev/shm`, so named semaphores and shared memory work (Python's
+`multiprocessing`, for example). Without a mount namespace they do not: `/dev/shm` is then refused.
+
+On macOS, many programs ask the system for the temporary folder before they look at `$TMPDIR`, and that folder is
+refused. ish therefore puts a `mktemp` of its own first in `PATH`, points clang's module cache at `$TMPDIR`, and adds
+`-Djava.io.tmpdir` to `JAVA_TOOL_OPTIONS`; every Java program then prints one line, `Picked up JAVA_TOOL_OPTIONS`, on
+standard error. What still fails: `/usr/bin/mktemp` by its full path, a script that sets a `PATH` of its own, a program
+that builds the path from `confstr` itself, `NSTemporaryDirectory()` (Swift and Objective-C tools, the cache of `xcrun`),
+and Swift's module cache.
+
+### What else is different
+
+- No Unix socket is opened, so the Docker client does not work.
+- A command has no controlling terminal: `/dev/tty` does not open, and a program that asks for a password there fails.
+  A command can make a pseudo-terminal of its own (`openpty`, `script`, `expect`, Python's `pty`). Linux needs a mount
+  namespace for that; without one they fail.
+- On Linux a 32-bit program is ended with the signal `SIGSYS`.
+- A server that an earlier call started is not reached with the network off, and a command cannot end it. It is one of
+  the session's background jobs, which are listed and ended there.
 
 ## CLI permission modes
 
@@ -36,9 +111,9 @@ model request, because a headless run never prompts. Use `auto` or `readonly` fo
 ## Workspace file tools
 
 - `read`, `write`, `edit`, `grep` and `glob` resolve paths inside the configured workspace root.
-- The `bash` tool only sets the working directory and limits the
+- With `--sandbox off` the `bash` tool only sets the working directory and limits the
   run. The process can still read other host files and use the network.
-- For stronger isolation create the `Sandbox` with `kernel_isolation` set
+- In an SDK, create the `Sandbox` with `kernel_isolation` set to confine its commands
   (a `Sandbox` member, in every SDK). For untrusted code, use a container
   or VM with a minimal filesystem.
 
