@@ -139,7 +139,7 @@ fn an_interrupted_restore_is_said_and_finished_by_the_next() {
         let tracker = space.tracker("s");
         let open = incomplete(&tracker);
         assert_eq!(open.len(), 1, "{open:?}");
-        assert!(open[0].ends_with("sub/b.txt"), "{open:?}");
+        assert!(Path::new(&open[0]).ends_with("sub/b.txt"), "{open:?}");
         let end = if written { "conflict" } else { "restored" };
         assert_eq!(
             tracker.back(checkpoint, false),

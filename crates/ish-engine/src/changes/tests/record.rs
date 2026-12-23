@@ -32,7 +32,7 @@ fn log(space: &Space, tracker: &ChangeTracker) -> Vec<String> {
         let path = paths::relative(&change.path, &root).unwrap_or(&change.path);
         lines.push(format!(
             "{} {} {} => {}",
-            paths::shown(path),
+            paths::shown_below(path),
             serde_json::to_value(change.source)
                 .unwrap()
                 .as_str()

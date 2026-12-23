@@ -443,9 +443,11 @@ fn another_restore_or_a_turn_gives_a_restore_cut_short_up() {
             tracker.turn();
         } else {
             let report = tracker.restore(other, &with_commands()).unwrap();
+            let file = Path::new("sub").join("b.txt").display().to_string();
+            let note = &report.notes[0];
             assert!(
-                report.notes[0].contains("interrupted") && report.notes[0].contains("sub/b.txt"),
-                "{report:?}"
+                note.contains("interrupted") && note.contains(&file),
+                "{note}"
             );
         }
         drop(tracker);
@@ -453,7 +455,7 @@ fn another_restore_or_a_turn_gives_a_restore_cut_short_up() {
         let row = &tracker.checkpoints().unwrap()[2];
         assert_eq!(row.incomplete, Vec::<String>::new());
         assert_eq!(row.interrupted.len(), 1);
-        assert!(row.interrupted[0].ends_with("sub/b.txt"));
+        assert!(Path::new(&row.interrupted[0]).ends_with("sub/b.txt"));
         assert_eq!(space.read("sub/b.txt").unwrap(), "agent\n");
         // the restore asked for next is one of its own
         let report = tracker.restore(checkpoint, &with_commands()).unwrap();

@@ -320,7 +320,7 @@ fn several_folders_are_told_apart() {
     });
     let changes = tracker.changes(None).unwrap();
     for space in [&one, &two] {
-        let name = space.root.to_string_lossy().replace('\\', "/");
+        let name = space.root.display().to_string();
         let mut changes = changes.clone();
         changes
             .files
