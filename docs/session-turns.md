@@ -144,3 +144,13 @@ an SDK handle holds it. A reader over HTTP or an SDK is no such follower: the tu
 too. A number ish does not know is null: the window of an unknown model, and the cost of a session in which the price
 of one call was not known. After a compaction `context_estimated` says that `context_used` is ish's own estimate. ACP's
 `usage_update` is sent when both context numbers are known, and names a cost only when it is known.
+
+## When the store is busy
+
+All sessions of a process write one database file, and other ish processes may write the same one. While another process
+holds it, a session's next event waits for it, for up to about ten seconds; the other sessions, cancels and timers go
+on. A request to the session that waits is answered once the store is free.
+
+This needs a runtime with more than one worker thread, which every SDK and `ish-server` have. A Rust program that uses
+`ish-engine` directly on a runtime of one thread (`#[tokio::main(flavor = "current_thread")]`) stands still while a
+session waits: its streams, cancels and timers come late.

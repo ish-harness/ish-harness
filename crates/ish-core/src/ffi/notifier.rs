@@ -34,7 +34,7 @@ pub(super) fn send(notify: IshCompletionCallback, user_data: usize, name: &'stat
         name,
     };
     if let Some(notice) = queued(notice) {
-        super::off_runtime_worker(|| notice.send());
+        super::off_the_worker(|| notice.send());
     }
 }
 

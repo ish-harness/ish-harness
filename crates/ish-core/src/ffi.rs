@@ -17,6 +17,7 @@ use crate::runner::{
 };
 use crate::search::{capture_environment_fingerprint, verify_environment_integrity, Bm25Index};
 use async_trait::async_trait;
+use ish_engine::blocking::off_the_worker;
 use parking_lot::Mutex as ParkingMutex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -43,26 +44,13 @@ fn shared_ffi_runtime() -> &'static tokio::runtime::Runtime {
 }
 
 /// Worker threads of the shared runtime: one per available CPU, at least 4. No worker ever blocks
-/// waiting for runtime work ([`off_runtime_worker`]), so the count only sets how much runs at once; the
+/// waiting for runtime work ([`off_the_worker`]), so the count only sets how much runs at once; the
 /// floor keeps a small container (1 or 2 CPUs) serving a few sessions' model streams while others
 /// wait on host callbacks.
 fn shared_runtime_workers() -> usize {
     std::thread::available_parallelism()
         .map_or(4, std::num::NonZeroUsize::get)
         .max(4)
-}
-
-/// Run blocking `work` (a synchronous operation, a wait for a task or a thread) without holding a
-/// runtime worker: on a worker of a multi-thread runtime the worker hands its queued tasks to another
-/// thread first (`block_in_place`), so the work it waits for (often a task of that same runtime) runs.
-/// Anywhere else `work` simply runs.
-fn off_runtime_worker<R>(work: impl FnOnce() -> R) -> R {
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(work)
-        }
-        _ => work(),
-    }
 }
 
 /// Run asynchronous FFI work on a Rust-owned thread. Do not call
@@ -73,7 +61,7 @@ where
     T: Send,
     F: Future<Output = T> + Send,
 {
-    off_runtime_worker(move || {
+    off_the_worker(move || {
         std::thread::scope(|scope| {
             let task = scope.spawn(move || shared_ffi_runtime().block_on(future));
             task.join()
@@ -116,7 +104,7 @@ where
     // On a worker of this runtime (a session's turn calling an operation tool) the wait is made off the
     // worker: the worker's queued tasks move to another thread first, so neither the task spawned here
     // (which would otherwise sit in this worker's own next-task slot) nor any other task waits behind it.
-    off_runtime_worker(move || {
+    off_the_worker(move || {
         let task = shared_ffi_runtime().spawn(future);
         let Some(token) = call_cancellation() else {
             return futures::executor::block_on(task)
@@ -155,7 +143,7 @@ fn wait_for_close<T>(close: tokio::task::JoinHandle<T>) {
     let caller = CLOSE_CALLER
         .with(|slot| slot.borrow().clone())
         .or_else(call_cancellation);
-    off_runtime_worker(move || match caller {
+    off_the_worker(move || match caller {
         None => drop(futures::executor::block_on(close)),
         Some(token) => {
             let cancelled = Box::pin(token.cancelled_owned());
@@ -227,7 +215,7 @@ where
     T: Send,
     F: Future<Output = T> + Send,
 {
-    off_runtime_worker(move || {
+    off_the_worker(move || {
         std::thread::scope(|scope| {
             let task = scope.spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
@@ -3225,13 +3213,13 @@ impl ToolBackend for JsonOperationTool {
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        off_runtime_worker(|| self.invoke(&arguments)).map_err(|(message, _)| message)
+        off_the_worker(|| self.invoke(&arguments)).map_err(|(message, _)| message)
     }
 
     /// A failed operation ends the run when the operation's error code says so (a fatal tool code
     /// or `permission_denied`), whatever its text says; any other failure is shown to the model.
     async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
-        off_runtime_worker(|| self.invoke(&arguments)).map_err(classify_operation_failure)
+        off_the_worker(|| self.invoke(&arguments)).map_err(classify_operation_failure)
     }
 
     /// With a `result_parts_field`, the operation's parts (images included) reach the model as
@@ -3248,7 +3236,7 @@ impl ToolBackend for JsonOperationTool {
     ) -> Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError> {
         use ish_data_plane::tool_backend::ToolOutput;
         let cancellation = context.cancellation.cloned().or_else(call_cancellation);
-        let data = off_runtime_worker(|| {
+        let data = off_the_worker(|| {
             with_call_cancellation(cancellation.clone(), || self.invoke_data(&arguments))
         });
         let data = match data {
@@ -4223,7 +4211,7 @@ impl PolicyDecisions for CJsonDataPlaneAccessControl {
             result_text.map(|text| (status, Some(text), failure))
         };
         // A session turn asks from a worker of the runtime, which other turns need meanwhile.
-        let (status, result_text, failure) = off_runtime_worker(|| {
+        let (status, result_text, failure) = off_the_worker(|| {
             run_on_host_callback_thread_sync("ish-policy-decision-callback", ask)
         })??;
         if status != 0 {
@@ -4860,7 +4848,7 @@ impl ClassicCallbacksReturned {
 impl Drop for ClassicCallbacksReturned {
     fn drop(&mut self) {
         if !self.user_data.is_empty() {
-            off_runtime_worker(|| host_callback_threads::wait_for(&self.user_data, self.since));
+            off_the_worker(|| host_callback_threads::wait_for(&self.user_data, self.since));
         }
     }
 }

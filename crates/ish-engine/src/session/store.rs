@@ -13,12 +13,13 @@
 //! which the previous owner's writes are refused and its session closes. A store shared between
 //! machines or between containers is not supported for one session.
 
+use crate::blocking::off_the_worker;
 use crate::types::ChatMessage;
 use ish_data_plane::events::{
     kind, rfc3339, CoreEvent, JobInfo, McpServerSpec, Rule, RuleEffect, RuleKind, RuleScope,
     SandboxMode, SessionPlan, SessionSettings, TitleSource,
 };
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -384,6 +385,12 @@ pub struct SessionOwner {
     pub start_token: Option<String>,
 }
 
+/// The sessions of one database file, or of memory.
+///
+/// Every call is synchronous. One that has to wait, for another thread that uses this store or for
+/// another process that writes the file, waits on the caller's thread for up to some seconds. On a
+/// multi-thread tokio runtime the other tasks go on meanwhile; a runtime of one thread
+/// (`flavor = "current_thread"`) stands still for that time, streams, cancels and timers included.
 pub struct SessionStore {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
@@ -394,8 +401,8 @@ pub struct SessionStore {
     busy_step_ms: AtomicU64,
     /// All the tries of one such write together ([`BUSY_LIMIT`]).
     busy_limit_ms: AtomicU64,
-    /// Called each time a write found the store locked and is about to try again (tests: the
-    /// lock is given up here).
+    /// Called each time a try that waited, or the start of a transaction, found the store locked
+    /// and the write is about to try again (tests: the lock is given up here).
     #[cfg(test)]
     pub(crate) on_busy: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Called at the start of each state write.
@@ -600,6 +607,35 @@ const BUSY_STEP: Duration = Duration::from_secs(1);
 pub(crate) const BUSY_LIMIT: Duration = Duration::from_secs(10);
 /// The single try of a write once its session is closing (its last writes get [`BUSY_WAIT`]).
 pub(crate) const BUSY_CLOSING: Duration = Duration::from_secs(2);
+
+fn is_busy(error: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+    matches!(
+        error.sqlite_error_code(),
+        Some(DatabaseBusy | DatabaseLocked)
+    )
+}
+
+/// Run `write` on a connection that waits [`BUSY_WAIT`] for another's lock: once without waiting,
+/// and when the store is locked, after `locked`, again, waiting off the async worker.
+fn now_or_waiting<'a, T>(
+    conn: &'a Connection,
+    locked: impl FnOnce(),
+    write: impl Fn(&'a Connection) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    conn.busy_timeout(Duration::ZERO)?;
+    let outcome = write(conn);
+    conn.busy_timeout(BUSY_WAIT)?;
+    if outcome.as_ref().is_err_and(is_busy) {
+        locked();
+        return off_the_worker(|| write(conn));
+    }
+    outcome
+}
+
+fn immediate(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+}
 
 /// A sequence or count as SQLite holds it: values above its range mean "past every row".
 fn sql_integer(value: u64) -> i64 {
@@ -821,7 +857,7 @@ impl SessionStore {
         };
         let mut existed = exists(&conn)?;
         if version(&conn)? < VERSION {
-            let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            let tx = now_or_waiting(&conn, || (), immediate)?;
             // Another process may have raised it meanwhile.
             if version(&tx)? < VERSION {
                 existed = exists(&tx)?;
@@ -888,6 +924,27 @@ impl SessionStore {
             .flatten()
     }
 
+    /// This store's connection. Another thread that uses it is waited for off the async worker.
+    fn connection(&self) -> MutexGuard<'_, Connection> {
+        (self.conn.try_lock()).unwrap_or_else(|| off_the_worker(|| self.conn.lock()))
+    }
+
+    /// A transaction that has the write lock from its start.
+    pub(super) fn begin_write<'a>(
+        &self,
+        conn: &'a Connection,
+    ) -> rusqlite::Result<rusqlite::Transaction<'a>> {
+        now_or_waiting(conn, || self.found_locked(), immediate)
+    }
+
+    /// A write found the store locked and is about to wait for it.
+    fn found_locked(&self) {
+        #[cfg(test)]
+        if let Some(hook) = self.on_busy.lock().as_ref() {
+            hook();
+        }
+    }
+
     /// Run `work` in a write transaction of its own, again when another process held the store.
     /// `flushed`: it is on the disk when this returns, with all that was written before.
     pub(crate) fn write<T>(
@@ -899,12 +956,10 @@ impl SessionStore {
             if flushed {
                 conn.pragma_update(None, "synchronous", "FULL")?;
             }
-            let written =
-                rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-                    .and_then(|tx| {
-                        let done = work(&tx)?;
-                        tx.commit().map(|()| done)
-                    });
+            let written = immediate(conn).and_then(|tx| {
+                let done = work(&tx)?;
+                tx.commit().map(|()| done)
+            });
             if flushed {
                 conn.pragma_update(None, "synchronous", "NORMAL")?;
             }
@@ -916,7 +971,7 @@ impl SessionStore {
         &self,
         work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        work(&self.conn.lock())
+        work(&self.connection())
     }
 
     pub fn now_ms() -> i64 {
@@ -928,8 +983,8 @@ impl SessionStore {
 
     pub fn create_session(&self, id: &str, state: &SessionState) -> Result<(), StoreError> {
         let now = Self::now_ms();
-        let conn = self.conn.lock();
-        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        let conn = self.connection();
+        let tx = self.begin_write(&conn)?;
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
             params![id, now, state.title, state.closed_reason, saved_json(state)?],
@@ -948,8 +1003,8 @@ impl SessionStore {
         owner: &SessionOwner,
     ) -> Result<(), StoreError> {
         let now = Self::now_ms();
-        let conn = self.conn.lock();
-        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        let conn = self.connection();
+        let tx = self.begin_write(&conn)?;
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
             params![id, now, state.title, state.closed_reason, saved_json(state)?],
@@ -1005,7 +1060,7 @@ impl SessionStore {
             .map(|event| serde_json::to_string(&event.payload))
             .collect::<Result<Vec<_>, _>>()?;
         let owned = self.retry_busy(hurry, |conn| {
-            let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            let tx = immediate(conn)?;
             if let Some((state, json)) = &state {
                 let changed = tx.execute(
                     "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1 AND EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?6)",
@@ -1035,7 +1090,7 @@ impl SessionStore {
     }
 
     pub fn load_state(&self, id: &str) -> Result<Option<SessionState>, StoreError> {
-        Self::load_state_on(&self.conn.lock(), id)
+        Self::load_state_on(&self.connection(), id)
     }
 
     fn load_state_on(conn: &Connection, id: &str) -> Result<Option<SessionState>, StoreError> {
@@ -1080,7 +1135,7 @@ impl SessionStore {
         &self,
         id: &str,
     ) -> Result<(Vec<JobRecord>, Option<String>), StoreError> {
-        let text: String = self.conn.lock().query_row(
+        let text: String = self.connection().query_row(
             "SELECT state_json FROM ui_sessions WHERE id=?1",
             [id],
             |row| row.get(0),
@@ -1108,16 +1163,23 @@ impl SessionStore {
     /// since is left alone, so a state saved meanwhile is not replaced by an older one. A failure
     /// is not one of the read: the next open or read of the row tries again.
     fn rewrite_row(conn: &Connection, id: &str, read: &str, state: &Value) {
-        let _ = conn.execute(
-            "UPDATE ui_sessions SET state_json=?2 WHERE id=?1 AND state_json=?3",
-            params![id, state.to_string(), read],
+        let state = state.to_string();
+        let _ = now_or_waiting(
+            conn,
+            || (),
+            |conn| {
+                conn.execute(
+                    "UPDATE ui_sessions SET state_json=?2 WHERE id=?1 AND state_json=?3",
+                    params![id, state, read],
+                )
+            },
         );
     }
 
     /// Whether session `id` is stored and agent `owner` made it, or an earlier version of ish that
     /// did not write down whose it was.
     pub(crate) fn exists_for(&self, id: &str, owner: &str) -> Result<bool, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.connection();
         let found = conn.query_row(
             "SELECT 1 FROM ui_sessions WHERE id = ?1 AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2",
             [id, owner],
@@ -1128,8 +1190,7 @@ impl SessionStore {
 
     pub fn exists(&self, id: &str) -> Result<bool, StoreError> {
         Ok(self
-            .conn
-            .lock()
+            .connection()
             .query_row("SELECT 1 FROM ui_sessions WHERE id=?1", [id], |_| Ok(()))
             .optional()?
             .is_some())
@@ -1141,9 +1202,29 @@ impl SessionStore {
     /// the session is closing `hurry` gives the wait of the one try that is left, so a close is
     /// not held up. Any other error is returned at once.
     ///
+    /// The first of all tries does not wait. The others do, off the async worker, so `write` can
+    /// run again after a try that found the store locked.
+    ///
     /// The caller's locks are held for that long: whoever writes while it holds a session's
     /// turn slot keeps `cancel` waiting as long as the write.
     fn retry_busy<T>(
+        &self,
+        hurry: &dyn Fn() -> Option<Duration>,
+        mut write: impl FnMut(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        if let Some(conn) = self.conn.try_lock() {
+            conn.busy_timeout(Duration::ZERO)?;
+            let outcome = write(&conn);
+            conn.busy_timeout(BUSY_WAIT)?;
+            if !outcome.as_ref().is_err_and(is_busy) {
+                return outcome;
+            }
+        }
+        off_the_worker(|| self.retry_waiting(hurry, write))
+    }
+
+    /// The tries of [`Self::retry_busy`] that wait.
+    fn retry_waiting<T>(
         &self,
         hurry: &dyn Fn() -> Option<Duration>,
         mut write: impl FnMut(&Connection) -> rusqlite::Result<T>,
@@ -1168,18 +1249,8 @@ impl SessionStore {
             conn.busy_timeout(BUSY_WAIT)?;
             drop(conn);
             match outcome {
-                Err(rusqlite::Error::SqliteFailure(error, _))
-                    if only.is_none()
-                        && started.elapsed() < limit
-                        && matches!(
-                            error.code,
-                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                        ) =>
-                {
-                    #[cfg(test)]
-                    if let Some(hook) = self.on_busy.lock().as_ref() {
-                        hook();
-                    }
+                Err(error) if only.is_none() && started.elapsed() < limit && is_busy(&error) => {
+                    self.found_locked();
                 }
                 other => return other,
             }
@@ -1238,7 +1309,7 @@ impl SessionStore {
         after: u64,
         limit: usize,
     ) -> Result<Vec<CoreEvent>, StoreError> {
-        Self::events_after_on(&self.conn.lock(), id, after, limit)
+        Self::events_after_on(&self.connection(), id, after, limit)
     }
 
     fn events_after_on(
@@ -1296,8 +1367,7 @@ impl SessionStore {
         last: u64,
     ) -> Result<Option<u64>, StoreError> {
         let value: Option<i64> = self
-            .conn
-            .lock()
+            .connection()
             .query_row(
                 "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?2 AND sequence<=?3",
                 params![id, kind, sql_integer(last)],
@@ -1310,8 +1380,7 @@ impl SessionStore {
 
     pub fn last_sequence(&self, id: &str) -> Result<u64, StoreError> {
         let value: Option<i64> = self
-            .conn
-            .lock()
+            .connection()
             .query_row(
                 "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1",
                 [id],
@@ -1323,7 +1392,7 @@ impl SessionStore {
     }
 
     pub fn list(&self) -> Result<Vec<SessionSummary>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.connection();
         let mut statement = conn.prepare(
             "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0) FROM ui_sessions s ORDER BY s.updated_ms DESC, s.id",
         )?;
@@ -1340,7 +1409,7 @@ impl SessionStore {
         after: Option<(i64, &str)>,
         limit: u64,
     ) -> Result<(Vec<ListedRow>, bool), StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.connection();
         let mut statement = conn.prepare(
             "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0), json_extract(s.state_json, '$.cwd'), json_extract(s.state_json, '$.folders') FROM ui_sessions s WHERE json_extract(s.state_json, '$.agent_name') = ?1 AND s.closed_reason IS NOT 'deleted' AND (?2 IS NULL OR json_extract(s.state_json, '$.cwd') = ?2) AND (?3 IS NULL OR s.updated_ms < ?3 OR (s.updated_ms = ?3 AND s.id > ?4)) ORDER BY s.updated_ms DESC, s.id LIMIT ?5",
         )?;
@@ -1366,8 +1435,7 @@ impl SessionStore {
 
     pub fn summary(&self, id: &str) -> Result<Option<SessionSummary>, StoreError> {
         Ok(self
-            .conn
-            .lock()
+            .connection()
             .query_row(
                 "SELECT id, created_ms, updated_ms, title, closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events WHERE session_id=?1), 0) FROM ui_sessions WHERE id=?1",
                 [id],
@@ -1379,12 +1447,11 @@ impl SessionStore {
     /// Copy a session (state and log) under a new id.
     pub fn fork(&self, id: &str, new_id: &str) -> Result<bool, StoreError> {
         let now = Self::now_ms();
-        let conn = self.conn.lock();
+        let conn = self.connection();
         // State and log are read in the transaction that writes the copy. It takes the write lock first
         // (waiting up to the busy timeout): a deferred transaction that reads and then writes fails at once
         // with "database is locked" when another connection commits between the read and the write.
-        let tx =
-            rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate)?;
+        let tx = self.begin_write(&conn)?;
         let Some(mut state) = Self::load_state_on(&tx, id)? else {
             return Ok(false);
         };
@@ -1432,11 +1499,12 @@ impl SessionStore {
     /// The transaction that removes session `id` for `host`, holding the write lock from before
     /// the owner is looked at. A session without an owner row may be removed.
     fn removal<'a>(
+        &self,
         conn: &'a Connection,
         id: &str,
         host: &str,
     ) -> Result<rusqlite::Transaction<'a>, StoreError> {
-        let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let tx = self.begin_write(conn)?;
         let others: i64 = tx.query_row(
             "SELECT COUNT(*) FROM ui_session_owners WHERE session_id=?1 AND host<>?2",
             params![id, host],
@@ -1455,8 +1523,8 @@ impl SessionStore {
         if let Some(hook) = self.on_delete.lock().as_ref() {
             hook();
         }
-        let conn = self.conn.lock();
-        let tx = Self::removal(&conn, id, host)?;
+        let conn = self.connection();
+        let tx = self.removal(&conn, id, host)?;
         tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
         remove_rows(&tx, id)?;
         tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
@@ -1473,8 +1541,8 @@ impl SessionStore {
         if let Some(hook) = self.on_delete.lock().as_ref() {
             hook();
         }
-        let conn = self.conn.lock();
-        let tx = Self::removal(&conn, id, host)?;
+        let conn = self.connection();
+        let tx = self.removal(&conn, id, host)?;
         remove_rows(&tx, id)?;
         tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
         tx.commit()?;
@@ -1484,7 +1552,7 @@ impl SessionStore {
     /// The sessions whose delete was begun and is not done: closed as deleted, or with a log or an
     /// owner and no record.
     pub(crate) fn unfinished_deletes(&self) -> Result<Vec<String>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.connection();
         // from one session's log to the next by the key, not over every event
         let mut statement = conn.prepare(
             "WITH RECURSIVE logs(id) AS (SELECT MIN(session_id) FROM ui_events UNION ALL \
@@ -1507,7 +1575,7 @@ impl SessionStore {
         id: &str,
         settled: bool,
     ) -> Result<BTreeMap<String, String>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.connection();
         let mut ends = conn.prepare(
             "SELECT payload_json FROM ui_events WHERE session_id=?1 AND kind=?2 AND parent_tool_call_id IS NULL AND sequence > (SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?3) ORDER BY sequence",
         )?;
@@ -1532,9 +1600,9 @@ impl SessionStore {
 
     /// Remove the log of a session whose record is gone ([`Self::delete_record`]).
     pub fn delete_events(&self, id: &str) -> Result<(), StoreError> {
-        self.conn
-            .lock()
-            .execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+        self.write(false, |conn| {
+            conn.execute("DELETE FROM ui_events WHERE session_id=?1", [id])
+        })?;
         Ok(())
     }
 
@@ -1547,9 +1615,9 @@ impl SessionStore {
         owner: &SessionOwner,
         runs: impl Fn(&SessionOwner) -> bool,
     ) -> Result<Option<SessionOwner>, StoreError> {
-        let conn = self.conn.lock();
+        let conn = self.connection();
         // the write lock is taken first: two processes that claim at once do so one after the other
-        let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        let tx = self.begin_write(&conn)?;
         let holder: Option<SessionOwner> = tx
             .query_row(
                 "SELECT host, pid, start_token FROM ui_session_owners WHERE session_id=?1",
@@ -1577,8 +1645,7 @@ impl SessionStore {
     /// The owner recorded for session `id`.
     pub(crate) fn holder(&self, id: &str) -> Result<Option<SessionOwner>, StoreError> {
         Ok(self
-            .conn
-            .lock()
+            .connection()
             .query_row(
                 "SELECT host, pid, start_token FROM ui_session_owners WHERE session_id=?1",
                 [id],
@@ -1595,10 +1662,12 @@ impl SessionStore {
 
     /// Give session `id` back, if `owner` holds it.
     pub fn release(&self, id: &str, owner: &SessionOwner) -> Result<(), StoreError> {
-        self.conn.lock().execute(
-            "DELETE FROM ui_session_owners WHERE session_id=?1 AND host=?2 AND pid=?3",
-            params![id, owner.host, owner.pid],
-        )?;
+        self.write(false, |conn| {
+            conn.execute(
+                "DELETE FROM ui_session_owners WHERE session_id=?1 AND host=?2 AND pid=?3",
+                params![id, owner.host, owner.pid],
+            )
+        })?;
         Ok(())
     }
 
@@ -1611,7 +1680,7 @@ impl SessionStore {
     /// Run SQL on the store's connection (a trigger that makes a write fail).
     #[cfg(test)]
     pub(crate) fn execute_batch(&self, sql: &str) {
-        self.conn.lock().execute_batch(sql).unwrap();
+        self.connection().execute_batch(sql).unwrap();
     }
 }
 
@@ -2138,26 +2207,6 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    static BUSY_STARTED: parking_lot::Mutex<Option<mpsc::Sender<String>>> =
-        parking_lot::Mutex::new(None);
-    static BUSY_RELEASED: parking_lot::Mutex<Option<mpsc::Receiver<()>>> =
-        parking_lot::Mutex::new(None);
-
-    /// A busy handler (what the busy timeout installs) that says when the store first waits for a lock and
-    /// then waits until the test has released it.
-    fn signalling_busy_handler(attempt: i32) -> bool {
-        if attempt > 0 {
-            return false;
-        }
-        if let Some(started) = BUSY_STARTED.lock().take() {
-            let _ = started.send("waiting".into());
-        }
-        BUSY_RELEASED
-            .lock()
-            .take()
-            .is_some_and(|released| released.recv_timeout(Duration::from_secs(10)).is_ok())
-    }
-
     /// Another connection holds the write lock and commits while the fork waits: the fork waits for the
     /// lock instead of failing with "database is locked", and copies what was committed.
     #[test]
@@ -2169,15 +2218,9 @@ mod tests {
             .create_session("s1", &SessionState::default())
             .unwrap();
         store.append(&event("s1", 1, "token")).unwrap();
-        let (started_tx, started) = mpsc::channel();
-        let (release, released_rx) = mpsc::channel();
-        *BUSY_STARTED.lock() = Some(started_tx);
-        *BUSY_RELEASED.lock() = Some(released_rx);
-        store
-            .conn
-            .lock()
-            .busy_handler(Some(signalling_busy_handler))
-            .unwrap();
+        let (done, started) = mpsc::channel::<String>();
+        let waiting = done.clone();
+        *store.on_busy.lock() = Some(Box::new(move || waiting.send("waiting".into()).unwrap()));
 
         let other = Connection::open(&path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -2195,9 +2238,8 @@ mod tests {
                 ],
             )
             .unwrap();
-        // The fork thread reports its result on the channel the busy handler reports waiting on: whichever
+        // The fork thread reports its result on the channel the store reports waiting on: whichever
         // comes first says whether the fork waited for the lock or failed at once.
-        let done = BUSY_STARTED.lock().clone().unwrap();
         let fork = {
             let store = store.clone();
             std::thread::spawn(move || {
@@ -2209,7 +2251,6 @@ mod tests {
         let first = started.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(first, "waiting", "the fork waits for the lock");
         other.execute_batch("COMMIT").unwrap();
-        release.send(()).unwrap();
         assert_eq!(fork.join().unwrap(), Ok(true));
         let copy = store.load_state("s2").unwrap().unwrap();
         assert_eq!(copy.title.as_deref(), Some("changed"));
