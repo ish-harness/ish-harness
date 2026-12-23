@@ -27,8 +27,10 @@ Handles are built when they are constructed, with one construction rule per lang
 - Hooks: commands of a settings file that run at session start, before a prompt, before and after a tool call and at turn end. A `before_tool` hook can block the call.
 - A session can have further workspace folders beside `cwd`, given at the start or added later (`additionalDirectories` over ACP).
 - `ish code serve-acp` has `planner`, `subagents` and `skills` as options of each session.
-- An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session started with `interactive` false refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
+- An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session asks only when it is started with `interactive` on; otherwise (the default) it refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
+- Each call the model makes has one start and one end event. A call that did not run says why in `refused`: the user, a rule, a hook, the policy handler, the mode, an excluded tool, nobody to ask, an unknown tool or arguments that do not fit.
+- A session belongs to the agent that made it: another agent over the same store does not find it by its id.
 - A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}` over HTTP). ish deletes none on its own, so the storage grows until then.
 - Over ACP a free-text option of an agent, such as `model`, is a select that also takes any other text.
 - New agent options: `compaction` (on by default), `compaction_ceiling`, `finish_gate`, `tool_toggles`, `preset`. New `ModelConfig` options: `preserve_thinking`, `headers_timeout`, `idle_timeout`, `images`. New `Sandbox` options: `isolated`, `read_only`, `secret_env_vars`.
@@ -55,6 +57,7 @@ Handles are built when they are constructed, with one construction rule per lang
 ### Server (`ish-server`)
 
 - `ISH_ALLOW_STDIO_MCP` allows stdio MCP servers in session requests and `ISH_ALLOW_PRIVATE_MCP_URLS` allows MCP servers at non-public addresses (both off by default); `ISH_ALLOWED_BASE_URLS` lists the endpoints a request may name with a server-side key.
+- `ISH_ALLOW_UNCONFINED` lets the clients of ish-server turn a session's sandbox off or let a command run outside it (off by default: 403, `forbidden`). `ISH_ALLOW_STDIO_MCP` also allows them to change which folders are trusted.
 - The admin key needs at least 32 non-whitespace characters.
 - Issued keys have a role: a `developer` writes and spends, an `auditor` reads the audit entries and traces of its own tenant. Keys issued in the tenant `default` by 0.2.0 no longer work.
 - Requests, connections, reads and `decide` calls have limits (413, 429 and 503), and the control database is in write-ahead-log mode.

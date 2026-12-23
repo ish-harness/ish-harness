@@ -393,6 +393,19 @@ impl Session {
         }
     }
 
+    /// Stores an answer about a folder with the event that says so: `view` is the folder's trust from then on.
+    pub(super) fn commit_trust(
+        &self,
+        write: &super::store::FolderWrite,
+        view: FolderTrust,
+    ) -> Result<(), UiError> {
+        let mut told = self.settings.told.lock();
+        let event = (kind::TRUST_CHANGED.to_string(), payload(&view));
+        self.commit_folder(write, vec![event])?;
+        told.0.insert(view.path.clone(), view);
+        Ok(())
+    }
+
     /// The settings a turn that starts now goes by.
     pub(super) fn settings_of_turn(&self) -> Result<Arc<InForce>, UiError> {
         let read = self.read_settings()?;

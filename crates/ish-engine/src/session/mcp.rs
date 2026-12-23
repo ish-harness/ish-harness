@@ -1251,7 +1251,7 @@ for line in sys.stdin:
             ApiPolicy {
                 allow_agent_options: false,
             },
-            crate::http_api::ClientLimits::default(),
+            crate::http_api::ClientLimits::trusted_clients(),
         );
         let post = |path: String, body: Value| {
             let request = ApiRequest {

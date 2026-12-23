@@ -590,13 +590,13 @@ ish.facades: async def AgentSession.fork_async(self, **options: Unpack[types._Se
 ish.facades: async def AgentSession.history_async(self, **options: Unpack[types._SessionHistoryRequestOptions]) -> types.SessionHistoryResponse
 ish.facades: async def AgentSession.info_async(self) -> types.SessionInfoResponse
 ish.facades: async def AgentSession.job_output_async(self, job_id: str, /, **options: Unpack[types._SessionJobOutputRequestOptions]) -> types.SessionJobOutputResponse
-ish.facades: async def AgentSession.jobs_async(self) -> list[types.Job]
+ish.facades: async def AgentSession.jobs_async(self) -> list[types.JobInfo]
 ish.facades: async def AgentSession.preview_checkpoint_async(self, checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionPreviewCheckpointRequestOptions]) -> types.SessionPreviewCheckpointResponse
 ish.facades: async def AgentSession.prompt_async(self, text: str, /) -> AgentStream
 ish.facades: async def AgentSession.prompt_parts_async(self, parts: list[types.ContentPart], /) -> AgentStream
 ish.facades: async def AgentSession.queue_async(self) -> types.SessionQueueResponse
 ish.facades: async def AgentSession.register_folder_async(self, path: str, /) -> types.SessionAddFolderResponse
-ish.facades: async def AgentSession.restore_checkpoint_async(self, checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionRestoreCheckpointRequestOptions]) -> types.SessionRestoreCheckpointResponse
+ish.facades: async def AgentSession.restore_checkpoint_async(self, checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionRestoreCheckpointRequestOptions]) -> types.CheckpointRestored
 ish.facades: async def AgentSession.resume_queue_async(self) -> types.SessionResumeQueueResponse
 ish.facades: async def AgentSession.rules_async(self) -> list[types.SessionRule]
 ish.facades: async def AgentSession.set_config_async(self, key: str, value: Any, /) -> types.ConfigOption
@@ -993,13 +993,13 @@ ish.facades: def AgentSession.history(self, **options: Unpack[types._SessionHist
 ish.facades: def AgentSession.id(self) -> str | None
 ish.facades: def AgentSession.info(self) -> types.SessionInfoResponse
 ish.facades: def AgentSession.job_output(self, job_id: str, /, **options: Unpack[types._SessionJobOutputRequestOptions]) -> types.SessionJobOutputResponse
-ish.facades: def AgentSession.jobs(self) -> list[types.Job]
+ish.facades: def AgentSession.jobs(self) -> list[types.JobInfo]
 ish.facades: def AgentSession.preview_checkpoint(self, checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionPreviewCheckpointRequestOptions]) -> types.SessionPreviewCheckpointResponse
 ish.facades: def AgentSession.prompt(self, text: str, /) -> AgentStream
 ish.facades: def AgentSession.prompt_parts(self, parts: list[types.ContentPart], /) -> AgentStream
 ish.facades: def AgentSession.queue(self) -> types.SessionQueueResponse
 ish.facades: def AgentSession.register_folder(self, path: str, /) -> types.SessionAddFolderResponse
-ish.facades: def AgentSession.restore_checkpoint(self, checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionRestoreCheckpointRequestOptions]) -> types.SessionRestoreCheckpointResponse
+ish.facades: def AgentSession.restore_checkpoint(self, checkpoint_id: str, restore: types.RestoreScope, /, **options: Unpack[types._SessionRestoreCheckpointRequestOptions]) -> types.CheckpointRestored
 ish.facades: def AgentSession.resume_queue(self) -> types.SessionResumeQueueResponse
 ish.facades: def AgentSession.rules(self) -> list[types.SessionRule]
 ish.facades: def AgentSession.set_config(self, key: str, value: Any, /) -> types.ConfigOption
@@ -1417,6 +1417,7 @@ ish.types: @dataclass(kw_only=True) class A2aStatsResponse()
 ish.types: @dataclass(kw_only=True) class AbiSchemaResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AbiValidation()
 ish.types: @dataclass(kw_only=True) class AbiVersion()
+ish.types: @dataclass(kw_only=True) class AgentHostOpenCompletionResponse()
 ish.types: @dataclass(kw_only=True) class AgentHostRunnerPrepareResponse()
 ish.types: @dataclass(kw_only=True) class AgentOptionsValidateResponse()
 ish.types: @dataclass(kw_only=True) class AgentRequestComposeResponse()
@@ -1462,6 +1463,7 @@ ish.types: @dataclass(kw_only=True) class ApprovalSnapshotPrepareResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AskedFile()
 ish.types: @dataclass(kw_only=True) class AskedHook()
 ish.types: @dataclass(kw_only=True) class AskedMcpServer()
+ish.types: @dataclass(kw_only=True) class AskedSandbox()
 ish.types: @dataclass(kw_only=True) class AsyncFleetCancelResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncFleetCloseResponse()
 ish.types: @dataclass(kw_only=True) class AsyncFleetDrainResponse()
@@ -1493,6 +1495,7 @@ ish.types: @dataclass(kw_only=True) class AsyncJobsRenewResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncJobsToolActionResponse()
 ish.types: @dataclass(kw_only=True) class AsyncJobsUpdateClaimedResponse(_Open)
 ish.types: @dataclass(kw_only=True) class AsyncJobsUpdateResponse(_Open)
+ish.types: @dataclass(kw_only=True) class AvailableCommands()
 ish.types: @dataclass(kw_only=True) class BlobMetadata()
 ish.types: @dataclass(kw_only=True) class Bm25AddResponse()
 ish.types: @dataclass(kw_only=True) class Bm25CreateResponse()
@@ -1510,7 +1513,13 @@ ish.types: @dataclass(kw_only=True) class CaseChange()
 ish.types: @dataclass(kw_only=True) class CaseOutcome()
 ish.types: @dataclass(kw_only=True) class ChangedFile()
 ish.types: @dataclass(kw_only=True) class ChangesSince()
+ish.types: @dataclass(kw_only=True) class CheckpointCreated()
+ish.types: @dataclass(kw_only=True) class CheckpointRestored()
+ish.types: @dataclass(kw_only=True) class CheckpointsChanged()
+ish.types: @dataclass(kw_only=True) class CompactionEnded()
+ish.types: @dataclass(kw_only=True) class CompactionStarted()
 ish.types: @dataclass(kw_only=True) class ConditionalEdges()
+ish.types: @dataclass(kw_only=True) class ConfigChanged()
 ish.types: @dataclass(kw_only=True) class ConfigOption()
 ish.types: @dataclass(kw_only=True) class ContextAgentToolsResponse()
 ish.types: @dataclass(kw_only=True) class ContextAppendResponse()
@@ -1600,6 +1609,7 @@ ish.types: @dataclass(kw_only=True) class DocumentIndexStatsResponse(_Open)
 ish.types: @dataclass(kw_only=True) class DurableStepOptions()
 ish.types: @dataclass(kw_only=True) class EnvVerifyResponse()
 ish.types: @dataclass(kw_only=True) class EnvironmentFingerprint()
+ish.types: @dataclass(kw_only=True) class ErrorReport(_Open)
 ish.types: @dataclass(kw_only=True) class EvalAggregateByTagResponse()
 ish.types: @dataclass(kw_only=True) class EvalAggregateResponse()
 ish.types: @dataclass(kw_only=True) class EvalAssertResponse()
@@ -1652,8 +1662,12 @@ ish.types: @dataclass(kw_only=True) class EventsSubscribeResponse()
 ish.types: @dataclass(kw_only=True) class EventsToolActionResponse()
 ish.types: @dataclass(kw_only=True) class EventsUnsubscribeResponse()
 ish.types: @dataclass(kw_only=True) class ExecutionClaim()
+ish.types: @dataclass(kw_only=True) class FileChange()
+ish.types: @dataclass(kw_only=True) class FileDiff()
+ish.types: @dataclass(kw_only=True) class FilesChanged()
 ish.types: @dataclass(kw_only=True) class FleetSubagentRequest()
 ish.types: @dataclass(kw_only=True) class FolderTrust()
+ish.types: @dataclass(kw_only=True) class FoldersChanged()
 ish.types: @dataclass(kw_only=True) class GraphNode()
 ish.types: @dataclass(kw_only=True) class GrepMatch()
 ish.types: @dataclass(kw_only=True) class GuardrailCheckAllResponse()
@@ -1662,6 +1676,7 @@ ish.types: @dataclass(kw_only=True) class GuardrailCreateResponse(_Open)
 ish.types: @dataclass(kw_only=True) class GuardrailViolation(_Open)
 ish.types: @dataclass(kw_only=True) class HandleCloseResponse()
 ish.types: @dataclass(kw_only=True) class HandleReleaseResponse()
+ish.types: @dataclass(kw_only=True) class HookRun()
 ish.types: @dataclass(kw_only=True) class HostCallbackOpenResponse()
 ish.types: @dataclass(kw_only=True) class HostDurableStepOptions()
 ish.types: @dataclass(kw_only=True) class HostEntryPreview()
@@ -1682,8 +1697,12 @@ ish.types: @dataclass(kw_only=True) class HttpServerStopResponse()
 ish.types: @dataclass(kw_only=True) class IdGenerateResponse()
 ish.types: @dataclass(kw_only=True) class IncompleteRestore()
 ish.types: @dataclass(kw_only=True) class Job()
+ish.types: @dataclass(kw_only=True) class JobEnded()
+ish.types: @dataclass(kw_only=True) class JobInfo()
+ish.types: @dataclass(kw_only=True) class JobStarted()
 ish.types: @dataclass(kw_only=True) class JobUsage()
 ish.types: @dataclass(kw_only=True) class JsonlCase(_Open)
+ish.types: @dataclass(kw_only=True) class LeftPath()
 ish.types: @dataclass(kw_only=True) class LifecycleContext()
 ish.types: @dataclass(kw_only=True) class LifecycleRequest()
 ish.types: @dataclass(kw_only=True) class LineSlice()
@@ -1736,6 +1755,7 @@ ish.types: @dataclass(kw_only=True) class MetricsOnLifecycleResponse()
 ish.types: @dataclass(kw_only=True) class MetricsRecordCallResponse(_Open)
 ish.types: @dataclass(kw_only=True) class MetricsRecordErrorResponse(_Open)
 ish.types: @dataclass(kw_only=True) class MetricsSnapshotResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ModeChanged()
 ish.types: @dataclass(kw_only=True) class ModelArgumentCheckResponse()
 ish.types: @dataclass(kw_only=True) class ModelCacheableTextResponse()
 ish.types: @dataclass(kw_only=True) class ModelCascadeNormalizeResponse()
@@ -1765,6 +1785,9 @@ ish.types: @dataclass(kw_only=True) class OtlpScalar(_Open)
 ish.types: @dataclass(kw_only=True) class OutputExtractStructuredJsonResponse()
 ish.types: @dataclass(kw_only=True) class PathReason()
 ish.types: @dataclass(kw_only=True) class PendingRequests()
+ish.types: @dataclass(kw_only=True) class PermissionOption()
+ish.types: @dataclass(kw_only=True) class PermissionRequested()
+ish.types: @dataclass(kw_only=True) class PermissionResolved()
 ish.types: @dataclass(kw_only=True) class PermissionsCheckFileToolResponse()
 ish.types: @dataclass(kw_only=True) class PermissionsCheckResponse()
 ish.types: @dataclass(kw_only=True) class PermissionsCheckToolCallResponse(_Open)
@@ -1812,8 +1835,13 @@ ish.types: @dataclass(kw_only=True) class PersistenceWorkflowStepsResponse()
 ish.types: @dataclass(kw_only=True) class PersistentStateOptions()
 ish.types: @dataclass(kw_only=True) class PlanAgentToolsResponse()
 ish.types: @dataclass(kw_only=True) class PlanCreateResponse()
+ish.types: @dataclass(kw_only=True) class PlanEntry()
 ish.types: @dataclass(kw_only=True) class PlanMarkdownResponse()
+ish.types: @dataclass(kw_only=True) class PlanOption()
+ish.types: @dataclass(kw_only=True) class PlanPresented()
+ish.types: @dataclass(kw_only=True) class PlanResolved()
 ish.types: @dataclass(kw_only=True) class PlanStep()
+ish.types: @dataclass(kw_only=True) class PlanSteps()
 ish.types: @dataclass(kw_only=True) class PlanStepsResponse()
 ish.types: @dataclass(kw_only=True) class PlanUpdateResponse()
 ish.types: @dataclass(kw_only=True) class PolicyDecision()
@@ -1823,11 +1851,16 @@ ish.types: @dataclass(kw_only=True) class ProcessExecution()
 ish.types: @dataclass(kw_only=True) class PromptAssembleResponse()
 ish.types: @dataclass(kw_only=True) class QualityCase()
 ish.types: @dataclass(kw_only=True) class QualityCheck()
+ish.types: @dataclass(kw_only=True) class QuestionOption()
+ish.types: @dataclass(kw_only=True) class QuestionRequested()
+ish.types: @dataclass(kw_only=True) class QuestionResolved()
+ish.types: @dataclass(kw_only=True) class QueueChanged()
 ish.types: @dataclass(kw_only=True) class QueuedMessage()
 ish.types: @dataclass(kw_only=True) class RemoteAgentRunResponse()
 ish.types: @dataclass(kw_only=True) class RestoredConversation()
 ish.types: @dataclass(kw_only=True) class RestoredFiles()
 ish.types: @dataclass(kw_only=True) class ResumeClaim()
+ish.types: @dataclass(kw_only=True) class RulesChanged()
 ish.types: @dataclass(kw_only=True) class RunAssignment(_Open)
 ish.types: @dataclass(kw_only=True) class RunVerification()
 ish.types: @dataclass(kw_only=True) class RunnerCheckpointFingerprintResponse()
@@ -1907,6 +1940,8 @@ ish.types: @dataclass(kw_only=True) class SessionChangesResponse()
 ish.types: @dataclass(kw_only=True) class SessionCheckpoint()
 ish.types: @dataclass(kw_only=True) class SessionCheckpointsResponse()
 ish.types: @dataclass(kw_only=True) class SessionClearCheckpointFilesResponse()
+ish.types: @dataclass(kw_only=True) class SessionClosed()
+ish.types: @dataclass(kw_only=True) class SessionCommand()
 ish.types: @dataclass(kw_only=True) class SessionCompactResponse()
 ish.types: @dataclass(kw_only=True) class SessionConfigResponse()
 ish.types: @dataclass(kw_only=True) class SessionDeleteResponse()
@@ -1915,8 +1950,10 @@ ish.types: @dataclass(kw_only=True) class SessionEnqueueResponse()
 ish.types: @dataclass(kw_only=True) class SessionEventsAdvanceResponse()
 ish.types: @dataclass(kw_only=True) class SessionEventsResponse()
 ish.types: @dataclass(kw_only=True) class SessionForkResponse()
+ish.types: @dataclass(kw_only=True) class SessionForked()
 ish.types: @dataclass(kw_only=True) class SessionHistoryResponse()
 ish.types: @dataclass(kw_only=True) class SessionHttpAddressResponse()
+ish.types: @dataclass(kw_only=True) class SessionInfoChanged()
 ish.types: @dataclass(kw_only=True) class SessionInfoResponse()
 ish.types: @dataclass(kw_only=True) class SessionJobOutputResponse()
 ish.types: @dataclass(kw_only=True) class SessionJobsResponse()
@@ -1931,7 +1968,6 @@ ish.types: @dataclass(kw_only=True) class SessionQueueResponse()
 ish.types: @dataclass(kw_only=True) class SessionRemoveFolderResponse()
 ish.types: @dataclass(kw_only=True) class SessionRemoveQueuedResponse()
 ish.types: @dataclass(kw_only=True) class SessionRemoveRuleResponse()
-ish.types: @dataclass(kw_only=True) class SessionRestoreCheckpointResponse()
 ish.types: @dataclass(kw_only=True) class SessionResumeQueueResponse()
 ish.types: @dataclass(kw_only=True) class SessionRule()
 ish.types: @dataclass(kw_only=True) class SessionRulesResponse()
@@ -1948,6 +1984,7 @@ ish.types: @dataclass(kw_only=True) class SessionStartResponse()
 ish.types: @dataclass(kw_only=True) class SessionTrustResponse()
 ish.types: @dataclass(kw_only=True) class SessionUpdateQueuedResponse()
 ish.types: @dataclass(kw_only=True) class SessionUsage()
+ish.types: @dataclass(kw_only=True) class SessionWarning(_Open)
 ish.types: @dataclass(kw_only=True) class Skill()
 ish.types: @dataclass(kw_only=True) class SkillActivation()
 ish.types: @dataclass(kw_only=True) class SkillBinding(_Open)
@@ -1993,6 +2030,7 @@ ish.types: @dataclass(kw_only=True) class StoredMessage()
 ish.types: @dataclass(kw_only=True) class StoredSideEffectIntent()
 ish.types: @dataclass(kw_only=True) class StreamDemandValidateResponse()
 ish.types: @dataclass(kw_only=True) class StreamEvent()
+ish.types: @dataclass(kw_only=True) class StreamRetry()
 ish.types: @dataclass(kw_only=True) class SubagentDefinitionNormalizeResponse()
 ish.types: @dataclass(kw_only=True) class SubagentGuardCheckResponse()
 ish.types: @dataclass(kw_only=True) class SubagentRunPlan()
@@ -2005,15 +2043,22 @@ ish.types: @dataclass(kw_only=True) class SubagentTaskVirtualizedReferenceRespon
 ish.types: @dataclass(kw_only=True) class SubagentTool()
 ish.types: @dataclass(kw_only=True) class TagGroup()
 ish.types: @dataclass(kw_only=True) class TelemetryTags()
+ish.types: @dataclass(kw_only=True) class TextChunk()
 ish.types: @dataclass(kw_only=True) class ToolAcceptsSecretPathResponse()
+ish.types: @dataclass(kw_only=True) class ToolConfinement()
+ish.types: @dataclass(kw_only=True) class ToolEnd()
 ish.types: @dataclass(kw_only=True) class ToolExecutionMetadataNormalizeResponse()
 ish.types: @dataclass(kw_only=True) class ToolFromDescriptorsResponse()
+ish.types: @dataclass(kw_only=True) class ToolLocation()
 ish.types: @dataclass(kw_only=True) class ToolNamesValidateResponse()
 ish.types: @dataclass(kw_only=True) class ToolOpenaiToolResponse()
 ish.types: @dataclass(kw_only=True) class ToolOperationRequestResponse()
 ish.types: @dataclass(kw_only=True) class ToolOperationResultResponse()
+ish.types: @dataclass(kw_only=True) class ToolOutput()
 ish.types: @dataclass(kw_only=True) class ToolParameters(_Open)
 ish.types: @dataclass(kw_only=True) class ToolSchemaFromSignatureResponse()
+ish.types: @dataclass(kw_only=True) class ToolStart()
+ish.types: @dataclass(kw_only=True) class ToolUpdate(_Open)
 ish.types: @dataclass(kw_only=True) class TraceContextChildResponse()
 ish.types: @dataclass(kw_only=True) class TraceContextFormatResponse(_Open)
 ish.types: @dataclass(kw_only=True) class TraceContextParseHeadersResponse()
@@ -2022,7 +2067,11 @@ ish.types: @dataclass(kw_only=True) class TraceParent()
 ish.types: @dataclass(kw_only=True) class TraceSpans()
 ish.types: @dataclass(kw_only=True) class TraceSummary()
 ish.types: @dataclass(kw_only=True) class TrustAsks()
+ish.types: @dataclass(kw_only=True) class TurnEnd()
+ish.types: @dataclass(kw_only=True) class TurnStart()
+ish.types: @dataclass(kw_only=True) class UnconfinedAsk()
 ish.types: @dataclass(kw_only=True) class UsageCounts()
+ish.types: @dataclass(kw_only=True) class UsageReport(_Open)
 ish.types: @dataclass(kw_only=True) class Warning()
 ish.types: @dataclass(kw_only=True) class WebFetchPageResponse()
 ish.types: @dataclass(kw_only=True) class WebToolsResponse()
@@ -2085,6 +2134,8 @@ ish.types: __all__ AbiValidateRequest
 ish.types: __all__ AbiValidation
 ish.types: __all__ AbiVersion
 ish.types: __all__ ActionResult
+ish.types: __all__ AgentHostOpenCompletionRequest
+ish.types: __all__ AgentHostOpenCompletionResponse
 ish.types: __all__ AgentHostRunnerPrepareRequest
 ish.types: __all__ AgentHostRunnerPrepareResponse
 ish.types: __all__ AgentOptionsValidateRequest
@@ -2169,11 +2220,14 @@ ish.types: __all__ ApprovalResumeSettleRequest
 ish.types: __all__ ApprovalResumeSettleResponse
 ish.types: __all__ ApprovalSnapshotPrepareRequest
 ish.types: __all__ ApprovalSnapshotPrepareResponse
+ish.types: __all__ ApprovedPlanMode
 ish.types: __all__ ArgumentKind
 ish.types: __all__ ArgumentSlot
 ish.types: __all__ AskedFile
 ish.types: __all__ AskedHook
 ish.types: __all__ AskedMcpServer
+ish.types: __all__ AskedMcpTransport
+ish.types: __all__ AskedSandbox
 ish.types: __all__ AsyncFleetCancelRequest
 ish.types: __all__ AsyncFleetCancelResponse
 ish.types: __all__ AsyncFleetCloseRequest
@@ -2235,6 +2289,7 @@ ish.types: __all__ AsyncJobsUpdateClaimedRequest
 ish.types: __all__ AsyncJobsUpdateClaimedResponse
 ish.types: __all__ AsyncJobsUpdateRequest
 ish.types: __all__ AsyncJobsUpdateResponse
+ish.types: __all__ AvailableCommands
 ish.types: __all__ BlackboardAction
 ish.types: __all__ BlobMetadata
 ish.types: __all__ Bm25AddRequest
@@ -2267,9 +2322,16 @@ ish.types: __all__ ChangeStatus
 ish.types: __all__ ChangedFile
 ish.types: __all__ ChangesSince
 ish.types: __all__ ChatMessage
+ish.types: __all__ CheckpointCreated
+ish.types: __all__ CheckpointRestored
 ish.types: __all__ CheckpointSource
+ish.types: __all__ CheckpointsChanged
 ish.types: __all__ CommandRules
 ish.types: __all__ CompactStatus
+ish.types: __all__ CompactionEnded
+ish.types: __all__ CompactionKind
+ish.types: __all__ CompactionStarted
+ish.types: __all__ CompactionTrigger
 ish.types: __all__ CompareOperator
 ish.types: __all__ Condition
 ish.types: __all__ ConditionAll
@@ -2280,6 +2342,7 @@ ish.types: __all__ ConditionOperator
 ish.types: __all__ ConditionUnary
 ish.types: __all__ ConditionalBranch
 ish.types: __all__ ConditionalEdges
+ish.types: __all__ ConfigChanged
 ish.types: __all__ ConfigOption
 ish.types: __all__ ConfigValueType
 ish.types: __all__ ConnectionMode
@@ -2441,6 +2504,7 @@ ish.types: __all__ DataPolicySanitizeResponse
 ish.types: __all__ DecisionAnswer
 ish.types: __all__ DecisionQuestion
 ish.types: __all__ DelegationState
+ish.types: __all__ DeliveredAs
 ish.types: __all__ DeliveryGap
 ish.types: __all__ Diagnostic
 ish.types: __all__ DiffOmitted
@@ -2465,6 +2529,7 @@ ish.types: __all__ EnvFingerprintRequest
 ish.types: __all__ EnvVerifyRequest
 ish.types: __all__ EnvVerifyResponse
 ish.types: __all__ EnvironmentFingerprint
+ish.types: __all__ ErrorReport
 ish.types: __all__ EvalAggregate
 ish.types: __all__ EvalAggregateByTagRequest
 ish.types: __all__ EvalAggregateByTagResponse
@@ -2573,11 +2638,15 @@ ish.types: __all__ EventsUnsubscribeRequest
 ish.types: __all__ EventsUnsubscribeResponse
 ish.types: __all__ ExecutionClaim
 ish.types: __all__ ExecutorSupport
+ish.types: __all__ FileChange
+ish.types: __all__ FileDiff
 ish.types: __all__ FileEdit
+ish.types: __all__ FilesChanged
 ish.types: __all__ FilesConfinement
 ish.types: __all__ FleetSubagentRequest
 ish.types: __all__ FolderPresence
 ish.types: __all__ FolderTrust
+ish.types: __all__ FoldersChanged
 ish.types: __all__ FunctionSignature
 ish.types: __all__ GraphNode
 ish.types: __all__ GraphRunStatus
@@ -2599,6 +2668,11 @@ ish.types: __all__ HandleCloseResponse
 ish.types: __all__ HandleReleaseRequest
 ish.types: __all__ HandleReleaseResponse
 ish.types: __all__ HandlerOperation
+ish.types: __all__ HookEvent
+ish.types: __all__ HookOutcome
+ish.types: __all__ HookRun
+ish.types: __all__ HookSource
+ish.types: __all__ HookState
 ish.types: __all__ HostCallbackOpenRequest
 ish.types: __all__ HostCallbackOpenResponse
 ish.types: __all__ HostContextStore
@@ -2645,11 +2719,16 @@ ish.types: __all__ ImagePart
 ish.types: __all__ IncompleteRestore
 ish.types: __all__ Job
 ish.types: __all__ JobAction
+ish.types: __all__ JobEnded
+ish.types: __all__ JobInfo
+ish.types: __all__ JobStarted
 ish.types: __all__ JobState
 ish.types: __all__ JobStatus
 ish.types: __all__ JobTracking
 ish.types: __all__ JobUsage
 ish.types: __all__ JsonlCase
+ish.types: __all__ LeftPath
+ish.types: __all__ LeftReason
 ish.types: __all__ LifecycleContext
 ish.types: __all__ LifecycleEvent
 ish.types: __all__ LifecycleObserver
@@ -2760,6 +2839,8 @@ ish.types: __all__ MetricsRecordErrorRequest
 ish.types: __all__ MetricsRecordErrorResponse
 ish.types: __all__ MetricsSnapshotRequest
 ish.types: __all__ MetricsSnapshotResponse
+ish.types: __all__ ModeChanged
+ish.types: __all__ ModeReason
 ish.types: __all__ ModelArgumentCheckRequest
 ish.types: __all__ ModelArgumentCheckResponse
 ish.types: __all__ ModelArgumentField
@@ -2823,7 +2904,12 @@ ish.types: __all__ ParameterKind
 ish.types: __all__ PathReason
 ish.types: __all__ PendingAction
 ish.types: __all__ PendingRequests
+ish.types: __all__ PermissionOption
 ish.types: __all__ PermissionOptionId
+ish.types: __all__ PermissionOptionKind
+ish.types: __all__ PermissionOutcome
+ish.types: __all__ PermissionRequested
+ish.types: __all__ PermissionResolved
 ish.types: __all__ PermissionRule
 ish.types: __all__ PermissionsCheckFileToolRequest
 ish.types: __all__ PermissionsCheckFileToolResponse
@@ -2920,15 +3006,24 @@ ish.types: __all__ PlanAgentToolsResponse
 ish.types: __all__ PlanCreateRequest
 ish.types: __all__ PlanCreateResponse
 ish.types: __all__ PlanDecision
+ish.types: __all__ PlanEntry
+ish.types: __all__ PlanEntryStatus
 ish.types: __all__ PlanMarkdownRequest
 ish.types: __all__ PlanMarkdownResponse
+ish.types: __all__ PlanOption
+ish.types: __all__ PlanOptionId
 ish.types: __all__ PlanOutcome
+ish.types: __all__ PlanPresented
+ish.types: __all__ PlanPriority
+ish.types: __all__ PlanResolved
 ish.types: __all__ PlanState
 ish.types: __all__ PlanStep
 ish.types: __all__ PlanStepStatus
 ish.types: __all__ PlanStepUpdate
+ish.types: __all__ PlanSteps
 ish.types: __all__ PlanStepsRequest
 ish.types: __all__ PlanStepsResponse
+ish.types: __all__ PlanUndecidedReason
 ish.types: __all__ PlanUpdateRequest
 ish.types: __all__ PlanUpdateResponse
 ish.types: __all__ PolicyCallbackAction
@@ -2941,13 +3036,21 @@ ish.types: __all__ PromptAssembleResponse
 ish.types: __all__ ProviderKind
 ish.types: __all__ QualityCase
 ish.types: __all__ QualityCheck
+ish.types: __all__ QuestionOption
 ish.types: __all__ QuestionOutcome
+ish.types: __all__ QuestionRequested
+ish.types: __all__ QuestionResolved
 ish.types: __all__ QuestionType
+ish.types: __all__ QueueChange
+ish.types: __all__ QueueChanged
 ish.types: __all__ QueueHoldReason
+ish.types: __all__ QueueReason
 ish.types: __all__ QueuedMessage
 ish.types: __all__ ReasoningPart
 ish.types: __all__ ReconcileResolution
+ish.types: __all__ RecordReason
 ish.types: __all__ RecordedFiles
+ish.types: __all__ RefusedBy
 ish.types: __all__ RegisterAccessRule
 ish.types: __all__ RegisterScope
 ish.types: __all__ RemoteAgentRunRequest
@@ -2963,9 +3066,11 @@ ish.types: __all__ ResumeFinishStatus
 ish.types: __all__ ResumeOutcome
 ish.types: __all__ ResumeResolution
 ish.types: __all__ RouteAction
+ish.types: __all__ RuleChange
 ish.types: __all__ RuleEffect
 ish.types: __all__ RuleKind
 ish.types: __all__ RuleScope
+ish.types: __all__ RulesChanged
 ish.types: __all__ RunAssignment
 ish.types: __all__ RunSpent
 ish.types: __all__ RunVerification
@@ -3130,6 +3235,8 @@ ish.types: __all__ SessionCheckpointsRequest
 ish.types: __all__ SessionCheckpointsResponse
 ish.types: __all__ SessionClearCheckpointFilesRequest
 ish.types: __all__ SessionClearCheckpointFilesResponse
+ish.types: __all__ SessionClosed
+ish.types: __all__ SessionCommand
 ish.types: __all__ SessionCompactRequest
 ish.types: __all__ SessionCompactResponse
 ish.types: __all__ SessionConfigRequest
@@ -3146,11 +3253,13 @@ ish.types: __all__ SessionEventsRequest
 ish.types: __all__ SessionEventsResponse
 ish.types: __all__ SessionForkRequest
 ish.types: __all__ SessionForkResponse
+ish.types: __all__ SessionForked
 ish.types: __all__ SessionHistoryRequest
 ish.types: __all__ SessionHistoryResponse
 ish.types: __all__ SessionHttpAddressRequest
 ish.types: __all__ SessionHttpAddressResponse
 ish.types: __all__ SessionHttpServerOptions
+ish.types: __all__ SessionInfoChanged
 ish.types: __all__ SessionInfoRequest
 ish.types: __all__ SessionInfoResponse
 ish.types: __all__ SessionJobOutputRequest
@@ -3179,7 +3288,6 @@ ish.types: __all__ SessionRemoveQueuedResponse
 ish.types: __all__ SessionRemoveRuleRequest
 ish.types: __all__ SessionRemoveRuleResponse
 ish.types: __all__ SessionRestoreCheckpointRequest
-ish.types: __all__ SessionRestoreCheckpointResponse
 ish.types: __all__ SessionResumeQueueRequest
 ish.types: __all__ SessionResumeQueueResponse
 ish.types: __all__ SessionRule
@@ -3208,6 +3316,7 @@ ish.types: __all__ SessionTrustResponse
 ish.types: __all__ SessionUpdateQueuedRequest
 ish.types: __all__ SessionUpdateQueuedResponse
 ish.types: __all__ SessionUsage
+ish.types: __all__ SessionWarning
 ish.types: __all__ SideEffectAction
 ish.types: __all__ SideEffectCapabilityTier
 ish.types: __all__ SideEffectIntent
@@ -3297,6 +3406,7 @@ ish.types: __all__ StreamEvent
 ish.types: __all__ StreamEventSource
 ish.types: __all__ StreamFailure
 ish.types: __all__ StreamFormat
+ish.types: __all__ StreamRetry
 ish.types: __all__ SubagentDefinition
 ish.types: __all__ SubagentDefinitionNormalizeRequest
 ish.types: __all__ SubagentDefinitionNormalizeResponse
@@ -3322,16 +3432,22 @@ ish.types: __all__ TagGroup
 ish.types: __all__ TelemetryAction
 ish.types: __all__ TelemetryTags
 ish.types: __all__ TerminalStatus
+ish.types: __all__ TextChunk
 ish.types: __all__ TextPart
 ish.types: __all__ TitleSource
 ish.types: __all__ ToolAcceptsSecretPathRequest
 ish.types: __all__ ToolAcceptsSecretPathResponse
 ish.types: __all__ ToolCall
+ish.types: __all__ ToolCallStatus
+ish.types: __all__ ToolConfinement
+ish.types: __all__ ToolEnd
 ish.types: __all__ ToolErrorPolicy
 ish.types: __all__ ToolExecutionMetadataNormalizeRequest
 ish.types: __all__ ToolExecutionMetadataNormalizeResponse
 ish.types: __all__ ToolFromDescriptorsResponse
 ish.types: __all__ ToolInvocation
+ish.types: __all__ ToolKind
+ish.types: __all__ ToolLocation
 ish.types: __all__ ToolNamesValidateRequest
 ish.types: __all__ ToolNamesValidateResponse
 ish.types: __all__ ToolOpenaiToolRequest
@@ -3340,10 +3456,13 @@ ish.types: __all__ ToolOperationRequestRequest
 ish.types: __all__ ToolOperationRequestResponse
 ish.types: __all__ ToolOperationResultRequest
 ish.types: __all__ ToolOperationResultResponse
+ish.types: __all__ ToolOutput
 ish.types: __all__ ToolParameters
 ish.types: __all__ ToolSchemaFromSignatureRequest
 ish.types: __all__ ToolSchemaFromSignatureResponse
+ish.types: __all__ ToolStart
 ish.types: __all__ ToolToggles
+ish.types: __all__ ToolUpdate
 ish.types: __all__ TopicGrammar
 ish.types: __all__ TraceContext
 ish.types: __all__ TraceContextChildRequest
@@ -3362,9 +3481,15 @@ ish.types: __all__ TransactionalSideEffectRunRequest
 ish.types: __all__ TrustAsks
 ish.types: __all__ TrustDecision
 ish.types: __all__ TrustState
+ish.types: __all__ TurnEnd
+ish.types: __all__ TurnSource
+ish.types: __all__ TurnStart
+ish.types: __all__ TurnStopReason
 ish.types: __all__ UnaryOperator
+ish.types: __all__ UnconfinedAsk
 ish.types: __all__ UnfoldStrategy
 ish.types: __all__ UsageCounts
+ish.types: __all__ UsageReport
 ish.types: __all__ VerificationStatus
 ish.types: __all__ WalMode
 ish.types: __all__ WalOverflowPolicy
@@ -3441,6 +3566,7 @@ ish.types: class A2aStatsRequest(TypedDict, total=False)
 ish.types: class AbiSchemaRequest(TypedDict, total=False)
 ish.types: class AbiValidateRequest(TypedDict, total=False)
 ish.types: class ActionResult(TypedDict, total=False)
+ish.types: class AgentHostOpenCompletionRequest(TypedDict, total=False)
 ish.types: class AgentHostRunnerPrepareRequest(TypedDict, total=False)
 ish.types: class AgentOptionsValidateRequest(TypedDict, total=False)
 ish.types: class AgentRequestComposeRequest(TypedDict, total=False)
@@ -4280,6 +4406,7 @@ ish.types: field AbiVersion.major: int
 ish.types: field AbiVersion.minor: int
 ish.types: field ActionResult.content: Required[str]
 ish.types: field ActionResult.id: Required[str]
+ish.types: field AgentHostOpenCompletionRequest.handlers: int
 ish.types: field AgentHostRunnerPrepareRequest.artifact_barrier: bool
 ish.types: field AgentHostRunnerPrepareRequest.config: Any
 ish.types: field AgentHostRunnerPrepareRequest.config_text: str
@@ -4646,13 +4773,15 @@ ish.types: field ApprovalSnapshotPrepareRequest.snapshot_id: str
 ish.types: field AskedFile.covered: bool
 ish.types: field AskedFile.path: str
 ish.types: field AskedHook.command: list[str]
-ish.types: field AskedHook.event: str
+ish.types: field AskedHook.event: HookEvent
 ish.types: field AskedMcpServer.command: list[str] | None = None
 ish.types: field AskedMcpServer.env_from: list[str]
 ish.types: field AskedMcpServer.headers_from: list[str]
 ish.types: field AskedMcpServer.name: str
-ish.types: field AskedMcpServer.transport: str
+ish.types: field AskedMcpServer.transport: AskedMcpTransport
 ish.types: field AskedMcpServer.url: str | None = None
+ish.types: field AskedSandbox.ask: SandboxMode | None = None
+ish.types: field AskedSandbox.auto: SandboxMode | None = None
 ish.types: field AsyncFleetCancelRequest.job_id: Required[str]
 ish.types: field AsyncFleetCancelResponse.action: JobAction
 ish.types: field AsyncFleetCancelResponse.cancel_callback: bool | None = None
@@ -4781,6 +4910,7 @@ ish.types: field AsyncJobsUpdateClaimedResponse.job: Any
 ish.types: field AsyncJobsUpdateRequest.job_id: str
 ish.types: field AsyncJobsUpdateRequest.message: str
 ish.types: field AsyncJobsUpdateResponse.job: AsyncJob | None = None
+ish.types: field AvailableCommands.commands: list[SessionCommand]
 ish.types: field BlobMetadata.filename: str | None = None
 ish.types: field BlobMetadata.mime_type: str
 ish.types: field BlobMetadata.path: str | None = None
@@ -4853,6 +4983,36 @@ ish.types: field ChatMessage.name: str | None
 ish.types: field ChatMessage.role: Required[str]
 ish.types: field ChatMessage.tool_call_id: str | None
 ish.types: field ChatMessage.tool_calls: list[ToolCall] | None
+ish.types: field CheckpointCreated.checkpoint_id: str
+ish.types: field CheckpointCreated.files: RecordedFiles
+ish.types: field CheckpointCreated.not_recorded: list[PathReason]
+ish.types: field CheckpointCreated.number: int
+ish.types: field CheckpointCreated.reason: RecordReason | None = None
+ish.types: field CheckpointCreated.source: CheckpointSource
+ish.types: field CheckpointCreated.turn_id: str | None = None
+ish.types: field CheckpointRestored.checkpoint_id: str
+ish.types: field CheckpointRestored.conversation: RestoredConversation | None = None
+ish.types: field CheckpointRestored.files: RestoredFiles | None = None
+ish.types: field CheckpointRestored.head_moved: bool
+ish.types: field CheckpointRestored.restore: RestoreScope
+ish.types: field CheckpointRestored.undo_checkpoint_id: str
+ish.types: field CheckpointsChanged.cleared_through: int
+ish.types: field CheckpointsChanged.freed_bytes: int
+ish.types: field CompactionEnded.archive: str | None = None
+ish.types: field CompactionEnded.compaction_id: str
+ish.types: field CompactionEnded.context_used: int | None = None
+ish.types: field CompactionEnded.context_used_before: int | None = None
+ish.types: field CompactionEnded.error: str | None = None
+ish.types: field CompactionEnded.kept_messages: int | None = None
+ish.types: field CompactionEnded.kind: CompactionKind | None = None
+ish.types: field CompactionEnded.messages_after: int | None = None
+ish.types: field CompactionEnded.messages_before: int | None = None
+ish.types: field CompactionEnded.removed_messages: int | None = None
+ish.types: field CompactionEnded.status: CompactStatus
+ish.types: field CompactionEnded.summary: str | None = None
+ish.types: field CompactionEnded.summary_calls: int | None = None
+ish.types: field CompactionStarted.compaction_id: str
+ish.types: field CompactionStarted.trigger: CompactionTrigger
 ish.types: field ConditionAll.all: Required[list[Condition]]
 ish.types: field ConditionAny.any: Required[list[Condition]]
 ish.types: field ConditionCompare.op: Required[CompareOperator]
@@ -4865,6 +5025,9 @@ ish.types: field ConditionalBranch.to: Required[str]
 ish.types: field ConditionalBranch.when: Required[Condition]
 ish.types: field ConditionalEdges.branches: list[ConditionalBranch]
 ish.types: field ConditionalEdges.default: str
+ish.types: field ConfigChanged.key: str
+ish.types: field ConfigChanged.options: list[ConfigOption]
+ish.types: field ConfigChanged.value: Any
 ish.types: field ConfigOption.allowed_values: list[Any] | None = None
 ish.types: field ConfigOption.category: str | None = None
 ish.types: field ConfigOption.description: str | None = None
@@ -5272,6 +5435,11 @@ ish.types: field EnvVerifyRequest.file_hashes: Any
 ish.types: field EnvVerifyResponse.drift: Any
 ish.types: field EnvironmentFingerprint.file_hashes: dict[str, str]
 ish.types: field EnvironmentFingerprint.timestamp: float
+ish.types: field ErrorReport.code: str
+ish.types: field ErrorReport.details: Any | None = None
+ish.types: field ErrorReport.message: str
+ish.types: field ErrorReport.server: str | None = None
+ish.types: field ErrorReport.tool: str | None = None
 ish.types: field EvalAggregate.accuracy_pct: Required[float]
 ish.types: field EvalAggregate.avg_duration_ms: Required[float]
 ish.types: field EvalAggregate.failed: Required[int]
@@ -5619,8 +5787,17 @@ ish.types: field ExecutionClaim.workflow_id: str
 ish.types: field ExecutorSupport.accepts_context: bool
 ish.types: field ExecutorSupport.agent: Required[bool]
 ish.types: field ExecutorSupport.execute: Required[bool]
+ish.types: field FileChange.attribution: ChangeAttribution
+ish.types: field FileChange.path: str
+ish.types: field FileChange.status: ChangeStatus
+ish.types: field FileDiff.new_text: str
+ish.types: field FileDiff.old_text: str | None = None
+ish.types: field FileDiff.path: str
 ish.types: field FileEdit.new_string: Required[str]
 ish.types: field FileEdit.old_string: Required[str]
+ish.types: field FilesChanged.files: list[FileChange]
+ish.types: field FilesChanged.truncated: bool
+ish.types: field FilesChanged.turn_id: str
 ish.types: field FleetSubagentRequest.delegation: DelegationState
 ish.types: field FleetSubagentRequest.job_id: str
 ish.types: field FleetSubagentRequest.prompt: str
@@ -5630,6 +5807,9 @@ ish.types: field FolderTrust.error: str | None = None
 ish.types: field FolderTrust.path: str
 ish.types: field FolderTrust.settings_path: str
 ish.types: field FolderTrust.state: TrustState
+ish.types: field FoldersChanged.cwd: str | None = None
+ish.types: field FoldersChanged.excluded: list[str]
+ish.types: field FoldersChanged.folders: list[WorkspaceFolder]
 ish.types: field FunctionSignature.doc: str | None
 ish.types: field FunctionSignature.extra: dict[str, Any] | None
 ish.types: field FunctionSignature.name: str | None
@@ -5667,6 +5847,16 @@ ish.types: field GuardrailViolation.type: GuardrailErrorType
 ish.types: field HandleCloseResponse.closed: bool
 ish.types: field HandleCloseResponse.warnings: list[Warning] | None = None
 ish.types: field HandleReleaseResponse.closed: bool
+ish.types: field HookRun.duration_ms: int | None = None
+ish.types: field HookRun.event: HookEvent
+ish.types: field HookRun.exit_code: int | None = None
+ish.types: field HookRun.hook_id: str
+ish.types: field HookRun.message: str | None = None
+ish.types: field HookRun.outcome: HookOutcome | None = None
+ish.types: field HookRun.run_id: str
+ish.types: field HookRun.source: HookSource
+ish.types: field HookRun.state: HookState
+ish.types: field HookRun.tool_call_id: str | None = None
 ish.types: field HostCallbackOpenRequest.handler: Required[str]
 ish.types: field HostCallbackOpenRequest.owner: Required[str]
 ish.types: field HostCallbackOpenResponse.handler: str
@@ -5827,9 +6017,26 @@ ish.types: field Job.started_at: int
 ish.types: field Job.state: JobState
 ish.types: field Job.tracking: JobTracking
 ish.types: field Job.unattributed: bool
+ish.types: field JobEnded.exit_code: int | None = None
+ish.types: field JobEnded.job_id: str
+ish.types: field JobEnded.signal: str | None = None
+ish.types: field JobInfo.command: str
+ish.types: field JobInfo.exit_code: int | None = None
+ish.types: field JobInfo.job_id: str
+ish.types: field JobInfo.log_path: str | None = None
+ish.types: field JobInfo.pid: int
+ish.types: field JobInfo.started_at: int
+ish.types: field JobInfo.state: JobState
+ish.types: field JobInfo.tracking: JobTracking | None = None
+ish.types: field JobStarted.command: str
+ish.types: field JobStarted.job_id: str
+ish.types: field JobStarted.pid: int
+ish.types: field JobStarted.started_at: int
 ish.types: field JobUsage.in_launching_run: UsageCounts
 ish.types: field JobUsage.total: UsageCounts
 ish.types: field JsonlCase.input: str
+ish.types: field LeftPath.path: str
+ish.types: field LeftPath.reason: LeftReason
 ish.types: field LifecycleContext.duration_ms: float | None = None
 ish.types: field LifecycleContext.ended_at_unix_ms: int | None = None
 ish.types: field LifecycleContext.entity_name: str
@@ -6068,6 +6275,8 @@ ish.types: field MetricsRecordErrorResponse.recorded: bool
 ish.types: field MetricsSnapshotResponse.calls: Any
 ish.types: field MetricsSnapshotResponse.errors: int
 ish.types: field MetricsSnapshotResponse.total_duration_ms: float
+ish.types: field ModeChanged.mode: SessionMode
+ish.types: field ModeChanged.reason: ModeReason
 ish.types: field ModelArgumentCheckRequest.config: Required[bool]
 ish.types: field ModelArgumentCheckRequest.field: Required[ModelArgumentField]
 ish.types: field ModelArgumentCheckRequest.host_provider: Required[bool]
@@ -6417,13 +6626,35 @@ ish.types: field OtlpScalar.string_value: str | None = field(default=None, metad
 ish.types: field OutputExtractStructuredJsonRequest.content: Required[str]
 ish.types: field OutputExtractStructuredJsonResponse.value: Any
 ish.types: field PathReason.path: str
-ish.types: field PathReason.reason: str
+ish.types: field PathReason.reason: RecordReason
 ish.types: field PendingAction.extra: dict[str, Any] | None
 ish.types: field PendingAction.id: Required[str]
 ish.types: field PendingAction.name: Required[str]
-ish.types: field PendingRequests.permissions: list[dict[str, Any]]
-ish.types: field PendingRequests.plan: dict[str, Any] | None = None
-ish.types: field PendingRequests.questions: list[dict[str, Any]]
+ish.types: field PendingRequests.permissions: list[PermissionRequested]
+ish.types: field PendingRequests.plan: PlanPresented | None = None
+ish.types: field PendingRequests.questions: list[QuestionRequested]
+ish.types: field PermissionOption.kind: PermissionOptionKind
+ish.types: field PermissionOption.name: str
+ish.types: field PermissionOption.option_id: PermissionOptionId
+ish.types: field PermissionOption.rules: list[SessionRule] | None = None
+ish.types: field PermissionRequested.arguments: Any
+ish.types: field PermissionRequested.diff: FileDiff | None = None
+ish.types: field PermissionRequested.diff_omitted: DiffOmitted | None = None
+ish.types: field PermissionRequested.expires_at: str | None = None
+ish.types: field PermissionRequested.kind: ToolKind
+ish.types: field PermissionRequested.locations: list[ToolLocation]
+ish.types: field PermissionRequested.masked: bool | None = None
+ish.types: field PermissionRequested.options: list[PermissionOption]
+ish.types: field PermissionRequested.request_id: str
+ish.types: field PermissionRequested.title: str
+ish.types: field PermissionRequested.tool: str
+ish.types: field PermissionRequested.tool_call_id: str | None = None
+ish.types: field PermissionRequested.unconfined: UnconfinedAsk | None = None
+ish.types: field PermissionResolved.hook_id: str | None = None
+ish.types: field PermissionResolved.outcome: PermissionOutcome
+ish.types: field PermissionResolved.request_id: str | None = None
+ish.types: field PermissionResolved.rule_id: str | None = None
+ish.types: field PermissionResolved.tool_call_id: str | None = None
 ish.types: field PermissionRule.mode: str | None
 ish.types: field PermissionRule.operations: list[str] | None
 ish.types: field PermissionRule.paths: list[str] | None
@@ -6629,8 +6860,23 @@ ish.types: field PersistenceWorkflowStepsResponse.execution_claims: list[Executi
 ish.types: field PersistenceWorkflowStepsResponse.steps: list[StepRecord]
 ish.types: field PersistentStateOptions.namespace: str | None = None
 ish.types: field PlanAgentToolsResponse.tools: list[OperationToolDescriptor]
+ish.types: field PlanEntry.content: str
+ish.types: field PlanEntry.priority: PlanPriority
+ish.types: field PlanEntry.status: PlanEntryStatus
 ish.types: field PlanMarkdownResponse.markdown: str
 ish.types: field PlanMarkdownResponse.tools: list[OperationToolDescriptor]
+ish.types: field PlanOption.name: str
+ish.types: field PlanOption.option_id: PlanOptionId
+ish.types: field PlanPresented.expires_at: str | None = None
+ish.types: field PlanPresented.options: list[PlanOption]
+ish.types: field PlanPresented.request_id: str
+ish.types: field PlanPresented.revision: int
+ish.types: field PlanPresented.text: str
+ish.types: field PlanPresented.tool_call_id: str | None = None
+ish.types: field PlanResolved.mode: SessionMode | None = None
+ish.types: field PlanResolved.outcome: PlanOutcome
+ish.types: field PlanResolved.request_id: str
+ish.types: field PlanResolved.text: str | None = None
 ish.types: field PlanStep.id: str
 ish.types: field PlanStep.notes: str | None = None
 ish.types: field PlanStep.status: PlanStepStatus
@@ -6646,6 +6892,7 @@ ish.types: field PlanStepUpdate.step: str
 ish.types: field PlanStepUpdate.step_id: str
 ish.types: field PlanStepUpdate.task: str
 ish.types: field PlanStepUpdate.title: str
+ish.types: field PlanSteps.entries: list[PlanEntry]
 ish.types: field PlanStepsResponse.steps: list[PlanStep]
 ish.types: field PlanUpdateRequest.steps: Required[list[PlanStepUpdate]]
 ish.types: field PlanUpdateResponse.markdown: str
@@ -6657,7 +6904,7 @@ ish.types: field PreviewedConversation.turns: int
 ish.types: field PreviewedFile.action: RestoreAction
 ish.types: field PreviewedFile.folder: str
 ish.types: field PreviewedFile.path: str
-ish.types: field PreviewedFile.reason: str | None = None
+ish.types: field PreviewedFile.reason: RecordReason | None = None
 ish.types: field PreviewedFile.state: RestoreReadiness
 ish.types: field ProcessExecution.exit_code: int | None = None
 ish.types: field ProcessExecution.isolation_backend: str | None = None
@@ -6683,6 +6930,27 @@ ish.types: field QualityCheck.limit: float
 ish.types: field QualityCheck.name: str
 ish.types: field QualityCheck.observed: float
 ish.types: field QualityCheck.passed: bool
+ish.types: field QuestionOption.description: str | None = None
+ish.types: field QuestionOption.id: str
+ish.types: field QuestionOption.label: str
+ish.types: field QuestionRequested.allow_text: bool
+ish.types: field QuestionRequested.expires_at: str | None = None
+ish.types: field QuestionRequested.multiple: bool
+ish.types: field QuestionRequested.options: list[QuestionOption]
+ish.types: field QuestionRequested.question: str
+ish.types: field QuestionRequested.request_id: str
+ish.types: field QuestionRequested.tool_call_id: str | None = None
+ish.types: field QuestionResolved.outcome: QuestionOutcome
+ish.types: field QuestionResolved.request_id: str
+ish.types: field QuestionResolved.selected: list[str] | None = None
+ish.types: field QuestionResolved.text: str | None = None
+ish.types: field QueueChanged.change: QueueChange
+ish.types: field QueueChanged.delivered_as: DeliveredAs | None = None
+ish.types: field QueueChanged.held: bool
+ish.types: field QueueChanged.message: QueuedMessage | None = None
+ish.types: field QueueChanged.message_id: str | None = None
+ish.types: field QueueChanged.reason: QueueReason | None = None
+ish.types: field QueueChanged.turn_id: str | None = None
 ish.types: field QueuedMessage.created_at: str
 ish.types: field QueuedMessage.delivery: MessageDelivery
 ish.types: field QueuedMessage.message_id: str
@@ -6707,10 +6975,12 @@ ish.types: field RestoredConversation.prompt: list[ContentPart]
 ish.types: field RestoredConversation.turns: int
 ish.types: field RestoredFiles.deleted: list[str]
 ish.types: field RestoredFiles.failed: list[PathReason]
-ish.types: field RestoredFiles.left: list[PathReason]
+ish.types: field RestoredFiles.left: list[LeftPath]
 ish.types: field RestoredFiles.restored: list[str]
 ish.types: field ResumeClaim.status: str
 ish.types: field ResumeClaim.updated_at: float
+ish.types: field RulesChanged.change: RuleChange
+ish.types: field RulesChanged.rule: SessionRule
 ish.types: field RunAssignment.assignment_id: str
 ish.types: field RunAssignment.case: EvalCase
 ish.types: field RunAssignment.index: int
@@ -7106,7 +7376,7 @@ ish.types: field SessionAddFolderResponse.folders: list[WorkspaceFolder]
 ish.types: field SessionAnswerPermissionRequest.option_id: Required[PermissionOptionId]
 ish.types: field SessionAnswerPermissionRequest.request_id: Required[str]
 ish.types: field SessionAnswerPlanRequest.decision: Required[PlanDecision]
-ish.types: field SessionAnswerPlanRequest.mode: SessionMode
+ish.types: field SessionAnswerPlanRequest.mode: ApprovedPlanMode
 ish.types: field SessionAnswerPlanRequest.request_id: Required[str]
 ish.types: field SessionAnswerPlanRequest.text: str
 ish.types: field SessionAnswerPlanResponse.outcome: PlanOutcome
@@ -7127,17 +7397,22 @@ ish.types: field SessionCheckpoint.created_at: str
 ish.types: field SessionCheckpoint.files: RecordedFiles
 ish.types: field SessionCheckpoint.number: int
 ish.types: field SessionCheckpoint.prompt_preview: str
-ish.types: field SessionCheckpoint.reason: str | None = None
+ish.types: field SessionCheckpoint.reason: RecordReason | None = None
 ish.types: field SessionCheckpoint.restore_incomplete: IncompleteRestore | None = None
 ish.types: field SessionCheckpoint.source: CheckpointSource
 ish.types: field SessionCheckpoint.turn_id: str | None = None
 ish.types: field SessionCheckpointsResponse.checkpoints: list[SessionCheckpoint]
 ish.types: field SessionCheckpointsResponse.files: RecordedFiles
 ish.types: field SessionCheckpointsResponse.files_bytes: int
-ish.types: field SessionCheckpointsResponse.reason: str | None = None
+ish.types: field SessionCheckpointsResponse.reason: RecordReason | None = None
 ish.types: field SessionClearCheckpointFilesRequest.through_checkpoint_id: str
 ish.types: field SessionClearCheckpointFilesResponse.checkpoints_cleared: int
 ish.types: field SessionClearCheckpointFilesResponse.freed_bytes: int
+ish.types: field SessionClosed.reason: str
+ish.types: field SessionCommand.description: str
+ish.types: field SessionCommand.input_hint: str | None = None
+ish.types: field SessionCommand.kind: str
+ish.types: field SessionCommand.name: str
 ish.types: field SessionCompactRequest.instructions: str
 ish.types: field SessionCompactResponse.compaction_id: str
 ish.types: field SessionCompactResponse.context_used: int
@@ -7147,6 +7422,8 @@ ish.types: field SessionCompactResponse.messages_before: int
 ish.types: field SessionCompactResponse.status: CompactStatus
 ish.types: field SessionConfigResponse.options: list[ConfigOption]
 ish.types: field SessionDeleteRequest.session_id: Required[str]
+ish.types: field SessionDeleteResponse.jobs_not_ended: list[JobInfo]
+ish.types: field SessionDeleteResponse.warnings: list[str]
 ish.types: field SessionEndJobRequest.job_id: Required[str]
 ish.types: field SessionEndJobResponse.exit_code: int | None = None
 ish.types: field SessionEndJobResponse.job_id: str
@@ -7168,6 +7445,8 @@ ish.types: field SessionForkResponse.files: str
 ish.types: field SessionForkResponse.last_sequence: int
 ish.types: field SessionForkResponse.session_id: str
 ish.types: field SessionForkResponse.title: str | None = None
+ish.types: field SessionForked.checkpoint_id: str | None = None
+ish.types: field SessionForked.from_session_id: str
 ish.types: field SessionHistoryRequest.before: int
 ish.types: field SessionHistoryRequest.limit: int
 ish.types: field SessionHistoryResponse.events: list[CoreEvent]
@@ -7189,6 +7468,8 @@ ish.types: field SessionHttpServerOptions.max_sessions: int | None
 ish.types: field SessionHttpServerOptions.port: int | None
 ish.types: field SessionHttpServerOptions.request_timeout_seconds: float | None
 ish.types: field SessionHttpServerOptions.session_idle_seconds: float | None
+ish.types: field SessionInfoChanged.title: str
+ish.types: field SessionInfoChanged.title_source: TitleSource
 ish.types: field SessionInfoResponse.command_rules: CommandRules
 ish.types: field SessionInfoResponse.config: list[ConfigOption]
 ish.types: field SessionInfoResponse.created_at: str
@@ -7221,7 +7502,7 @@ ish.types: field SessionJobOutputResponse.next_position: int
 ish.types: field SessionJobOutputResponse.position: int
 ish.types: field SessionJobOutputResponse.state: JobState
 ish.types: field SessionJobOutputResponse.text: str
-ish.types: field SessionJobsResponse.jobs: list[Job]
+ish.types: field SessionJobsResponse.jobs: list[JobInfo]
 ish.types: field SessionListRequest.cursor: str
 ish.types: field SessionListRequest.cwd: str
 ish.types: field SessionListRequest.limit: int
@@ -7244,6 +7525,7 @@ ish.types: field SessionOptionsInForce.interactive: bool
 ish.types: field SessionOptionsInForce.sandbox: SandboxMode
 ish.types: field SessionOptionsInForce.settings_files: bool
 ish.types: field SessionPlan.mode: SessionMode | None = None
+ish.types: field SessionPlan.reason: PlanUndecidedReason | None = None
 ish.types: field SessionPlan.request_id: str
 ish.types: field SessionPlan.revision: int
 ish.types: field SessionPlan.state: PlanState
@@ -7273,12 +7555,6 @@ ish.types: field SessionRestoreCheckpointRequest.checkpoint_id: Required[str]
 ish.types: field SessionRestoreCheckpointRequest.include_command_changes: bool
 ish.types: field SessionRestoreCheckpointRequest.paths: list[str]
 ish.types: field SessionRestoreCheckpointRequest.restore: Required[RestoreScope]
-ish.types: field SessionRestoreCheckpointResponse.checkpoint_id: str
-ish.types: field SessionRestoreCheckpointResponse.conversation: RestoredConversation | None = None
-ish.types: field SessionRestoreCheckpointResponse.files: RestoredFiles | None = None
-ish.types: field SessionRestoreCheckpointResponse.head_moved: bool
-ish.types: field SessionRestoreCheckpointResponse.restore: RestoreScope
-ish.types: field SessionRestoreCheckpointResponse.undo_checkpoint_id: str
 ish.types: field SessionResumeQueueResponse.held: bool
 ish.types: field SessionResumeQueueResponse.turn_id: str | None = None
 ish.types: field SessionRule.command: str | None = None
@@ -7348,12 +7624,16 @@ ish.types: field SessionUpdateQueuedResponse.delivery: MessageDelivery
 ish.types: field SessionUpdateQueuedResponse.message_id: str
 ish.types: field SessionUpdateQueuedResponse.parts: list[ContentPart]
 ish.types: field SessionUpdateQueuedResponse.position: int
-ish.types: field SessionUsage.cached_tokens: int
+ish.types: field SessionUsage.cached_tokens: int | None = None
+ish.types: field SessionUsage.context_estimated: bool
 ish.types: field SessionUsage.context_used: int | None = None
 ish.types: field SessionUsage.context_window: int | None = None
-ish.types: field SessionUsage.input_tokens: int
-ish.types: field SessionUsage.output_tokens: int
+ish.types: field SessionUsage.input_tokens: int | None = None
+ish.types: field SessionUsage.output_tokens: int | None = None
 ish.types: field SessionUsage.session_cost_usd: float | None = None
+ish.types: field SessionWarning.code: str
+ish.types: field SessionWarning.message: str
+ish.types: field SessionWarning.path: str | None = None
 ish.types: field SideEffectIntent.arguments: Required[Any]
 ish.types: field SideEffectIntent.capability_tier: SideEffectCapabilityTier | None
 ish.types: field SideEffectIntent.created_at: float | None
@@ -7562,6 +7842,10 @@ ish.types: field StreamEvent.trace_id: str | None = None
 ish.types: field StreamFailure.extra: dict[str, Any] | None
 ish.types: field StreamFailure.message: str
 ish.types: field StreamFailure.type: str
+ish.types: field StreamRetry.attempt: int
+ish.types: field StreamRetry.delay_ms: int
+ish.types: field StreamRetry.reason: str
+ish.types: field StreamRetry.status: int | None = None
 ish.types: field SubagentDefinition.description: str
 ish.types: field SubagentDefinition.instructions: str
 ish.types: field SubagentDefinition.max_depth: int | None
@@ -7631,6 +7915,8 @@ ish.types: field TagGroup.case_ids: list[str]
 ish.types: field TagGroup.tag: str
 ish.types: field TelemetryTags.event_class: str
 ish.types: field TelemetryTags.status: str
+ish.types: field TextChunk.attempt: int
+ish.types: field TextChunk.text: str
 ish.types: field TextPart.text: Required[str]
 ish.types: field TextPart.type: Required[str]
 ish.types: field ToolAcceptsSecretPathRequest.extra: dict[str, Any]
@@ -7641,6 +7927,19 @@ ish.types: field ToolAcceptsSecretPathResponse.accepted: bool
 ish.types: field ToolCall.arguments: Required[dict[str, Any]]
 ish.types: field ToolCall.id: Required[str]
 ish.types: field ToolCall.name: Required[str]
+ish.types: field ToolConfinement.files: FilesConfinement
+ish.types: field ToolConfinement.network: NetworkConfinement
+ish.types: field ToolEnd.diff: FileDiff | None = None
+ish.types: field ToolEnd.id: str
+ish.types: field ToolEnd.kind: ToolKind
+ish.types: field ToolEnd.locations: list[ToolLocation]
+ish.types: field ToolEnd.name: str
+ish.types: field ToolEnd.raw_output_path: str | None = None
+ish.types: field ToolEnd.refused: RefusedBy | None = None
+ish.types: field ToolEnd.result: Any
+ish.types: field ToolEnd.signal: str | None = None
+ish.types: field ToolEnd.status: ToolCallStatus
+ish.types: field ToolEnd.terminal_id: str | None = None
 ish.types: field ToolExecutionMetadataNormalizeRequest.descriptor: Required[Any]
 ish.types: field ToolExecutionMetadataNormalizeResponse.mutates: bool
 ish.types: field ToolExecutionMetadataNormalizeResponse.parallel_safe: bool | None = None
@@ -7649,6 +7948,8 @@ ish.types: field ToolFromDescriptorsResponse.tools: list[OperationToolDescriptor
 ish.types: field ToolInvocation.arguments: Required[dict[str, Any]]
 ish.types: field ToolInvocation.id: str | None
 ish.types: field ToolInvocation.name: Required[str]
+ish.types: field ToolLocation.line: int | None = None
+ish.types: field ToolLocation.path: str
 ish.types: field ToolNamesValidateRequest.names: list[str]
 ish.types: field ToolNamesValidateRequest.tools: list[Any]
 ish.types: field ToolNamesValidateResponse.valid: bool
@@ -7664,6 +7965,9 @@ ish.types: field ToolOperationRequestResponse.payload: Any
 ish.types: field ToolOperationResultRequest.data: Any
 ish.types: field ToolOperationResultRequest.tool: Required[OperationResultTool]
 ish.types: field ToolOperationResultResponse.text: str | None = None
+ish.types: field ToolOutput.offset: int
+ish.types: field ToolOutput.text: str
+ish.types: field ToolOutput.truncated: bool
 ish.types: field ToolParameters.additional_properties: bool | None = field(default=None, metadata={'key': 'additionalProperties'})
 ish.types: field ToolParameters.properties: Any | None = None
 ish.types: field ToolParameters.required: list[str] | None = None
@@ -7676,6 +7980,14 @@ ish.types: field ToolSchemaFromSignatureRequest.parameters_schema: Any
 ish.types: field ToolSchemaFromSignatureResponse.description: str | None = None
 ish.types: field ToolSchemaFromSignatureResponse.name: str | None = None
 ish.types: field ToolSchemaFromSignatureResponse.parameters_schema: Any | None = None
+ish.types: field ToolStart.allowed_by: str | None = None
+ish.types: field ToolStart.arguments: Any
+ish.types: field ToolStart.confinement: ToolConfinement | None = None
+ish.types: field ToolStart.id: str
+ish.types: field ToolStart.kind: ToolKind
+ish.types: field ToolStart.locations: list[ToolLocation]
+ish.types: field ToolStart.name: str
+ish.types: field ToolStart.title: str
 ish.types: field ToolToggles.context: bool | None
 ish.types: field ToolToggles.delete: bool | None
 ish.types: field ToolToggles.eval_code: bool | None
@@ -7685,6 +7997,11 @@ ish.types: field ToolToggles.ls: bool | None
 ish.types: field ToolToggles.planner: bool | None
 ish.types: field ToolToggles.skills: bool | None
 ish.types: field ToolToggles.subagents: bool | None
+ish.types: field ToolUpdate.id: str
+ish.types: field ToolUpdate.locations: list[ToolLocation] | None = None
+ish.types: field ToolUpdate.output: ToolOutput | None = None
+ish.types: field ToolUpdate.status: ToolCallStatus | None = None
+ish.types: field ToolUpdate.terminal_id: str | None = None
 ish.types: field TraceContext.traceparent: Required[str]
 ish.types: field TraceContext.tracestate: str | None
 ish.types: field TraceContextChildRequest.child_span_id: str
@@ -7727,13 +8044,32 @@ ish.types: field TrustAsks.files: list[AskedFile]
 ish.types: field TrustAsks.hooks: list[AskedHook]
 ish.types: field TrustAsks.mcp_servers: list[AskedMcpServer]
 ish.types: field TrustAsks.model: str | None = None
-ish.types: field TrustAsks.sandbox: dict[str, Any] | None = None
+ish.types: field TrustAsks.sandbox: AskedSandbox | None = None
+ish.types: field TurnEnd.error: ErrorReport | None = None
+ish.types: field TurnEnd.message: str | None = None
+ish.types: field TurnEnd.result: dict[str, Any] | None = None
+ish.types: field TurnEnd.stop_reason: TurnStopReason
+ish.types: field TurnEnd.turn_id: str
+ish.types: field TurnStart.command: str | None = None
+ish.types: field TurnStart.message_id: str | None = None
+ish.types: field TurnStart.prompt: list[ContentPart]
+ish.types: field TurnStart.source: TurnSource
+ish.types: field TurnStart.turn_id: str
+ish.types: field UnconfinedAsk.reason: str
 ish.types: field UsageCounts.completion_tokens: int
 ish.types: field UsageCounts.cost_estimate_complete: bool
 ish.types: field UsageCounts.cost_usd: float
 ish.types: field UsageCounts.prompt_tokens: int
 ish.types: field UsageCounts.reasoning_tokens: int
 ish.types: field UsageCounts.total_tokens: int
+ish.types: field UsageReport.cached_tokens: int | None = None
+ish.types: field UsageReport.completion_tokens: int | None = None
+ish.types: field UsageReport.context_estimated: bool
+ish.types: field UsageReport.context_used: int | None = None
+ish.types: field UsageReport.context_window: int | None = None
+ish.types: field UsageReport.cost_usd: float | None = None
+ish.types: field UsageReport.prompt_tokens: int | None = None
+ish.types: field UsageReport.session_cost_usd: float | None = None
 ish.types: field Warning.code: str
 ish.types: field Warning.message: str
 ish.types: field WebFetchPageRequest.allow_private_hosts: bool
@@ -8452,7 +8788,7 @@ ish.types: field _SecurityMaskerUnmaskRequestOptions.principal: str
 ish.types: field _SecurityMaskerUnmaskRequestOptions.target_tool: str
 ish.types: field _SecuritySanitizeRequestOptions.mask_pii: bool
 ish.types: field _SecuritySanitizeRequestOptions.mask_secrets: bool
-ish.types: field _SessionAnswerPlanRequestOptions.mode: SessionMode
+ish.types: field _SessionAnswerPlanRequestOptions.mode: ApprovedPlanMode
 ish.types: field _SessionAnswerPlanRequestOptions.text: str
 ish.types: field _SessionAnswerQuestionRequestOptions.declined: bool
 ish.types: field _SessionAnswerQuestionRequestOptions.selected: list[str]
@@ -8576,8 +8912,10 @@ ish.types: field _WorkflowStepKeyRequestOptions.position: int
 ish.types: name A2aDispatchStatus = Literal['dispatched', 'unknown_recipient', 'history_full']
 ish.types: name AguiEventType = Literal['thought', 'token', 'tool_call', 'tool_result', 'todos_updated', 'subagent_event', 'approval_required', 'widget', 'status', 'done']
 ish.types: name AguiReceiveStatus = Literal['event', 'empty', 'closed']
+ish.types: name ApprovedPlanMode = Literal['auto', 'ask']
 ish.types: name ArgumentKind = Literal['none', 'string', 'rust_store', 'host_object', 'other']
 ish.types: name ArgumentSlot = Literal['resolve', 'store', 'persistence_handle', 'host_persistence']
+ish.types: name AskedMcpTransport = Literal['stdio', 'http', 'sse']
 ish.types: name BlackboardAction = Literal['list', 'inspect', 'search', 'compare', 'grep', 'read', 'full_read', 'section', 'project', 'remember', 'evidence', 'write', 'append', 'replace_lines', 'patch', 'delete']
 ish.types: name BudgetExitPolicy = Literal['raise', 'summarize_and_exit']
 ish.types: name CatalogFormat = Literal['standard', 'compact']
@@ -8586,7 +8924,9 @@ ish.types: name ChangeAttribution = Literal['tool', 'command', 'mixed']
 ish.types: name ChangeStatus = Literal['added', 'modified', 'deleted']
 ish.types: name CheckpointSource = Literal['turn', 'restore']
 ish.types: name CommandRules = Literal['matched', 'asked']
-ish.types: name CompactStatus = Literal['completed', 'cancelled']
+ish.types: name CompactStatus = Literal['completed', 'failed', 'cancelled']
+ish.types: name CompactionKind = Literal['summary', 'chunked', 'deterministic']
+ish.types: name CompactionTrigger = Literal['automatic', 'requested']
 ish.types: name CompareOperator = Literal['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'contains', 'starts_with']
 ish.types: name Condition
 ish.types: name ConditionOperator = Literal['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'contains', 'starts_with', 'exists', 'is_empty', 'all', 'any', 'not']
@@ -8596,6 +8936,7 @@ ish.types: name ContentPart
 ish.types: name ContextToolName = Literal['write_context', 'read_context', 'list_context', 'grep_context', 'read_context_slice']
 ish.types: name CoreEventKind = Literal['turn_start', 'token', 'thought', 'tool_start', 'tool_update', 'tool_end', 'plan', 'usage', 'permission_requested', 'permission_resolved', 'mode_changed', 'config_changed', 'available_commands', 'background_job_started', 'background_job_ended', 'compaction', 'stream_retry', 'warning', 'error', 'turn_end', 'session_closed', 'queue_changed', 'question_requested', 'question_resolved', 'plan_presented', 'plan_resolved', 'rules_changed', 'trust_changed', 'folders_changed', 'hook_run', 'sandbox_state', 'compaction_started', 'checkpoint_created', 'checkpoint_restored', 'checkpoints_changed', 'files_changed', 'session_info_changed', 'session_forked']
 ish.types: name CryptoBackend = Literal['software-scalar', 'aarch64-crypto', 'apple-commoncrypto']
+ish.types: name DeliveredAs = Literal['prompt', 'steer']
 ish.types: name DiffOmitted = Literal['too_large', 'binary', 'cleared']
 ish.types: name DriftPolicy = Literal['warn', 'ignore', 'raise']
 ish.types: name EnqueuedState = Literal['waiting', 'started']
@@ -8607,6 +8948,10 @@ ish.types: name GuardReason = Literal['cycle', 'depth']
 ish.types: name GuardrailErrorType = Literal['security_policy', 'content_policy']
 ish.types: name GuardrailStage = Literal['tool_input', 'tool_output']
 ish.types: name HandlerOperation = Literal['mcp.server.handle', 'mcp.server.serve_stdio', 'a2a.message.send', 'data_policy.engine.check', 'data_policy.engine.sanitize', 'data_policy.engine.unmask']
+ish.types: name HookEvent = Literal['session_start', 'prompt_submit', 'before_tool', 'after_tool', 'turn_end']
+ish.types: name HookOutcome = Literal['ok', 'blocked', 'failed', 'timed_out', 'cancelled']
+ish.types: name HookSource = Literal['user', 'project']
+ish.types: name HookState = Literal['started', 'finished']
 ish.types: name HostEntityType = Literal['model', 'tool']
 ish.types: name HostOptionKind = Literal['primitive', 'subagent_definition', 'host_subagent', 'workflow', 'subagent']
 ish.types: name HostPrimitiveKind = Literal['tool', 'workflow', 'subagent_definition', 'host_subagent', 'other']
@@ -8616,6 +8961,7 @@ ish.types: name JobAction = Literal['respond', 'launch', 'cancel']
 ish.types: name JobState = Literal['running', 'exited', 'orphaned']
 ish.types: name JobStatus = Literal['completed', 'failed', 'cancelled', 'running', 'interrupted', 'not_found', 'unknown']
 ish.types: name JobTracking = Literal['subreaper', 'session', 'job_object', 'process_group']
+ish.types: name LeftReason = Literal['too_many_files', 'too_large', 'too_slow', 'disk_full', 'git_failed', 'read_only', 'forked', 'cleared', 'folder_missing', 'ignored', 'secret', 'nested_repository', 'special_file', 'permission', 'interrupted', 'conflict', 'uncertain']
 ish.types: name LifecycleEvent = Literal['before_model', 'after_model', 'model_error', 'model_chunk', 'before_tool', 'after_tool', 'tool_error']
 ish.types: name McpFailureKind = Literal['completion', 'resource', 'prompt']
 ish.types: name McpResultActionKind = Literal['call_tool', 'read_resource', 'get_prompt', 'complete']
@@ -8625,6 +8971,7 @@ ish.types: name McpTransportAction = Literal['list_tools', 'call_tool', 'list_re
 ish.types: name McpTransportKind = Literal['stdio', 'http']
 ish.types: name MessageClass = Literal['best_effort_telemetry', 'ordinary_notifications', 'workflow_state_transitions', 'durable_mailbox_messages']
 ish.types: name MessageDelivery = Literal['queue', 'steer']
+ish.types: name ModeReason = Literal['set', 'plan_approved']
 ish.types: name ModelArgumentField = Literal['model', 'speculative_draft_model', 'model_provider', 'draft_model_provider']
 ish.types: name ModelProviderKind = Literal['openai_chat', 'openai_responses', 'anthropic', 'gemini', 'openai_compatible']
 ish.types: name NetworkConfinement = Literal['enforced', 'not_enforced', 'allowed', 'off']
@@ -8635,17 +8982,27 @@ ish.types: name ObserverKind = Literal['metrics', 'otel_exporter']
 ish.types: name OverflowPolicy = Literal['drop_oldest', 'drop_newest', 'reject', 'block']
 ish.types: name ParameterKind = Literal['positional', 'named', 'variadic']
 ish.types: name PermissionOptionId = Literal['allow_once', 'allow_session', 'allow_project', 'reject_once', 'reject_session']
+ish.types: name PermissionOptionKind = Literal['allow_once', 'allow_always', 'reject_once', 'reject_always']
+ish.types: name PermissionOutcome = Literal['allow_once', 'allow_session', 'allow_project', 'reject_once', 'reject_session', 'cancelled', 'interrupted', 'timed_out', 'rule', 'hook', 'policy', 'not_interactive', 'mode', 'excluded']
 ish.types: name PersistenceHook = Literal['start_trace', 'get_session_history', 'log_span', 'end_trace', 'save_session_message']
 ish.types: name PlanDecision = Literal['approved', 'rejected', 'changes_requested']
+ish.types: name PlanEntryStatus = Literal['pending', 'in_progress', 'completed']
+ish.types: name PlanOptionId = Literal['approve_ask', 'approve_auto', 'reject']
 ish.types: name PlanOutcome = Literal['approved', 'rejected', 'changes_requested', 'timed_out', 'cancelled', 'interrupted']
-ish.types: name PlanState = Literal['presented', 'approved', 'rejected', 'changes_requested']
+ish.types: name PlanPriority = Literal['high', 'medium', 'low']
+ish.types: name PlanState = Literal['presented', 'approved', 'rejected', 'changes_requested', 'undecided']
 ish.types: name PlanStepStatus = Literal['pending', 'in_progress', 'completed']
+ish.types: name PlanUndecidedReason = Literal['timed_out', 'cancelled', 'interrupted']
 ish.types: name PolicyCallbackAction = Literal['authorize', 'sanitize']
 ish.types: name QuestionOutcome = Literal['answered', 'declined', 'timed_out', 'cancelled', 'interrupted']
 ish.types: name QuestionType = Literal['predicate', 'choice', 'score']
+ish.types: name QueueChange = Literal['added', 'updated', 'removed', 'delivered', 'held', 'released']
 ish.types: name QueueHoldReason = Literal['cancelled', 'turn_failed', 'reloaded', 'restored']
+ish.types: name QueueReason = Literal['cancelled', 'turn_failed', 'reloaded', 'restored', 'blocked']
 ish.types: name ReconcileResolution = Literal['completed', 'retry']
+ish.types: name RecordReason = Literal['too_many_files', 'too_large', 'too_slow', 'disk_full', 'git_failed', 'read_only', 'forked', 'cleared', 'folder_missing', 'ignored', 'secret', 'nested_repository', 'special_file', 'permission', 'interrupted']
 ish.types: name RecordedFiles = Literal['available', 'partial', 'unavailable']
+ish.types: name RefusedBy = Literal['user', 'rule', 'hook', 'policy', 'mode', 'excluded', 'not_interactive', 'unknown_tool', 'invalid_arguments']
 ish.types: name RegisterScope = Literal['source', 'inherited']
 ish.types: name ResponseOutcome = Literal['ok', 'health', 'approval_required', 'unauthorized', 'bad_request', 'timeout', 'request_too_large', 'not_found', 'lookup_error', 'not_configured', 'server_error', 'resume_error', 'internal_error', 'cancelled', 'handler_timeout']
 ish.types: name RestoreAction = Literal['restore', 'delete', 'recreate', 'none']
@@ -8655,6 +9012,7 @@ ish.types: name ResumeFinishStatus = Literal['completed', 'uncertain']
 ish.types: name ResumeOutcome = Literal['completed', 'failed', 'approval_required']
 ish.types: name ResumeResolution = Literal['retry', 'completed']
 ish.types: name RouteAction = Literal['health', 'run', 'stream', 'events', 'approval_lookup', 'approval_resume', 'not_found']
+ish.types: name RuleChange = Literal['added', 'removed']
 ish.types: name RuleEffect = Literal['allow', 'ask', 'reject']
 ish.types: name RuleKind = Literal['command_prefix', 'command_exact', 'edit', 'tool', 'mcp_tool']
 ish.types: name RuleScope = Literal['session', 'project', 'user_file', 'project_file']
@@ -8686,10 +9044,14 @@ ish.types: name SubagentToolName = Literal['launch_subagent', 'check_subagent', 
 ish.types: name TelemetryAction = Literal['configure', 'diagnostics', 'clear_diagnostics', 'record_diagnostic', 'record_latency', 'latency_percentiles']
 ish.types: name TerminalStatus = Literal['completed', 'failed', 'cancelled']
 ish.types: name TitleSource = Literal['auto', 'user']
+ish.types: name ToolCallStatus = Literal['in_progress', 'completed', 'failed', 'cancelled', 'interrupted']
 ish.types: name ToolErrorPolicy = Literal['report', 'raise']
+ish.types: name ToolKind = Literal['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other']
 ish.types: name TopicGrammar = Literal['fnmatch', 'mqtt']
 ish.types: name TrustDecision = Literal['trusted', 'declined']
 ish.types: name TrustState = Literal['none', 'untrusted', 'trusted', 'declined']
+ish.types: name TurnSource = Literal['prompt', 'queue', 'command']
+ish.types: name TurnStopReason = Literal['end_turn', 'length_error', 'max_turns', 'cancelled', 'refusal', 'empty_final', 'context_overflow', 'interrupted', 'error']
 ish.types: name UnaryOperator = Literal['exists', 'is_empty']
 ish.types: name UnfoldStrategy = Literal['zip', 'cartesian_product']
 ish.types: name VerificationStatus = Literal['not_configured', 'incomplete', 'passed']
@@ -8703,7 +9065,7 @@ ish.values: __all__ AsyncSubagent
 ish.values: __all__ AsyncTool
 ish.values: __all__ Subagent
 ish.values: __all__ Tool
-ish.values: async def Agent.delete_session_async(self, session_id: str, /) -> None
+ish.values: async def Agent.delete_session_async(self, session_id: str, /) -> types.SessionDeleteResponse
 ish.values: async def Agent.load_session_async(self, session_id: str, /, **options: Unpack[types._SessionLoadRequestOptions]) -> AgentSession
 ish.values: async def Agent.run_async(self, prompt: str, /, *, cancellation: Cancellation | None=None, **overrides: Unpack[types._AgentRunRequestOptions]) -> AgentRunResponse
 ish.values: async def Agent.search_sessions_async(self, query: str, /, **options: Unpack[types._SessionSearchRequestOptions]) -> types.SessionSearchResponse
@@ -8717,7 +9079,7 @@ ish.values: class AsyncSubagent(Subagent)
 ish.values: class AsyncTool(Tool)
 ish.values: def Agent.__init__(self, *, name: str | None=None, model: str | None=None, model_config: Any | None=None, instructions: str | None=None, tools: list[Tool] | None=None, subagents: list[Subagent] | None=None, subagent_definitions: list[types.SubagentDefinition] | None=None, workflows: list[Tool] | None=None, circuit_breaker_threshold: int | None=None, lifecycle_observers: list[types.LifecycleObserver] | None=None, reasoning_effort: str | None=None, max_turns: int | None=None, preset: str | None=None, sovereign: bool | None=None, speculative_draft_model: ModelConfig | None=None, speculative_gate: str | None=None, max_depth: int | None=None, pass_by_reference: bool | None=None, spent: types.RunSpent | None=None, timeout: float | None=None, max_cost_usd: float | None=None, cost_rate_provenance: types.CostRateProvenance | None=None, prompt_cost_per_million_tokens: float | None=None, completion_cost_per_million_tokens: float | None=None, cached_prompt_cost_per_million_tokens: float | None=None, cache_write_cost_per_million_tokens: float | None=None, max_total_tokens: int | None=None, structured_output_schema: Any | None=None, structured_output_retries: int | None=None, on_budget_exceeded: types.BudgetExitPolicy | None=None, tool_errors: types.ToolErrorPolicy | None=None, enable_circuit_breaker: bool | None=None, skip_rust_deref: bool | None=None, resolve_source_data_in_rust: bool | None=None, sanitize_literal_arguments: bool | None=None, max_unfolded_calls: int | None=None, known_secrets: list[str] | None=None, expected_artifacts: list[str] | None=None, artifact_barrier: bool | None=None, max_artifact_retries: int | None=None, initial_source_data: dict[str, str] | None=None, inherited_source_data: dict[str, str] | None=None, worker_id: int | None=None, guardrails: types.GuardrailSet | None=None, blob_table: BlobTable | None=None, object_table: ObjectTable | None=None, persistence: Persistence | None=None, session_id: str | None=None, data_policy: DataPolicy | None=None, secret_masker: SecretMasker | None=None, data_plane_policy: Any | None=None, execution_fingerprint: str | None=None, context_window_tokens: int | None=None, compaction: bool | None=None, compaction_ceiling: int | None=None, tool_toggles: types.ToolToggles | None=None, finish_gate: bool | None=None, skills: Skills | None=None, registered_tools: list[str] | None=None, delegation: Any | None=None, context: Context | None=None, context_keys: list[str] | None=None, context_storage_dir: str | None=None, context_default_key: str | None=None, max_active_skills: int | None=None, max_skill_prompt_items: int | None=None, catalog_format: str | None=None, context_tools: list[Any] | None=None, context_host_entries: list[Any] | None=None, context_projections: list[types.ContextBinding] | None=None, context_prompt: str | None=None, skill_prompt: str | None=None, host_warnings: list[str] | None=None, memory: Memory | None=None, sandbox: Sandbox | None=None, plan: Plan | None=None, event_bus: EventBus | None=None, mcp_clients: list[McpClient] | None=None, mcp_servers: list[str] | None=None, skill_paths: list[str] | None=None, web: bool | None=None, persistence_hooks: dict[str, Callable] | None=None, on_event: Callable | None=None, on_lifecycle: Callable | None=None, model_handler: Callable | None=None, async_model_handler: Callable | None=None, draft_model_handler: Callable | None=None, policy_handler: Callable | None=None, on_tool_stage: Callable | None=None) -> None
 ish.values: def Agent.__repr__(self) -> str
-ish.values: def Agent.delete_session(self, session_id: str, /) -> None
+ish.values: def Agent.delete_session(self, session_id: str, /) -> types.SessionDeleteResponse
 ish.values: def Agent.load_session(self, session_id: str, /, **options: Unpack[types._SessionLoadRequestOptions]) -> AgentSession
 ish.values: def Agent.run(self, prompt: str, /, *, cancellation: Cancellation | None=None, **overrides: Unpack[types._AgentRunRequestOptions]) -> AgentRunResponse
 ish.values: def Agent.search_sessions(self, query: str, /, **options: Unpack[types._SessionSearchRequestOptions]) -> types.SessionSearchResponse

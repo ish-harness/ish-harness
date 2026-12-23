@@ -3,7 +3,7 @@
 use super::call::call as operation;
 use super::tests::{asking, call, response, text, FixedTool, ScriptModel};
 use super::*;
-use ish_data_plane::events::{CoreEvent, TrustState};
+use ish_data_plane::events::{CoreEvent, RuleScope, SetTrust, TrustDecision, TrustState};
 use serde_json::json;
 use std::path::Path;
 
@@ -280,6 +280,77 @@ async fn a_rule_kept_for_a_project_holds_in_each_of_its_sessions_at_once() {
     assert_eq!(elsewhere.rules().unwrap(), []);
     two.remove_rule(&rules[0].rule_id).unwrap();
     assert_eq!(work.bash(&one, "ls", "reject_once").await.asked(), 1);
+}
+
+/// The event and what it says are one write: a store that refuses the event keeps no rule and no answer.
+#[tokio::test]
+async fn a_projects_rule_or_trust_is_kept_only_with_its_event() {
+    let work = work();
+    work.write("main/.ish/settings.json", &project_file(&work));
+    let refuse = |kind: &str| {
+        work.host.store().execute_batch(&format!(
+            "CREATE TRIGGER refuse BEFORE INSERT ON ui_events WHEN NEW.kind='{kind}' \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;"
+        ));
+    };
+    let accept = || work.host.store().execute_batch("DROP TRIGGER refuse;");
+    // kept by an answer
+    let session = work.start(Some("ask"), false).await;
+    refuse("rules_changed");
+    let ls = json!({"command": "ls"});
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", ls)]),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "allow_project").unwrap();
+        }
+    }
+    accept();
+    let session = work.start(Some("ask"), true).await;
+    let count = |session: &Session| session.rules().unwrap().len();
+    assert_eq!(
+        count(&session),
+        1,
+        "only the rejection of the project's file"
+    );
+    // removed
+    work.bash(&session, "ls", "allow_project").await;
+    let rules = session.rules().unwrap();
+    assert_eq!(rules.len(), 2);
+    refuse("rules_changed");
+    let kept = rules.iter().find(|rule| rule.scope == RuleScope::Project);
+    session.remove_rule(&kept.unwrap().rule_id).unwrap_err();
+    accept();
+    let session = work.start(Some("ask"), true).await;
+    assert_eq!(count(&session), 2);
+    // trust
+    let shown = session.trust().await.unwrap().remove(0);
+    let answer = SetTrust {
+        path: shown.path,
+        decision: TrustDecision::Trusted,
+        content_hash: shown.content_hash.unwrap(),
+    };
+    refuse("trust_changed");
+    session.set_trust(answer).await.unwrap_err();
+    accept();
+    let mut session = work.start(Some("ask"), true).await;
+    let state = session.trust().await.unwrap()[0].state;
+    assert_eq!(state, TrustState::Untrusted);
+    // stored once, and said once
+    for _ in 0..2 {
+        work.trust(&session, "trusted").await;
+    }
+    let log = work.host.stored_events(session.id(), 0).unwrap();
+    let told = log.iter().filter(|e| e.kind == "trust_changed");
+    let told: Vec<_> = told.map(|e| e.payload["state"].clone()).collect();
+    assert_eq!(told, ["untrusted", "trusted"]);
+    session = work.start(Some("ask"), true).await;
+    let state = session.trust().await.unwrap()[0].state;
+    assert_eq!(state, TrustState::Trusted);
 }
 
 #[tokio::test]
@@ -1248,9 +1319,9 @@ async fn an_http_client_answers_for_trust_only_where_the_server_lets_it() {
     let base = format!("/api/sessions/{}", session.id());
     for may in [false, true] {
         let limits = if may {
-            ClientLimits::default()
+            ClientLimits::trusted_clients()
         } else {
-            ClientLimits::untrusted_clients()
+            ClientLimits::default()
         };
         let api = SessionApi::new(work.host.clone(), ApiPolicy::default(), limits);
         let (status, shown) = reply(&api, request("GET", &format!("{base}/trust"), None)).await;

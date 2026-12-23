@@ -760,7 +760,8 @@ mod tests {
             } else {
                 TrustDecision::Declined
             };
-            self.store.answer(&folder, &shown, decision).unwrap();
+            let answer = self.store.answering(&folder, &shown, decision).unwrap();
+            assert!(self.store.write(&answer).unwrap());
         }
         fn read(&self) -> Result<Layers, String> {
             let user = self.root.join("data/settings.json");
@@ -1134,7 +1135,6 @@ mod tests {
     }
 
     /// Whether the hook before a tool call blocks it, started where the sandbox protects files, and why it did not start.
-    #[cfg(unix)]
     async fn started(setup: &Setup, layers: &Layers) -> (bool, Option<String>) {
         use crate::session::user_hooks::{
             HookInput, HookPhase, HookRunner, HookStatus, HookTool, HookVerdict,
@@ -1165,14 +1165,17 @@ mod tests {
         (verdict != HookVerdict::Pass, why)
     }
 
-    #[cfg(unix)]
     fn script(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
     /// `git pull` or `patch` changes the check that the user's file starts from the workspace.
+    /// (Unix: it starts shell scripts, and swaps them by symbolic links.)
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_hook_of_the_users_starts_only_the_program_the_session_began_with() {
@@ -1226,6 +1229,7 @@ mod tests {
         }
     }
 
+    /// (Unix: it starts shell scripts with `sh`.)
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_program_that_came_during_the_session_is_not_started() {
@@ -1264,7 +1268,7 @@ mod tests {
     }
 
     /// A program outside the workspace may be updated, and one that cannot be read when the session begins is not
-    /// started.
+    /// started. (Unix: it starts a shell script.)
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn only_programs_in_the_workspace_are_compared() {
@@ -1341,6 +1345,7 @@ mod tests {
         }
     }
 
+    /// (Unix: `/bin/sh`, a `PATH` of Unix and symbolic links.)
     #[cfg(unix)]
     #[test]
     fn a_servers_program_is_absolute_and_the_one_that_was_trusted() {
@@ -1406,15 +1411,16 @@ mod tests {
     }
 
     /// The user's own server that is started from the workspace starts again only as it was.
-    #[cfg(unix)]
     #[test]
     fn a_server_of_the_users_starts_only_the_program_the_session_began_with() {
         let mut setup = setup();
         let script = setup.root.join("main/serve.sh");
         std::fs::write(&script, "one").unwrap();
-        let named = |file: &str| json!({"name": file.replace(['.', '/'], ""), "command": "sh", "args": [file]});
+        // A program of any system that is there; only what it is given is compared here.
+        let shell = std::env::current_exe().unwrap();
+        let named = |file: &str| json!({"name": file.replace(['.', '/'], ""), "command": shell, "args": [file]});
         setup.user(&json!({"mcp_servers": [named("serve.sh"), named("late.sh")]}));
-        let env = |_: &str| Some("/bin:/usr/bin".to_string());
+        let env = |_: &str| None;
         let layers = setup.read().unwrap();
         let start = |setup: &Setup, layers: &Layers, n: usize| {
             let effective = resolve(&ClientValues::default(), layers, DEFAULTS, Confinement::Off);
@@ -1444,11 +1450,10 @@ mod tests {
         assert!(start(&setup, &setup.read().unwrap(), 1).is_ok());
     }
 
-    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_hook_added_during_the_session_says_that_it_is_new() {
         let setup = setup();
-        let check = setup.root.join("main/check");
+        let check = setup.root.join("main/check.cmd");
         script(&check, "exit 0");
         setup.user(&json!({}));
         let first = setup.read().unwrap();
@@ -1465,11 +1470,10 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_folder_that_joins_does_not_make_a_changed_program_the_right_one() {
         let mut setup = setup();
-        let check = setup.root.join("main/check");
+        let check = setup.root.join("main/check.cmd");
         script(&check, "exit 0");
         setup.user(&json!({"hooks": {"before_tool": [{"command": [check]}]}}));
         let layers = setup.read().unwrap();

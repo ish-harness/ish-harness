@@ -11,7 +11,7 @@
 pub mod project;
 
 use crate::session::rules::{Effect, Rule, RuleSource, Subject};
-use crate::session::store::{SessionStore, StoreError};
+use crate::session::store::{FolderWrite, SessionStore, StoreError};
 use crate::session::trust::project::{main_repository, ProjectState};
 use crate::settings::ContentHash;
 use ish_caps::workspace::Folder;
@@ -77,14 +77,14 @@ impl FolderStore {
         main.map_or_else(|| self.name_of(folder), Ok)
     }
 
-    /// Records the user's answer about the folder with the content they were shown. Refused when it is another one by
-    /// now. Another answer about the same content is replaced; those about other content stay.
-    pub fn answer(
+    /// The user's answer about the folder with the content they were shown, to be stored. Refused when it is another one
+    /// by now.
+    pub(crate) fn answering(
         &self,
         folder: &Folder,
         shown: &ContentHash,
         decision: TrustDecision,
-    ) -> Result<(), String> {
+    ) -> Result<FolderWrite, String> {
         let project = self.project_to_change(folder)?;
         if ProjectState::read(folder)?.content != *shown {
             return Err(format!(
@@ -92,9 +92,11 @@ impl FolderStore {
                 folder.path().display()
             ));
         }
-        self.store
-            .set_trust_decision(&project, shown.as_str(), decision)
-            .map_err(failed)
+        Ok(FolderWrite::Trust {
+            project,
+            content: shown.as_str().to_string(),
+            decision,
+        })
     }
 
     /// The rules the user kept for this folder's project, as they are stored. One that holds in a single folder is left
@@ -143,28 +145,46 @@ impl FolderStore {
         Ok(rule)
     }
 
-    /// Keeps rules for the folder's project, all or none. The answer has those that were not kept already.
-    pub fn add_rules(
+    /// Rules to be kept for the folder's project, all or none: those that are not kept already.
+    pub(crate) fn adding(
         &self,
         folder: &Folder,
         rules: &[events::Rule],
-    ) -> Result<Vec<events::Rule>, String> {
+    ) -> Result<(Vec<events::Rule>, FolderWrite), String> {
         for rule in rules {
             may_be_kept(folder, rule)?;
         }
         let project = self.project_to_change(folder)?;
-        self.store
-            .add_project_rules(&project, rules, MAX_FOLDER_RULES)
-            .map_err(failed)?
-            .ok_or_else(|| format!("a project keeps at most {MAX_FOLDER_RULES} rules"))
+        let kept = self.store.project_rules(&project).map_err(failed)?;
+        let known = |rule: &events::Rule| kept.iter().any(|known| known.rule_id == rule.rule_id);
+        let new: Vec<events::Rule> = rules.iter().filter(|rule| !known(rule)).cloned().collect();
+        if !new.is_empty() && kept.len() + new.len() > MAX_FOLDER_RULES {
+            return Err(format!("a project keeps at most {MAX_FOLDER_RULES} rules"));
+        }
+        let rows = new.iter().map(|rule| {
+            let json = serde_json::to_string(rule).map_err(|error| error.to_string())?;
+            Ok((rule.rule_id.clone(), json))
+        });
+        let write = FolderWrite::AddRules {
+            project,
+            rows: rows.collect::<Result<_, String>>()?,
+            most: MAX_FOLDER_RULES,
+        };
+        Ok((new, write))
     }
 
-    /// Takes a kept rule out. `Ok(false)`: it is not kept.
-    pub fn remove_rule(&self, folder: &Folder, rule_id: &str) -> Result<bool, String> {
-        let project = self.project_to_change(folder)?;
-        self.store
-            .remove_project_rule(&project, rule_id)
-            .map_err(failed)
+    /// A kept rule to be taken out.
+    pub(crate) fn removing(&self, folder: &Folder, rule_id: &str) -> Result<FolderWrite, String> {
+        Ok(FolderWrite::RemoveRule {
+            project: self.project_to_change(folder)?,
+            rule_id: rule_id.to_string(),
+        })
+    }
+
+    /// Stores it on its own, for tests of what is kept.
+    #[cfg(test)]
+    pub(crate) fn write(&self, write: &FolderWrite) -> Result<bool, String> {
+        self.store.write_folder(write).map_err(failed)
     }
 
     /// Whether the store lies in the folder, as it does in the user's home folder. Such a folder cannot be trusted, and
@@ -291,17 +311,20 @@ mod tests {
             } else {
                 TrustDecision::Declined
             };
-            self.answer(folder, &content(folder)?, decision)
+            let answer = self.answering(folder, &content(folder)?, decision)?;
+            self.write(&answer).map(drop)
         }
 
         /// Keeps one rule; whether it is new.
         fn keep(&self, folder: &Folder, rule: &Rule) -> Result<bool, String> {
             let rule = self.as_kept(folder, rule)?;
-            Ok(!self.add_rules(folder, &[rule])?.is_empty())
+            let (new, write) = self.adding(folder, &[rule])?;
+            assert!(self.write(&write)?);
+            Ok(!new.is_empty())
         }
 
         fn drop_rule(&self, folder: &Folder, rule: &Rule) -> Result<bool, String> {
-            self.remove_rule(folder, &self.as_kept(folder, rule)?.rule_id)
+            self.write(&self.removing(folder, &self.as_kept(folder, rule)?.rule_id)?)
         }
 
         /// The kept rules as an answer states them.
@@ -364,8 +387,9 @@ mod tests {
         for shown in [shown, none] {
             let error = work
                 .store()
-                .answer(&folder, &shown, TrustDecision::Trusted)
-                .unwrap_err();
+                .answering(&folder, &shown, TrustDecision::Trusted)
+                .err()
+                .unwrap();
             assert!(error.contains("changed since they were shown"), "{error}");
         }
         assert_eq!(work.status("project"), TrustStatus::New);
@@ -531,19 +555,30 @@ mod tests {
         }
     }
 
+    /// `link` leads to the folder `to`: a symbolic link, on Windows a junction, which needs no rights.
+    fn link_folder(to: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, link).unwrap();
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/d", "/c", "mklink", "/J"])
+                .args([link, to])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+    }
+
     #[test]
     fn a_folder_that_holds_the_store_is_not_trusted() {
         let work = work();
         let folder = work.folder("project");
         let within = |path: &Path| FolderStore::new(Arc::new(SessionStore::open(path).unwrap()));
-        let mut stores = vec![within(&work.path("project/new/deep/s.db"))];
         // Through a link, too.
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(work.path("project"), work.path("alias")).unwrap();
-            stores.push(within(&work.path("alias/s.db")));
-        }
-        for store in stores {
+        link_folder(&work.path("project"), &work.path("alias"));
+        for path in ["project/new/deep/s.db", "alias/s.db"] {
+            let store = within(&work.path(path));
             let content = content(&folder).unwrap();
             let status = store.status(&folder, &content);
             assert_eq!(status, Ok(TrustStatus::Impossible));
@@ -607,9 +642,13 @@ mod tests {
             .collect();
         // All or none.
         let one_more = [&many[..], &[store.as_kept(&folder, &numbered(0)).unwrap()]].concat();
-        assert!(store.add_rules(&folder, &one_more).is_err());
+        assert!(store.adding(&folder, &one_more).is_err());
         assert_eq!(store.rules(&folder), Ok(vec![]));
-        assert_eq!(store.add_rules(&folder, &many).unwrap(), many);
+        let (new, write) = store.adding(&folder, &many).unwrap();
+        assert_eq!(new, many);
+        assert_eq!(store.write(&write), Ok(true));
+        // Made for what was kept before: refused whole.
+        assert_eq!(store.write(&write), Ok(false));
         assert!(store.keep(&folder, &numbered(0)).is_err());
         assert_eq!(store.keep(&folder, &numbered(7)), Ok(false));
         assert!(store.drop_rule(&folder, &numbered(7)).unwrap());

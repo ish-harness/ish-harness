@@ -7,7 +7,7 @@ use crate::settings::ContentHash;
 use ish_caps::workspace::Folder;
 use ish_data_plane::events::{
     kind, payload, rfc3339, FolderTrust, FoldersChanged, FoldersView, ItemKind, Rule, RuleChange,
-    RulesChanged, SetTrust, UiError,
+    RulesChanged, SetTrust, TrustDecision, TrustState, UiError,
 };
 use ish_data_plane::paths::canonicalize;
 use std::path::Path;
@@ -114,14 +114,13 @@ impl Session {
             let kept = store.stored_rules(folder);
             let kept = kept.map_err(UiError::invalid_request)?;
             if let Some(rule) = kept.into_iter().find(|rule| rule.rule_id == rule_id) {
-                let gone = store.remove_rule(folder, rule_id);
-                if !gone.map_err(UiError::invalid_request)? {
-                    // another session just did
-                    return Err(missing());
-                }
-                let (kind, payload) = removed(rule);
-                self.emit(&kind, payload);
-                return Ok(());
+                let write = store.removing(folder, rule_id);
+                let write = write.map_err(UiError::invalid_request)?;
+                // (`false`: another session just did)
+                return match self.commit_folder(&write, vec![removed(rule)])? {
+                    true => Ok(()),
+                    false => Err(missing()),
+                };
             }
         }
         let of_files = read.file_rules(&store);
@@ -166,14 +165,22 @@ impl Session {
                 "the folder's settings are not the ones that were shown; look at them again",
             ));
         }
+        let state = match trust.decision {
+            TrustDecision::Trusted => TrustState::Trusted,
+            TrustDecision::Declined => TrustState::Declined,
+        };
+        if seen.state == state {
+            return Ok(seen);
+        }
         let folder = Folder::open(Path::new(&seen.path)).map_err(UiError::conflict)?;
-        self.folder_store()
-            .answer(
-                &folder,
-                &ContentHash(trust.content_hash.clone()),
-                trust.decision,
-            )
-            .map_err(UiError::conflict)?;
+        let shown = ContentHash(trust.content_hash.clone());
+        let write = self
+            .folder_store()
+            .answering(&folder, &shown, trust.decision);
+        self.commit_trust(
+            &write.map_err(UiError::conflict)?,
+            FolderTrust { state, ..seen },
+        )?;
         view(&*self.read_settings()?).ok_or_else(missing)
     }
 

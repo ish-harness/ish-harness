@@ -14,6 +14,7 @@
 //! machines or between containers is not supported for one session.
 
 mod folders;
+pub(crate) use folders::FolderWrite;
 #[cfg(test)]
 pub(crate) use folders::MAX_ANSWERS;
 
@@ -343,6 +344,9 @@ pub enum StoreError {
     /// A write of a session this host no longer owns (or that is gone): nothing was written.
     #[error("session store: another session host or process has taken this session over")]
     NotOwner,
+    /// What is kept for a project changed since it was looked at: nothing was written.
+    #[error("session store: the rules kept for the project changed meanwhile")]
+    FolderChanged,
 }
 
 /// One session of [`SessionStore::listed`].
@@ -892,17 +896,19 @@ impl SessionStore {
         host: &str,
         hurry: &dyn Fn() -> Option<Duration>,
     ) -> Result<(), StoreError> {
-        self.commit_unless(id, host, hurry, Some(state), &[])
+        self.commit_unless(id, host, hurry, Some(state), None, &[])
     }
 
     /// Everything a step of a session leaves behind, in one transaction: the state with its
-    /// conversation (when given), and the events that say so. All of it is stored, or none.
+    /// conversation and what is kept for a project (when given), and the events that say so. All of
+    /// it is stored, or none.
     pub(crate) fn commit_unless(
         &self,
         id: &str,
         host: &str,
         hurry: &dyn Fn() -> Option<Duration>,
         state: Option<&SessionState>,
+        folder: Option<&FolderWrite>,
         events: &[CoreEvent],
     ) -> Result<(), StoreError> {
         #[cfg(test)]
@@ -917,8 +923,15 @@ impl SessionStore {
             .iter()
             .map(|event| serde_json::to_string(&event.payload))
             .collect::<Result<Vec<_>, _>>()?;
+        let mut as_seen = true;
         let owned = self.retry_busy(hurry, |conn| {
             let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            if let Some(folder) = folder {
+                as_seen = folder.put(&tx)?;
+                if !as_seen {
+                    return Ok(false);
+                }
+            }
             if let Some((state, json)) = &state {
                 let changed = tx.execute(
                     "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1 AND EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?6)",
@@ -938,10 +951,10 @@ impl SessionStore {
             tx.commit()?;
             Ok(true)
         })?;
-        if owned {
-            Ok(())
-        } else {
-            Err(StoreError::NotOwner)
+        match (as_seen, owned) {
+            (false, _) => Err(StoreError::FolderChanged),
+            (_, false) => Err(StoreError::NotOwner),
+            _ => Ok(()),
         }
     }
 
@@ -994,6 +1007,18 @@ impl SessionStore {
             "UPDATE ui_sessions SET state_json=?2 WHERE id=?1 AND state_json=?3",
             params![id, state.to_string(), read],
         );
+    }
+
+    /// Whether session `id` is stored and agent `owner` made it, or an earlier version of ish that
+    /// did not write down whose it was.
+    pub(crate) fn exists_for(&self, id: &str, owner: &str) -> Result<bool, StoreError> {
+        let conn = self.conn.lock();
+        let found = conn.query_row(
+            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2",
+            [id, owner],
+            |_| Ok(()),
+        );
+        Ok(found.optional()?.is_some())
     }
 
     pub fn exists(&self, id: &str) -> Result<bool, StoreError> {

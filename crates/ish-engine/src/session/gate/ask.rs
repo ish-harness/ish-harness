@@ -21,6 +21,7 @@ use std::path::PathBuf;
 
 /// The most rules kept for one session.
 const MAX_SESSION_RULES: usize = 500;
+const KEEP_TRIES: usize = 5;
 
 /// A `write` or an `edit` that is asked about: the change as it is on the disk now.
 struct Change {
@@ -304,13 +305,21 @@ impl Session {
                 })
                 .map(drop)
                 .map_err(|error| error.message),
-            Some(path) => ish_caps::workspace::Folder::open(&path)
-                .and_then(|folder| self.folder_store().add_rules(&folder, &rules))
-                .map(|new| {
-                    for (kind, payload) in new.iter().map(added) {
-                        self.emit(&kind, payload);
+            Some(path) => ish_caps::workspace::Folder::open(&path).and_then(|folder| {
+                // Again when another session kept or removed one meanwhile.
+                for _ in 0..KEEP_TRIES {
+                    let (new, write) = self.folder_store().adding(&folder, &rules)?;
+                    let events = new.iter().map(added).collect();
+                    let done = new.is_empty() || {
+                        let done = self.commit_folder(&write, events);
+                        done.map_err(|error| error.message)?
+                    };
+                    if done {
+                        return Ok(());
                     }
-                }),
+                }
+                Err("the project's rules keep changing".into())
+            }),
         };
         if let Err(why) = kept {
             let warning = Warning::new("rule_not_kept", format!("The rule was not kept: {why}"));
