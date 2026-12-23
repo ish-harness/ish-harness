@@ -395,8 +395,6 @@ function decodeMap(value: unknown, of: Ref): JsonObject {
 
 const DECODE_WALKS = { s: decodeStruct, u: decodeSum, l: decodeList, m: decodeMap };
 
-export const unsetNulls = encodeShape;
-
 function typesOf(operation: string): [Ref, Ref] {
   return OPERATIONS[operation] ?? [0, 0];
 }
