@@ -1,0 +1,141 @@
+//! The case kind `session_entries`: one agent whose sessions are driven through one entry point (`entry`: sdk, http or acp).
+//!
+//! run.py is the client of all three (see session_entries.py). `http` prints the port of `Agent::serve_http` and serves until
+//! standard input ends; `acp` is `Agent::serve_acp`; `sdk` runs the calls that arrive as JSON lines on standard input, one line of
+//! answer each.
+
+use crate::host::{self, InvokeError};
+use crate::session_functions::Observed;
+use ish_harness::errors::Error;
+use ish_harness::types::{
+    AgentSessionOptions, SessionEventsRequest, SessionHttpServerOptions, SessionServeHttpRequest,
+    SessionStartRequest,
+};
+use ish_harness::{
+    Agent, AgentSession, AgentStream, Persistence, PersistenceOptions, Plan, Sandbox,
+    SandboxOptions, SecretMasker, SecretMaskerOptions, SessionEventStream,
+};
+use serde_json::{json, Value};
+use std::io::{BufRead, Read};
+
+struct Calls {
+    agent: Agent,
+    session: Option<(AgentSession, SessionEventStream)>,
+    turn: Option<AgentStream>,
+}
+
+impl Calls {
+    fn opened(&mut self, session: AgentSession) -> Result<Value, Error> {
+        let events = session.events_with(SessionEventsRequest::new().after_sequence(0))?;
+        let id = session.id()?;
+        self.session = Some((session, events));
+        Ok(json!(id))
+    }
+
+    fn run(&mut self, call: &Value) -> Result<Value, Error> {
+        let text = |member: &str| call[member].as_str().unwrap_or_default().to_string();
+        let name = text("do");
+        match name.as_str() {
+            "start" => {
+                let mut options = AgentSessionOptions::new().cwd(text("cwd"));
+                if let Some(interactive) = call["interactive"].as_bool() {
+                    options = options.interactive(interactive);
+                }
+                let started = self
+                    .agent
+                    .start_session_with(SessionStartRequest::new().options(options))?;
+                return self.opened(started);
+            }
+            "load" => {
+                let loaded = self.agent.load_session(text("session_id"))?;
+                return self.opened(loaded);
+            }
+            "turn_event" => {
+                return host::to_json(self.turn.as_ref().expect("a turn was started").next()?)
+            }
+            _ => {}
+        }
+        let (session, events) = self.session.as_ref().expect("a session was opened");
+        match name.as_str() {
+            "event" => host::to_json(events.next()?),
+            "prompt" => {
+                self.turn = Some(session.prompt(text("text"))?);
+                Ok(Value::Null)
+            }
+            "cancel" => session.cancel().map(|()| Value::Null),
+            "answer_permission" => session
+                .answer_permission(text("request_id"), text("option_id"))
+                .map(|()| Value::Null),
+            "set_mode" => host::to_json(session.set_mode(text("mode"))?),
+            "set_config" => host::to_json(session.set_config(text("key"), text("value"))?),
+            "jobs" => host::to_json(session.jobs()?),
+            "end_job" => host::to_json(session.end_job(text("job_id"))?),
+            "close" => session.close().map(|()| Value::Null),
+            other => panic!("unknown call {other}"),
+        }
+    }
+}
+
+pub fn run(case: &Value) -> Result<(), InvokeError> {
+    let text = |member: &str| case[member].as_str().unwrap_or_default().to_string();
+    let store = std::path::Path::new(&text("storage_path")).join("sessions.db");
+    let functions = Observed::new(case);
+    let mut agent = Agent::new()
+        .name("conformance-session")
+        .instructions("answer briefly")
+        .persistence(&Persistence::new(
+            PersistenceOptions::new().path(store.to_string_lossy()),
+        )?)
+        .sandbox(&Sandbox::new(
+            SandboxOptions::new().root_dir(text("workspace")),
+        )?)
+        .plan(&Plan::new()?)
+        .context_window_tokens(case["context_window_tokens"].as_i64().unwrap_or_default())
+        .tools(functions.tools(&case["tools"]));
+    if case["model"].is_null() {
+        agent = agent.model_config(json!({"provider": "openai_chat", "name": "gpt-4.1",
+            "base_url": crate::env_str("ISH_CONFORMANCE_MOCK_URL"), "api_key": "conformance-test-key"}));
+    } else {
+        agent = agent.model_handler(move |request, _chunks| functions.model(request));
+    }
+    if let Some(chars) = case["max_tool_result_chars"].as_i64() {
+        agent = agent.max_tool_result_chars(chars);
+    }
+    if let Some(secret) = case["secret"].as_str() {
+        let masker = SecretMasker::new(SecretMaskerOptions::new())?;
+        masker.register(secret)?;
+        agent = agent.secret_masker(&masker);
+    }
+    match case["entry"].as_str() {
+        Some("acp") => agent.serve_acp()?,
+        Some("http") => {
+            let options = SessionHttpServerOptions::new()
+                .allow_session_cwd(true)
+                .auth_token("conformance");
+            let server = agent.serve_http_with(SessionServeHttpRequest::new().options(options))?;
+            println!("{}", json!({"port": server.address()?.port}));
+            std::io::stdin()
+                .read_to_end(&mut Vec::new())
+                .map_err(|error| InvokeError::new(error.to_string()))?;
+            server.close()?;
+        }
+        _ => {
+            let mut calls = Calls {
+                agent,
+                session: None,
+                turn: None,
+            };
+            for line in std::io::stdin().lock().lines() {
+                let line = line.map_err(|error| InvokeError::new(error.to_string()))?;
+                let call = serde_json::from_str(&line)
+                    .map_err(|error| InvokeError::new(error.to_string()))?;
+                let answer = match calls.run(&call) {
+                    Ok(value) => json!({ "ok": value }),
+                    Err(error) => json!({"code": error.code(), "error": error.to_string()}),
+                };
+                println!("{answer}");
+            }
+        }
+    }
+    Ok(())
+}

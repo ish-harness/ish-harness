@@ -29,6 +29,7 @@ import hooked_library
 import operation_exercise
 import rust_api_links
 import rust_test_platforms
+import session_entries
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +65,12 @@ class FastThreadingHTTPServer(ThreadingHTTPServer):
     def server_bind(self):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        """A client that went away before its answer (a cancelled turn) is no error of the server."""
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
+
 
 def _resolve_tool(args):
     """Windows installs npm, npx and mvn as .cmd files, which CreateProcess finds only by full path."""
@@ -194,6 +201,7 @@ class MockState:
         self.otel_event = threading.Event()
         self.lock = threading.Lock()
         self.signals = {}
+        self.answered = {}  # how many requests each entry of the case's mock_script answered
 
     def signal(self, name):
         with self.lock:
@@ -207,7 +215,7 @@ class MockHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         sent = self.rfile.read(length)
         body = json.loads(sent)
-        if self.path in ("/v1/mcp", "/v1/mcp-annotated"):
+        if self.path in ("/v1/mcp", "/v1/mcp-annotated", "/v1/mcp-read-only"):
             method = body.get("method")
             if "id" not in body:
                 with self.state.lock:
@@ -237,6 +245,8 @@ class MockHandler(BaseHTTPRequestHandler):
                         {"name": name, "description": name, "inputSchema": {"type": "object", "properties": {
                             "argument": {"type": kind, "x-mcp-header": "Argument"}}}}
                         for name, kind in (("annotated", "string"), ("invalid", "number"))]}
+                elif self.path == "/v1/mcp-read-only":
+                    result["tools"][0]["annotations"] = {"readOnlyHint": True}
             elif method == "tools/call":
                 value = body.get("params", {}).get("arguments", {}).get("value")
                 result = {"content": [{"type": "text", "text": f"http:{value}"}]}
@@ -276,6 +286,7 @@ class MockHandler(BaseHTTPRequestHandler):
             self.state.requests.append(body)
             self.state.request_bodies.append(sent.decode())
             self.state.request_meta.append({
+                "received_at": time.monotonic(),
                 "path": self.path,
                 "headers": {
                     name.lower(): value
@@ -292,7 +303,13 @@ class MockHandler(BaseHTTPRequestHandler):
             # (so the answer does not depend on how many calls came before); otherwise the `call`-th POST gets script[call - 1] (the last entry repeats)
             if any("match" in entry for entry in script):
                 text = json.dumps(body)
-                step = next((entry for entry in script if entry.get("match") and entry["match"] in text), None)
+                # `times`: the entry answers that many requests, the next one falls through to the entries after it
+                with self.state.lock:
+                    step = next((entry for index, entry in enumerate(script) if entry.get("match") and entry["match"] in text
+                                 and self.state.answered.get(index, 0) < entry.get("times", float("inf"))), None)
+                    if step is not None:
+                        index = next(index for index, entry in enumerate(script) if entry is step)
+                        self.state.answered[index] = self.state.answered.get(index, 0) + 1
             else:
                 step = script[min(call, len(script)) - 1]
         if step is not None:
@@ -311,6 +328,10 @@ class MockHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(response)
                 return
+            if "repeats" in step:
+                # `repeats`: `$repeated` in the body is the first text of the request that matches (the model names something ish made up)
+                found = re.search(step["repeats"], text)
+                step = {**step, "body": json.loads(json.dumps(step["body"]).replace("$repeated", found.group() if found else ""))}
             provider = step.get("provider") or case.get("provider", "openai_chat")  # a step may answer for another provider than the case's
             streamed = stream_frames(provider, step["body"]) if wants_stream(provider, self.path, body) and status == 200 else None
             response = streamed if streamed is not None else json.dumps(step["body"]).encode()
@@ -1295,9 +1316,17 @@ def this_system():
     return "windows" if os.name == "nt" else "macos" if sys.platform == "darwin" else "linux"
 
 
+def path_key(node, name):
+    """The key of one segment of an `expected_on` path in `node`: a list takes the number of its item. None where `node` has no such member."""
+    if isinstance(node, list):
+        return int(name) if name.isdecimal() and int(name) < len(node) else None
+    return name if isinstance(node, dict) and name in node else None
+
+
 def expected_on_this_system(case):
-    """The case's `expected` with `expected_on.<system>` applied: each entry is a path of member names separated by `/`
-    (a value that differs by system by design, such as the name of the signal that ended a job) and its value here."""
+    """The case's `expected` with `expected_on.<system>` applied: each entry is a path of member names (or of the numbers of list
+    items) separated by `/` (a value that differs by system by design, such as the name of the signal that ended a job) and its value
+    here."""
     expected = case["expected"]
     overrides = (case.get("expected_on") or {}).get(this_system())
     if not overrides:
@@ -1307,8 +1336,8 @@ def expected_on_this_system(case):
         *parents, last = path.split("/")
         node = expected
         for name in parents:
-            node = node[name]
-        node[last] = value
+            node = node[path_key(node, name)]
+        node[path_key(node, last) if isinstance(node, list) else last] = value
     return expected
 
 
@@ -1334,10 +1363,12 @@ def platform_independent(observation, case):
         *parents, last = path.split("/")
         node, wanted = observation, expected
         for name in parents:
-            node = node.get(name) if isinstance(node, dict) else None
-            wanted = wanted.get(name) if isinstance(wanted, dict) else None
-        if isinstance(node, dict) and isinstance(wanted, dict) and last in node and last in wanted and node[last] == wanted[last]:
-            node[last] = EXPECTED_ON_THIS_SYSTEM
+            key, wanted_key = path_key(node, name), path_key(wanted, name)
+            node = None if key is None else node[key]
+            wanted = None if wanted_key is None else wanted[wanted_key]
+        key, wanted_key = path_key(node, last), path_key(wanted, last)
+        if key is not None and wanted_key is not None and node[key] == wanted[wanted_key]:
+            node[key] = EXPECTED_ON_THIS_SYSTEM
     return observation
 
 
@@ -1418,6 +1449,14 @@ def expand_requests(case):
 def run_one(sdk, case):
     if case["kind"] == "rust_tests":
         return run_rust_tests(sdk, case)
+    if case["kind"] == "session_entries":
+        rows = session_entries.run_session_entries(sdk, case, sys.modules[__name__])
+        expected = expected_on_this_system(case)["rows"]
+        if rows != expected:
+            wrong = {name: seen for name, seen in rows.items() if seen != expected.get(name)}
+            raise AssertionError(f"{sdk}/{case['id']}: rows that differ from expected.rows (or are missing there): {json.dumps(wrong)}; "
+                                 f"rows only expected: {sorted(set(expected) - set(rows))}")
+        return {"rows": rows}
     case = expand_requests(case)
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
@@ -1763,6 +1802,12 @@ def run_one(sdk, case):
                 for field in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens", "total_cost_usd", "verification"):
                     if field in actual and field in expected and actual[field] != expected[field]:
                         raise AssertionError(f"stream terminal {field} differs: {actual[field]!r}")
+        if "minimum_seconds_between_requests" in expected:
+            # A lower bound only: the retry adds its own jitter, and a slow machine may add more.
+            received = [item["received_at"] for item in state.request_meta]
+            gaps = [later - earlier for earlier, later in zip(received, received[1:])]
+            if not gaps or min(gaps) < expected["minimum_seconds_between_requests"]:
+                raise AssertionError(f"requests at least {expected['minimum_seconds_between_requests']} s apart expected, got {gaps}")
         if actual["model_calls"] != expected["model_calls"]:
             # Each request's last message (role and its first 80 characters), so a changed call count shows which calls changed.
             last = [(messages[-1].get("role"), str(messages[-1].get("content"))[:80]) if messages else None

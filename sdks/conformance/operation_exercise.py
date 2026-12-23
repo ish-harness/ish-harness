@@ -390,26 +390,85 @@ def differential(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[s
 COUNTS_NOT_COMPARED = frozenset({"handle.release"})
 
 
-def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[str, list[str]]:
-    """Per kind (keys | values | counts): the `case/operation` pairs for which host SDKs sent Rust different requests.
+def _cases() -> list:
+    return json.loads((HERE / "cases.json").read_text(encoding="utf-8"))["cases"]
+
+
+def polls_as_one_call(rows: list[tuple[str, str]], declared: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
+    """`rows` with the tries of each poll as one call, and what is wrong with the polls.
+
+    A step with `poll_seconds` asks again until its answer comes, so how often it asks depends on the machine's speed. The runner
+    writes `~poll` before the first try and `~polled` after the last. Between them stands the same call, once or more, with the same
+    request to the letter, and the last one had the answer the step expects. The marks stand around exactly the steps that say
+    `poll_seconds` (`declared`, in the case's order), so no other call can be left uncounted."""
+    out: list[tuple[str, str]] = []
+    problems: list[str] = []
+    marked: list[str] = []
+    step, tries = None, []
+    for op, payload in rows:
+        if op == "~poll":
+            if step is not None:
+                problems.append(f"the poll '{step}' has no end")
+            step, tries = json.loads(payload)["step"], []
+            marked.append(step)
+        elif op == "~polled":
+            note = json.loads(payload)
+            if step != note["step"]:
+                problems.append(f"the end of the poll '{note['step']}' has no start")
+                continue
+            if not tries:
+                problems.append(f"the poll '{step}' made no call")
+            elif len(set(tries)) > 1:
+                problems.append(f"the tries of the poll '{step}' differ: {sorted({name for name, _ in tries})}")
+                out.extend(tries)
+            else:
+                out.append(tries[0])
+            if note["answered"] is not True:
+                problems.append(f"the last try of the poll '{step}' did not have the expected answer")
+            step, tries = None, []
+        elif step is None or op.startswith("~") or op in COUNTS_NOT_COMPARED:
+            out.append((op, payload))
+        else:
+            tries.append((op, payload))
+    if step is not None:
+        problems.append(f"the poll '{step}' has no end")
+        out.extend(tries)
+    if marked != declared:
+        problems.append(f"polls {marked}, but the case's steps with poll_seconds are {declared}")
+    return out, problems
+
+
+def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]], cases: list | None = None) -> dict[str, list[str]]:
+    """Per kind (keys | values | counts | polls): the `case/operation` pairs for which host SDKs sent Rust different requests.
 
     Every host SDK that reaches an operation in a case must hand Rust the same requests: the same top-level fields
     (keys), the same values once machine-specific ones are masked (values) and the same number of calls (counts). A
     wrapper that adds, drops or rewrites input, or retries or batches, shows up here. Every operation is compared over every
     SDK that ran the case: one an SDK never sent is a count of 0, so a dropped or an added call is a difference. The count
-    of `handle.release` is not compared; the `~nochange` rows of a mutation run are not requests.
+    of `handle.release` is not compared; the `~nochange` rows of a mutation run are not requests. The tries of a step with
+    `poll_seconds` count as one call (`polls_as_one_call`; `cases` defaults to cases.json) where values and counts are
+    compared. The keys are those `differential` records, of every request, so a run fails on exactly what it writes.
     """
+    declared = {case["id"]: [step["key"] for step in case.get("operation_sequence") or [] if step.get("poll_seconds")]
+                for case in (_cases() if cases is None else cases)}
+    polls: list[str] = []
     by: dict[str, dict[str, dict[str, Counter]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(Counter)))
     ran: dict[str, set[str]] = defaultdict(set)
     for (case, sdk), rows in traces.items():
         if sdk not in HOST_SDKS:
             continue
         ran[case].add(sdk)
+        rows, problems = polls_as_one_call(rows, declared.get(case, []))
+        polls.extend(f"{case}/{sdk}: {problem}" for problem in problems)
         for op, payload in rows:
             if op.startswith("~"):
                 continue
             by[case][op][sdk][shape(payload, op)] += 1
-    out: dict[str, list[str]] = {"keys": [], "values": [], "counts": []}
+    recorded = differential(traces)
+    out: dict[str, list[str]] = {"keys": [], "values": [], "counts": [], "polls": sorted(polls)}
+    for case, ops in sorted(recorded.items()):
+        for op, per_sdk in sorted(ops.items()):
+            out["keys"].append(f"{case}/{op}: " + "; ".join(f"{sdk}={keys}" for sdk, keys in per_sdk.items()))
     for case, ops in sorted(by.items()):
         if len(ran[case]) < 2:
             continue
@@ -420,12 +479,8 @@ def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) ->
             label = f"{case}/{op}"
             reached = {sdk: c for sdk, c in per_sdk.items() if c}
             sets = {sdk: set(c) for sdk, c in reached.items()}
-            if len(sets) > 1 and any(sets[sdk] != set().union(*sets.values()) for sdk in sets):
-                keysets = {sdk: {top_keys(p, op) for p in c} for sdk, c in reached.items()}
-                if any(k != set().union(*keysets.values()) for k in keysets.values()):
-                    out["keys"].append(f"{label}: " + "; ".join(f"{sdk}={sorted({k for ks in v for k in ks})}" for sdk, v in sorted(keysets.items())))
-                else:
-                    out["values"].append(f"{label}: SDKs {sorted(reached)} sent different request values")
+            if op not in recorded.get(case, {}) and len(sets) > 1 and any(sets[sdk] != set().union(*sets.values()) for sdk in sets):
+                out["values"].append(f"{label}: SDKs {sorted(reached)} sent different request values")
             totals = {sdk: sum(c.values()) for sdk, c in per_sdk.items()}
             if op not in COUNTS_NOT_COMPARED and len(set(totals.values())) > 1:
                 out["counts"].append(f"{label}: calls per SDK {dict(sorted(totals.items()))}")
@@ -433,7 +488,7 @@ def request_differences(traces: dict[tuple[str, str], list[tuple[str, str]]]) ->
 
 
 def differential_errors(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> list[str]:
-    return [f"request {kind} differ between SDKs: {row}" for kind, rows in request_differences(traces).items() for row in rows]
+    return [f"request {kind} are wrong: {row}" if kind == "polls" else f"request {kind} differ between SDKs: {row}" for kind, rows in request_differences(traces).items() for row in rows]
 
 
 DESCRIPTION = ROOT / "sdks/generator/describe/api.json"
@@ -498,7 +553,7 @@ def null_member_errors(traces: dict[tuple[str, str], list[tuple[str, str]]], cas
     the request type of each operation in the SDK description."""
     description = json.loads(DESCRIPTION.read_text(encoding="utf-8"))
     if cases is None:
-        cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))["cases"]
+        cases = _cases()
     stated = stated_nulls(cases)
     errors: list[str] = []
     for (case, sdk), rows in sorted(traces.items()):

@@ -11,18 +11,13 @@ import io.github.ishharness.types.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.time.Duration;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,17 +36,14 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /** The case kind {@code session_functions}: an agent's own functions in its sessions, through the public surface of the SDK
- * (Agent.startSession, loadSession, serveHttp, serveAcp). The member {@code session} of a case says what the agent has, what its
- * model answers and how the session is driven; every runner reports the same observation. */
+ * (Agent.startSession, loadSession; serveHttp and serveAcp with them are the case kind {@code session_entries}). The
+ * member {@code session} of a case says what the agent has, what its model answers and how the session is driven; every runner reports the same observation. */
 final class SessionFunctions {
-  /** Set in the child process that serves the agent of a case over the Agent Client Protocol. */
-  static final String ACP_CHILD = "ISH_CONFORMANCE_ACP_CHILD";
-
   /** The longest any wait takes before the case fails, in seconds. */
   private static final long WAIT = 30;
 
   /** What a function of the case does; {@code answer} when it names none. */
-  private static final List<String> BEHAVIOURS = List.of("answer", "meet", "wait_for_cancel", "throw", "call_session");
+  private static final List<String> BEHAVIOURS = List.of("answer", "meet", "wait_for_cancel", "throw", "call_session", "hold");
 
   private SessionFunctions() {}
 
@@ -65,7 +56,7 @@ final class SessionFunctions {
   }
 
   /** The functions of one agent and what they saw; its lists are guarded by the object. */
-  private static final class Observed {
+  static final class Observed {
     final JsonNode spec;
     final List<String> calls = new ArrayList<>();
     final ArrayNode events = arr();
@@ -98,6 +89,9 @@ final class SessionFunctions {
         String given = arguments.path("order").asText(arguments.path("prompt").asText());
         synchronized (this) {
           calls.add(name + " " + given);
+          if (spec.has("calls_file")) { // a session_entries case: run.py reads the calls there
+            note(name + " " + given + "\n");
+          }
         }
         if (behaviour.equals("meet")) { // returns only while the other session's call is in flight too
           meeting.countDown();
@@ -110,6 +104,12 @@ final class SessionFunctions {
           if (cancellation.await((double) WAIT)) {
             cancelled.countDown();
           }
+        }
+        if (behaviour.equals("hold")) { // outlasts the cancellation of its call, until run.py lets it go
+          if (!cancellation.await((double) WAIT)) {
+            throw new IllegalStateException("the call was never cancelled");
+          }
+          awaitRelease();
         }
         if (behaviour.equals("throw")) {
           throw new IllegalStateException(name + " failed on " + given);
@@ -124,6 +124,28 @@ final class SessionFunctions {
         }
         return item.path("result").asText(name + " handled " + given);
       };
+    }
+
+    private void note(String call) {
+      try {
+        Files.writeString(Path.of(spec.get("calls_file").asText()), call, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+      } catch (IOException error) {
+        throw new UncheckedIOException(error);
+      }
+    }
+
+    private void awaitRelease() {
+      Path release = Path.of(spec.get("calls_file").asText() + ".release");
+      try {
+        for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT); !Files.exists(release);) {
+          if (System.nanoTime() > end) {
+            throw new IllegalStateException("the call was never released");
+          }
+          Thread.sleep(10);
+        }
+      } catch (InterruptedException interrupted) {
+        throw new IllegalStateException(interrupted);
+      }
     }
 
     /** The first entry of {@code model} whose {@code match} (and {@code requires}, when it has one) is in the messages answers; an
@@ -194,12 +216,14 @@ final class SessionFunctions {
       }
     }
 
-    private List<Tool> tools(JsonNode items) {
+    List<Tool> tools(JsonNode items) {
       List<Tool> tools = new ArrayList<>();
       for (JsonNode item : items) {
         String name = item.path("name").asText();
-        Tool tool = new Tool(name, item.path("description").asText(), "order: string", function(item))
-            .withRequiresApproval(item.path("requires_approval").asBoolean());
+        Tool tool = new Tool(name, item.path("description").asText(), "order: string", function(item));
+        if (item.has("requires_approval")) {
+          tool = tool.withRequiresApproval(item.get("requires_approval").asBoolean());
+        }
         if (item.has("read_only")) {
           tool = tool.withReadOnly(item.get("read_only").asBoolean());
         }
@@ -492,7 +516,18 @@ final class SessionFunctions {
         }
       }
     }
-    Map<String, List<String>> places = new TreeMap<>(Map.of("events", events, "file", List.of(Files.readString(path, StandardCharsets.ISO_8859_1)),
+    // the store's files: a committed row is in the write-ahead log until a checkpoint moves it, so the log is read first
+    List<String> files = new ArrayList<>();
+    for (Path kept : List.of(Path.of(path + "-wal"), path)) {
+      try {
+        files.add(Files.readString(kept, StandardCharsets.ISO_8859_1));
+      } catch (NoSuchFileException gone) {
+        if (kept.equals(path)) { // only the log may be gone: the last connection to close removes it
+          throw gone;
+        }
+      }
+    }
+    Map<String, List<String>> places = new TreeMap<>(Map.of("events", events, "file", files,
         "history", observed.history(), "log", log, "questions", questions));
     Function<String, ArrayNode> shown = text -> arr(places.entrySet().stream()
         .filter(place -> place.getValue().stream().anyMatch(item -> item.contains(text))).map(Map.Entry::getKey).toArray());
@@ -606,7 +641,7 @@ final class SessionFunctions {
         } catch (IshError error) {
           boolean saysWhy = error.getMessage().startsWith(load.get("refusal").asText())
               && error.getMessage().endsWith(load.path("advice").asText());
-          loads.add(obj("refused", error.getCode(), "says_why", saysWhy));
+          loads.add(obj("refused", error.getCode(), "message_as_expected", saysWhy));
           continue;
         }
         try (AgentSession session = loaded) {
@@ -628,12 +663,12 @@ final class SessionFunctions {
         Sandbox sandbox = new Sandbox(new SandboxOptions().withRootDir(root.toString()))) {
       Agent agent = observed.agent(store, spec.path("tools")).withSandbox(sandbox);
       for (JsonNode item : spec.get("cwds")) {
-        String cwd = item.asText();
+        String cwd = item.get("cwd").asText();
         AgentSession started;
         try {
           started = agent.startSession(new SessionStartRequest().withOptions(new AgentSessionOptions().withCwd(cwd)));
         } catch (IshError error) {
-          sessions.add(obj("refused", error.getCode(), "names_the_cwd", error.getMessage().startsWith("cwd '" + cwd + "' ")));
+          sessions.add(obj("refused", error.getCode(), "message_as_expected", error.getMessage().startsWith(item.get("refusal").asText())));
           continue;
         }
         try (AgentSession session = started) {
@@ -645,123 +680,6 @@ final class SessionFunctions {
         observed.report().get("tool_results"));
   }
 
-  private static HttpResponse<String> post(HttpClient client, String url, JsonNode body) throws IOException, InterruptedException {
-    HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(WAIT))
-        .header("Content-Type", "application/json").header("Authorization", "Bearer conformance")
-        .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-    return client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-  }
-
-  /** The session API of serveHttp, driven by a plain HTTP client. */
-  private static JsonNode driveHttp(JsonNode spec, Persistence store) throws Exception {
-    Observed observed = new Observed(spec);
-    SessionServeHttpRequest options =
-        new SessionServeHttpRequest().withOptions(new SessionHttpServerOptions().withPort(0).withAuthToken("conformance"));
-    HttpResponse<String> created;
-    HttpResponse<String> prompted;
-    try (AgentHttpServer server = observed.agent(store, spec.path("tools")).serveHttp(options);
-        HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
-      SessionHttpAddressResponse address = server.address();
-      String base = "http://" + address.getHost() + ":" + address.getPort() + "/api/sessions";
-      created = post(client, base, obj());
-      String id = Host.MAPPER.readTree(created.body()).path("session_id").asText();
-      prompted = post(client, base + "/" + id + "/prompt", obj("text", spec.get("prompts").get(0)));
-    }
-    ArrayNode results = arr();
-    StringBuilder text = new StringBuilder();
-    ArrayNode stopReason = arr();
-    for (String line : prompted.body().split("\n")) {
-      if (!line.startsWith("data: ")) {
-        continue;
-      }
-      JsonNode event = Host.MAPPER.readTree(line.substring("data: ".length()));
-      JsonNode payload = event.path("payload");
-      switch (event.path("kind").asText()) {
-        case "tool_end" -> results.add(obj("name", idx(payload, "name"), "status", idx(payload, "status"), "result", idx(payload, "result")));
-        case "token" -> text.append(payload.path("text").asText());
-        case "turn_end" -> stopReason.add(idx(payload, "stop_reason"));
-        default -> { }
-      }
-    }
-    return obj("status", arr(created.statusCode(), prompted.statusCode()), "calls", arr(observed.callsSoFar().toArray()),
-        "tool_results", results, "text", text.toString(), "stop_reason", stopReason);
-  }
-
-  /** The child process of driveAcp: the agent of the case, served on standard input and output until the client closes them. */
-  static void serveAcp() throws IOException {
-    JsonNode spec = Host.MAPPER.readTree(System.getenv("ISH_CONFORMANCE_CASE_JSON")).get("session");
-    new Observed(spec).agent(null, spec.path("tools")).serveAcp();
-  }
-
-  /** A client of the Agent Client Protocol over a child process's standard input and output, one JSON-RPC message per line. */
-  private static final class AcpClient {
-    final Process child;
-    final OutputStream input;
-    final BufferedReader output;
-    final CompletableFuture<Process> watchdog;
-    final List<JsonNode> updates = new ArrayList<>();
-    int nextId;
-
-    AcpClient() throws IOException {
-      ProcessHandle.Info self = ProcessHandle.current().info();
-      List<String> command = new ArrayList<>(List.of(self.command().orElseThrow()));
-      command.addAll(List.of("--enable-native-access=ALL-UNNAMED", "-cp", System.getProperty("java.class.path"),
-          ConformanceRunner.class.getName()));
-      ProcessBuilder builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT);
-      builder.environment().put(ACP_CHILD, "1");
-      child = builder.start();
-      input = child.getOutputStream();
-      output = new BufferedReader(new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8));
-      watchdog = child.onExit().orTimeout(2 * WAIT, TimeUnit.SECONDS); // a child that never answers is killed, which ends the reads below
-      watchdog.exceptionally(late -> child.destroyForcibly());
-    }
-
-    JsonNode request(String method, JsonNode params) throws IOException {
-      nextId++;
-      input.write((obj("jsonrpc", "2.0", "id", nextId, "method", method, "params", params) + "\n").getBytes(StandardCharsets.UTF_8));
-      input.flush();
-      while (true) {
-        String line = output.readLine();
-        if (line == null) {
-          throw new IOException("the ACP server ended before it answered " + method);
-        }
-        JsonNode message = Host.MAPPER.readTree(line);
-        if (message.path("method").asText().equals("session/update")) {
-          updates.add(message.path("params").path("update"));
-        } else if (!message.has("method") && message.path("id").asInt() == nextId) {
-          return message;
-        }
-      }
-    }
-
-    /** Closes the child's input and waits for its end; its exit code. */
-    int close() throws IOException, InterruptedException {
-      input.close();
-      output.transferTo(java.io.Writer.nullWriter());
-      return child.waitFor();
-    }
-  }
-
-  private static JsonNode driveAcp(JsonNode spec, String folder) throws Exception {
-    AcpClient client = new AcpClient();
-    JsonNode initialized = client.request("initialize", obj("protocolVersion", 1, "clientCapabilities", obj()));
-    JsonNode created = client.request("session/new", obj("cwd", folder, "mcpServers", arr()));
-    JsonNode answered = client.request("session/prompt", obj("sessionId", idx(idx(created, "result"), "sessionId"),
-        "prompt", arr(obj("type", "text", "text", spec.get("prompts").get(0)))));
-    int exitCode = client.close();
-    ArrayNode results = arr();
-    StringBuilder text = new StringBuilder();
-    for (JsonNode update : client.updates) {
-      switch (update.path("sessionUpdate").asText()) {
-        case "tool_call_update" -> results.add(obj("status", idx(update, "status"), "result", idx(update, "rawOutput")));
-        case "agent_message_chunk" -> text.append(update.path("content").path("text").asText());
-        default -> { }
-      }
-    }
-    return obj("protocol_version", idx(idx(initialized, "result"), "protocolVersion"), "tool_results", results, "text", text.toString(),
-        "stop_reason", idx(idx(answered, "result"), "stopReason"), "error", idx(idx(answered, "error"), "message"), "exit_code", exitCode);
-  }
-
   private interface Drive {
     JsonNode run(JsonNode spec, Persistence store) throws Exception;
   }
@@ -771,9 +689,6 @@ final class SessionFunctions {
     String name = spec.path("drive").asText();
     Drive drive;
     switch (name) {
-      case "acp" -> {
-        return driveAcp(spec, folder);
-      }
       case "load" -> {
         return driveLoad(spec, path);
       }
@@ -789,7 +704,6 @@ final class SessionFunctions {
       case "session" -> drive = SessionFunctions::driveSession;
       case "cancel", "close" -> drive = SessionFunctions::driveStopped;
       case "two_sessions" -> drive = SessionFunctions::driveTwoSessions;
-      case "http" -> drive = SessionFunctions::driveHttp;
       default -> throw new IllegalArgumentException("unknown drive '" + name + "'");
     }
     try (Persistence store = new Persistence(new PersistenceOptions().withPath(path))) {

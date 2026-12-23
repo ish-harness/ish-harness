@@ -78,14 +78,6 @@ fn function<T>(member: &str, given: &Option<T>, provider: Option<&str>) -> Optio
     given.as_ref().map(|_| present(serde_json::json!({"member": member, "model_arguments": provider.map(|field| serde_json::json!([{"field": field, "host_provider": true}]))})))
 }
 
-/// The members of an object that are given: an unset member is absent on the wire, never null.
-fn present(value: Json) -> Json {
-    match value {
-        Json::Object(members) => Json::Object(members.into_iter().filter(|(_, member)| !member.is_null()).collect()),
-        other => other,
-    }
-}
-
 /// The handlers of the tools, workflows and host subagents of one layer, by host member and position (none for an item without a handler:
 /// no callback is registered, Rust answers its not-registered error when it is called).
 fn primitive_handlers(hosts: &Hosts) -> Vec<(&'static str, Vec<Option<ToolHandler>>)> {

@@ -4564,15 +4564,22 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	socketRelease(held)
 	// A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
 	beforeCancel := cancelledCount()
-	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
-		return nil, err
-	}
-	_, writeErr := conn.Write(latin1(asString(spec["disconnect"])))
-	time.Sleep(200 * time.Millisecond)
-	conn.Close()
-	if writeErr != nil {
-		return nil, writeErr
+	// Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+	admittedBy := time.Now().Add(5 * time.Second)
+	for silent := false; !silent && time.Now().Before(admittedBy); {
+		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			return nil, err
+		}
+		_, exchangeErr := conn.Write(latin1(asString(spec["disconnect"])))
+		if exchangeErr == nil {
+			if err := conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
+				return nil, err
+			}
+			_, exchangeErr = conn.Read(make([]byte, 1))
+		}
+		silent = errors.Is(exchangeErr, os.ErrDeadlineExceeded)
+		conn.Close()
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for cancelledCount() == beforeCancel && time.Now().Before(deadline) {

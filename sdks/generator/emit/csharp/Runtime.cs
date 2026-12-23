@@ -78,11 +78,20 @@ internal sealed class BytesConverter : JsonConverter<byte[]>
     public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options) => writer.WriteBase64StringValue(value);
 }
 
+/// <summary>What the codec asks the converter of an open enum.</summary>
+internal interface IOpenEnumConverter
+{
+    /// <summary>Whether the value holds null. `given ? new SessionMode(text) : null` is one that does: a text converts to the type, null too.</summary>
+    bool HoldsNull(object value);
+}
+
 /// <summary>An open enum is a string: any string is carried to Rust, which validates it.</summary>
-internal sealed class OpenEnumConverter<T> : JsonConverter<T> where T : struct
+internal sealed class OpenEnumConverter<T> : JsonConverter<T>, IOpenEnumConverter where T : struct
 {
     private static readonly ConstructorInfo Make = typeof(T).GetConstructor([typeof(string)])!;
     private static readonly PropertyInfo Text = typeof(T).GetProperty("Value")!;
+
+    public bool HoldsNull(object value) => Text.GetValue(value) is null;
 
     public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
@@ -328,6 +337,10 @@ internal static class Codec
 
     internal static JsonElement Null { get; } = Parse("null");
 
+    /// <summary>Whether a value is set: null is not, nor is an open enum that holds null.</summary>
+    internal static bool IsSet(object? value) =>
+        value is not null && !(value is ValueType && Options.GetConverter(value.GetType()) is IOpenEnumConverter converter && converter.HoldsNull(value));
+
     /// <summary>The members of a decoded value that Rust sent as an explicit null: written back as null (any other unset member is omitted).</summary>
     private static readonly ConditionalWeakTable<object, HashSet<string>> Nulls = new();
 
@@ -366,7 +379,7 @@ internal static class Codec
         if (!IsOwnRecord(info)) return;
         foreach (var property in info.Properties.Where(property => !NullSent(property))) // a required any-JSON member is always sent, null as JSON null
         {
-            property.ShouldSerialize = (_, value) => value is not null;
+            property.ShouldSerialize = (_, value) => IsSet(value);
         }
     }
 
@@ -380,7 +393,7 @@ internal static class Codec
         {
             var name = property.Name;
             var plain = EmptyUnset(property); // a plain text member is not set while it holds the empty string
-            property.ShouldSerialize = (owner, value) => (plain ? Core.Plain(value as string) : value) is not null || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
+            property.ShouldSerialize = (owner, value) => IsSet(plain ? Core.Plain(value as string) : value) || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
         }
     }
 

@@ -74,10 +74,18 @@ fn run_claim() -> Result<Value, Error> {
             EvalRunReleaseRequest::new().persistence(persistence.clone()),
         )
     };
-    let _abandoned = prepare()?;
-    let claimed = prepare().is_err();
+    let abandoned = prepare()?;
+    let claimed = match prepare() {
+        Ok(run) => {
+            run.close()?;
+            false
+        }
+        Err(_) => true,
+    };
     let (released, again) = (release()?, release()?);
-    prepare()?;
+    prepare()?.close()?;
+    abandoned.close()?;
+    persistence.close()?;
     Ok(json!({
         "claimed": claimed, "released": released.released, "run_id": released.run_id,
         "released_again": again.released, "prepared_again": true,

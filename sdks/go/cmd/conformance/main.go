@@ -70,6 +70,15 @@ func decodeJSON(raw string, target any) error {
 	return dec.Decode(target)
 }
 
+// joinedText is the texts of a list, one after the other.
+func joinedText(parts []any) string {
+	var text strings.Builder
+	for _, part := range parts {
+		text.WriteString(asString(part))
+	}
+	return text.String()
+}
+
 func canonicalJSONString(v any) string {
 	s, err := encodeJSON(v)
 	if err != nil {
@@ -816,19 +825,37 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 		}
 		if exchange, isExchange := step["socket_exchange"]; isExchange && exchange != nil {
 			// socket_exchange: {port, request, held}: `held` idle connections are opened first, then the raw request is sent
-			// on a new one and the answer read until the server closes it.
+			// on a new one and the answer read until the server closes it. A `request` that is a list is its parts joined (so
+			// a part can be a `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
 			spec := asMap(sequenceRef(exchange, results, testCase))
 			port, _ := asInt64(spec["port"])
 			held, err := socketHeld(port, spec["held"])
 			if err != nil {
 				return nil, err
 			}
-			response, err := socketExchange(port, asString(spec["request"]))
+			request := asString(spec["request"])
+			if parts, isList := spec["request"].([]any); isList {
+				request = joinedText(parts)
+			}
+			if parts, isList := spec["body"].([]any); isList {
+				body := joinedText(parts)
+				request += fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(socketLatin1(body)), body)
+			}
+			response, err := socketExchange(port, request)
 			socketRelease(held)
 			if err != nil {
 				return nil, err
 			}
 			answer := map[string]any{"response": response}
+			if wanted, isList := spec["contains"].([]any); isList {
+				found := []any{}
+				for _, text := range wanted {
+					if strings.Contains(response, asString(text)) {
+						found = append(found, text)
+					}
+				}
+				answer = map[string]any{"contains": found}
+			}
 			results[key] = answer
 			if record, isBool := step["record"].(bool); !isBool || record {
 				recorded[key] = answer
@@ -857,6 +884,11 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 		// other way round) is tried again every 20 ms until that many seconds have passed.
 		pollSeconds, _ := asFloat64(step["poll_seconds"])
 		deadline := time.Now().Add(time.Duration(pollSeconds * float64(time.Second)))
+		if pollSeconds > 0 {
+			if err := markPoll("~poll", map[string]any{"step": key}); err != nil {
+				return nil, err
+			}
+		}
 		for {
 			if raw, _ := step["raw"].(bool); raw {
 				// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
@@ -868,6 +900,11 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 				break
 			}
 			time.Sleep(20 * time.Millisecond)
+		}
+		if pollSeconds > 0 {
+			if err := markPoll("~polled", map[string]any{"answered": (err == nil) == (expect == nil), "step": key}); err != nil {
+				return nil, err
+			}
 		}
 		var answer any = value
 		switch {
@@ -909,6 +946,25 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 	return recorded, nil
 }
 
+// markPoll puts a note in Rust's ABI trace around the tries of a poll_seconds step: how many there are depends on the machine's
+// speed (operation_exercise.py counts them as one call).
+func markPoll(mark string, note map[string]any) error {
+	path := os.Getenv("ISH_ABI_TRACE_FILE")
+	if path == "" {
+		return nil
+	}
+	text, err := json.Marshal(note)
+	if err != nil {
+		return err
+	}
+	trace, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(trace, "%s\t%s\n", mark, text)
+	return errors.Join(err, trace.Close())
+}
+
 // pickFields is the dotted paths of fields in answer (all of answer when fields is not a list).
 func pickFields(answer map[string]any, fields any) any {
 	list, ok := fields.([]any)
@@ -944,6 +1000,9 @@ func runCase() (_ map[string]any, closeErr error) {
 		return nil, fmt.Errorf("invalid case json: %w", err)
 	}
 	kind := asString(testCase["kind"])
+	if kind == "session_entries" { // it answers run.py on standard output itself
+		return nil, sessionEntries(testCase)
+	}
 	simpleBeforeBaseRun(testCase)
 	asyncRuns = kind == "tool_metadata_batch"
 	mockURL := os.Getenv("ISH_CONFORMANCE_MOCK_URL")
@@ -2522,17 +2581,13 @@ func runCase() (_ map[string]any, closeErr error) {
 }
 
 func main() {
-	if os.Getenv(sessionACPChild) != "" { // the child process of a session_functions case serves the case's agent and prints nothing itself
-		if err := serveSessionACP(); err != nil {
-			fmt.Fprintf(os.Stderr, "Go conformance ACP server failed: %v\n", err)
-			os.Exit(1)
-		}
-		return
-	}
 	out, err := runCase()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Go conformance runner failed: %v\n", err)
 		os.Exit(1)
+	}
+	if out == nil {
+		return
 	}
 	encoded, err := encodeJSON(out)
 	if err != nil {

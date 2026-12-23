@@ -1,0 +1,118 @@
+package io.github.ishharness.conformance;
+
+import io.github.ishharness.*;
+import io.github.ishharness.errors.*;
+import io.github.ishharness.types.*;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+
+/** The case kind `session_entries`: one agent whose sessions are driven through one entry point (`entry`: sdk, http or acp).
+ * run.py is the client of all three (see session_entries.py). `http` prints the port of `Agent.serveHttp` and serves until standard input
+ * ends; `acp` is `Agent.serveAcp`; `sdk` runs the calls that arrive as JSON lines on standard input, one line of answer each. */
+final class SessionEntries {
+  private final Agent agent;
+  private AgentSession session;
+  private SessionEventStream events;
+  private AgentStream turn;
+
+  private SessionEntries(Agent agent) {
+    this.agent = agent;
+  }
+
+  static void run(JsonNode testCase, PrintStream stdout) throws IOException {
+    ObjectNode modelConfig = Host.MAPPER.createObjectNode().put("provider", "openai_chat").put("name", "gpt-4.1")
+        .put("base_url", System.getenv("ISH_CONFORMANCE_MOCK_URL")).put("api_key", "conformance-test-key");
+    Path store = Path.of(testCase.get("storage_path").asText(), "sessions.db");
+    SessionFunctions.Observed functions = new SessionFunctions.Observed(testCase);
+    Agent agent = new Agent().withName("conformance-session").withInstructions("answer briefly")
+        .withPersistence(new Persistence(new PersistenceOptions().withPath(store.toString())))
+        .withSandbox(new Sandbox(new SandboxOptions().withRootDir(testCase.get("workspace").asText())))
+        .withPlan(new Plan()).withContextWindowTokens(testCase.get("context_window_tokens").asLong())
+        .withTools(functions.tools(testCase.path("tools")));
+    agent = testCase.has("model") ? agent.withModelHandler(functions::model) : agent.withModelConfig(modelConfig);
+    if (testCase.has("max_tool_result_chars")) {
+      agent = agent.withMaxToolResultChars(testCase.get("max_tool_result_chars").asLong());
+    }
+    if (testCase.has("secret")) {
+      SecretMasker masker = new SecretMasker(new SecretMaskerOptions());
+      masker.register(testCase.get("secret").asText());
+      agent = agent.withSecretMasker(masker);
+    }
+    String entry = testCase.get("entry").asText();
+    if (entry.equals("acp")) {
+      agent.serveAcp();
+      return;
+    }
+    if (entry.equals("http")) {
+      AgentHttpServer server = agent.serveHttp(
+          new SessionServeHttpRequest().withOptions(new SessionHttpServerOptions().withAllowSessionCwd(true).withAuthToken("conformance")));
+      stdout.println(Host.MAPPER.createObjectNode().put("port", server.address().getPort()));
+      System.in.readAllBytes();
+      server.close();
+      return;
+    }
+    SessionEntries entries = new SessionEntries(agent);
+    BufferedReader calls = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+    for (String line = calls.readLine(); line != null; line = calls.readLine()) {
+      ObjectNode answer = Host.MAPPER.createObjectNode();
+      try {
+        answer.set("ok", Host.toJson(entries.call(Host.MAPPER.readTree(line))));
+      } catch (IshError error) {
+        answer.put("code", error.getCode()).put("error", error.getMessage());
+      }
+      stdout.println(answer);
+    }
+  }
+
+  private Object call(JsonNode call) {
+    switch (call.get("do").asText()) {
+      case "start":
+        AgentSessionOptions options = new AgentSessionOptions().withCwd(call.get("cwd").asText());
+        if (call.has("interactive")) {
+          options = options.withInteractive(call.get("interactive").asBoolean());
+        }
+        return opened(agent.startSession(new SessionStartRequest().withOptions(options)));
+      case "load":
+        return opened(agent.loadSession(call.get("session_id").asText()));
+      case "event":
+        return events.next().orElse(null);
+      case "prompt":
+        turn = session.prompt(call.get("text").asText());
+        return null;
+      case "turn_event":
+        return turn.next().orElse(null);
+      case "cancel":
+        session.cancel();
+        return null;
+      case "answer_permission":
+        session.answerPermission(call.get("request_id").asText(), PermissionOptionId.of(call.get("option_id").asText()));
+        return null;
+      case "set_mode":
+        return session.setMode(SessionMode.of(call.get("mode").asText()));
+      case "set_config":
+        return session.setConfig(call.get("key").asText(), call.get("value").asText());
+      case "jobs":
+        return session.jobs();
+      case "end_job":
+        return session.endJob(call.get("job_id").asText());
+      case "close":
+        session.close();
+        return null;
+      default:
+        throw new IllegalArgumentException("unknown call " + call);
+    }
+  }
+
+  private String opened(AgentSession opened) {
+    session = opened;
+    events = opened.events(new SessionEventsRequest().withAfterSequence(0));
+    return opened.id();
+  }
+}

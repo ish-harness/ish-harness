@@ -474,6 +474,9 @@ def csharp(description: dict) -> str:
         names = [(const_name(v["name"], n, seen), v["value"]) for v in enum["values"]]
         build, read = case["build"], case["read"]
         entries = ", ".join(f"({n}.{c}, {lit(v)})" for c, v in names)
+        # a value that holds null is unset, so its member is left out (an item of a list or a map stays: it has no member of its own)
+        unset = (f"        Check.That(!Codec.Encode(Build{n}(new {n}(null!))).Contains({lit(json.dumps(build[-1][1]['key']) + ':null')}), \"a {n} that holds null is not in the request\");\n"
+                 if build[-1][2] == "one" else "")
         out.append(
             f"    private static {build[0][0]} Build{n}({n} value) => {build_expr(build, 'value', n)};\n\n"
             f"    private static {read[0][0]} Make{n}({n} value) => {build_expr(read, 'value', n)};\n\n"
@@ -485,7 +488,7 @@ def csharp(description: dict) -> str:
             f"            var found = Read{n}(Make{n}(constant));\n"
             f"            Check.That(found.Count == 1 && found[0] == constant, \"{n} \" + text + \" reads back\");\n"
             f"            Check.That(Known{n}(constant) && !Known{n}(new {n}(\"no such value\")), \"{n} \" + text + \" is known\");\n"
-            f"        }}\n    }}\n\n")
+            f"        }}\n{unset}    }}\n\n")
     return "".join(out).rstrip() + "\n}\n"
 
 

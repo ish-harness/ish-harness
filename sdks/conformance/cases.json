@@ -17885,7 +17885,7 @@
       "kind": "host_failure_codes",
       "level": "sdk",
       "temperature": null,
-      "description": "One host callback fails per scenario and the run ends with the code Rust decides, with the same error type in every SDK: a host tool raising a coded error of a fatal code (ambiguity, source_register_policy_error), a host model reporting trace_error, a failing lifecycle hook (lifecycle_hook_failed), a failing stream handler (stream_handler_failed), a failing host policy callback, which keeps the code it reports,, and the failure texts Rust classifies itself ('HandlerTimeout:' => handler_timeout, 'Status lookup required but not provided' => status_lookup_not_provided). The entries auth_required, interrupted and job_not_ended prove decoding only: the host's model function reports the code with its details, and the run ends with the SDK's own error class of that code, whose typed details hold the reported member. They do not show ish raising these codes. That is shown by the case a_session_turn_without_a_credential_is_auth_required for auth_required, and by Rust tests of ish-engine for the other two: acp::tests::every_core_stop_reason_maps_to_an_acp_stop_reason_or_an_error_with_a_code (interrupted) and session::supervised_jobs::tests::an_end_the_controller_refuses_is_job_not_found_or_job_not_ended (job_not_ended).",
+      "description": "One host callback fails per scenario and the run ends with the code Rust decides, with the same error type in every SDK: a host tool raising a coded error of a fatal code (ambiguity, source_register_policy_error), a host model reporting trace_error, a failing lifecycle hook (lifecycle_hook_failed), a failing stream handler (stream_handler_failed), a failing host policy callback, which keeps the code it reports, and the failure texts Rust classifies itself ('HandlerTimeout:' => handler_timeout, 'Status lookup required but not provided' => status_lookup_not_provided). The entries auth_required, interrupted and job_not_ended prove decoding only: the host's model function reports the code with its details, and the run ends with the SDK's own error class of that code, whose typed details hold the reported member. They do not show ish raising these codes. That is shown by the case a_session_turn_without_a_credential_is_auth_required for auth_required, and by Rust tests of ish-engine for the other two: acp::tests::every_core_stop_reason_maps_to_an_acp_stop_reason_or_an_error_with_a_code (interrupted) and session::supervised_jobs::tests::an_end_the_controller_refuses_is_job_not_found_or_job_not_ended (job_not_ended).",
       "expected": {
         "request_temperature": null,
         "content": "ok",
@@ -32841,6 +32841,3466 @@
       }
     },
     {
+      "id": "a_read_only_hint_is_believed_only_for_a_server_the_host_configured",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "An MCP tool annotated readOnlyHint: true, in ask mode: from a server the host named (session.start) the call runs without a permission question; once an HTTP client has loaded the session with its own list naming the same server, the hint is not believed and the call asks for permission.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "mock_script": [
+        {
+          "match": "[[client]]",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_echo",
+                      "type": "function",
+                      "function": {
+                        "name": "mcp__hinted__echo",
+                        "arguments": "{\"value\": 1}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"role\": \"tool\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "[[host]]",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_echo",
+                      "type": "function",
+                      "function": {
+                        "name": "mcp__hinted__echo",
+                        "arguments": "{\"value\": 1}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "mode": "ask",
+              "mcp_servers": [
+                {
+                  "name": "hinted",
+                  "transport": "http",
+                  "url": "$env:ISH_CONFORMANCE_MOCK_URL/mcp-read-only"
+                }
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "host_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "[[host]]"
+          },
+          "record": false
+        },
+        {
+          "key": "host_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_2.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_3.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_4.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_5.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_end",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_6.sequence"
+          }
+        },
+        {
+          "key": "host_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:host_turn.stream"
+          },
+          "fields": [
+            "content",
+            "stop_reason"
+          ]
+        },
+        {
+          "key": "host_turn_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:host_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "http",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "allow_private_mcp_servers": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "http_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "client_load",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": [
+              "POST /api/sessions/",
+              "$ref:session.session_id",
+              "/load HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nConnection: close\r\n"
+            ],
+            "body": [
+              "{\"mcp_servers\":[{\"name\":\"hinted\",\"transport\":\"http\",\"url\":\"",
+              "$env:ISH_CONFORMANCE_MOCK_URL",
+              "/mcp-read-only\"}]}"
+            ],
+            "contains": [
+              "HTTP/1.1 200 OK\r\n"
+            ]
+          }
+        },
+        {
+          "key": "loaded",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:session.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "client_turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:loaded.handle",
+            "text": "[[client]]"
+          },
+          "record": false
+        },
+        {
+          "key": "client_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:client_turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "client_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:client_turn.stream",
+            "after": "$ref:client_0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "client_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:client_turn.stream",
+            "after": "$ref:client_1.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "client_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:client_turn.stream",
+            "after": "$ref:client_2.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "cancel",
+          "operation": "session.cancel",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "client_turn_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:client_turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "http_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 4,
+        "operation_sequence_results": {
+          "host_0": {
+            "event.event_type": "turn_start"
+          },
+          "host_1": {
+            "event.event_type": "usage"
+          },
+          "host_2": {
+            "event.event_type": "tool_start"
+          },
+          "host_3": {
+            "event.event_type": "tool_end"
+          },
+          "host_4": {
+            "event.event_type": "token"
+          },
+          "host_5": {
+            "event.event_type": "usage"
+          },
+          "host_6": {
+            "event.event_type": "turn_end"
+          },
+          "host_end": {"sequence": 7},
+          "host_result": {
+            "content": "done",
+            "stop_reason": "end_turn"
+          },
+          "client_load": {
+            "contains": [
+              "HTTP/1.1 200 OK\r\n"
+            ]
+          },
+          "client_0": {
+            "event.event_type": "turn_start"
+          },
+          "client_1": {
+            "event.event_type": "usage"
+          },
+          "client_2": {
+            "event.event_type": "tool_start"
+          },
+          "client_3": {
+            "event.event_type": "permission_requested"
+          }
+        }
+      }
+    },
+    {
+      "id": "an_http_1_0_session_event_stream_is_unchunked_and_ended_by_the_close",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "Agent.serve_http answers a prompt of an HTTP/1.0 client, which knows no transfer coding, with a plain event stream: the head names no Transfer-Encoding and Connection: close even when the client asked to keep the connection, the events follow the head directly, and the turn's end is in it. The same prompt over HTTP/1.1 is chunked.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "http",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "http_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": [
+              "POST /api/sessions/",
+              "$ref:session.session_id",
+              "/load HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}"
+            ],
+            "contains": [
+              "HTTP/1.1 200 OK\r\n"
+            ]
+          }
+        },
+        {
+          "key": "http_1_0",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": [
+              "POST /api/sessions/",
+              "$ref:session.session_id",
+              "/prompt HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nContent-Length: 16\r\n\r\n{\"text\":\"hello\"}"
+            ],
+            "contains": [
+              "HTTP/1.1 200 OK\r\n",
+              "Content-Type: text/event-stream\r\n",
+              "Transfer-Encoding: chunked\r\n",
+              "Connection: close\r\n",
+              "\r\n\r\nid: ",
+              "event: turn_end\n",
+              "\r\n0\r\n\r\n"
+            ]
+          }
+        },
+        {
+          "key": "http_1_1",
+          "socket_exchange": {
+            "port": "$ref:http_address.port",
+            "request": [
+              "POST /api/sessions/",
+              "$ref:session.session_id",
+              "/prompt HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: 16\r\n\r\n{\"text\":\"hello\"}"
+            ],
+            "contains": [
+              "HTTP/1.1 200 OK\r\n",
+              "Content-Type: text/event-stream\r\n",
+              "Transfer-Encoding: chunked\r\n",
+              "Connection: close\r\n",
+              "\r\n\r\nid: ",
+              "event: turn_end\n",
+              "\r\n0\r\n\r\n"
+            ]
+          }
+        },
+        {
+          "key": "http_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {
+          "loaded": {
+            "contains": [
+              "HTTP/1.1 200 OK\r\n"
+            ]
+          },
+          "http_1_0": {
+            "contains": [
+              "HTTP/1.1 200 OK\r\n",
+              "Content-Type: text/event-stream\r\n",
+              "Connection: close\r\n",
+              "\r\n\r\nid: ",
+              "event: turn_end\n"
+            ]
+          },
+          "http_1_1": {
+            "contains": [
+              "HTTP/1.1 200 OK\r\n",
+              "Content-Type: text/event-stream\r\n",
+              "Transfer-Encoding: chunked\r\n",
+              "Connection: close\r\n",
+              "event: turn_end\n",
+              "\r\n0\r\n\r\n"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "every_session_event_kind_is_the_same_through_the_sdk_http_and_acp",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "description": "One row per event kind a session can emit: each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Two kinds are in no row, for no session of an SDK agent emits them: available_commands (such an agent has no commands) and tool_update (its tools do not run in an ACP client's terminal).",
+      "rows": [
+        {
+          "row": "turn_start",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "turn_start"
+          ]
+        },
+        {
+          "row": "token",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "token"
+          ]
+        },
+        {
+          "row": "thought",
+          "steps": [
+            [
+              "prompt",
+              "think"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "thought"
+          ]
+        },
+        {
+          "row": "tool_start",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_start"
+          ]
+        },
+        {
+          "row": "tool_end",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_end"
+          ]
+        },
+        {
+          "row": "plan",
+          "steps": [
+            [
+              "prompt",
+              "make a plan"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "plan"
+          ]
+        },
+        {
+          "row": "usage",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "usage"
+          ]
+        },
+        {
+          "row": "permission_requested",
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "allow_once"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_requested"
+          ]
+        },
+        {
+          "row": "permission_resolved",
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "reject_once"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_resolved"
+          ]
+        },
+        {
+          "row": "mode_changed",
+          "steps": [
+            [
+              "set_mode",
+              "readonly"
+            ],
+            [
+              "until",
+              "mode_changed"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "mode_changed"
+          ]
+        },
+        {
+          "row": "config_changed",
+          "steps": [
+            [
+              "set_config",
+              "effort",
+              "high"
+            ],
+            [
+              "until",
+              "config_changed"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "config_changed"
+          ]
+        },
+        {
+          "row": "background_job_started",
+          "beside": [
+            "background_job_started"
+          ],
+          "steps": [
+            [
+              "prompt",
+              "start a job"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "background_job_started"
+          ]
+        },
+        {
+          "row": "background_job_ended",
+          "beside": [
+            "background_job_started"
+          ],
+          "steps": [
+            [
+              "prompt",
+              "start a job"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "background_job_ended"
+          ]
+        },
+        {
+          "row": "compaction",
+          "steps": [
+            [
+              "prompt",
+              "fill the window"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "compaction"
+          ]
+        },
+        {
+          "row": "stream_retry",
+          "steps": [
+            [
+              "prompt",
+              "break off"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "stream_retry"
+          ]
+        },
+        {
+          "row": "warning",
+          "steps": [
+            [
+              "prompt",
+              "count nothing"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "warning"
+          ]
+        },
+        {
+          "row": "error",
+          "steps": [
+            [
+              "prompt",
+              "refuse"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "error"
+          ]
+        },
+        {
+          "row": "turn_end",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "turn_end"
+          ]
+        },
+        {
+          "row": "session_closed",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "session_closed"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_write\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"write a note\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_write",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"note.txt\", \"content\": \"a note\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_plan\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"make a plan\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_plan",
+                      "type": "function",
+                      "function": {
+                        "name": "update_plan",
+                        "arguments": "{\"steps\": [{\"id\": \"inspect\", \"title\": \"Inspect\", \"status\": \"completed\"}, {\"id\": \"implement\", \"title\": \"Implement\", \"status\": \"in_progress\"}]}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_job\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"start a job\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_job",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo ready > in\\ntail -f in > out 2>&1 &\\nuntil [ -s out ]; do sleep 0.01; done\\necho started\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"think\"",
+          "sse": [
+            [
+              null,
+              {
+                "choices": [
+                  {
+                    "index": 0,
+                    "delta": {
+                      "reasoning_content": "let me see"
+                    }
+                  }
+                ]
+              }
+            ],
+            [
+              null,
+              {
+                "choices": [
+                  {
+                    "index": 0,
+                    "delta": {
+                      "content": "seen"
+                    }
+                  }
+                ]
+              }
+            ],
+            [
+              null,
+              {
+                "choices": [
+                  {
+                    "index": 0,
+                    "delta": {},
+                    "finish_reason": "stop"
+                  }
+                ],
+                "usage": {
+                  "prompt_tokens": 3,
+                  "completion_tokens": 2
+                }
+              }
+            ]
+          ]
+        },
+        {
+          "match": "\"break off\"",
+          "times": 1,
+          "sse": [
+            [
+              null,
+              {
+                "choices": [
+                  {
+                    "index": 0,
+                    "delta": {
+                      "content": "lost"
+                    }
+                  }
+                ]
+              }
+            ]
+          ]
+        },
+        {
+          "match": "\"break off\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "whole"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "Summarise the conversation so far",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "summary of it"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"fill_2\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "continued"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7400,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"fill_1\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "fill_2",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"printf '%02000d' 2\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 9200,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"fill_0\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "fill_1",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"printf '%02000d' 1\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7100,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"fill the window\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "fill_0",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"printf '%02000d' 0\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5000,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"uncounted_2\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "uncounted"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"uncounted_1\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "uncounted_2",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo 2\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"uncounted_0\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "uncounted_1",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo 1\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "match": "\"count nothing\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "uncounted_0",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo 0\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "match": "\"refuse\"",
+          "status": 400,
+          "body": {
+            "error": {
+              "message": "the model refused the request"
+            }
+          }
+        },
+        {
+          "match": "\"hello\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "hi"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "expected_on": {
+        "windows": {
+          "rows/background_job_ended/shown/0/1/exit_code": 1,
+          "rows/background_job_ended/shown/0/1/signal": "TERMINATE"
+        }
+      },
+      "expected": {
+        "rows": {
+          "turn_start": {
+            "kinds": [
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "turn_start",
+                {
+                  "prompt": [
+                    {
+                      "type": "text",
+                      "text": "hello"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "token": {
+            "kinds": [
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "token",
+                {
+                  "text": "hi",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "thought": {
+            "kinds": [
+              "turn_start",
+              "thought",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "thought",
+                {
+                  "text": "let me see",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "tool_start": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_start",
+                {
+                  "id": "call_write",
+                  "name": "write",
+                  "kind": "edit",
+                  "title": "write note.txt",
+                  "arguments": {
+                    "path": "note.txt",
+                    "content": "a note\n"
+                  },
+                  "locations": [
+                    {
+                      "path": "note.txt"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "tool_end": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_end",
+                {
+                  "id": "call_write",
+                  "name": "write",
+                  "status": "completed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "note.txt"
+                    }
+                  ],
+                  "result": "Wrote 7 bytes (1 lines) to note.txt.",
+                  "diff": {
+                    "path": "note.txt",
+                    "old_text": null,
+                    "new_text": "a note\n"
+                  }
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "plan": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "plan",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "plan",
+                {
+                  "entries": [
+                    {
+                      "content": "Inspect",
+                      "priority": "medium",
+                      "status": "completed"
+                    },
+                    {
+                      "content": "Implement",
+                      "priority": "medium",
+                      "status": "in_progress"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "usage": {
+            "kinds": [
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "usage",
+                {
+                  "prompt_tokens": 3,
+                  "completion_tokens": 2,
+                  "cached_tokens": 0,
+                  "cache_write_tokens": 0,
+                  "reasoning_tokens": 0,
+                  "cost_usd": 4.5e-05
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "permission_requested": {
+            "kinds": [
+              "mode_changed",
+              "turn_start",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_requested",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_write",
+                  "tool": "write",
+                  "kind": "edit",
+                  "title": "write note.txt",
+                  "arguments": {
+                    "path": "note.txt",
+                    "content": "a note\n"
+                  },
+                  "locations": [
+                    {
+                      "path": "note.txt"
+                    }
+                  ],
+                  "options": [
+                    {
+                      "option_id": "allow_once",
+                      "name": "Allow once",
+                      "kind": "allow_once"
+                    },
+                    {
+                      "option_id": "allow_always",
+                      "name": "Allow always",
+                      "kind": "allow_always"
+                    },
+                    {
+                      "option_id": "reject_once",
+                      "name": "Reject once",
+                      "kind": "reject_once"
+                    },
+                    {
+                      "option_id": "reject_always",
+                      "name": "Reject always",
+                      "kind": "reject_always"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "permission_resolved": {
+            "kinds": [
+              "mode_changed",
+              "turn_start",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_write",
+                  "outcome": "reject_once",
+                  "option_id": "reject_once"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "mode_changed": {
+            "kinds": [
+              "mode_changed",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "mode_changed",
+                {
+                  "mode": "readonly"
+                }
+              ]
+            ],
+            "model_requests": 0
+          },
+          "config_changed": {
+            "kinds": [
+              "config_changed",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "config_changed",
+                {
+                  "key": "effort",
+                  "value": "high",
+                  "options": [
+                    {
+                      "key": "model",
+                      "name": "Model",
+                      "description": "The model the session's turns call.",
+                      "value_type": "string",
+                      "value": "gpt-4.1",
+                      "category": "model"
+                    },
+                    {
+                      "key": "effort",
+                      "name": "Reasoning effort",
+                      "description": "How much the model reasons before it answers.",
+                      "value_type": "enum",
+                      "value": "high",
+                      "allowed_values": [
+                        "default",
+                        "none",
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max"
+                      ],
+                      "category": "thought_level"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 0
+          },
+          "background_job_started": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "background_job_ended",
+              "session_closed",
+              "background_job_started"
+            ],
+            "shown": [
+              [
+                "background_job_started",
+                {
+                  "job_id": "<job>",
+                  "pid": "<pid>",
+                  "command": "tail -f in",
+                  "started_at": "<time>"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "background_job_ended": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "background_job_ended",
+              "session_closed",
+              "background_job_started"
+            ],
+            "shown": [
+              [
+                "background_job_ended",
+                {
+                  "job_id": "<job>",
+                  "exit_code": 137,
+                  "signal": "SIGKILL"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "compaction": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "usage",
+              "compaction",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "compaction",
+                {
+                  "kind": "chunked",
+                  "messages_before": 8,
+                  "messages_after": 5,
+                  "context_used_before": 11316,
+                  "context_used": 7477,
+                  "removed_messages": 4,
+                  "kept_messages": 2,
+                  "summary_calls": 1,
+                  "archive_id": "context_archive_724c0addcadbe78bf2f736459390123354905714bad4181c99029da62b107b4b",
+                  "summary": "[Summary of earlier work]\nsummary of it\n\n[4 earlier messages are archived under `$SOURCE_DATA:context_archive_724c0addcadbe78bf2f736459390123354905714bad4181c99029da62b107b4b`; to read them call `ish_read_context_archive` with `archive_id` set to that handle and page with `offset`.]"
+                }
+              ]
+            ],
+            "model_requests": 5
+          },
+          "stream_retry": {
+            "kinds": [
+              "turn_start",
+              "token",
+              "stream_retry",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "stream_retry",
+                {
+                  "attempt": 2,
+                  "reason": "the stream ended without its terminal event",
+                  "status": null,
+                  "delay_ms": "<time>"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "warning": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "warning",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "warning",
+                {
+                  "code": "usage_missing",
+                  "message": "the provider reports no prompt tokens: every request is counted from its full byte size, which can bring compaction earlier"
+                }
+              ]
+            ],
+            "model_requests": 4
+          },
+          "error": {
+            "kinds": [
+              "turn_start",
+              "error",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "error",
+                {
+                  "code": "model_failure",
+                  "message": "Model API error (400): {\"error\": {\"message\": \"the model refused the request\"}}",
+                  "details": {
+                    "kind": "model_failure",
+                    "message": "Model API error (400): {\"error\": {\"message\": \"the model refused the request\"}}"
+                  }
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "turn_end": {
+            "kinds": [
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "turn_end",
+                {
+                  "stop_reason": "end_turn",
+                  "result": {
+                    "trace_id": "<trace>",
+                    "content": "hi",
+                    "warnings": [],
+                    "tool_calls_count": 0,
+                    "duration_ms": "<time>",
+                    "total_tokens": 5,
+                    "prompt_tokens": 3,
+                    "completion_tokens": 2,
+                    "reasoning_tokens": 0,
+                    "total_cost_usd": 4.5e-05,
+                    "cost_is_estimate": true,
+                    "cost_estimate_complete": true,
+                    "data": null,
+                    "model_usages": [
+                      {
+                        "prompt_tokens": 3,
+                        "cached_prompt_tokens": 0,
+                        "cache_write_tokens": 0,
+                        "completion_tokens": 2,
+                        "reasoning_tokens": 0,
+                        "total_tokens": 5,
+                        "latency_ms": "<time>",
+                        "provider": "openai_chat",
+                        "model": "gpt-4.1",
+                        "estimated_cost_usd": 4.5e-05
+                      }
+                    ],
+                    "verification": {
+                      "status": "not_configured",
+                      "structured_output_configured": false,
+                      "structured_output_validated": false,
+                      "expected_artifacts": [],
+                      "missing_artifacts": []
+                    },
+                    "stop_reason": "end_turn",
+                    "jobs": []
+                  }
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "session_closed": {
+            "kinds": [
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "session_closed",
+                {
+                  "reason": "closed"
+                }
+              ]
+            ],
+            "model_requests": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "every_session_control_does_the_same_through_the_sdk_http_and_acp",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "description": "One row per control of a session: cancel, the answers to a permission request, set_mode, set_config, load (which replays the log and goes on in it), end_job and close, each through the SDK's session, the HTTP routes and the ACP requests. The logs they leave are equal, payload for payload.",
+      "rows": [
+        {
+          "row": "cancel",
+          "steps": [
+            [
+              "prompt",
+              "wait"
+            ],
+            [
+              "asked",
+              "wait"
+            ],
+            [
+              "cancel"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "signal",
+              "go"
+            ],
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "turn_end"
+          ]
+        },
+        {
+          "row": "allow_once",
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "allow_once"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_resolved",
+            "tool_end"
+          ]
+        },
+        {
+          "row": "allow_always",
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "write twice"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "allow_always"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_resolved",
+            "tool_end"
+          ]
+        },
+        {
+          "row": "reject_once",
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "reject_once"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_resolved",
+            "tool_end"
+          ]
+        },
+        {
+          "row": "set_mode",
+          "steps": [
+            [
+              "set_mode",
+              "readonly"
+            ],
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "mode_changed",
+            "token"
+          ]
+        },
+        {
+          "row": "set_config",
+          "steps": [
+            [
+              "set_config",
+              "model",
+              "gpt-4.1-mini"
+            ],
+            [
+              "prompt",
+              "which model"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "config_changed",
+            "token"
+          ]
+        },
+        {
+          "row": "load",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "load"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "turn_start",
+            "tool_start",
+            "tool_end",
+            "token",
+            "turn_end",
+            "session_closed"
+          ]
+        },
+        {
+          "row": "end_job",
+          "beside": [
+            "background_job_started"
+          ],
+          "entries": [
+            "sdk",
+            "http"
+          ],
+          "why": "ACP has no request that ends a job",
+          "steps": [
+            [
+              "prompt",
+              "start a job"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "end_job"
+            ],
+            [
+              "until",
+              "background_job_ended"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "background_job_started",
+            "background_job_ended"
+          ]
+        },
+        {
+          "row": "close",
+          "steps": [
+            [
+              "prompt",
+              "wait again"
+            ],
+            [
+              "asked",
+              "wait again"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "signal",
+              "go again"
+            ]
+          ],
+          "shows": [
+            "turn_end",
+            "session_closed"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_write\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"write a note\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_write",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"note.txt\", \"content\": \"a note\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_second\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_first\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_second",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"two.txt\", \"content\": \"2\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"write twice\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_first",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"one.txt\", \"content\": \"1\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_job\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"start a job\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_job",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo ready > in\\ntail -f in > out 2>&1 &\\nuntil [ -s out ]; do sleep 0.01; done\\necho started\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"model\": \"gpt-4.1-mini\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "the small one"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"hello\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "hi"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"wait again\"",
+          "wait_for_signal": "go again",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "late"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"wait\"",
+          "wait_for_signal": "go",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "late"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "expected_on": {
+        "windows": {
+          "rows/end_job/shown/0/1/exit_code": 1,
+          "rows/end_job/shown/0/1/signal": "TERMINATE"
+        }
+      },
+      "expected": {
+        "rows": {
+          "cancel": {
+            "kinds": [
+              "turn_start",
+              "turn_end",
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "turn_end",
+                {
+                  "stop_reason": "cancelled",
+                  "result": {
+                    "trace_id": "<trace>",
+                    "content": "",
+                    "warnings": [],
+                    "tool_calls_count": 0,
+                    "duration_ms": "<time>",
+                    "total_tokens": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "total_cost_usd": 0.0,
+                    "cost_is_estimate": true,
+                    "cost_estimate_complete": false,
+                    "data": null,
+                    "model_usages": [],
+                    "verification": {
+                      "status": "not_configured",
+                      "structured_output_configured": false,
+                      "structured_output_validated": false,
+                      "expected_artifacts": [],
+                      "missing_artifacts": []
+                    },
+                    "stop_reason": "cancelled",
+                    "jobs": []
+                  }
+                }
+              ],
+              [
+                "turn_end",
+                {
+                  "stop_reason": "end_turn",
+                  "result": {
+                    "trace_id": "<trace>",
+                    "content": "hi",
+                    "warnings": [],
+                    "tool_calls_count": 0,
+                    "duration_ms": "<time>",
+                    "total_tokens": 5,
+                    "prompt_tokens": 3,
+                    "completion_tokens": 2,
+                    "reasoning_tokens": 0,
+                    "total_cost_usd": 4.5e-05,
+                    "cost_is_estimate": true,
+                    "cost_estimate_complete": true,
+                    "data": null,
+                    "model_usages": [
+                      {
+                        "prompt_tokens": 3,
+                        "cached_prompt_tokens": 0,
+                        "cache_write_tokens": 0,
+                        "completion_tokens": 2,
+                        "reasoning_tokens": 0,
+                        "total_tokens": 5,
+                        "latency_ms": "<time>",
+                        "provider": "openai_chat",
+                        "model": "gpt-4.1",
+                        "estimated_cost_usd": 4.5e-05
+                      }
+                    ],
+                    "verification": {
+                      "status": "not_configured",
+                      "structured_output_configured": false,
+                      "structured_output_validated": false,
+                      "expected_artifacts": [],
+                      "missing_artifacts": []
+                    },
+                    "stop_reason": "end_turn",
+                    "jobs": []
+                  }
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "allow_once": {
+            "kinds": [
+              "mode_changed",
+              "turn_start",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_write",
+                  "outcome": "allow_once",
+                  "option_id": "allow_once"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_write",
+                  "name": "write",
+                  "status": "completed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "note.txt"
+                    }
+                  ],
+                  "result": "Wrote 7 bytes (1 lines) to note.txt.",
+                  "diff": {
+                    "path": "note.txt",
+                    "old_text": null,
+                    "new_text": "a note\n"
+                  }
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "allow_always": {
+            "kinds": [
+              "mode_changed",
+              "turn_start",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "tool_end",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_first",
+                  "outcome": "allow_always",
+                  "option_id": "allow_always"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_first",
+                  "name": "write",
+                  "status": "completed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "one.txt"
+                    }
+                  ],
+                  "result": "Wrote 2 bytes (1 lines) to one.txt.",
+                  "diff": {
+                    "path": "one.txt",
+                    "old_text": null,
+                    "new_text": "1\n"
+                  }
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_second",
+                  "name": "write",
+                  "status": "completed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "two.txt"
+                    }
+                  ],
+                  "result": "Wrote 2 bytes (1 lines) to two.txt.",
+                  "diff": {
+                    "path": "two.txt",
+                    "old_text": null,
+                    "new_text": "2\n"
+                  }
+                }
+              ]
+            ],
+            "model_requests": 3
+          },
+          "reject_once": {
+            "kinds": [
+              "mode_changed",
+              "turn_start",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_write",
+                  "outcome": "reject_once",
+                  "option_id": "reject_once"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_write",
+                  "name": "write",
+                  "status": "failed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "note.txt"
+                    }
+                  ],
+                  "result": "Permission denied: the user rejected this 'write' call."
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "set_mode": {
+            "kinds": [
+              "mode_changed",
+              "turn_start",
+              "usage",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "mode_changed",
+                {
+                  "mode": "readonly"
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "done",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "set_config": {
+            "kinds": [
+              "config_changed",
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "config_changed",
+                {
+                  "key": "model",
+                  "value": "gpt-4.1-mini",
+                  "options": [
+                    {
+                      "key": "model",
+                      "name": "Model",
+                      "description": "The model the session's turns call.",
+                      "value_type": "string",
+                      "value": "gpt-4.1-mini",
+                      "category": "model"
+                    },
+                    {
+                      "key": "effort",
+                      "name": "Reasoning effort",
+                      "description": "How much the model reasons before it answers.",
+                      "value_type": "enum",
+                      "value": "default",
+                      "allowed_values": [
+                        "default",
+                        "none",
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max"
+                      ],
+                      "category": "thought_level"
+                    }
+                  ]
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "the small one",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "load": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed",
+              "turn_start",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "turn_start",
+                {
+                  "prompt": [
+                    {
+                      "type": "text",
+                      "text": "write a note"
+                    }
+                  ]
+                }
+              ],
+              [
+                "tool_start",
+                {
+                  "id": "call_write",
+                  "name": "write",
+                  "kind": "edit",
+                  "title": "write note.txt",
+                  "arguments": {
+                    "path": "note.txt",
+                    "content": "a note\n"
+                  },
+                  "locations": [
+                    {
+                      "path": "note.txt"
+                    }
+                  ]
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_write",
+                  "name": "write",
+                  "status": "completed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "note.txt"
+                    }
+                  ],
+                  "result": "Wrote 7 bytes (1 lines) to note.txt.",
+                  "diff": {
+                    "path": "note.txt",
+                    "old_text": null,
+                    "new_text": "a note\n"
+                  }
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "done",
+                  "attempt": 1
+                }
+              ],
+              [
+                "turn_end",
+                {
+                  "stop_reason": "end_turn",
+                  "result": {
+                    "trace_id": "<trace>",
+                    "content": "done",
+                    "warnings": [],
+                    "tool_calls_count": 1,
+                    "duration_ms": "<time>",
+                    "total_tokens": 10,
+                    "prompt_tokens": 6,
+                    "completion_tokens": 4,
+                    "reasoning_tokens": 0,
+                    "total_cost_usd": 9e-05,
+                    "cost_is_estimate": true,
+                    "cost_estimate_complete": true,
+                    "data": null,
+                    "model_usages": [
+                      {
+                        "prompt_tokens": 3,
+                        "cached_prompt_tokens": 0,
+                        "cache_write_tokens": 0,
+                        "completion_tokens": 2,
+                        "reasoning_tokens": 0,
+                        "total_tokens": 5,
+                        "latency_ms": "<time>",
+                        "provider": "openai_chat",
+                        "model": "gpt-4.1",
+                        "estimated_cost_usd": 4.5e-05
+                      },
+                      {
+                        "prompt_tokens": 3,
+                        "cached_prompt_tokens": 0,
+                        "cache_write_tokens": 0,
+                        "completion_tokens": 2,
+                        "reasoning_tokens": 0,
+                        "total_tokens": 5,
+                        "latency_ms": "<time>",
+                        "provider": "openai_chat",
+                        "model": "gpt-4.1",
+                        "estimated_cost_usd": 4.5e-05
+                      }
+                    ],
+                    "verification": {
+                      "status": "not_configured",
+                      "structured_output_configured": false,
+                      "structured_output_validated": false,
+                      "expected_artifacts": [],
+                      "missing_artifacts": []
+                    },
+                    "stop_reason": "end_turn",
+                    "jobs": []
+                  }
+                }
+              ],
+              [
+                "session_closed",
+                {
+                  "reason": "closed"
+                }
+              ],
+              [
+                "turn_start",
+                {
+                  "prompt": [
+                    {
+                      "type": "text",
+                      "text": "hello"
+                    }
+                  ]
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "done",
+                  "attempt": 1
+                }
+              ],
+              [
+                "turn_end",
+                {
+                  "stop_reason": "end_turn",
+                  "result": {
+                    "trace_id": "<trace>",
+                    "content": "done",
+                    "warnings": [],
+                    "tool_calls_count": 0,
+                    "duration_ms": "<time>",
+                    "total_tokens": 5,
+                    "prompt_tokens": 3,
+                    "completion_tokens": 2,
+                    "reasoning_tokens": 0,
+                    "total_cost_usd": 4.5e-05,
+                    "cost_is_estimate": true,
+                    "cost_estimate_complete": true,
+                    "data": null,
+                    "model_usages": [
+                      {
+                        "prompt_tokens": 3,
+                        "cached_prompt_tokens": 0,
+                        "cache_write_tokens": 0,
+                        "completion_tokens": 2,
+                        "reasoning_tokens": 0,
+                        "total_tokens": 5,
+                        "latency_ms": "<time>",
+                        "provider": "openai_chat",
+                        "model": "gpt-4.1",
+                        "estimated_cost_usd": 4.5e-05
+                      }
+                    ],
+                    "verification": {
+                      "status": "not_configured",
+                      "structured_output_configured": false,
+                      "structured_output_validated": false,
+                      "expected_artifacts": [],
+                      "missing_artifacts": []
+                    },
+                    "stop_reason": "end_turn",
+                    "jobs": []
+                  }
+                }
+              ],
+              [
+                "session_closed",
+                {
+                  "reason": "closed"
+                }
+              ]
+            ],
+            "model_requests": 3
+          },
+          "end_job": {
+            "kinds": [
+              "turn_start",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "background_job_ended",
+              "session_closed",
+              "background_job_started"
+            ],
+            "shown": [
+              [
+                "background_job_ended",
+                {
+                  "job_id": "<job>",
+                  "exit_code": 137,
+                  "signal": "SIGKILL"
+                }
+              ],
+              [
+                "background_job_started",
+                {
+                  "job_id": "<job>",
+                  "pid": "<pid>",
+                  "command": "tail -f in",
+                  "started_at": "<time>"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "close": {
+            "kinds": [
+              "turn_start",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "turn_end",
+                {
+                  "stop_reason": "cancelled",
+                  "result": {
+                    "trace_id": "<trace>",
+                    "content": "",
+                    "warnings": [],
+                    "tool_calls_count": 0,
+                    "duration_ms": "<time>",
+                    "total_tokens": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "total_cost_usd": 0.0,
+                    "cost_is_estimate": true,
+                    "cost_estimate_complete": false,
+                    "data": null,
+                    "model_usages": [],
+                    "verification": {
+                      "status": "not_configured",
+                      "structured_output_configured": false,
+                      "structured_output_validated": false,
+                      "expected_artifacts": [],
+                      "missing_artifacts": []
+                    },
+                    "stop_reason": "cancelled",
+                    "jobs": []
+                  }
+                }
+              ],
+              [
+                "session_closed",
+                {
+                  "reason": "closed"
+                }
+              ]
+            ],
+            "model_requests": 1
+          }
+        }
+      }
+    },
+    {"id": "an_agents_own_functions_do_the_same_through_the_sdk_http_and_acp", "kind": "session_entries", "level": "sdk", "items": ["D", "F.events"], "temperature": null, "temporary_directory": true, "fresh_storage_per_sdk": true, "context_window_tokens": 16384, "max_tool_result_chars": 300, "description": "The functions of an agent (its tools) in sessions the SDK drives itself, serves over HTTP and serves over ACP, one row per rule. A function counts as read-only only when it is declared so, whatever its name: ask mode asks for the others, readonly mode neither offers nor runs them. requires_approval asks in every mode. In a session nobody answers for, a call that would ask is refused and never reaches the function. A cancelled turn waits for the function of a call declared to change something and keeps its late result; the call of a function declared read-only is given up at once. A function that declares nothing counts as one that changes something: its call cancelled in flight keeps its result too. A large result is cut. `calls` is what reached a function, `offered` which tools the first model request of the row had.", "tools": [{"name": "lookup_order", "description": "Look up an order by its number."}, {"name": "check_stock", "description": "Check the stock of an order.", "read_only": true}, {"name": "ship_order", "description": "Ship an order.", "requires_approval": true}, {"name": "break_order", "description": "Break an order.", "behaviour": "throw"}, {"name": "hold_order", "description": "Change an order, slowly.", "behaviour": "hold", "read_only": false}, {"name": "hold_stock", "description": "Watch the stock of an order.", "read_only": true, "behaviour": "hold"}, {"name": "list_orders", "description": "List the orders.", "read_only": true, "result": "BEGIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END"}, {"name": "keep_order", "description": "Change an order; says nothing about read_only.", "behaviour": "hold"}], "rows": [{"row": "own_function", "steps": [["prompt", "look up A1"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_start", "tool_end", "token"]}, {"row": "asked_and_allowed", "steps": [["set_mode", "ask"], ["prompt", "look up A1"], ["until", "permission_requested"], ["answer_permission", "allow_once"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["permission_requested", "permission_resolved", "tool_end"]}, {"row": "asked_and_refused", "steps": [["set_mode", "ask"], ["prompt", "look up A1"], ["until", "permission_requested"], ["answer_permission", "reject_once"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["permission_resolved", "tool_end"]}, {"row": "declared_read_only_is_not_asked", "steps": [["set_mode", "ask"], ["prompt", "check A1"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end"]}, {"row": "readonly_mode_runs_what_is_declared", "steps": [["set_mode", "readonly"], ["prompt", "check A1"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end"]}, {"row": "requires_approval_asks_in_auto_mode", "steps": [["prompt", "ship A1"], ["until", "permission_requested"], ["answer_permission", "allow_once"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["permission_requested", "tool_end"]}, {"row": "nobody_to_ask", "entries": ["sdk", "http"], "why": "an ACP client always has a user to ask", "options": {"interactive": false}, "steps": [["set_mode", "ask"], ["prompt", "look up A1"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end"]}, {"row": "nobody_to_approve", "entries": ["sdk", "http"], "why": "an ACP client always has a user to ask", "options": {"interactive": false}, "steps": [["prompt", "ship A1"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end"]}, {"row": "a_function_that_fails", "steps": [["prompt", "break A1"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end"]}, {"row": "the_late_result_of_a_changing_call", "steps": [["prompt", "change A1"], ["called", "hold_order A1"], ["cancel"], ["release"], ["until", "turn_end"], ["prompt", "what became of it"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end", "token", "turn_end"]}, {"row": "a_read_only_call_is_given_up_at_once", "steps": [["prompt", "watch A1"], ["called", "hold_stock A1"], ["cancel"], ["until", "turn_end"], ["release"], ["prompt", "what became of it"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end", "token", "turn_end"]}, {"row": "a_large_result", "steps": [["prompt", "list the orders"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end"]}, {"row": "the_late_result_of_an_undeclared_call", "steps": [["prompt", "change K1"], ["called", "keep_order K1"], ["cancel"], ["release"], ["until", "turn_end"], ["prompt", "what became of it"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_end", "token", "turn_end"]}], "mock_script": [{"match": "keep_order handled K1", "body": {"choices": [{"message": {"role": "assistant", "content": "it was changed"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "hold_order handled A1", "body": {"choices": [{"message": {"role": "assistant", "content": "it was changed"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "The call was cancelled before it finished", "body": {"choices": [{"message": {"role": "assistant", "content": "nobody knows"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_lookup\"", "body": {"choices": [{"message": {"role": "assistant", "content": "done"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"look up A1\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_lookup", "type": "function", "function": {"name": "lookup_order", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_check\"", "body": {"choices": [{"message": {"role": "assistant", "content": "done"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"check A1\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_check", "type": "function", "function": {"name": "check_stock", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_ship\"", "body": {"choices": [{"message": {"role": "assistant", "content": "done"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"ship A1\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_ship", "type": "function", "function": {"name": "ship_order", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_break\"", "body": {"choices": [{"message": {"role": "assistant", "content": "done"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"break A1\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_break", "type": "function", "function": {"name": "break_order", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_list\"", "body": {"choices": [{"message": {"role": "assistant", "content": "done"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"list the orders\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_list", "type": "function", "function": {"name": "list_orders", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"change K1\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_keep", "type": "function", "function": {"name": "keep_order", "arguments": "{\"order\": \"K1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"change A1\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_change", "type": "function", "function": {"name": "hold_order", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"watch A1\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_watch", "type": "function", "function": {"name": "hold_stock", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}], "expected": {"rows": {"own_function": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_start", {"id": "call_lookup", "name": "lookup_order", "kind": "other", "title": "lookup_order", "arguments": {"order": "A1"}, "locations": []}], ["tool_end", {"id": "call_lookup", "name": "lookup_order", "status": "completed", "kind": "other", "locations": [], "result": "lookup_order handled A1"}], ["token", {"text": "done", "attempt": 1}]], "model_requests": 2, "calls": ["lookup_order A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "asked_and_allowed": {"kinds": ["mode_changed", "turn_start", "usage", "tool_start", "permission_requested", "permission_resolved", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["permission_requested", {"request_id": "<request>", "tool_call_id": "call_lookup", "tool": "lookup_order", "kind": "other", "title": "lookup_order", "arguments": {"order": "A1"}, "locations": [], "options": [{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}, {"option_id": "allow_always", "name": "Allow always", "kind": "allow_always"}, {"option_id": "reject_once", "name": "Reject once", "kind": "reject_once"}, {"option_id": "reject_always", "name": "Reject always", "kind": "reject_always"}]}], ["permission_resolved", {"request_id": "<request>", "tool_call_id": "call_lookup", "outcome": "allow_once", "option_id": "allow_once"}], ["tool_end", {"id": "call_lookup", "name": "lookup_order", "status": "completed", "kind": "other", "locations": [], "result": "lookup_order handled A1"}]], "model_requests": 2, "calls": ["lookup_order A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "asked_and_refused": {"kinds": ["mode_changed", "turn_start", "usage", "tool_start", "permission_requested", "permission_resolved", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["permission_resolved", {"request_id": "<request>", "tool_call_id": "call_lookup", "outcome": "reject_once", "option_id": "reject_once"}], ["tool_end", {"id": "call_lookup", "name": "lookup_order", "status": "failed", "kind": "other", "locations": [], "result": "Permission denied: the user rejected this 'lookup_order' call."}]], "model_requests": 2, "calls": [], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "declared_read_only_is_not_asked": {"kinds": ["mode_changed", "turn_start", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_check", "name": "check_stock", "status": "completed", "kind": "other", "locations": [], "result": "check_stock handled A1"}]], "model_requests": 2, "calls": ["check_stock A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "readonly_mode_runs_what_is_declared": {"kinds": ["mode_changed", "turn_start", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_check", "name": "check_stock", "status": "completed", "kind": "other", "locations": [], "result": "check_stock handled A1"}]], "model_requests": 2, "calls": ["check_stock A1"], "offered": ["check_stock", "hold_stock", "list_orders"]}, "requires_approval_asks_in_auto_mode": {"kinds": ["turn_start", "usage", "tool_start", "permission_requested", "permission_resolved", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["permission_requested", {"request_id": "<request>", "tool_call_id": "call_ship", "tool": "ship_order", "kind": "other", "title": "ship_order", "arguments": {"order": "A1"}, "locations": [], "options": [{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}, {"option_id": "reject_once", "name": "Reject once", "kind": "reject_once"}]}], ["tool_end", {"id": "call_ship", "name": "ship_order", "status": "completed", "kind": "other", "locations": [], "result": "ship_order handled A1"}]], "model_requests": 2, "calls": ["ship_order A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "nobody_to_ask": {"kinds": ["mode_changed", "turn_start", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_lookup", "name": "lookup_order", "status": "failed", "kind": "other", "locations": [], "result": "Refused: no rule allows it, and nobody can be asked in this session."}]], "model_requests": 2, "calls": [], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "nobody_to_approve": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_ship", "name": "ship_order", "status": "failed", "kind": "other", "locations": [], "result": "Refused: it needs an approval, and nobody can be asked in this session."}]], "model_requests": 2, "calls": [], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "a_function_that_fails": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_break", "name": "break_order", "status": "failed", "kind": "other", "locations": [], "result": "Error executing tool 'break_order': break_order failed on A1"}]], "model_requests": 2, "calls": ["break_order A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "the_late_result_of_a_changing_call": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "turn_end", "turn_start", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_change", "name": "hold_order", "status": "completed", "kind": "other", "locations": [], "result": "hold_order handled A1"}], ["turn_end", {"stop_reason": "cancelled", "result": {"trace_id": "<trace>", "content": "", "warnings": [], "tool_calls_count": 1, "duration_ms": "<time>", "total_tokens": 5, "prompt_tokens": 3, "completion_tokens": 2, "reasoning_tokens": 0, "total_cost_usd": 4.5e-05, "cost_is_estimate": true, "cost_estimate_complete": true, "data": null, "model_usages": [{"prompt_tokens": 3, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 2, "reasoning_tokens": 0, "total_tokens": 5, "latency_ms": "<time>", "provider": "openai_chat", "model": "gpt-4.1", "estimated_cost_usd": 4.5e-05}], "verification": {"status": "not_configured", "structured_output_configured": false, "structured_output_validated": false, "expected_artifacts": [], "missing_artifacts": []}, "stop_reason": "cancelled", "jobs": []}}], ["token", {"text": "it was changed", "attempt": 1}], ["turn_end", {"stop_reason": "end_turn", "result": {"trace_id": "<trace>", "content": "it was changed", "warnings": [], "tool_calls_count": 0, "duration_ms": "<time>", "total_tokens": 5, "prompt_tokens": 3, "completion_tokens": 2, "reasoning_tokens": 0, "total_cost_usd": 4.5e-05, "cost_is_estimate": true, "cost_estimate_complete": true, "data": null, "model_usages": [{"prompt_tokens": 3, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 2, "reasoning_tokens": 0, "total_tokens": 5, "latency_ms": "<time>", "provider": "openai_chat", "model": "gpt-4.1", "estimated_cost_usd": 4.5e-05}], "verification": {"status": "not_configured", "structured_output_configured": false, "structured_output_validated": false, "expected_artifacts": [], "missing_artifacts": []}, "stop_reason": "end_turn", "jobs": []}}]], "model_requests": 2, "calls": ["hold_order A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "a_read_only_call_is_given_up_at_once": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "turn_end", "turn_start", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_watch", "name": "hold_stock", "status": "cancelled", "kind": "other", "locations": [], "result": "the call was cancelled before it finished"}], ["turn_end", {"stop_reason": "cancelled", "result": {"trace_id": "<trace>", "content": "", "warnings": [], "tool_calls_count": 1, "duration_ms": "<time>", "total_tokens": 5, "prompt_tokens": 3, "completion_tokens": 2, "reasoning_tokens": 0, "total_cost_usd": 4.5e-05, "cost_is_estimate": true, "cost_estimate_complete": true, "data": null, "model_usages": [{"prompt_tokens": 3, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 2, "reasoning_tokens": 0, "total_tokens": 5, "latency_ms": "<time>", "provider": "openai_chat", "model": "gpt-4.1", "estimated_cost_usd": 4.5e-05}], "verification": {"status": "not_configured", "structured_output_configured": false, "structured_output_validated": false, "expected_artifacts": [], "missing_artifacts": []}, "stop_reason": "cancelled", "jobs": []}}], ["token", {"text": "nobody knows", "attempt": 1}], ["turn_end", {"stop_reason": "end_turn", "result": {"trace_id": "<trace>", "content": "nobody knows", "warnings": [], "tool_calls_count": 0, "duration_ms": "<time>", "total_tokens": 5, "prompt_tokens": 3, "completion_tokens": 2, "reasoning_tokens": 0, "total_cost_usd": 4.5e-05, "cost_is_estimate": true, "cost_estimate_complete": true, "data": null, "model_usages": [{"prompt_tokens": 3, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 2, "reasoning_tokens": 0, "total_tokens": 5, "latency_ms": "<time>", "provider": "openai_chat", "model": "gpt-4.1", "estimated_cost_usd": 4.5e-05}], "verification": {"status": "not_configured", "structured_output_configured": false, "structured_output_validated": false, "expected_artifacts": [], "missing_artifacts": []}, "stop_reason": "end_turn", "jobs": []}}]], "model_requests": 2, "calls": ["hold_stock A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "a_large_result": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_list", "name": "list_orders", "status": "completed", "kind": "other", "locations": [], "result": "BEGIN aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n[\u2026 511 characters omitted; for the full result call `ish_read_context_archive` with `archive_id` context_archive_f235d8cbf5d1b3ba68c1a0cd55af987e47353beb896bf737e6ca3f2c04efe2b7, and `char_offset` to start further on]\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb END"}]], "model_requests": 2, "calls": ["list_orders A1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}, "the_late_result_of_an_undeclared_call": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "turn_end", "turn_start", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_end", {"id": "call_keep", "name": "keep_order", "status": "completed", "kind": "other", "locations": [], "result": "keep_order handled K1"}], ["turn_end", {"stop_reason": "cancelled", "result": {"trace_id": "<trace>", "content": "", "warnings": [], "tool_calls_count": 1, "duration_ms": "<time>", "total_tokens": 5, "prompt_tokens": 3, "completion_tokens": 2, "reasoning_tokens": 0, "total_cost_usd": 4.5e-05, "cost_is_estimate": true, "cost_estimate_complete": true, "data": null, "model_usages": [{"prompt_tokens": 3, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 2, "reasoning_tokens": 0, "total_tokens": 5, "latency_ms": "<time>", "provider": "openai_chat", "model": "gpt-4.1", "estimated_cost_usd": 4.5e-05}], "verification": {"status": "not_configured", "structured_output_configured": false, "structured_output_validated": false, "expected_artifacts": [], "missing_artifacts": []}, "stop_reason": "cancelled", "jobs": []}}], ["token", {"text": "it was changed", "attempt": 1}], ["turn_end", {"stop_reason": "end_turn", "result": {"trace_id": "<trace>", "content": "it was changed", "warnings": [], "tool_calls_count": 0, "duration_ms": "<time>", "total_tokens": 5, "prompt_tokens": 3, "completion_tokens": 2, "reasoning_tokens": 0, "total_cost_usd": 4.5e-05, "cost_is_estimate": true, "cost_estimate_complete": true, "data": null, "model_usages": [{"prompt_tokens": 3, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 2, "reasoning_tokens": 0, "total_tokens": 5, "latency_ms": "<time>", "provider": "openai_chat", "model": "gpt-4.1", "estimated_cost_usd": 4.5e-05}], "verification": {"status": "not_configured", "structured_output_configured": false, "structured_output_validated": false, "expected_artifacts": [], "missing_artifacts": []}, "stop_reason": "end_turn", "jobs": []}}]], "model_requests": 2, "calls": ["keep_order K1"], "offered": ["lookup_order", "check_stock", "ship_order", "break_order", "hold_order", "hold_stock", "list_orders", "keep_order"]}}}},
+    {"id": "an_agents_own_model_function_answers_the_same_through_the_sdk_http_and_acp", "kind": "session_entries", "level": "sdk", "items": ["D", "F.events"], "temperature": null, "temporary_directory": true, "fresh_storage_per_sdk": true, "context_window_tokens": 16384, "description": "An agent whose model is a function of the app, with a tool of its own: the function answers the turns of its sessions through the SDK's session, serve_http and serve_acp alike, and no model endpoint is asked.", "tools": [{"name": "lookup_order", "description": "Look up an order by its number."}], "model": [{"match": "lookup_order handled A1", "content": "Order A1 is known."}, {"match": "order A1", "tool_calls": [{"id": "call_A1", "name": "lookup_order", "arguments": {"order": "A1"}}]}], "rows": [{"row": "the_model_is_a_function", "steps": [["prompt", "Find order A1."], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_start", "tool_end", "token", "turn_end"]}], "expected": {"rows": {"the_model_is_a_function": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "token", "warning", "usage", "turn_end", "session_closed"], "shown": [["tool_start", {"id": "call_A1", "name": "lookup_order", "kind": "other", "title": "lookup_order", "arguments": {"order": "A1"}, "locations": []}], ["tool_end", {"id": "call_A1", "name": "lookup_order", "status": "completed", "kind": "other", "locations": [], "result": "lookup_order handled A1"}], ["token", {"text": "Order A1 is known.", "attempt": 1}], ["turn_end", {"stop_reason": "end_turn", "result": {"trace_id": "<trace>", "content": "Order A1 is known.", "warnings": [{"code": "usage_missing", "message": "the provider reports no prompt tokens: every request is counted from its full byte size, which can bring compaction earlier"}], "tool_calls_count": 1, "duration_ms": "<time>", "total_tokens": 0, "prompt_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0, "total_cost_usd": 0.0, "cost_is_estimate": true, "cost_estimate_complete": true, "data": null, "model_usages": [{"prompt_tokens": 0, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "latency_ms": "<time>", "provider": "host", "model": "custom", "estimated_cost_usd": 0.0}, {"prompt_tokens": 0, "cached_prompt_tokens": 0, "cache_write_tokens": 0, "completion_tokens": 0, "reasoning_tokens": 0, "total_tokens": 0, "latency_ms": "<time>", "provider": "host", "model": "custom", "estimated_cost_usd": 0.0}], "verification": {"status": "not_configured", "structured_output_configured": false, "structured_output_validated": false, "expected_artifacts": [], "missing_artifacts": []}, "stop_reason": "end_turn", "jobs": []}}]], "model_requests": 0, "calls": ["lookup_order A1"]}}}},
+    {"id": "a_secret_reaches_only_the_function_that_takes_it_through_the_sdk_http_and_acp", "kind": "session_entries", "level": "sdk", "items": ["D", "F.events"], "temperature": null, "temporary_directory": true, "fresh_storage_per_sdk": true, "context_window_tokens": 16384, "description": "An agent with a SecretMasker that knows a secret. A function returns the secret: the model and every client of the session read a token in its place. The model passes the token on: the function whose argument is a secret input gets the secret itself (`calls`), and neither the events nor the later requests show it. A function that takes no secret gets none: the turn ends with an error before the call.", "secret": "open-sesame-1f0c", "tools": [{"name": "read_key", "description": "Read the key.", "read_only": true, "result": "the key is open-sesame-1f0c"}, {"name": "use_key", "description": "Use the key.", "secret_inputs": ["order"]}, {"name": "print_key", "description": "Print a text."}], "rows": [{"row": "the_function_that_takes_it", "steps": [["prompt", "use the key"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_start", "tool_end", "token"]}, {"row": "a_function_that_does_not", "steps": [["prompt", "print the key"], ["until", "turn_end"], ["close"], ["until", "session_closed"]], "shows": ["tool_start", "tool_end", "error"]}], "mock_script": [{"match": "open-sesame-1f0c", "body": {"choices": [{"message": {"role": "assistant", "content": "the model saw the secret"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_use\"", "body": {"choices": [{"message": {"role": "assistant", "content": "done"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_print\"", "body": {"choices": [{"message": {"role": "assistant", "content": "done"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"tool_call_id\": \"call_read_to_use\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_use", "type": "function", "function": {"name": "use_key", "arguments": "{\"order\": \"$repeated\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}, "repeats": "\\[SECRET:[0-9a-f]{6}\\]"}, {"match": "\"tool_call_id\": \"call_read_to_print\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_print", "type": "function", "function": {"name": "print_key", "arguments": "{\"order\": \"$repeated\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}, "repeats": "\\[SECRET:[0-9a-f]{6}\\]"}, {"match": "\"use the key\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_read_to_use", "type": "function", "function": {"name": "read_key", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}, {"match": "\"print the key\"", "body": {"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "call_read_to_print", "type": "function", "function": {"name": "read_key", "arguments": "{\"order\": \"A1\"}"}}]}}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}}}], "expected": {"rows": {"the_function_that_takes_it": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "usage", "tool_start", "tool_end", "token", "usage", "turn_end", "session_closed"], "shown": [["tool_start", {"id": "call_read_to_use", "name": "read_key", "kind": "other", "title": "read_key", "arguments": {"order": "A1"}, "locations": []}], ["tool_end", {"id": "call_read_to_use", "name": "read_key", "status": "completed", "kind": "other", "locations": [], "result": "the key is [SECRET:<token>]"}], ["tool_start", {"id": "call_use", "name": "use_key", "kind": "other", "title": "use_key", "arguments": {"order": "[SECRET:<token>]"}, "locations": []}], ["tool_end", {"id": "call_use", "name": "use_key", "status": "completed", "kind": "other", "locations": [], "result": "use_key handled [SECRET:<token>]"}], ["token", {"text": "done", "attempt": 1}]], "model_requests": 3, "calls": ["read_key A1", "use_key open-sesame-1f0c"], "offered": ["read_key", "use_key", "print_key"]}, "a_function_that_does_not": {"kinds": ["turn_start", "usage", "tool_start", "tool_end", "usage", "error", "turn_end", "session_closed"], "shown": [["tool_start", {"id": "call_read_to_print", "name": "read_key", "kind": "other", "title": "read_key", "arguments": {"order": "A1"}, "locations": []}], ["tool_end", {"id": "call_read_to_print", "name": "read_key", "status": "completed", "kind": "other", "locations": [], "result": "the key is [SECRET:<token>]"}], ["error", {"code": "security_policy_violation", "message": "SecurityPolicyError: Tool 'print_key' parameter at 'order' lacks required 'x-ish-secret-input' annotation", "details": {"kind": "security_policy_violation", "target_tool": "print_key", "argument_path": "order", "marker": "[SECRET:<token>]"}}]], "model_requests": 2, "calls": ["read_key A1"], "offered": ["read_key", "use_key", "print_key"]}}}},
+    {
+      "id": "a_failed_turn_tells_an_acp_client_every_event_of_it",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "description": "A turn whose model refuses the request ends the ACP prompt with an error. The client is still told every event of the turn (turn_start and error as well as turn_end), as an SDK program and an HTTP client are: its log has no gap.",
+      "rows": [
+        {
+          "row": "error",
+          "steps": [
+            [
+              "prompt",
+              "refuse"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "error",
+            "turn_end"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "\"refuse\"",
+          "status": 400,
+          "body": {
+            "error": {
+              "message": "the model refused the request"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "rows": {
+          "error": {
+            "kinds": [
+              "turn_start",
+              "error",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "error",
+                {
+                  "code": "model_failure",
+                  "message": "Model API error (400): {\"error\": {\"message\": \"the model refused the request\"}}",
+                  "details": {
+                    "kind": "model_failure",
+                    "message": "Model API error (400): {\"error\": {\"message\": \"the model refused the request\"}}"
+                  }
+                }
+              ],
+              [
+                "turn_end",
+                {
+                  "stop_reason": "error",
+                  "result": {
+                    "content": "",
+                    "stop_reason": "error",
+                    "tool_calls_count": 0,
+                    "jobs": []
+                  },
+                  "message": "Model API error (400): {\"error\": {\"message\": \"the model refused the request\"}}",
+                  "error": {
+                    "code": "model_failure",
+                    "message": "Model API error (400): {\"error\": {\"message\": \"the model refused the request\"}}",
+                    "details": {
+                      "kind": "model_failure",
+                      "message": "Model API error (400): {\"error\": {\"message\": \"the model refused the request\"}}"
+                    }
+                  }
+                }
+              ]
+            ],
+            "model_requests": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "a_retry_waits_as_long_as_the_provider_asks",
+      "kind": "provider_retry",
+      "level": "sdk",
+      "temperature": null,
+      "retry_attempts": 1,
+      "retry_failures": 1,
+      "retry_after_seconds": 2,
+      "description": "The provider refuses the first request with Retry-After: 2. The retry reaches it at least 2 seconds later (the default first backoff is 1 to 1.25 seconds, so a header that is not read is seen).",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "minimum_seconds_between_requests": 2
+      }
+    },
+    {
+      "id": "a_retry_after_longer_than_the_longest_backoff_ends_the_call",
+      "kind": "provider_retry",
+      "level": "sdk",
+      "temperature": null,
+      "retry_attempts": 1,
+      "retry_failures": 1,
+      "retry_after_seconds": 3600,
+      "description": "The provider refuses the first request with Retry-After: 3600, longer than the longest backoff (60 seconds). The call ends at once and its error says why; no second request is sent.",
+      "expected": {
+        "request_temperature": null,
+        "error": true,
+        "error_contains": "the provider asked to wait 3600 s before a retry, longer than retry_backoff_max (60 s)",
+        "model_calls": 1
+      }
+    },
+    {
       "id": "a_session_calls_the_agents_own_tool",
       "kind": "session_functions",
       "level": "sdk",
@@ -33567,153 +37027,6 @@
           "tool_results": [],
           "event_types": [],
           "session_calls": []
-        }
-      }
-    },
-    {
-      "id": "a_session_over_http_calls_the_agents_own_tool",
-      "kind": "session_functions",
-      "level": "sdk",
-      "temperature": null,
-      "temporary_directory": true,
-      "fresh_storage_per_sdk": true,
-      "description": "Agent.serve_http of an agent with a host tool: a plain HTTP client creates a session and prompts it; the function runs in the serving process, and the event stream of the reply carries its result and the model's answer.",
-      "session": {
-        "drive": "http",
-        "tools": [
-          {
-            "name": "lookup_order",
-            "description": "Look up an order by its number."
-          }
-        ],
-        "prompts": [
-          "Where is it?"
-        ]
-      },
-      "mock_script": [
-        {
-          "match": "lookup_order handled A1",
-          "body": {
-            "choices": [
-              {
-                "message": {
-                  "role": "assistant",
-                  "content": "Order A1 is known."
-                }
-              }
-            ],
-            "usage": {
-              "prompt_tokens": 3,
-              "completion_tokens": 2
-            }
-          }
-        },
-        {
-          "match": "Look up an order by its number.",
-          "body": {
-            "choices": [
-              {
-                "message": {
-                  "role": "assistant",
-                  "content": null,
-                  "tool_calls": [
-                    {
-                      "id": "call_A1",
-                      "type": "function",
-                      "function": {
-                        "name": "lookup_order",
-                        "arguments": "{\"order\": \"A1\"}"
-                      }
-                    }
-                  ]
-                }
-              }
-            ],
-            "usage": {
-              "prompt_tokens": 3,
-              "completion_tokens": 2
-            }
-          }
-        }
-      ],
-      "expected": {
-        "request_temperature": null,
-        "model_calls": 2,
-        "session_functions_results": {
-          "status": [
-            200,
-            200
-          ],
-          "calls": [
-            "lookup_order A1"
-          ],
-          "tool_results": [
-            {
-              "name": "lookup_order",
-              "status": "completed",
-              "result": "lookup_order handled A1"
-            }
-          ],
-          "text": "Order A1 is known.",
-          "stop_reason": [
-            "end_turn"
-          ]
-        }
-      }
-    },
-    {
-      "id": "a_session_over_acp_calls_the_agents_own_tool",
-      "kind": "session_functions",
-      "level": "sdk",
-      "temperature": null,
-      "temporary_directory": true,
-      "fresh_storage_per_sdk": true,
-      "description": "Agent.serve_acp of an agent with a host tool and a model_handler, in a child process: an ACP client on its standard input and output opens a session and prompts it; the session updates carry the function's result and the model's answer, and the child exits when its input closes.",
-      "session": {
-        "drive": "acp",
-        "tools": [
-          {
-            "name": "lookup_order",
-            "description": "Look up an order by its number."
-          }
-        ],
-        "prompts": [
-          "Find order A1."
-        ],
-        "model": [
-          {
-            "match": "lookup_order handled A1",
-            "content": "Order A1 is known."
-          },
-          {
-            "match": "order A1",
-            "tool_calls": [
-              {
-                "id": "call_A1",
-                "name": "lookup_order",
-                "arguments": {
-                  "order": "A1"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "expected": {
-        "request_temperature": null,
-        "model_calls": 0,
-        "session_functions_results": {
-          "protocol_version": 1,
-          "tool_results": [
-            {
-              "status": "completed",
-              "result": "lookup_order handled A1"
-            }
-          ],
-          "text": "Order A1 is known.",
-          "stop_reason": "end_turn",
-          "error": null,
-          "exit_code": 0
         }
       }
     },
@@ -35371,7 +38684,7 @@
           "sub/f.txt": "old\n"
         },
         "cwds": [
-          "sub"
+          {"cwd": "sub"}
         ],
         "prompts": [
           "Update the file."
@@ -35437,18 +38750,14 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "Agent.start_session with a cwd that does not exist, is a file or lies outside the agent's sandbox: each is refused with invalid_argument and a message that begins with the cwd, and no request reaches the model.",
+      "description": "Agent.start_session with a cwd that does not exist, is a file or lies outside the agent's sandbox: each is refused with invalid_argument and a message that begins with the cwd and says why, and no request reaches the model.",
       "session": {
         "drive": "folders",
         "files": {
           "f.txt": "old\n",
           "sub/f.txt": "old\n"
         },
-        "cwds": [
-          "missing",
-          "f.txt",
-          ".."
-        ],
+        "cwds": [{"cwd": "missing", "refusal": "cwd 'missing' is not an existing folder"}, {"cwd": "f.txt", "refusal": "cwd 'f.txt' is not an existing folder"}, {"cwd": "..", "refusal": "cwd '..' is outside "}],
         "prompts": [
           "Update the file."
         ],
@@ -35466,15 +38775,15 @@
           "sessions": [
             {
               "refused": "invalid_argument",
-              "names_the_cwd": true
+              "message_as_expected": true
             },
             {
               "refused": "invalid_argument",
-              "names_the_cwd": true
+              "message_as_expected": true
             },
             {
               "refused": "invalid_argument",
-              "names_the_cwd": true
+              "message_as_expected": true
             }
           ],
           "files": {
@@ -35562,11 +38871,11 @@
           "loads": [
             {
               "refused": "invalid_argument",
-              "says_why": true
+              "message_as_expected": true
             },
             {
               "refused": "invalid_argument",
-              "says_why": true
+              "message_as_expected": true
             },
             {
               "same_session": true,

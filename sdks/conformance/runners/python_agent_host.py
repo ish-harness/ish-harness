@@ -662,6 +662,14 @@ def open_sequence_fleet(spec: Any) -> Any:
     return fleet, {"handle": fleet.handle_id()}
 
 
+def mark_poll(mark: str, note: dict) -> None:
+    """A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+    (operation_exercise.py counts them as one call)."""
+    if path := os.environ.get("ISH_ABI_TRACE_FILE"):
+        with open(path, "a", encoding="utf-8", newline="") as trace:
+            trace.write(f"{mark}\t{json.dumps(note)}\n")
+
+
 def run_operation_sequence(test_case: Any) -> Any:
     """Calls each operation_sequence step through the ABI and records its answer. `expect_error`
     true records the error message; a string records `error_contains` when the message contains
@@ -703,13 +711,22 @@ def run_operation_sequence(test_case: Any) -> Any:
             continue
         if step.get("socket_exchange") is not None:
             # `socket_exchange`: {port, request, held}: `held` idle connections are opened first (see held_connections), then
-            # the raw request is sent on a new one and the answer read until the server closes it.
+            # the raw request is sent on a new one and the answer read until the server closes it. A `request` that is a list is its
+            # parts joined (so a part can be a `$ref`); a `body`, a list of parts too, follows
+            # it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
             from python_probes import held_connections, latin1, socket_exchange
 
             spec = sequence_ref(step["socket_exchange"], results, test_case)
             held = held_connections(int(spec.get("port") or 0), spec.get("held"))
             try:
-                answer = {"response": socket_exchange(int(spec.get("port") or 0), latin1(_str(spec.get("request"))))}
+                request = spec.get("request")
+                raw = "".join(map(_str, request)) if isinstance(request, list) else _str(request)
+                if isinstance(spec.get("body"), list):
+                    body = "".join(map(_str, spec["body"]))
+                    raw += f"Content-Length: {len(latin1(body))}\r\n\r\n{body}"
+                response = socket_exchange(int(spec.get("port") or 0), latin1(raw))
+                wanted = spec.get("contains")
+                answer = {"response": response} if wanted is None else {"contains": [text for text in wanted if text in response]}
             finally:
                 for conn in held:
                     conn.close()
@@ -726,6 +743,8 @@ def run_operation_sequence(test_case: Any) -> Any:
         # the other way round) is tried again every 20 ms until that many seconds have passed (work Rust finishes on a thread
         # of its own, such as closing a released handle).
         deadline = time.monotonic() + float(step.get("poll_seconds") or 0)
+        if step.get("poll_seconds"):
+            mark_poll("~poll", {"step": key})
         while True:
             try:
                 value = invoke_raw(operation, payload) if step.get("raw") is True else invoke(operation, payload)
@@ -735,6 +754,8 @@ def run_operation_sequence(test_case: Any) -> Any:
             if (failed is None) == (expect is None) or time.monotonic() >= deadline:
                 break
             time.sleep(0.02)
+        if step.get("poll_seconds"):
+            mark_poll("~polled", {"answered": (failed is None) == (expect is None), "step": key})
         if failed is None and expect is not None:
             raise InvokeError(f"{key}: {operation} succeeded but an error was expected")
         if failed is not None and expect is None:
