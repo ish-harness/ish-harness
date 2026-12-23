@@ -56,11 +56,13 @@ mod spot;
 mod tests;
 mod tracker;
 
-pub(crate) use diff::{ChangedFile, FileStatus};
+pub(crate) use diff::{Asked, ChangedFile, FileStatus};
 pub(crate) use journal::{
-    checkpoint_id, has_record, workspaces, write_rows, CheckpointWrite, NewCheckpoint,
+    checkpoint_id, forget_left_files, has_record, workspaces, write_rows, CheckpointWrite,
+    NewCheckpoint,
 };
 pub(crate) use objects::{Notice, NoticeCode};
+pub(crate) use paths::shown;
 pub(crate) use reasons::{Fault, Why};
 pub(crate) use restore::{
     Action, Decision, GivenUp, Outcome, PlannedFile, Report, Restoring, Selection,
@@ -223,6 +225,17 @@ pub(crate) mod hooks {
     pub(crate) static UNPROVEN: parking_lot::Mutex<std::collections::BTreeSet<u64>> =
         parking_lot::Mutex::new(std::collections::BTreeSet::new());
 
+    /// The home folders git has below the folders named; elsewhere it has none.
+    pub(crate) static HOMES: parking_lot::Mutex<
+        std::collections::BTreeMap<std::path::PathBuf, std::path::PathBuf>,
+    > = parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+    pub(crate) fn home(dir: &std::path::Path) -> std::path::PathBuf {
+        let homes = HOMES.lock();
+        let home = homes.iter().find(|(top, _)| dir.starts_with(top));
+        home.map_or_else(|| "/nobody's".into(), |(_, home)| home.clone())
+    }
+
     thread_local! {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
         /// Every copy this thread makes finds the disk full.
@@ -233,6 +246,8 @@ pub(crate) mod hooks {
         pub(crate) static COPY_IN_USE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// How long each git command of a scan may take.
         pub(crate) static GIT_LIMIT: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+        /// How often this thread read every checkpoint of a session.
+        pub(crate) static READ_ALL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         /// The copies count as being on another drive than the workspace.
         pub(crate) static STORE_ELSEWHERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// What this thread wrote, flushed and renamed, in order.
@@ -247,7 +262,22 @@ pub(crate) mod hooks {
         EVENTS.with_borrow_mut(|events| events.push((what, path.to_path_buf())));
     }
 
+    /// The hooks of whole folders, on whatever thread a step is taken in one.
+    pub(crate) static WITHIN: parking_lot::Mutex<
+        std::collections::BTreeMap<std::path::PathBuf, std::sync::Arc<Within>>,
+    > = parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+    pub(crate) type Within = dyn Fn(&str, &std::path::Path) + Send + Sync;
+
     pub(crate) fn at(step: &str, path: &std::path::Path) {
+        let within = {
+            let hooks = WITHIN.lock();
+            let within = hooks.iter().find(|(folder, _)| path.starts_with(folder));
+            within.map(|(_, hook)| hook.clone())
+        };
+        if let Some(within) = within {
+            within(step, path);
+        }
         let hook = HOOK.with(|slot| slot.borrow_mut().take());
         if let Some(mut hook) = hook {
             hook(step, path);

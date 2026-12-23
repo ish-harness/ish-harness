@@ -62,6 +62,14 @@ fn command(dir: &Path, args: &[&str]) -> Command {
     ] {
         command.env_remove(name);
     }
+    // the settings of the machine the tests run on do not count
+    #[cfg(test)]
+    {
+        command.env("GIT_CONFIG_NOSYSTEM", "1");
+        command.env("HOME", super::hooks::home(dir));
+        command.env_remove("XDG_CONFIG_HOME");
+        command.env_remove("GIT_CONFIG_GLOBAL");
+    }
     // a Ctrl-C in the terminal is not for it
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -166,6 +174,8 @@ pub(crate) struct Repository {
     pub(crate) prefix: String,
     /// `info/exclude` of the repository.
     pub(crate) exclude: PathBuf,
+    /// The file its index is in.
+    index: PathBuf,
     /// When the time of the scan that asks is over.
     pub(crate) until: Option<Instant>,
     /// The time a command may take instead.
@@ -174,6 +184,11 @@ pub(crate) struct Repository {
 }
 
 impl Repository {
+    /// What tells that the index is still the one that was read.
+    pub(crate) fn index_stamp(&self) -> Option<Seen> {
+        stamp(&self.index)
+    }
+
     fn git(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, Why> {
         let limit = limit(self.until);
         #[cfg(test)]
@@ -189,6 +204,7 @@ pub(crate) fn repository(folder: &Path) -> Option<Repository> {
     let top = ask(&["rev-parse", "--show-toplevel"]).filter(|top| !top.is_empty())?;
     let prefix = ask(&["rev-parse", "--show-prefix"])?;
     let exclude = PathBuf::from(ask(&["rev-parse", "--git-path", "info/exclude"])?);
+    let index = PathBuf::from(ask(&["rev-parse", "--git-path", "index"])?);
     if !prefix.is_empty() && git(folder, &["check-ignore", "-q", "."], None).is_ok() {
         return None;
     }
@@ -197,6 +213,7 @@ pub(crate) fn repository(folder: &Path) -> Option<Repository> {
         prefix,
         // relative to the folder git ran in; an absolute path stays itself
         exclude: folder.join(exclude),
+        index: folder.join(index),
         until: None,
         #[cfg(test)]
         limit: None,
@@ -252,6 +269,34 @@ pub(crate) fn untracked(repo: &Repository) -> Result<Vec<u8>, Why> {
             "--exclude-standard",
             "--",
             &pathspec(repo),
+        ],
+        None,
+    )
+}
+
+/// The `.gitignore` files that git reads and ignores itself, from the top: they are not listed as
+/// files of the workspace. Those in a folder that is ignored as a whole decide nothing.
+pub(crate) fn ignored_rules(repo: &Repository) -> Result<Vec<u8>, Why> {
+    let prefix: String = repo
+        .prefix
+        .chars()
+        .flat_map(|char| {
+            ['\\']
+                .into_iter()
+                .filter(move |_| "*?[\\".contains(char))
+                .chain([char])
+        })
+        .collect();
+    repo.git(
+        &[
+            "ls-files",
+            "-z",
+            "-o",
+            "-i",
+            "--exclude-standard",
+            "--directory",
+            "--",
+            &format!(":(top,glob){prefix}**/.gitignore"),
         ],
         None,
     )

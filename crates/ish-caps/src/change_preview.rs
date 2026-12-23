@@ -424,13 +424,14 @@ fn difference(old: &str, new: &str, shown: Shown) -> Difference {
         let count = |other: Step| range.clone().filter(|at| steps[*at] != other).count();
         let (removed, added) = (count(Step::Add), count(Step::Remove));
         let (i, j) = places[first];
-        // An empty side is named by the line before it, as `diff` does.
-        let at = |line: usize, count: usize| if count == 0 { line } else { line + 1 };
-        result.shown.line(&format!(
-            "@@ -{},{removed} +{},{added} @@",
-            at(i, removed),
-            at(j, added)
-        ));
+        // As git writes it: an empty side is named by the line before it, one line has no count.
+        let at = |line: usize, count: usize| match count {
+            0 => format!("{line},0"),
+            1 => format!("{}", line + 1),
+            _ => format!("{},{count}", line + 1),
+        };
+        let (before, after) = (at(i, removed), at(j, added));
+        result.shown.line(&format!("@@ -{before} +{after} @@"));
         for at in range {
             let (i, j) = places[at];
             let (mark, line) = match steps[at] {
@@ -693,7 +694,7 @@ mod tests {
             .preview_change_of("edit", &call, Some("unsaved\n"))
             .unwrap()
             .unwrap();
-        assert_eq!(shown.hunks, "@@ -1,1 +1,1 @@\n-unsaved\n+x\n");
+        assert_eq!(shown.hunks, "@@ -1 +1 @@\n-unsaved\n+x\n");
         let call = json!({"path": "../x", "content": "y"});
         assert!(work
             .sandbox

@@ -11,23 +11,23 @@ use super::store::SessionState;
 use super::turn::{self, Built};
 use super::{ActiveTurn, HostInner, Session, UiError};
 use crate::changes::{
-    self, checkpoint_id, Action, Certainty, ChangeTracker, Checkpoint as Recorded, CheckpointKind,
-    CheckpointWrite, Decision, Fault, FileStatus, GivenUp, Limits, NewCheckpoint, Notice,
-    NoticeCode, Outcome, Prepared, Recording, Report, Restoring, Selection, Why,
+    self, checkpoint_id, Action, Asked, Certainty, ChangeTracker, Checkpoint as Recorded,
+    CheckpointKind, CheckpointWrite, Decision, Fault, FileStatus, GivenUp, Limits, NewCheckpoint,
+    Notice, NoticeCode, Outcome, Prepared, Recording, Report, Restoring, Selection, Why,
 };
 use ish_data_plane::events::{
     kind, limits, rfc3339, warning_code, Attribution, ChangeStatus, ChangedFile, ChangesRequest,
     ChangesSince, Checkpoint, CheckpointCreated, CheckpointFilesCleared, CheckpointPreview,
     CheckpointRestored, CheckpointSource, Checkpoints, CheckpointsChanged, ContentPart,
-    DiffOmitted, FileChange, FilesChanged, IncompleteRestore, ItemKind, LeftPath, LeftReason,
-    PathReason, PreviewRequest, PreviewedConversation, PreviewedFile, RecordReason, RecordedFiles,
-    RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope, RestoredConversation,
-    RestoredFiles, SessionChanges, Warning,
+    DiffOmitted, FileChange, FilesChanged, HiddenEvents, IncompleteRestore, ItemKind, LeftPath,
+    LeftReason, PathReason, PreviewRequest, PreviewedConversation, PreviewedFile, RecordReason,
+    RecordedFiles, RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope,
+    RestoredConversation, RestoredCounts, RestoredFiles, SessionChanges, Warning,
 };
 use ish_data_plane::redact::Redactor;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -48,6 +48,9 @@ pub(crate) struct Recorder {
     workspaces: Mutex<Vec<PathBuf>>,
     /// What the user was told already.
     said: Mutex<HashSet<String>>,
+    /// The end of the background jobs was recorded.
+    #[cfg(test)]
+    pub(super) jobs_over: tokio::sync::Notify,
 }
 
 type Events = Vec<(String, Value)>;
@@ -134,6 +137,26 @@ fn count(number: i64) -> u64 {
     u64::try_from(number).unwrap_or(0)
 }
 
+/// Whether a restore of the conversation hides what stands at `sequence`.
+fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
+    let mut ranges = undone.iter();
+    ranges.any(|(first, last)| (*first..=*last).contains(&sequence))
+}
+
+/// The checkpoint `id`, unless a restore hides it: it is listed again when that is undone.
+fn shown_checkpoint(
+    session: &Session,
+    tracker: &ChangeTracker,
+    id: &str,
+) -> Result<Recorded, UiError> {
+    let seq = number(id)?;
+    let undone = session.undone();
+    let rows = tracker.checkpoints().map_err(broken)?;
+    rows.into_iter()
+        .find(|row| row.id == seq && !hides(&undone, row.row.before_sequence))
+        .ok_or_else(|| UiError::item_not_found(ItemKind::Checkpoint, id))
+}
+
 /// The record did not do what it was asked for.
 fn broken(fault: Fault) -> UiError {
     match fault {
@@ -183,14 +206,58 @@ fn say_given_up(given_up: &[GivenUp], events: &mut Events) {
                 restored: restore.restored.clone(),
                 deleted: restore.deleted.clone(),
                 left: left.collect(),
-                failed: Vec::new(),
+                ..no_files()
             }),
             conversation: None,
             head_moved: restore.head_moved,
             notes: restore.notes.clone(),
         };
-        push(events, kind::CHECKPOINT_RESTORED, &event);
+        say_restored(event, events);
     }
+}
+
+fn no_files() -> RestoredFiles {
+    RestoredFiles {
+        restored: Vec::new(),
+        deleted: Vec::new(),
+        left: Vec::new(),
+        failed: Vec::new(),
+        counts: RestoredCounts::default(),
+        truncated: false,
+    }
+}
+
+fn counted(mut files: RestoredFiles) -> RestoredFiles {
+    files.counts = RestoredCounts {
+        restored: files.restored.len() as u64,
+        deleted: files.deleted.len() as u64,
+        left: files.left.len() as u64,
+        failed: files.failed.len() as u64,
+    };
+    files
+}
+
+/// The event of a restore: what its answer says, bounded. It stays in the log and goes to every
+/// client.
+fn say_restored(mut event: CheckpointRestored, events: &mut Events) {
+    if let Some(files) = event.files.take() {
+        let mut files = counted(files);
+        let most = limits::RESTORED_PATHS;
+        let longest = (files.restored.len().max(files.deleted.len()))
+            .max(files.left.len())
+            .max(files.failed.len());
+        files.truncated = longest > most;
+        files.restored.truncate(most);
+        files.deleted.truncate(most);
+        files.left.truncate(most);
+        files.failed.truncate(most);
+        event.files = Some(files);
+    }
+    if let Some(conversation) = &mut event.conversation {
+        let is_text = |part: &ContentPart| matches!(part, ContentPart::Text { .. });
+        conversation.prompt.retain(is_text);
+    }
+    push(events, kind::CHECKPOINT_RESTORED, &event);
 }
 
 /// Run `work` where it may wait.
@@ -248,7 +315,7 @@ impl TurnCheckpoint {
                 reason,
                 not_recorded: gaps
                     .map(|(path, why)| PathReason {
-                        path: String::from_utf8_lossy(path).into_owned(),
+                        path: changes::shown(path),
                         reason: why.word,
                     })
                     .collect(),
@@ -406,7 +473,7 @@ impl Session {
             if why.word == RecordReason::Ignored {
                 continue;
             }
-            let path = String::from_utf8_lossy(&path).into_owned();
+            let path = changes::shown(&path);
             if self.recorder.said.lock().insert(format!("{path}: {why}")) {
                 notices.push(Notice {
                     code: NoticeCode::CheckpointFilesPartial,
@@ -616,6 +683,8 @@ impl Session {
             let tracker = session.recorder.tracker.lock().clone();
             if let Some(tracker) = tracker.filter(|_| !session.jobs_run()) {
                 let _ = tracker.background_ended();
+                #[cfg(test)]
+                session.recorder.jobs_over.notify_one();
             }
         });
     }
@@ -636,14 +705,16 @@ impl Session {
     }
 
     pub(super) async fn list_checkpoints(self: &Arc<Self>) -> Result<Checkpoints, UiError> {
-        self.with_tracker(|_, tracker| {
+        self.with_tracker(|session, tracker| {
             let (files, reason) = recorded_now(&tracker.recording().map_err(broken)?);
-            let rows = tracker.checkpoints().map_err(broken)?;
+            let undone = session.undone();
+            let rows = tracker.checkpoints().map_err(broken)?.into_iter();
+            let rows = rows.filter(|row| !hides(&undone, row.row.before_sequence));
             Ok(Checkpoints {
                 files,
                 reason,
                 files_bytes: tracker.files_bytes(),
-                checkpoints: rows.into_iter().rev().map(listed).collect(),
+                checkpoints: rows.rev().map(listed).collect(),
             })
         })
         .await
@@ -708,10 +779,8 @@ impl Session {
         let through = through.transpose()?;
         self.alone(move |session, tracker| {
             let rows = tracker.checkpoints().map_err(broken)?;
-            if let Some((number, id)) = &through {
-                if !rows.iter().any(|row| row.id == *number) {
-                    return Err(UiError::item_not_found(ItemKind::Checkpoint, id));
-                }
+            if let Some((_, id)) = &through {
+                shown_checkpoint(session, tracker, id)?;
             }
             if rows.iter().any(|row| row.open.is_some()) {
                 return Err(UiError::invalid_request(
@@ -719,22 +788,26 @@ impl Session {
                 ));
             }
             let cleared = tracker
-                .clear_files(through.map(|(number, _)| number), &mut |cleared, row| {
-                    let kept = tracker.files_bytes().saturating_sub(cleared.freed_bytes);
-                    let event = CheckpointsChanged {
-                        cleared_through: count(cleared.through),
-                        freed_bytes: cleared.freed_bytes,
-                    };
-                    let done = session.commit::<_, UiError>(|state, events| {
-                        state.checkpoint_files.bytes = kept;
-                        state.checkpoint_files.notice_sent = false;
+                .clear_files(through.map(|(number, _)| number), &mut |row| {
+                    let done = session.commit::<_, UiError>(|state, _| {
                         state.checkpoint_writes.0.push(row);
-                        push(events, kind::CHECKPOINTS_CHANGED, &event);
                         Ok(())
                     });
                     done.map(drop).map_err(Fault::Session)
                 })
                 .map_err(broken)?;
+            // told when it is known what is gone: a copy another program holds open stays for now
+            let event = CheckpointsChanged {
+                cleared_through: count(cleared.through),
+                freed_bytes: cleared.freed_bytes,
+            };
+            let kept = tracker.files_bytes();
+            session.commit::<_, UiError>(|state, events| {
+                state.checkpoint_files.bytes = kept;
+                state.checkpoint_files.notice_sent = false;
+                push(events, kind::CHECKPOINTS_CHANGED, &event);
+                Ok(())
+            })?;
             Ok(CheckpointFilesCleared {
                 checkpoints_cleared: cleared.checkpoints_cleared as u64,
                 freed_bytes: cleared.freed_bytes,
@@ -749,31 +822,37 @@ impl Session {
     ) -> Result<SessionChanges, UiError> {
         self.with_tracker(move |session, tracker| {
             let since = request.checkpoint_id.as_deref().map(number).transpose()?;
-            let created_ms = match (since, &request.checkpoint_id) {
-                (Some(since), Some(id)) => {
-                    let rows = tracker.checkpoints().map_err(broken)?;
-                    let row = rows.iter().find(|row| row.id == since);
-                    row.ok_or_else(|| UiError::item_not_found(ItemKind::Checkpoint, id))?
-                        .created_ms
-                }
-                _ => {
+            let created_ms = match &request.checkpoint_id {
+                Some(id) => shown_checkpoint(session, tracker, id)?.created_ms,
+                None => {
                     let summary = session.host.store.summary(&session.id);
                     let summary = summary.map_err(super::ui_store_error)?;
-                    summary.map_or(0, |summary| summary.created_ms)
+                    let gone = || UiError::session_not_found(&session.id);
+                    summary.ok_or_else(gone)?.created_ms
                 }
             };
-            let found = tracker.changes(since).map_err(broken)?;
-            let mut not_recorded: BTreeMap<String, RecordReason> = found
-                .not_recorded
-                .into_iter()
-                .map(|(path, why)| (path, why.word))
-                .collect();
-            // of a command it is not known in which folder
-            let folder = tracker.first_folder().map_err(broken)?.unwrap_or_default();
-            for why in &found.unknown {
-                not_recorded.insert(folder.clone(), why.word);
+            let asked = Asked {
+                files: LISTED_FILES,
+                diff: request.diff,
+            };
+            let found = tracker.changes(since, asked).map_err(broken)?;
+            let mut not_recorded = found.not_recorded;
+            // of a command it is not known in which folder; without one nothing is recorded, which
+            // the list of checkpoints says
+            if let Some(folder) = tracker.first_folder().map_err(broken)? {
+                let unknown = found.unknown.into_iter();
+                not_recorded.extend(unknown.map(|why| (folder.clone(), why)));
             }
-            let truncated = found.files.len() > LISTED_FILES;
+            let mut gaps: Vec<PathReason> = Vec::new();
+            for (path, why) in not_recorded {
+                let gap = PathReason {
+                    path,
+                    reason: why.word,
+                };
+                if !gaps.contains(&gap) {
+                    gaps.push(gap);
+                }
+            }
             Ok(SessionChanges {
                 since: ChangesSince {
                     checkpoint_id: request.checkpoint_id,
@@ -782,14 +861,10 @@ impl Session {
                 files: found
                     .files
                     .into_iter()
-                    .take(LISTED_FILES)
                     .map(|file| changed(file, request.diff))
                     .collect(),
-                not_recorded: not_recorded
-                    .into_iter()
-                    .map(|(path, reason)| PathReason { path, reason })
-                    .collect(),
-                truncated,
+                not_recorded: gaps,
+                truncated: found.truncated,
             })
         })
         .await
@@ -845,10 +920,7 @@ impl Session {
             .collect::<rusqlite::Result<Vec<i64>>>()
         });
         let starts = starts.map_err(|error| unreadable(&error))?;
-        let shown = |sequence: &u64| {
-            let hides = |(from, to): &(u64, u64)| (*from..=*to).contains(sequence);
-            *sequence < end && !undone.iter().any(hides)
-        };
+        let shown = |sequence: &u64| *sequence < end && !hides(&undone, *sequence);
         Ok(starts.into_iter().map(count).filter(shown).count() as u64)
     }
 
@@ -983,6 +1055,10 @@ impl Session {
         }
         let (undo, end) = undo.unwrap_or_default();
         let from = row.row.before_sequence;
+        let mut hidden = row.row.undone.clone();
+        if from < end {
+            hidden.push((from, end - 1));
+        }
         let conversation = match conversation {
             None => None,
             Some((history, prompt)) => {
@@ -990,6 +1066,7 @@ impl Session {
                 let said = RestoredConversation {
                     turns,
                     from_sequence: from,
+                    hidden: hidden.clone(),
                     prompt,
                 };
                 Some((history, said))
@@ -1030,10 +1107,7 @@ impl Session {
                     };
                     state.set_meter(meter);
                 }
-                state.undone.clone_from(&row.row.undone);
-                if from < end {
-                    state.undone.push((from, end - 1));
-                }
+                state.undone = hidden;
             }
             to_tell(&mut state.restored_files, told);
             match scope {
@@ -1048,7 +1122,7 @@ impl Session {
             }
             state.checkpoint_files.bytes = bytes;
             state.checkpoint_writes.0.extend(writes);
-            push(events, kind::CHECKPOINT_RESTORED, &answer);
+            say_restored(answer.clone(), events);
             Ok(())
         })?;
         if restores_conversation {
@@ -1090,11 +1164,8 @@ impl Target {
         scope: RestoreScope,
         paths: Option<Vec<String>>,
     ) -> Result<Self, UiError> {
-        let seq = number(id)?;
-        let mut rows = tracker.checkpoints().map_err(broken)?;
-        let at = rows.iter().position(|row| row.id == seq);
-        let at = at.ok_or_else(|| UiError::item_not_found(ItemKind::Checkpoint, id))?;
-        let row = rows.swap_remove(at);
+        let row = shown_checkpoint(session, tracker, id)?;
+        let seq = row.id;
         if scope == RestoreScope::Conversation {
             if paths.is_some() {
                 return Err(UiError::invalid_argument(
@@ -1188,12 +1259,7 @@ fn previewed(file: changes::PlannedFile) -> PreviewedFile {
 }
 
 fn restored(report: Report) -> RestoredFiles {
-    let mut files = RestoredFiles {
-        restored: Vec::new(),
-        deleted: Vec::new(),
-        left: Vec::new(),
-        failed: Vec::new(),
-    };
+    let mut files = no_files();
     for file in report.files {
         let path = whole(file.folder.as_deref(), &file.path);
         let leave = |reason| LeftPath {
@@ -1217,7 +1283,7 @@ fn restored(report: Report) -> RestoredFiles {
             },
         }
     }
-    files
+    counted(files)
 }
 
 fn changed(file: changes::ChangedFile, diff: bool) -> ChangedFile {
@@ -1240,9 +1306,11 @@ fn changed(file: changes::ChangedFile, diff: bool) -> ChangedFile {
         } else {
             omitted.map(|why| match why.word {
                 RecordReason::TooLarge | RecordReason::TooSlow => DiffOmitted::TooLarge,
+                RecordReason::Secret => DiffOmitted::Secret,
                 _ => DiffOmitted::Cleared,
             })
         },
+        masked: file.masked,
         diff: file.diff.filter(|_| diff && !file.binary),
     }
 }

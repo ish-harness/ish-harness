@@ -74,6 +74,19 @@ pub async fn call_host(
     }
 }
 
+/// Whether an operation works with the record of what the session changed. That record belongs to
+/// an open session, so a client's request for one opens a stored session first.
+pub(crate) fn reads_record(operation: &str) -> bool {
+    matches!(
+        operation,
+        "session.checkpoints"
+            | "session.preview_checkpoint"
+            | "session.restore_checkpoint"
+            | "session.clear_checkpoint_files"
+            | "session.changes"
+    )
+}
+
 /// Run a session operation on the session `id`.
 pub async fn call(
     host: &SessionHost,

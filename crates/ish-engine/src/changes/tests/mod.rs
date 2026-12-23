@@ -2,6 +2,7 @@
 //! as a session's calls, as the user or as another session do.
 
 mod basics;
+mod bounds;
 mod files;
 mod record;
 mod reviewed;
@@ -37,6 +38,8 @@ pub(super) fn run(dir: &Path, args: &[&str]) -> String {
             "commit.gpgsign=false",
         ])
         .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap();
     assert!(
@@ -174,14 +177,7 @@ impl Space {
 
     pub(super) fn tracker_with(&self, session: &str, limits: Limits) -> ChangeTracker {
         let folders = std::slice::from_ref(&self.root);
-        let tracker =
-            ChangeTracker::open(&self.sessions(session), session, folders, limits).unwrap();
-        // the tests do not depend on the machine's disk
-        tracker
-            .inner
-            .objects
-            .ask_space(Box::new(|_| Some(u64::MAX)));
-        tracker
+        ChangeTracker::open(&self.sessions(session), session, folders, limits).unwrap()
     }
 }
 
@@ -196,6 +192,11 @@ impl SessionChanges {
 }
 
 impl ChangeTracker {
+    /// There is no space for copies any more.
+    pub(crate) fn fill_disk(&self) {
+        self.inner.objects.ask_space(Box::new(|_| Some(0)));
+    }
+
     /// A prompt.
     pub(super) fn turn(&self) -> i64 {
         self.begin_turn().unwrap()
@@ -245,11 +246,20 @@ impl ChangeTracker {
 
     pub(super) fn clear_checkpoint_files(&self, through: Option<i64>) -> Result<Cleared, Fault> {
         let write = self.writer();
-        self.clear_files(through, &mut |_, row| write(&[row]))
+        self.clear_files(through, &mut |row| write(&[row]))
     }
 
     pub(super) fn unwatched(&self) -> Vec<(Vec<u8>, Why)> {
         self.recording().unwrap().unwatched
+    }
+
+    /// All that `session.changes` tells, with the diffs.
+    pub(super) fn all_changes(&self, since: Option<i64>) -> Result<SessionChanges, Fault> {
+        let asked = Asked {
+            files: usize::MAX,
+            diff: true,
+        };
+        self.changes(since, asked)
     }
 
     /// A `write` call of the session.

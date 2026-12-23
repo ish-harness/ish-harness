@@ -164,7 +164,7 @@ fn a_scan_has_a_limit_and_goes_on_later() {
         let running = tracker.begin_command(None).unwrap();
         tracker.tool(&space, "8.txt", "tool\n");
         running.finish(false).unwrap();
-        let changes = tracker.changes(None).unwrap();
+        let changes = tracker.all_changes(None).unwrap();
         let names: Vec<_> = changes
             .files
             .iter()
@@ -244,7 +244,7 @@ fn a_secret_in_a_diff_is_masked() {
     tracker.tool_with(&space, "link", || {
         std::os::unix::fs::symlink(&secret, space.root.join("link")).unwrap();
     });
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert!(!changes.combined_diff().contains(&secret));
     for file in &changes.files {
         assert_eq!(file.masked, file.path != "sub/b.txt", "{file:?}");
@@ -309,7 +309,7 @@ fn a_link_that_names_credentials_stays() {
     tracker.tool_with(&space, ".env", || {
         std::os::unix::fs::symlink("somewhere", space.root.join(".env")).unwrap();
     });
-    assert_eq!(tracker.changes(None).unwrap().files[0].diff, None);
+    assert_eq!(tracker.all_changes(None).unwrap().files[0].diff, None);
     let back = tracker.back_named(&space, checkpoint, &[".env"]);
     assert_eq!(back, pairs(&[(".env", "unavailable")]));
     assert!(std::fs::symlink_metadata(space.root.join(".env")).is_ok());
@@ -602,7 +602,7 @@ fn a_change_of_the_users_own_ignore_file_is_seen() {
 /// written or removed. Windows does not let the folder go while a file of it is restored.
 #[test]
 fn a_folder_that_becomes_a_link_during_a_restore_leads_nowhere() {
-    let mut reached = 0;
+    let mut reached = std::collections::BTreeSet::new();
     for exchange in [true, false] {
         for step in ["noted", "written", "moved", "aside", "exchanged"] {
             for (before, after) in [
@@ -645,7 +645,14 @@ fn a_folder_that_becomes_a_link_during_a_restore_leads_nowhere() {
                 let report = tracker.restore(checkpoint, &with_commands()).unwrap();
                 super::super::spot::hooks::WITHOUT_EXCHANGE.set(false);
                 hooks::set(None);
-                reached += usize::from(ran.get());
+                if ran.get() {
+                    let way = match (before, after) {
+                        (Some(_), Some(_)) => "rewrite",
+                        (None, _) => "remove",
+                        (_, None) => "recreate",
+                    };
+                    reached.insert((exchange, step, way));
+                }
                 assert_eq!(everything(&elsewhere), outside, "{case}: {report:?}");
                 assert_eq!(leftovers(&space), Vec::<PathBuf>::new(), "{case}");
                 if cfg!(windows) {
@@ -664,9 +671,39 @@ fn a_folder_that_becomes_a_link_during_a_restore_leads_nowhere() {
             }
         }
     }
-    // Windows has no exchange
-    let least = if cfg!(windows) { 12 } else { 15 };
-    assert!(reached >= least, "{reached}");
+    // each step each way of going back takes: none may drop out
+    let without = [
+        ("aside", "remove"),
+        ("aside", "rewrite"),
+        ("moved", "remove"),
+        ("moved", "rewrite"),
+        ("noted", "recreate"),
+        ("noted", "remove"),
+        ("noted", "rewrite"),
+        ("written", "recreate"),
+        ("written", "rewrite"),
+    ];
+    let with = [
+        ("aside", "remove"),
+        ("exchanged", "rewrite"),
+        ("moved", "remove"),
+        ("noted", "recreate"),
+        ("noted", "remove"),
+        ("noted", "rewrite"),
+        ("written", "recreate"),
+        ("written", "rewrite"),
+    ];
+    for exchange in [true, false] {
+        let steps = reached.iter().filter(|(with, ..)| *with == exchange);
+        let steps: Vec<_> = steps.map(|(_, step, way)| (*step, *way)).collect();
+        // Windows has no exchange
+        let all = if exchange && cfg!(unix) {
+            &with[..]
+        } else {
+            &without[..]
+        };
+        assert_eq!(steps, all, "exchange={exchange}");
+    }
 }
 
 /// A cancelled file call is dropped where nothing may block: the file is read elsewhere.
@@ -680,7 +717,7 @@ fn a_cancelled_call_reads_nothing_where_it_is_dropped() {
     hooks::set(Some(Box::new(|step, _| assert_ne!(step, "read"))));
     drop(watch);
     hooks::set(None);
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(changes.files[0].certainty, Certainty::Certain);
 }
 
@@ -735,7 +772,7 @@ fn a_folder_the_index_spells_in_another_case_has_one_path() {
     let named = |changes: SessionChanges| -> Vec<String> {
         changes.files.into_iter().map(|file| file.path).collect()
     };
-    assert_eq!(named(tracker.changes(None).unwrap()), ["sub/b.txt"]);
+    assert_eq!(named(tracker.all_changes(None).unwrap()), ["sub/b.txt"]);
     let count = {
         let live = tracker.inner.lock().unwrap();
         live.paths_like(b"/sub/b.txt")
@@ -782,11 +819,11 @@ fn folders_with_changes_that_are_not_recorded_are_listed() {
     run(&space.root, &["init", "-q", "one"]);
     let tracker = space.tracker("s");
     tracker.turn();
-    assert_eq!(tracker.changes(None).unwrap().not_recorded, []);
+    assert_eq!(tracker.all_changes(None).unwrap().not_recorded, []);
     tracker.command(|| {});
     drop(tracker);
     let tracker = space.tracker("s");
-    let listed = tracker.changes(None).unwrap().not_recorded;
+    let listed = tracker.all_changes(None).unwrap().not_recorded;
     let names: Vec<_> = listed
         .iter()
         .map(|(path, why)| {
@@ -1096,7 +1133,7 @@ fn a_look_that_takes_long_holds_up_no_cancelled_call() {
         std::mem::replace(&mut cancelled[0].found, found)
     };
     std::thread::scope(|scope| {
-        let waiting = scope.spawn(|| tracker.changes(None).unwrap().files.len());
+        let waiting = scope.spawn(|| tracker.all_changes(None).unwrap().files.len());
         let long = Duration::from_secs(20);
         loop {
             // it is waited for: the list was taken and is free
@@ -1218,7 +1255,7 @@ fn a_file_there_was_no_time_to_read_again_is_not_the_commands() {
     let running = tracker.begin_command(None).unwrap();
     entry(&|entry| entry.again = false, "0.txt");
     running.finish(false).unwrap();
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(changes.files.len(), 1);
     assert!(matches!(
         changes.files[0].certainty,

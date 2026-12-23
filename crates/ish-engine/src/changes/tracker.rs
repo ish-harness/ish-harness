@@ -242,7 +242,7 @@ impl ChangeTracker {
         let stored_folders = stored_folders(&folders)?;
         let mut journal = Journal::open(store, session);
         journal.folders = stored_folders.clone();
-        let checkpoint = journal.checkpoints()?.last().map_or(0, |last| last.seq);
+        let checkpoint = journal.last_checkpoint()?.map_or(0, |last| last.seq);
         let copies = store.copies().ok_or(NO_COPIES)?;
         // as the scan names it
         let file = store.file().and_then(|file| {
@@ -355,7 +355,7 @@ impl ChangeTracker {
 
     /// The checkpoint of turn `turn_id`, while it is the last one.
     pub(crate) fn checkpoint_of(&self, turn_id: &str) -> Result<Option<i64>, Fault> {
-        let last = self.inner.lock()?.journal.checkpoints()?.pop();
+        let last = self.inner.lock()?.journal.last_checkpoint()?;
         Ok(last
             .filter(|row| row.turn_id.as_deref() == Some(turn_id))
             .map(|row| row.seq))
@@ -506,7 +506,7 @@ impl ChangeTracker {
     pub(crate) fn clear_files(
         &self,
         through: Option<i64>,
-        mark: &mut dyn FnMut(&Cleared, CheckpointWrite) -> Result<(), Fault>,
+        mark: &mut dyn FnMut(CheckpointWrite) -> Result<(), Fault>,
     ) -> Result<Cleared, Fault> {
         let mut live = self.inner.lock()?;
         if live.command_runs() || !live.journal.unfinished()?.is_empty() {
@@ -540,16 +540,15 @@ impl ChangeTracker {
             .iter()
             .filter(|row| row.seq <= through && row.unavailable().is_none())
             .count();
-        let cleared = Cleared {
+        // first the mark: a copy that is gone is never taken for one that is there
+        mark(CheckpointWrite::Cleared { through })?;
+        // what cannot be removed now goes when the session is next opened
+        let freed_bytes = self.inner.objects.remove_but(&kept);
+        Ok(Cleared {
             through,
             checkpoints_cleared,
-            freed_bytes: self.inner.objects.beside(&kept),
-        };
-        // first the mark: a copy that is gone is never taken for one that is there
-        mark(&cleared, CheckpointWrite::Cleared { through })?;
-        // what cannot be removed now goes when the session is next opened
-        self.inner.objects.remove_but(&kept);
-        Ok(cleared)
+            freed_bytes,
+        })
     }
 
     /// A file tool is about to create, change or delete the file at the absolute `path`. The
@@ -770,7 +769,14 @@ impl Drop for Inner {
             && self.ending.get_mut().is_empty()
             && self.cancelled.get_mut().is_empty()
         {
-            let _ = live.journal.forget_files();
+            let journal = live.journal.clone();
+            let forget = move || drop(journal.forget_files());
+            // a session may let go of it where nothing may block; what is not removed because the
+            // process ends goes when the next host opens the store
+            match tokio::runtime::Handle::try_current() {
+                Ok(runtime) => drop(runtime.spawn_blocking(forget)),
+                Err(_) => forget(),
+            }
         }
     }
 }
@@ -1392,12 +1398,7 @@ impl Inner {
 
 impl Live {
     pub(super) fn next_checkpoint(&self) -> Result<i64, Fault> {
-        Ok(self
-            .journal
-            .checkpoints()?
-            .last()
-            .map_or(0, |last| last.seq)
-            + 1)
+        Ok(self.journal.last_checkpoint()?.map_or(0, |last| last.seq) + 1)
     }
 
     /// What a checkpoint made now says of its files.

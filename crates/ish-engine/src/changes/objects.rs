@@ -136,7 +136,11 @@ impl Objects {
             used: AtomicU64::new(used),
             warn_at,
             keep_free,
+            #[cfg(not(test))]
             free: Mutex::new(Box::new(free_space)),
+            // the tests do not depend on the machine's disk
+            #[cfg(test)]
+            free: Mutex::new(Box::new(|_| Some(u64::MAX))),
             masker: Mutex::new(None),
             full_said: AtomicBool::new(false),
             slow_said: AtomicBool::new(false),
@@ -399,7 +403,7 @@ impl Objects {
         if self::hash(&bytes) == hash {
             Ok(bytes)
         } else {
-            Err(Why::known(RecordReason::Cleared, "its copy is damaged"))
+            Err(Why::known(RecordReason::Damaged, "its copy is damaged"))
         }
     }
 
@@ -430,19 +434,17 @@ impl Objects {
         found
     }
 
-    /// The bytes [`Self::remove_but`] would free.
-    pub(crate) fn beside(&self, kept: &HashSet<String>) -> u64 {
-        self.others(kept).iter().map(|(_, size)| size).sum()
-    }
-
-    /// Removes every copy but those named in `kept`, as far as it can.
-    pub(crate) fn remove_but(&self, kept: &HashSet<String>) {
+    /// Removes every copy but those named in `kept`, as far as it can: the bytes that are free.
+    pub(crate) fn remove_but(&self, kept: &HashSet<String>) -> u64 {
+        let mut freed = 0;
         for (path, size) in self.others(kept) {
             if std::fs::remove_file(path).is_ok() {
+                freed += size;
                 self.used
                     .fetch_sub(size.min(self.used()), Ordering::Relaxed);
             }
         }
+        freed
     }
 }
 
@@ -598,7 +600,7 @@ impl Intake<'_> {
     }
 }
 
-fn free_space(folder: &Path) -> Option<u64> {
+pub(super) fn free_space(folder: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;

@@ -7,14 +7,14 @@
 use super::objects::Objects;
 use super::reasons::{Fault, Why};
 use super::restore::{chains, place, Chain};
-use super::scan::is_still;
-use super::scan::{look, Keep};
+use super::scan::{is_still, look, Keep, Seen};
+use super::spot::Spot;
 use super::tracker::{no_checkpoint, ChangeTracker};
 use super::{paths, Certainty, ContentId, Limits, State};
 use ish_data_plane::events::{Attribution, RecordReason};
 use ish_data_plane::redact::Redactor;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 /// How long the comparison of all files together may take.
@@ -42,7 +42,7 @@ pub struct ChangedFile {
     pub attribution: Attribution,
     /// Something else changed the file between two changes of the session: the diff holds that too.
     pub mixed: bool,
-    /// The file is not as the session left it any more.
+    /// The file is not as the session left it any more, or there was no time to find out.
     pub changed_since: bool,
     pub binary: bool,
     /// Lines added and removed; `None` without a diff.
@@ -63,11 +63,22 @@ pub struct ChangedFile {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct SessionChanges {
     pub files: Vec<ChangedFile>,
+    /// There are more files than were asked for.
+    pub truncated: bool,
     /// Commands whose changes are not known, with the reason.
     pub unknown: Vec<Why>,
     /// Folders in which something a command changed is not recorded, one entry each, with the
     /// reason: they are not watched, or git ignores some of their files.
     pub not_recorded: Vec<(String, Why)>,
+}
+
+/// What [`ChangeTracker::changes`] is to tell.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Asked {
+    /// The most files.
+    pub(crate) files: usize,
+    /// With the text of their diffs; without it only the lines are counted.
+    pub(crate) diff: bool,
 }
 
 /// A file the session changed, before its diff is made.
@@ -89,58 +100,57 @@ impl Pair {
 impl ChangeTracker {
     /// The files the session changed since `since` (a checkpoint; `None`: since it began), by
     /// path.
-    pub fn changes(&self, since: Option<i64>) -> Result<SessionChanges, Fault> {
+    ///
+    /// Only the journal is asked under the tracker's lock: the files are read and compared while
+    /// the session's calls go on, within a time all of them share.
+    pub(crate) fn changes(
+        &self,
+        since: Option<i64>,
+        asked: Asked,
+    ) -> Result<SessionChanges, Fault> {
         let inner = &self.inner;
         let since = since.unwrap_or(0);
-        let (mut pairs, folders, unknown, not_recorded) = {
+        let (journal, folders) = {
             let mut live = inner.lock()?;
             inner.catch_up(&mut live)?;
-            if since != 0
-                && !live
-                    .journal
-                    .checkpoints()?
-                    .iter()
-                    .any(|row| row.seq == since)
-            {
-                return Err(no_checkpoint(since));
-            }
-            let mut pairs = Vec::new();
-            for chain in chains(live.journal.changes(since)?) {
-                if chain.first.same(&chain.last) {
-                    continue;
-                }
-                // while no call of the session can change it
-                let path = paths::from_stored(&chain.path);
-                let (now, seen) = look(&path, &inner.limits, &inner.objects, Keep::No);
-                pairs.push(Pair {
-                    changed_since: !is_still(&now, seen, &chain.last),
-                    chain,
-                });
-            }
-            let mut unknown: Vec<Why> = Vec::new();
-            let mut not_recorded = BTreeMap::new();
-            for command in live.journal.commands(since, false)? {
-                unknown.extend(command.unknown.filter(|why| !unknown.contains(why)));
-                let heads: BTreeMap<String, serde_json::Value> =
-                    serde_json::from_str(&command.heads).unwrap_or_default();
-                for (path, why) in command.unwatched {
-                    not_recorded.insert(paths::shown(&path), why);
-                }
-                for folder in heads.into_keys() {
-                    not_recorded.entry(folder).or_insert_with(|| {
-                        Why::known(
-                            RecordReason::Ignored,
-                            "commands are not watched in the files git ignores",
-                        )
-                    });
+            (live.journal.clone(), live.stored_folders.clone())
+        };
+        if since != 0 && !journal.checkpoints()?.iter().any(|row| row.seq == since) {
+            return Err(no_checkpoint(since));
+        }
+        let mut chains = chains(journal.changes(since)?);
+        chains.retain(|chain| !chain.first.same(&chain.last));
+        chains.sort_by_cached_key(|chain| place(&chain.path, &folders));
+        let truncated = chains.len() > asked.files;
+        chains.truncate(asked.files);
+        let mut unknown: Vec<Why> = Vec::new();
+        let mut not_recorded: Vec<(String, Why)> = Vec::new();
+        let mut watched = BTreeSet::new();
+        for command in journal.commands(since, false)? {
+            unknown.extend(command.unknown.filter(|why| !unknown.contains(why)));
+            let gaps = command.unwatched.into_iter();
+            for gap in gaps.map(|(path, why)| (paths::shown(&path), why)) {
+                if !not_recorded.contains(&gap) {
+                    not_recorded.push(gap);
                 }
             }
-            (
-                pairs,
-                live.stored_folders.clone(),
-                unknown,
-                not_recorded.into_iter().collect(),
-            )
+            let heads: BTreeMap<String, serde_json::Value> =
+                serde_json::from_str(&command.heads).unwrap_or_default();
+            watched.extend(heads.into_keys());
+        }
+        for folder in watched {
+            if !not_recorded.iter().any(|(path, _)| *path == folder) {
+                let why = "commands are not watched in the files git ignores";
+                not_recorded.push((folder, Why::known(RecordReason::Ignored, why)));
+            }
+        }
+        not_recorded.sort_by(|a, b| a.0.cmp(&b.0));
+        // what the last look at the workspace knows of them
+        let known: Vec<Option<Seen>> = {
+            let live = inner.lock()?;
+            let view = live.last.as_ref().map(|last| &last.view);
+            let known = |chain: &Chain| view?.get(&chain.path)?.proof_of(&chain.last);
+            chains.iter().map(known).collect()
         };
         let mut maker = Maker {
             objects: &inner.objects,
@@ -149,10 +159,19 @@ impl ChangeTracker {
             masker: inner.objects.text_masker(),
             began: Instant::now(),
             bytes: 0,
+            texts: asked.diff,
         };
-        pairs.sort_by_cached_key(|pair| place(&pair.chain.path, &folders));
+        let pairs: Vec<Pair> = chains
+            .into_iter()
+            .zip(known)
+            .map(|(chain, known)| Pair {
+                changed_since: !maker.is_there_still(&chain, known),
+                chain,
+            })
+            .collect();
         Ok(SessionChanges {
             files: pairs.iter().map(|pair| maker.file(pair)).collect(),
+            truncated,
             unknown,
             not_recorded,
         })
@@ -174,6 +193,8 @@ struct Maker<'a> {
     began: Instant,
     /// The diff text made so far.
     bytes: usize,
+    /// The text is wanted, and not only how many lines changed.
+    texts: bool,
 }
 
 /// A diff of one file: its text, and what is said beside it.
@@ -249,6 +270,20 @@ impl Maker<'_> {
         self.began.elapsed() > ALL_TIME
     }
 
+    /// Whether a file is as the session left it. `known`: how it looked when that was read last.
+    fn is_there_still(&self, chain: &Chain, known: Option<Seen>) -> bool {
+        let path = paths::from_stored(&chain.path);
+        if known.is_some() && Spot::at_path(&path).kind().ok().map(|(_, seen)| seen) == known {
+            return true;
+        }
+        if self.late() {
+            return false;
+        }
+        super::hooks::at("compared", &path);
+        let (now, seen) = look(&path, self.limits, self.objects, Keep::No);
+        is_still(&now, seen, &chain.last)
+    }
+
     /// What a file held; the error says why it is not compared.
     fn side(&self, state: &State) -> Result<Side, Why> {
         if let Some(why) = state.uncopied() {
@@ -310,6 +345,10 @@ impl Maker<'_> {
             ));
         }
         let mut made = self.compare(pair);
+        if !self.texts {
+            made.text = None;
+            return made;
+        }
         if let (Some(text), Some(masker)) = (&mut made.text, &self.masker) {
             let shown = masker.mask(text);
             if shown != *text {

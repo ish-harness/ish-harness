@@ -47,7 +47,10 @@ fn a_users_edit_between_two_of_the_sessions_is_never_undone() {
         assert_eq!(named, conflict, "{meanwhile}");
         let text = space.read("a.txt").unwrap();
         assert_eq!(text, "agent, the first\nagent, the second\n");
-        assert!(tracker.changes(None).unwrap().files[0].mixed, "{meanwhile}");
+        assert!(
+            tracker.all_changes(None).unwrap().files[0].mixed,
+            "{meanwhile}"
+        );
     }
 }
 
@@ -169,8 +172,32 @@ fn a_file_written_just_before_a_look_is_read_at_the_next() {
     };
     tracker.command(|| space.write("a.txt", "2\n"));
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(changes.files[0].path, "a.txt");
+}
+
+/// As above where nothing tells the two apart: what the user saved within the same tick, as long
+/// as what was read, is read at the next look and goes back.
+#[test]
+fn a_file_so_new_is_read_again_though_it_looks_the_same() {
+    let space = repo();
+    let path = space.root.join("a.txt");
+    let tracker = space.tracker("s");
+    let checkpoint = tracker.turn();
+    space.write("a.txt", "1\n");
+    tracker.command(|| {});
+    space.write("a.txt", "2\n");
+    let (_, seen) = super::super::spot::Spot::at_path(&path).kind().unwrap();
+    {
+        let mut live = tracker.inner.lock().unwrap();
+        let name = super::super::paths::stored(&path).unwrap();
+        let entry = live.last.as_mut().unwrap().view.get_mut(&name).unwrap();
+        assert!(entry.again);
+        entry.seen = Some(seen);
+    }
+    tracker.command(|| space.write("a.txt", "agent\n"));
+    tracker.back(checkpoint, true);
+    assert_eq!(space.read("a.txt").unwrap(), "2\n");
 }
 
 /// A file that holds a known key is never copied, whoever wrote it and whatever its name; it is
@@ -187,7 +214,7 @@ fn a_file_with_a_known_key_is_never_kept() {
     tracker.tool(&space, "tool.toml", &text);
     tracker.tool(&space, "committed.toml", "url = x\n");
     tracker.command(|| space.write("command.toml", &text));
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(changes.files.len(), 3);
     for file in &changes.files {
         assert_eq!(file.diff, None, "{file:?}");
@@ -329,6 +356,8 @@ fn the_system_says_how_much_space_is_free() {
     };
     let folders = std::slice::from_ref(&space.root);
     let tracker = ChangeTracker::open(&space.sessions("s"), "s", folders, limits).unwrap();
+    let free = super::super::objects::free_space;
+    tracker.inner.objects.ask_space(Box::new(free));
     tracker.turn();
     tracker.tool(&space, "a.txt", "agent\n");
     assert_eq!(tracker.take_notices().len(), 1);
@@ -379,7 +408,7 @@ fn cleared_checkpoints_say_so_and_the_later_ones_work() {
         [(gone, 1, false), (gone, 1, false), (None, 2, true)]
     );
     assert_eq!(checkpoints[0].row.history, (0, 1));
-    assert_eq!(tracker.changes(None).unwrap().files.len(), 2);
+    assert_eq!(tracker.all_changes(None).unwrap().files.len(), 2);
     let refused = pairs(&[("a.txt", "unavailable"), ("made.txt", "unavailable")]);
     assert_eq!(tracker.back(second, true), refused);
     assert_eq!(

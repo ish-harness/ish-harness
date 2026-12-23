@@ -42,6 +42,7 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
+pub(crate) use call::reads_record;
 pub use call::{call, call_host};
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
@@ -821,6 +822,11 @@ impl SessionHost {
             }
         });
         inner.finish_deletes();
+        if let Err(error) = crate::changes::forget_left_files(&inner.store, owner_runs) {
+            report(format_args!(
+                "cannot remove what ended commands left: {error}"
+            ));
+        }
         Self {
             _life: life.expect("made with the host"),
             inner,

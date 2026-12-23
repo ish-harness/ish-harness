@@ -45659,6 +45659,7 @@
               "read_only",
               "forked",
               "cleared",
+              "damaged",
               "folder_missing",
               "outside_folders",
               "ignored",
@@ -45747,6 +45748,7 @@
                     "read_only",
                     "forked",
                     "cleared",
+                    "damaged",
                     "folder_missing",
                     "outside_folders",
                     "ignored",
@@ -45835,6 +45837,7 @@
           },
           "checkpoint_id": {
             "type": "string",
+            "minLength": 1,
             "description": "The checkpoint's id, as checkpoints lists it."
           },
           "restore": {
@@ -45853,7 +45856,7 @@
               "type": "string"
             },
             "x-ish-empty-is-a-value": true,
-            "description": "Only these files, which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`."
+            "description": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`."
           }
         },
         "required": [
@@ -45935,6 +45938,7 @@
                     "read_only",
                     "forked",
                     "cleared",
+                    "damaged",
                     "folder_missing",
                     "outside_folders",
                     "ignored",
@@ -46015,6 +46019,7 @@
           },
           "checkpoint_id": {
             "type": "string",
+            "minLength": 1,
             "description": "The checkpoint's id, as checkpoints lists it."
           },
           "restore": {
@@ -46038,7 +46043,7 @@
               "type": "string"
             },
             "x-ish-empty-is-a-value": true,
-            "description": "Only these files, which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran."
+            "description": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran."
           }
         },
         "required": [
@@ -46078,7 +46083,9 @@
               "restored",
               "deleted",
               "left",
-              "failed"
+              "failed",
+              "counts",
+              "truncated"
             ],
             "properties": {
               "restored": {
@@ -46119,6 +46126,7 @@
                         "read_only",
                         "forked",
                         "cleared",
+                        "damaged",
                         "folder_missing",
                         "outside_folders",
                         "ignored",
@@ -46164,6 +46172,7 @@
                         "read_only",
                         "forked",
                         "cleared",
+                        "damaged",
                         "folder_missing",
                         "outside_folders",
                         "ignored",
@@ -46182,6 +46191,44 @@
                   "description": "A file and the reason it is listed."
                 },
                 "description": "Files that could not be written, with the reason."
+              },
+              "counts": {
+                "type": "object",
+                "required": [
+                  "restored",
+                  "deleted",
+                  "left",
+                  "failed"
+                ],
+                "properties": {
+                  "restored": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Restored files."
+                  },
+                  "deleted": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Deleted files."
+                  },
+                  "left": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Files left as they are."
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Files that could not be restored."
+                  }
+                },
+                "additionalProperties": false,
+                "title": "RestoredCounts",
+                "description": "How many files there are of each kind, also where a list is cut."
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "The lists are cut: the event holds the first 200 paths of each. The answer of restore_checkpoint holds all."
               }
             },
             "additionalProperties": false,
@@ -46193,6 +46240,7 @@
             "required": [
               "turns",
               "from_sequence",
+              "hidden",
               "prompt"
             ],
             "properties": {
@@ -46204,14 +46252,27 @@
               "from_sequence": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "The sequence of the first hidden event."
+                "description": "The sequence of the first event after the point the conversation went back to. Where the restore undid an earlier one, the events that one had hidden are shown again: hidden says which are not."
+              },
+              "hidden": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "description": "The events restores of the conversation hide now, as pairs of the first and the last sequence. The history leaves them out."
               },
               "prompt": {
                 "type": "array",
                 "items": {
                   "$ref": "#/$defs/ContentPart"
                 },
-                "description": "The prompt the conversation now stands before, to edit or send again."
+                "description": "The prompt the conversation now stands before, to edit or send again. The event holds only its text."
               }
             },
             "additionalProperties": false,
@@ -46437,7 +46498,8 @@
                 "attribution",
                 "certain",
                 "current",
-                "binary"
+                "binary",
+                "masked"
               ],
               "properties": {
                 "path": {
@@ -46494,15 +46556,20 @@
                   "type": "string",
                   "description": "The unified diff, when it was asked for."
                 },
+                "masked": {
+                  "type": "boolean",
+                  "description": "A secret in the diff is masked, so it cannot be applied."
+                },
                 "diff_omitted": {
                   "type": "string",
                   "enum": [
                     "too_large",
                     "binary",
-                    "cleared"
+                    "cleared",
+                    "secret"
                   ],
                   "title": "DiffOmitted",
-                  "description": "Why the diff is left out."
+                  "description": "Why the diff is left out. too_large: it, or all diffs together, are over a limit; binary: the file is not text; cleared: its earlier content is not kept; secret: its name says that it holds credentials."
                 }
               },
               "additionalProperties": false,
@@ -46535,6 +46602,7 @@
                     "read_only",
                     "forked",
                     "cleared",
+                    "damaged",
                     "folder_missing",
                     "outside_folders",
                     "ignored",
@@ -46776,6 +46844,19 @@
             "type": "integer",
             "minimum": 0,
             "description": "The sequence of the last event in the session's log."
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "The events restores of the conversation hide now, as pairs of the first and the last sequence. The history leaves them out."
           },
           "turn_running": {
             "type": "boolean",
@@ -47755,6 +47836,7 @@
           "created_at",
           "updated_at",
           "last_sequence",
+          "hidden",
           "turn_running",
           "queue_held",
           "pending",
@@ -51017,6 +51099,7 @@
             "read_only",
             "forked",
             "cleared",
+            "damaged",
             "folder_missing",
             "outside_folders",
             "ignored",
@@ -51053,6 +51136,7 @@
                   "read_only",
                   "forked",
                   "cleared",
+                  "damaged",
                   "folder_missing",
                   "outside_folders",
                   "ignored",
@@ -51105,7 +51189,9 @@
             "restored",
             "deleted",
             "left",
-            "failed"
+            "failed",
+            "counts",
+            "truncated"
           ],
           "properties": {
             "restored": {
@@ -51146,6 +51232,7 @@
                       "read_only",
                       "forked",
                       "cleared",
+                      "damaged",
                       "folder_missing",
                       "outside_folders",
                       "ignored",
@@ -51191,6 +51278,7 @@
                       "read_only",
                       "forked",
                       "cleared",
+                      "damaged",
                       "folder_missing",
                       "outside_folders",
                       "ignored",
@@ -51209,6 +51297,44 @@
                 "description": "A file and the reason it is listed."
               },
               "description": "Files that could not be written, with the reason."
+            },
+            "counts": {
+              "type": "object",
+              "required": [
+                "restored",
+                "deleted",
+                "left",
+                "failed"
+              ],
+              "properties": {
+                "restored": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Restored files."
+                },
+                "deleted": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Deleted files."
+                },
+                "left": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Files left as they are."
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Files that could not be restored."
+                }
+              },
+              "additionalProperties": false,
+              "title": "RestoredCounts",
+              "description": "How many files there are of each kind, also where a list is cut."
+            },
+            "truncated": {
+              "type": "boolean",
+              "description": "The lists are cut: the event holds the first 200 paths of each. The answer of restore_checkpoint holds all."
             }
           },
           "additionalProperties": false,
@@ -51220,6 +51346,7 @@
           "required": [
             "turns",
             "from_sequence",
+            "hidden",
             "prompt"
           ],
           "properties": {
@@ -51231,14 +51358,27 @@
             "from_sequence": {
               "type": "integer",
               "minimum": 0,
-              "description": "The sequence of the first hidden event."
+              "description": "The sequence of the first event after the point the conversation went back to. Where the restore undid an earlier one, the events that one had hidden are shown again: hidden says which are not."
+            },
+            "hidden": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "description": "The events restores of the conversation hide now, as pairs of the first and the last sequence. The history leaves them out."
             },
             "prompt": {
               "type": "array",
               "items": {
                 "$ref": "#/$defs/ContentPart"
               },
-              "description": "The prompt the conversation now stands before, to edit or send again."
+              "description": "The prompt the conversation now stands before, to edit or send again. The event holds only its text."
             }
           },
           "additionalProperties": false,

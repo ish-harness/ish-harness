@@ -481,6 +481,14 @@ pub(crate) struct Entry {
     pub(crate) old: bool,
 }
 
+impl Entry {
+    /// How the file looks for as long as it is what `last` says, when that can be told.
+    pub(crate) fn proof_of(&self, last: &State) -> Option<Seen> {
+        let read = !self.again && !self.old && self.state.same(last);
+        self.seen.filter(|seen| read && seen.proves())
+    }
+}
+
 /// The files of the workspace at one time, by stored path.
 pub(crate) type View = HashMap<Vec<u8>, Entry>;
 
@@ -685,30 +693,54 @@ impl Scanner<'_> {
             );
             return;
         };
-        // four questions that do not depend on each other
-        let (index, untracked, head, excludes) = std::thread::scope(|scope| {
+        let stamp = repo.index_stamp();
+        // five questions that do not depend on each other
+        let (index, untracked, head, excludes, ignored) = std::thread::scope(|scope| {
             let excludes = scope.spawn(|| git::excludes_file(&repo, ignore_files(&repo)));
             let untracked = scope.spawn(|| git::untracked(&repo));
             let head = scope.spawn(|| git::head(&repo.top));
+            let ignored = scope.spawn(|| git::ignored_rules(&repo));
             let index = git::staged(&repo);
-            (index, untracked.join(), head.join(), excludes.join())
+            (
+                index,
+                untracked.join(),
+                head.join(),
+                excludes.join(),
+                ignored.join(),
+            )
         });
+        super::hooks::at("listed", &repo.top);
         let untracked = untracked.unwrap_or_else(|_| {
             Err(Why::known(
                 RecordReason::GitFailed,
                 "git ls-files could not be run",
             ))
         });
-        let ((index, index_name), untracked) = match (index, untracked) {
-            (Ok(index), Ok(untracked)) => (index, untracked),
-            (Err(error), _) | (_, Err(error)) => {
+        let ignored = ignored.unwrap_or_else(|_| {
+            Err(Why::known(
+                RecordReason::GitFailed,
+                "git ls-files could not be run",
+            ))
+        });
+        let ((index, index_name), untracked, ignored) = match (index, untracked, ignored) {
+            (Ok(index), Ok(untracked), Ok(ignored)) => (index, untracked, ignored),
+            (Err(error), ..) | (_, Err(error), _) | (.., Err(error)) => {
                 self.leave(folder, error);
                 return;
             }
         };
         self.rules.insert(paths::shown(&top));
         let excludes = excludes.unwrap_or_default();
-        for file in ignore_files(&repo).into_iter().chain(excludes) {
+        let ignored = git::fields(&ignored)
+            .filter(|name| !name.ends_with(b"/"))
+            .map(|name| paths::from_stored(&paths::below(&top, name)));
+        // those above the folder decide too
+        let above = folder.ancestors().skip(1);
+        let above = above
+            .take_while(|above| above.starts_with(&repo.top))
+            .map(|above| above.join(".gitignore"));
+        let rules = ignore_files(&repo).into_iter().chain(excludes);
+        for file in rules.chain(ignored).chain(above) {
             let rule = rule_of(&file);
             self.rules.insert(format!("{} {rule}", file.display()));
         }
@@ -741,7 +773,7 @@ impl Scanner<'_> {
                 }),
             }
         }
-        self.look_at(candidates, Some((&repo, &index)));
+        self.look_at(candidates, Some((&repo, &index, stamp)));
         for folder in nested {
             self.nested(&paths::from_stored(&folder));
         }
@@ -854,7 +886,7 @@ impl Scanner<'_> {
     fn look_at(
         &mut self,
         mut candidates: Vec<Candidate>,
-        git: Option<(&Repository, &BTreeMap<Vec<u8>, git::Staged>)>,
+        git: Option<(&Repository, &BTreeMap<Vec<u8>, git::Staged>, Option<Seen>)>,
     ) {
         candidates.retain(|candidate| {
             !paths::is_temporary(&candidate.path) && !paths::of_store(&candidate.path, self.store)
@@ -901,8 +933,12 @@ impl Scanner<'_> {
             HashMap::new()
         };
         let clean: HashSet<&[u8]> = match git.filter(|_| reads > 200) {
-            Some((repo, index)) => {
-                git::unconverted(repo, index, &|name| lengths.get(name).copied())
+            Some((repo, index, stamp)) => {
+                let clean = git::unconverted(repo, index, &|name| lengths.get(name).copied());
+                // git compared the files with the index as it is by now
+                clean
+                    .ok()
+                    .filter(|_| stamp.is_some() && repo.index_stamp() == stamp)
                     .unwrap_or_default()
             }
             None => HashSet::new(),
@@ -922,7 +958,7 @@ impl Scanner<'_> {
             {
                 // git looked after the first look: the file is the one both saw
                 let there = Seen::at(&path).is_ok_and(|(_, there)| seen.is(&there));
-                if let (Some((_, index)), true) = (git, there) {
+                if let (Some((_, index, _)), true) = (git, there) {
                     return Some(Entry {
                         state: State::File {
                             id: ContentId::Git(index[&candidate.name].id.clone()),
@@ -985,7 +1021,7 @@ impl Scanner<'_> {
 
 /// What changes when the ignore file does. Where its file system proves nothing, that is what it
 /// holds.
-fn rule_of(file: &Path) -> String {
+pub(super) fn rule_of(file: &Path) -> String {
     let seen = match Seen::through(file) {
         Ok(seen) if seen.proves() => return format!("{seen:?}"),
         Ok(seen) => seen,
@@ -1010,6 +1046,8 @@ fn ignore_files(repo: &Repository) -> Vec<PathBuf> {
         files.push(git.join("config"));
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    #[cfg(test)]
+    let home = Some(super::hooks::home(&repo.top)).or(home.map(PathBuf::from));
     if let Some(home) = home.map(PathBuf::from) {
         files.push(home.join(".gitconfig"));
         files.push(home.join(".config/git/config"));

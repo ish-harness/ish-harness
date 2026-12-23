@@ -34491,7 +34491,7 @@
             "files.0.binary": false,
             "files.0.additions": 1,
             "files.0.deletions": 0,
-            "files.0.diff": "diff --git a/note.txt b/note.txt\nnew file mode 100644\n--- /dev/null\n+++ b/note.txt\n@@ -0,0 +1,1 @@\n+hello\n",
+            "files.0.diff": "diff --git a/note.txt b/note.txt\nnew file mode 100644\n--- /dev/null\n+++ b/note.txt\n@@ -0,0 +1 @@\n+hello\n",
             "truncated": false
           },
           "since": {

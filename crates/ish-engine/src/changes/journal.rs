@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[derive(Clone)]
 pub(crate) struct Journal {
     store: Arc<SessionStore>,
     session: String,
@@ -351,7 +352,7 @@ pub(crate) fn has_record(store: &SessionStore, session: &str) -> bool {
 
 /// The folders the tools of a session worked in when it made its last checkpoint.
 pub(crate) fn workspaces(store: &Arc<SessionStore>, session: &str) -> Result<Vec<PathBuf>, Fault> {
-    let last = Journal::open(store, session).checkpoints()?.pop();
+    let last = Journal::open(store, session).last_checkpoint()?;
     let folders = last.map_or_else(Vec::new, |last| last.files.workspaces);
     Ok(folders
         .iter()
@@ -371,7 +372,7 @@ fn runs(pid: u32, start: Option<&str>) -> bool {
     now.is_some() && (start.is_none() || now.as_deref() == start)
 }
 
-/// What another session did to a path.
+/// What another session did to a path. A row nobody can read stands for a change that is not known.
 pub(crate) struct Theirs {
     /// The change its file tools made (`None` while the call runs).
     pub(crate) before: State,
@@ -454,7 +455,7 @@ fn all<T>(
 
 /// The rows of a session written in one transaction: each takes the lock all sessions of the
 /// store write under.
-const AT_ONCE: usize = 5_000;
+const AT_ONCE: usize = 500;
 
 impl Journal {
     pub(crate) fn open(store: &Arc<SessionStore>, session: &str) -> Self {
@@ -512,7 +513,7 @@ impl Journal {
         files: &BTreeSet<Vec<u8>>,
     ) -> Result<Vec<CheckpointWrite>, Fault> {
         let mut writes = Vec::new();
-        for row in self.checkpoints()? {
+        for row in self.open_rows()? {
             let Some(mut mark) = row.restore.filter(|mark| mark.to == to && mark.open()) else {
                 continue;
             };
@@ -526,7 +527,7 @@ impl Journal {
     /// The restores that were cut short and can be finished by the same restore.
     pub(crate) fn open_restores(&self) -> Result<Vec<OpenRestore>, Fault> {
         let mut open = Vec::new();
-        for row in self.checkpoints()? {
+        for row in self.open_rows()? {
             let Some(mut mark) = row.restore.filter(RestoreMark::open) else {
                 continue;
             };
@@ -551,7 +552,7 @@ impl Journal {
     /// The checkpoint of a restore to checkpoint `to` that got to every file and was cut short
     /// before that was written down, when it is the last one.
     pub(crate) fn restored_already(&self, to: i64) -> Result<Option<i64>, Fault> {
-        let last = self.checkpoints()?.pop();
+        let last = self.last_checkpoint()?;
         Ok(last
             .filter(|row| row.restore_of() == Some(to) && !row.restoring().is_empty())
             .map(|row| row.seq))
@@ -567,7 +568,7 @@ impl Journal {
         let mut open = self.open_restores()?;
         open.retain(|restore| Some(restore.seq) != but);
         let mut writes = Vec::new();
-        for row in self.checkpoints()? {
+        for row in self.open_rows()? {
             let Some(mut mark) = row.restore.filter(RestoreMark::open) else {
                 continue;
             };
@@ -586,30 +587,44 @@ impl Journal {
     }
 
     pub(crate) fn checkpoints(&self) -> Result<Vec<CheckpointRow>, Fault> {
+        self.checkpoints_where("ORDER BY number")
+    }
+
+    pub(crate) fn last_checkpoint(&self) -> Result<Option<CheckpointRow>, Fault> {
+        Ok(self
+            .checkpoints_where("ORDER BY number DESC LIMIT 1")?
+            .pop())
+    }
+
+    /// Those of restores that did not end.
+    fn open_rows(&self) -> Result<Vec<CheckpointRow>, Fault> {
+        self.checkpoints_where("AND (json_extract(restore_json,'$.conversation') OR json_extract(restore_json,'$.files[0]') IS NOT NULL) ORDER BY number")
+    }
+
+    fn checkpoints_where(&self, which: &str) -> Result<Vec<CheckpointRow>, Fault> {
+        #[cfg(test)]
+        super::hooks::READ_ALL
+            .set(super::hooks::READ_ALL.get() + usize::from(which == "ORDER BY number"));
+        let sql = format!("SELECT number, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, files_json, restore_json FROM ui_checkpoints WHERE session_id=?1 {which}");
         self.read(|conn| {
-            all(
-                conn,
-                "SELECT number, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, files_json, restore_json FROM ui_checkpoints WHERE session_id=?1 ORDER BY number",
-                [&self.session],
-                |row| {
-                    Ok(CheckpointRow {
-                        seq: row.get(0)?,
-                        turn_id: row.get(1)?,
-                        created_ms: row.get(2)?,
-                        before_sequence: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
-                        history: (
-                            row.get(4)?,
-                            usize::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
-                        ),
-                        undone: parsed(row, 6)?,
-                        files: parsed(row, 7)?,
-                        restore: row
-                            .get::<_, Option<String>>(8)?
-                            .map(|text| serde_json::from_str(&text).map_err(conversion))
-                            .transpose()?,
-                    })
-                },
-            )
+            all(conn, &sql, [&self.session], |row| {
+                Ok(CheckpointRow {
+                    seq: row.get(0)?,
+                    turn_id: row.get(1)?,
+                    created_ms: row.get(2)?,
+                    before_sequence: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                    history: (
+                        row.get(4)?,
+                        usize::try_from(row.get::<_, i64>(5)?).unwrap_or(0),
+                    ),
+                    undone: parsed(row, 6)?,
+                    files: parsed(row, 7)?,
+                    restore: row
+                        .get::<_, Option<String>>(8)?
+                        .map(|text| serde_json::from_str(&text).map_err(conversion))
+                        .transpose()?,
+                })
+            })
         })
     }
 
@@ -750,11 +765,19 @@ impl Journal {
         let rows = self.read(|conn| {
             all(conn, &sql, params![self.session, ms], |row| {
                 let path = joined(&row.get::<_, Vec<u8>>(0)?, row.get(1)?);
-                Ok((path, parsed::<ChangeDetail>(row, 2)?))
+                Ok((path, parsed::<ChangeDetail>(row, 2).ok()))
             })
         })?;
         let mut found: HashMap<Vec<u8>, Vec<Theirs>> = HashMap::new();
         for (path, detail) in rows {
+            let Some(detail) = detail else {
+                let why = "what another session did to it cannot be read";
+                found.entry(path).or_default().push(Theirs {
+                    before: State::Unknown(Why::known(RecordReason::Interrupted, why)),
+                    after: None,
+                });
+                continue;
+            };
             // a call of a process that is gone changes nothing any more
             if detail.after.is_none() && !runs(detail.pid, detail.start_token.as_deref()) {
                 continue;
@@ -768,7 +791,7 @@ impl Journal {
     }
 
     /// The folders in which another session ran a command, or had a background job, at some time
-    /// since `ms`.
+    /// since `ms`. One whose folders cannot be read may have run in any of this session's.
     pub(crate) fn their_commands(&self, ms: i64) -> Result<Vec<Vec<u8>>, Fault> {
         let sql = format!(
             "SELECT folders_json, pid, start_token, ended_ms>=?2 FROM ui_command_periods WHERE {OTHERS} AND (ended_ms IS NULL OR ended_ms>=?2 OR background=1)"
@@ -776,7 +799,7 @@ impl Journal {
         let rows = self.read(|conn| {
             all(conn, &sql, params![self.session, ms], |row| {
                 Ok((
-                    parsed::<Vec<Vec<u8>>>(row, 0)?,
+                    parsed::<Vec<Vec<u8>>>(row, 0).unwrap_or_else(|_| self.folders.clone()),
                     row.get::<_, Option<u32>>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, Option<bool>>(3)?,
@@ -941,13 +964,12 @@ impl Journal {
 
     /// No command runs any more: what the files were is not needed.
     pub(crate) fn forget_files(&self) -> Result<(), Fault> {
-        self.write(|conn| {
-            conn.execute(
-                "DELETE FROM ui_file_states WHERE session_id=?1",
-                [&self.session],
-            )
-            .map(|_| ())
-        })
+        loop {
+            let gone = self.write(|conn| forget_some(conn, &self.session, ""))?;
+            if gone < AT_ONCE {
+                return Ok(());
+            }
+        }
     }
 
     /// What the files written down leave out, noted with every command that runs.
@@ -1000,6 +1022,58 @@ impl Journal {
         }
         Ok(())
     }
+}
+
+/// Removes some of the files written down for `session`, if `when` holds; how many.
+fn forget_some(conn: &Connection, session: &str, when: &str) -> rusqlite::Result<usize> {
+    let sql = format!("DELETE FROM ui_file_states WHERE session_id=?1 AND (folder, path) IN (SELECT folder, path FROM ui_file_states WHERE session_id=?1 LIMIT {AT_ONCE}) {when}");
+    conn.prepare_cached(&sql)?.execute([session])
+}
+
+/// The files written down before a command whose end was recorded tell nothing: those of sessions
+/// whose process is gone (`runs` says which owner still runs) are removed. Where the command did
+/// not end they stay: the next load tells from them what it changed.
+pub(crate) fn forget_left_files(
+    store: &SessionStore,
+    runs: impl Fn(&crate::session::store::SessionOwner) -> bool,
+) -> rusqlite::Result<()> {
+    // from one session to the next by the key, not over every file
+    let sessions: Vec<String> = store.read(|conn| {
+        all(
+            conn,
+            "WITH RECURSIVE held(id) AS (SELECT MIN(session_id) FROM ui_file_states UNION ALL SELECT (SELECT MIN(session_id) FROM ui_file_states WHERE session_id > held.id) FROM held WHERE held.id IS NOT NULL) SELECT id FROM held WHERE id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ui_command_periods WHERE session_id=held.id AND ended_ms IS NULL)",
+            [],
+            |row| row.get(0),
+        )
+    })?;
+    for session in sessions {
+        loop {
+            // asked for in the transaction that removes: who loads the session claims it first
+            let gone = store.write(false, |conn| {
+                let mut owner = conn.prepare_cached(
+                    "SELECT host, pid, start_token FROM ui_session_owners WHERE session_id=?1",
+                )?;
+                let owner = owner
+                    .query_map([&session], |row| {
+                        Ok(crate::session::store::SessionOwner {
+                            host: row.get(0)?,
+                            pid: row.get(1)?,
+                            start_token: row.get(2)?,
+                        })
+                    })?
+                    .next()
+                    .transpose()?;
+                if owner.is_some_and(|owner| runs(&owner)) {
+                    return Ok(0);
+                }
+                forget_some(conn, &session, "AND NOT EXISTS (SELECT 1 FROM ui_command_periods WHERE session_id=?1 AND ended_ms IS NULL)")
+            })?;
+            if gone < AT_ONCE {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The folder of a session's copies.
