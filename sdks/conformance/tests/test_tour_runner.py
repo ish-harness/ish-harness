@@ -125,10 +125,10 @@ def test_the_tripwire_records_a_connection_to_a_non_loopback_address_and_lets_lo
 
 
 def test_the_mask_is_narrow(tmp_path):
-    masked = rt.mask('{"latency_ms":0.41,"port":6371,"handle":"plan_b92afeb8","job_id":"job_0dbcab96","h":"cp_' + "a" * 32 + '","t":"[SECRET:d1ce50]"}', [tmp_path])
+    masked = rt.mask('{"latency_ms":0.41,"port":6371,"handle":"plan_' + "b" * 32 + '","job_id":"job_0dbcab96","h":"cp_' + "a" * 32 + '","t":"[SECRET:d1ce50]"}', [tmp_path])
     assert masked == '{"latency_ms":<n>,"port":<n>,"handle":"plan_<id>","job_id":"job_<id>","h":"cp_<id>","t":"[SECRET:<id>]"}'
     # what must stay visible: other numbers and keys, ids of another length or prefix, a secret token of another shape, a port as text
-    for kept in ('{"count":6371}', '{"port":"6371"}', '"plan_b92afe"', '"plan_b92afeb89"', '"agent_b92afeb8"', '"cp_' + "a" * 31 + '"',
+    for kept in ('{"count":6371}', '{"port":"6371"}', '"plan_b92afeb8"', '"plan_' + "b" * 33 + '"', '"job_0dbcab9"', '"job_0dbcab961"', '"agent_b92afeb8"', '"cp_' + "a" * 31 + '"',
                  "[SECRET:d1ce5]", "[SECRET:D1CE50]", "[OTHER:d1ce50]", '{"latency":0.41}', '{"latency_ms_total":3}'):
         assert rt.mask(kept, [tmp_path]) == kept, kept
 
