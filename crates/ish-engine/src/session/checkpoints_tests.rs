@@ -10,6 +10,7 @@ use ish_data_plane::events::{
     Attribution, ChangeStatus, ChangesRequest, CheckpointSource, Checkpoints, ContentPart,
     DiffOmitted, EnqueueRequest, EnqueueState, HoldReason, LeftReason, PreviewRequest,
     RecordReason, RecordedFiles, RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope,
+    SearchRequest,
 };
 use std::path::{Path, PathBuf};
 
@@ -2165,5 +2166,86 @@ async fn a_client_goes_back_over_acp_and_over_http() {
         let list = client.ask("checkpoints", &other, json!({})).await.unwrap();
         assert_eq!(list["checkpoints"].as_array().unwrap().len(), 1);
         assert_eq!(list["files"], "available");
+    }
+}
+
+/// What a restore takes back is neither shown nor found, the session keeps its name, and taking the
+/// restore back brings all of it back.
+#[tokio::test]
+async fn search_history_and_the_title_follow_a_restore() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("b.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "plant the orchard").await;
+    turn(&session, "prune the walnut").await;
+    let found = || async {
+        let request = SearchRequest {
+            query: "walnut".into(),
+            cwd: None,
+            since_ms: None,
+            until_ms: None,
+            limit: None,
+            cursor: None,
+        };
+        bench.host.search(request).await.unwrap().results.len()
+    };
+    let title = || bench.host.list_sessions().unwrap()[0].title.clone();
+    let named = title();
+    assert_eq!(found().await, 1);
+    let done = session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(found().await, 0);
+    assert_eq!(bench.shown(&id), ["plant the orchard"]);
+    assert_eq!(title(), named);
+    session
+        .restore_checkpoint(
+            &done.undo_checkpoint_id,
+            restore(RestoreScope::Conversation),
+        )
+        .await
+        .unwrap();
+    assert_eq!(found().await, 1);
+    assert_eq!(bench.shown(&id), ["plant the orchard", "prune the walnut"]);
+    assert_eq!(title(), named);
+}
+
+/// A copy has the checkpoints of the turns it took, going back in it leaves the source's conversation
+/// and checkpoints as they are, and a delete leaves no record of either.
+#[tokio::test]
+async fn a_copy_has_checkpoints_of_its_own_and_a_delete_removes_them() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("b.txt", "two\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let before = (session.history(), bench.shown(&id));
+    let listed = session.checkpoints().await.unwrap();
+    let forked = bench.host.fork(&id, Some("cp-2")).await.unwrap();
+    let copy = bench
+        .host
+        .load_session(&forked.session_id, None)
+        .await
+        .unwrap();
+    let copy = copy.session;
+    assert_eq!(ids(&copy.checkpoints().await.unwrap()), ["cp-1"]);
+    copy.restore_checkpoint("cp-1", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert!(bench.shown(copy.id()).is_empty());
+    assert_eq!((session.history(), bench.shown(&id)), before);
+    assert_eq!(ids(&session.checkpoints().await.unwrap()), ids(&listed));
+    let records = |id: &str| {
+        let db = bench.dir.path().join("store/sessions.db");
+        let conn = rusqlite::Connection::open(db).unwrap();
+        let count = "SELECT COUNT(*) FROM ui_checkpoints WHERE session_id=?1";
+        conn.query_row(count, [id], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert!(records(&id) > 0 && records(copy.id()) > 0);
+    for gone in [&id, &forked.session_id] {
+        bench.host.delete_session(gone).await.unwrap();
+        assert_eq!(records(gone), 0);
     }
 }
