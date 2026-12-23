@@ -10,6 +10,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+mod ops;
+pub use ops::*;
+
 /// Event kind names (the SSE `event:` field and the `kind` of a stored event).
 pub mod kind {
     pub const TURN_START: &str = "turn_start";
@@ -33,6 +36,40 @@ pub mod kind {
     pub const ERROR: &str = "error";
     pub const TURN_END: &str = "turn_end";
     pub const SESSION_CLOSED: &str = "session_closed";
+    pub const QUEUE_CHANGED: &str = "queue_changed";
+    pub const QUESTION_REQUESTED: &str = "question_requested";
+    pub const QUESTION_RESOLVED: &str = "question_resolved";
+    pub const PLAN_PRESENTED: &str = "plan_presented";
+    pub const PLAN_RESOLVED: &str = "plan_resolved";
+    pub const RULES_CHANGED: &str = "rules_changed";
+    pub const TRUST_CHANGED: &str = "trust_changed";
+    pub const FOLDERS_CHANGED: &str = "folders_changed";
+    pub const HOOK_RUN: &str = "hook_run";
+    pub const SANDBOX_STATE: &str = "sandbox_state";
+    pub const COMPACTION_STARTED: &str = "compaction_started";
+    pub const CHECKPOINT_CREATED: &str = "checkpoint_created";
+    pub const CHECKPOINT_RESTORED: &str = "checkpoint_restored";
+    pub const CHECKPOINTS_CHANGED: &str = "checkpoints_changed";
+    pub const FILES_CHANGED: &str = "files_changed";
+    pub const SESSION_INFO_CHANGED: &str = "session_info_changed";
+    pub const SESSION_FORKED: &str = "session_forked";
+
+    /// Kinds that can come at any moment, also between two chunks of a reply.
+    pub const ASIDE: &[&str] = &[
+        USAGE,
+        WARNING,
+        MODE_CHANGED,
+        CONFIG_CHANGED,
+        AVAILABLE_COMMANDS,
+        BACKGROUND_JOB_STARTED,
+        BACKGROUND_JOB_ENDED,
+        QUEUE_CHANGED,
+        RULES_CHANGED,
+        TRUST_CHANGED,
+        FOLDERS_CHANGED,
+        SANDBOX_STATE,
+        SESSION_INFO_CHANGED,
+    ];
 
     /// Every kind a session can emit, in documentation order.
     pub const ALL: &[&str] = &[
@@ -57,6 +94,23 @@ pub mod kind {
         ERROR,
         TURN_END,
         SESSION_CLOSED,
+        QUEUE_CHANGED,
+        QUESTION_REQUESTED,
+        QUESTION_RESOLVED,
+        PLAN_PRESENTED,
+        PLAN_RESOLVED,
+        RULES_CHANGED,
+        TRUST_CHANGED,
+        FOLDERS_CHANGED,
+        HOOK_RUN,
+        SANDBOX_STATE,
+        COMPACTION_STARTED,
+        CHECKPOINT_CREATED,
+        CHECKPOINT_RESTORED,
+        CHECKPOINTS_CHANGED,
+        FILES_CHANGED,
+        SESSION_INFO_CHANGED,
+        SESSION_FORKED,
     ];
 }
 
@@ -174,10 +228,20 @@ pub enum UiErrorCode {
     ContextOverflow,
     Interrupted,
     ModelFailure,
+    /// The operation needs a session with no running turn.
+    TurnRunning,
+    /// `details.kind` ([`ItemKind`]) names what does not exist, or no longer waits.
+    ItemNotFound,
+    /// The caller's view is old, or another live host owns the session.
+    Conflict,
+    /// The feature cannot work here; `details.reason` says why.
+    Unavailable,
+    /// The server does not allow this to its clients; `details.option` names the option that would.
+    Forbidden,
 }
 
 impl UiErrorCode {
-    pub const ALL: [UiErrorCode; 12] = [
+    pub const ALL: [UiErrorCode; 17] = [
         UiErrorCode::SessionNotFound,
         UiErrorCode::JobNotFound,
         UiErrorCode::JobNotEnded,
@@ -190,6 +254,11 @@ impl UiErrorCode {
         UiErrorCode::ContextOverflow,
         UiErrorCode::Interrupted,
         UiErrorCode::ModelFailure,
+        UiErrorCode::TurnRunning,
+        UiErrorCode::ItemNotFound,
+        UiErrorCode::Conflict,
+        UiErrorCode::Unavailable,
+        UiErrorCode::Forbidden,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -206,6 +275,11 @@ impl UiErrorCode {
             UiErrorCode::ContextOverflow => "context_overflow",
             UiErrorCode::Interrupted => "interrupted",
             UiErrorCode::ModelFailure => "model_failure",
+            UiErrorCode::TurnRunning => "turn_running",
+            UiErrorCode::ItemNotFound => "item_not_found",
+            UiErrorCode::Conflict => "conflict",
+            UiErrorCode::Unavailable => "unavailable",
+            UiErrorCode::Forbidden => "forbidden",
         }
     }
 
@@ -222,8 +296,13 @@ impl UiErrorCode {
             | UiErrorCode::UnknownOption
             | UiErrorCode::InvalidOptionValue
             | UiErrorCode::UnknownPermissionOption
-            | UiErrorCode::InvalidArgument => -32602,
-            UiErrorCode::InvalidRequest => -32600,
+            | UiErrorCode::InvalidArgument
+            | UiErrorCode::ItemNotFound => -32602,
+            UiErrorCode::InvalidRequest | UiErrorCode::TurnRunning => -32600,
+            // of the range for server errors: a client shows -32603 as a crash
+            UiErrorCode::Conflict => -32010,
+            UiErrorCode::Unavailable => -32011,
+            UiErrorCode::Forbidden => -32012,
             UiErrorCode::AuthRequired => -32000,
             UiErrorCode::JobNotEnded
             | UiErrorCode::ContextOverflow
@@ -235,15 +314,22 @@ impl UiErrorCode {
     /// HTTP status (F's table).
     pub fn http_status(self) -> u16 {
         match self {
-            UiErrorCode::SessionNotFound | UiErrorCode::JobNotFound => 404,
+            UiErrorCode::SessionNotFound | UiErrorCode::JobNotFound | UiErrorCode::ItemNotFound => {
+                404
+            }
             UiErrorCode::UnknownOption
             | UiErrorCode::InvalidOptionValue
             | UiErrorCode::UnknownPermissionOption
             | UiErrorCode::InvalidArgument
             | UiErrorCode::InvalidRequest => 400,
             UiErrorCode::AuthRequired => 401,
+            UiErrorCode::Forbidden => 403,
             UiErrorCode::ContextOverflow => 422,
-            UiErrorCode::JobNotEnded | UiErrorCode::Interrupted => 409,
+            UiErrorCode::JobNotEnded
+            | UiErrorCode::Interrupted
+            | UiErrorCode::TurnRunning
+            | UiErrorCode::Conflict
+            | UiErrorCode::Unavailable => 409,
             UiErrorCode::ModelFailure => 502,
         }
     }
@@ -297,24 +383,31 @@ impl UiError {
 }
 
 /// Session modes. `auto` runs every tool, `ask` pauses for permission before mutating tools,
-/// `readonly` mounts only read-only tools.
+/// `readonly` mounts only read-only tools, `plan` those and the tool that presents a plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     Auto,
     Ask,
     Readonly,
+    Plan,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 3] = [Mode::Auto, Mode::Ask, Mode::Readonly];
+    pub const ALL: [Mode; 4] = [Mode::Auto, Mode::Ask, Mode::Readonly, Mode::Plan];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Auto => "auto",
             Mode::Ask => "ask",
             Mode::Readonly => "readonly",
+            Mode::Plan => "plan",
         }
+    }
+
+    /// Whether only tools that change nothing run in this mode.
+    pub fn is_read_only(self) -> bool {
+        matches!(self, Mode::Readonly | Mode::Plan)
     }
 
     pub fn parse(text: &str) -> Option<Self> {
@@ -420,9 +513,7 @@ pub fn tool_locations(arguments: &Value) -> Vec<Value> {
     out
 }
 
-/// One piece of prompt content. Two `AgentSession` methods carry it (`prompt`, `prompt_parts`). On the
-/// wire `text` and `image {media_type, data}` are the schema's `ContentPart` variants; `resource_link`
-/// and `resource` arrive only from ACP clients. On the
+/// One piece of prompt content. On the
 /// wire `text` and `image {media_type, data}` are the schema's `ContentPart` variants; `resource_link`
 /// and `resource` arrive only from ACP clients.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -494,16 +585,6 @@ pub fn prompt_text(parts: &[ContentPart]) -> String {
         .filter_map(ContentPart::model_text)
         .collect::<Vec<_>>()
         .join("\n\n")
-}
-
-/// The four permission options a request carries, in this order.
-pub fn permission_options() -> Value {
-    json!([
-        {"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"},
-        {"option_id": "allow_always", "name": "Allow always", "kind": "allow_always"},
-        {"option_id": "reject_once", "name": "Reject once", "kind": "reject_once"},
-        {"option_id": "reject_always", "name": "Reject always", "kind": "reject_always"},
-    ])
 }
 
 /// A name/value pair (environment variable or HTTP header) of an MCP server definition.
@@ -645,7 +726,7 @@ impl McpServerSpec {
 /// What a session starts with (`AgentSessionOptions`, `POST /api/sessions {options}`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SessionOptions {
-    /// `auto` (default), `ask` or `readonly`.
+    /// `auto` (default), `ask`, `readonly` or `plan`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     /// Working directory tools resolve relative paths against.
@@ -658,6 +739,8 @@ pub struct SessionOptions {
     /// `serve_http` rejects it with `invalid_request`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<Value>,
+    #[serde(flatten)]
+    pub settings: SettingsChange,
 }
 
 /// A session config option as `config()` reports it.
@@ -809,6 +892,7 @@ impl HistoryView {
                     }
                 }
             }
+            aside if kind::ASIDE.contains(&aside) => {}
             other => {
                 self.open.remove(&agent);
                 // a subagent says nothing more once its call ended, and nobody after the turn did
@@ -933,7 +1017,13 @@ mod tests {
             (UiErrorCode::ContextOverflow, -32603, 422),
             (UiErrorCode::Interrupted, -32603, 409),
             (UiErrorCode::ModelFailure, -32603, 502),
+            (UiErrorCode::TurnRunning, -32600, 409),
+            (UiErrorCode::ItemNotFound, -32602, 404),
+            (UiErrorCode::Conflict, -32010, 409),
+            (UiErrorCode::Unavailable, -32011, 409),
+            (UiErrorCode::Forbidden, -32012, 403),
         ];
+        assert_eq!(table.len(), UiErrorCode::ALL.len());
         for (code, rpc, http) in table {
             assert_eq!(
                 (code.jsonrpc(), code.http_status()),
@@ -1061,6 +1151,32 @@ mod tests {
             paged.extend(view.finish());
             let paged: Vec<u64> = paged.iter().map(|e| e.sequence).collect();
             assert_eq!(paged, expected);
+        }
+    }
+
+    /// A message queued or a job ended while a reply streams does not keep the chunks of a retried
+    /// call in the view.
+    #[test]
+    fn an_event_from_elsewhere_between_two_chunks_does_not_end_the_run() {
+        let event = |sequence: u64, kind: &str, attempt: u64| CoreEvent {
+            event_id: CoreEvent::event_id_for("s", sequence),
+            session_id: "s".into(),
+            sequence,
+            kind: kind.into(),
+            payload: json!({"text": "x", "attempt": attempt}),
+            time_ms: 0,
+            parent_tool_call_id: None,
+            child_sequence: None,
+        };
+        for aside in kind::ASIDE {
+            let log = [
+                event(1, kind::TOKEN, 1),
+                event(2, aside, 0),
+                event(3, kind::TOKEN, 1),
+                event(4, kind::STREAM_RETRY, 2),
+            ];
+            let view: Vec<u64> = history_view(&log).iter().map(|e| e.sequence).collect();
+            assert_eq!(view, vec![2, 4], "{aside}");
         }
     }
 
