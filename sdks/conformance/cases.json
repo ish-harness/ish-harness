@@ -26281,6 +26281,30 @@
       }
     },
     {
+      "id": "rust_internal_operations_answer",
+      "kind": "rust_tests",
+      "level": "rust",
+      "sdks": [
+        "rust"
+      ],
+      "description": "Operations that only Rust calls: statistics.percentiles summarises a list of values as count, p50, p95 and p99, and approval.snapshot.prepare builds the pending snapshot of a paused run (its history, pending actions and status). Both answer successfully, so their responses are checked against their closed schemas.",
+      "suites": [
+        {
+          "package": "ish-core",
+          "tests": [
+            "ffi::conformance_moved_tests::statistics_percentiles_summarise_values",
+            "ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot"
+          ]
+        }
+      ],
+      "expected": {
+        "passed": [
+          "ish-core/lib::ffi::conformance_moved_tests::statistics_percentiles_summarise_values",
+          "ish-core/lib::ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot"
+        ]
+      }
+    },
+    {
       "id": "session_events_and_their_acp_mapping",
       "kind": "rust_tests",
       "level": "rust",
