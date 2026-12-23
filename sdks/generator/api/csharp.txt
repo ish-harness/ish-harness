@@ -1275,6 +1275,7 @@ Errors.g/InterruptedDetails: public string? StopReason { get; set; }
 Errors.g/InterruptedError: public InterruptedError(string message, InterruptedDetails details)
 Errors.g/InterruptedError: public new InterruptedDetails? Details
 Errors.g/InterruptedError: public override string Type
+Errors.g/InvalidArgumentDetails: public IReadOnlyDictionary<string, JsonElement>? Allowed { get; set; }
 Errors.g/InvalidArgumentDetails: public IReadOnlyDictionary<string, JsonElement>? Event { get; set; }
 Errors.g/InvalidArgumentDetails: public IReadOnlyList<JsonElement>? Ext { get; set; }
 Errors.g/InvalidArgumentDetails: public long? Index { get; set; }
@@ -1282,6 +1283,7 @@ Errors.g/InvalidArgumentDetails: public long? MaxCharacters { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Kind { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Message { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Reason { get; set; }
+Errors.g/InvalidArgumentDetails: public string? RequestId { get; set; }
 Errors.g/InvalidArgumentDetails: public string? StopReason { get; set; }
 Errors.g/InvalidArgumentError: public InvalidArgumentError(string message, InvalidArgumentDetails details)
 Errors.g/InvalidArgumentError: public new InvalidArgumentDetails? Details

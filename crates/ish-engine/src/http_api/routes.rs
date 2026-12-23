@@ -389,6 +389,7 @@ mod tests {
                 _ => Vec::new(),
             };
             let request = ApiRequest {
+                origin: None,
                 method: route.method.into(),
                 path,
                 query,

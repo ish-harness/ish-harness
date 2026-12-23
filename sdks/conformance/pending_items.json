@@ -2,23 +2,16 @@
   "schema_version": 1,
   "pending": [
     "session.add_folder",
-    "session.answer_plan",
-    "session.answer_question",
     "session.changes",
     "session.checkpoints",
     "session.clear_checkpoint_files",
-    "session.enqueue",
     "session.preview_checkpoint",
-    "session.queue",
     "session.remove_folder",
-    "session.remove_queued",
     "session.remove_rule",
     "session.restore_checkpoint",
-    "session.resume_queue",
     "session.rules",
     "session.set_trust",
-    "session.trust",
-    "session.update_queued"
+    "session.trust"
   ],
   "cases": [
     "a_permission_given_for_always_does_not_replace_the_policy_handler",

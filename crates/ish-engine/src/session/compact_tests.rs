@@ -332,6 +332,49 @@ async fn a_turn_and_a_compaction_exclude_each_other() {
     assert!(done.messages_after < done.messages_before);
 }
 
+/// A message sent while a compaction runs waits for it: its turn comes after, and goes on from the
+/// compacted conversation.
+#[tokio::test]
+async fn a_message_that_waits_for_a_compaction_has_its_turn_after_it() {
+    let (model, host) = slow();
+    let session = two_turns(&host).await;
+    let before = session.history().len();
+    let compacting = {
+        let session = session.clone();
+        tokio::spawn(async move { session.compact(None).await })
+    };
+    model.asked.notified().await;
+    let request = ish_data_plane::events::EnqueueRequest {
+        parts: text("Meanwhile"),
+        delivery: ish_data_plane::events::Delivery::Queue,
+        message_id: Some("m".into()),
+    };
+    let sent = session.enqueue(request).await.unwrap();
+    assert_eq!(sent.state, ish_data_plane::events::EnqueueState::Waiting);
+    model.go.notify_one();
+    let done = compacting.await.unwrap().unwrap();
+    assert!((done.messages_after as usize) < before);
+    // the waiting message's turn
+    model.asked.notified().await;
+    model.go.notify_one();
+    let ended = |events: &[CoreEvent]| events.iter().filter(|e| e.kind == "turn_end").count();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while ended(&events(&host, session.id())) < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the waiting message has its turn");
+    let events = events(&host, session.id());
+    let at = |kind: &str| events.iter().rposition(|e| e.kind == kind).unwrap();
+    assert!(at("compaction") < at("turn_start"));
+    let seen = model.script.seen.lock().last().unwrap().history.clone();
+    assert!(
+        seen.contains(SUMMARY) && seen.contains("Meanwhile"),
+        "{seen}"
+    );
+}
+
 #[tokio::test]
 async fn a_cancel_or_a_close_ends_a_compaction_and_changes_nothing() {
     for close in [false, true] {

@@ -111,7 +111,7 @@ impl Session {
         instructions: Option<String>,
         cancel: &CancellationToken,
     ) -> Result<Compaction, UiError> {
-        let agent = self.build_agent(cancel)?;
+        let agent = self.build_idle_agent(cancel)?;
         let (history, archives) = {
             let state = self.state.lock();
             (state.history.clone(), state.context_archives.clone())
@@ -121,7 +121,7 @@ impl Session {
             .filter_map(|value| serde_json::from_value(value).ok())
             .collect();
         let archives = Arc::new(Mutex::new(archives));
-        let tools = self.run_tools(agent.tools).await;
+        let tools = self.run_tools(agent.tools, self.cwd()).await;
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
         let mut config = agent.config;
         config.context_archives = Some(archives.clone());

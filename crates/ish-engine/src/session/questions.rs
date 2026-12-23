@@ -1,10 +1,13 @@
 //! `ask_user`: the tool with which the model asks the user one question and waits for the answer.
 //!
 //! It changes nothing, so every mode offers it, but only while someone can answer: a run without
-//! a client that can show a question never sees it. Several questions of one reply are open at
+//! a client that can show a question never sees it, and neither does a subagent: its question
+//! would lack what the user knows of the work. Several questions of one reply are open at
 //! the same time and may be answered in any order.
 
-use super::pause::{no_answer, Answer, Ask, PauseRequest, Pauses, Question, Settled};
+use super::pause::{
+    in_subagent, no_answer, Answer, AnswerLimit, Ask, PauseRequest, Pauses, Question, Settled,
+};
 use async_trait::async_trait;
 use ish_data_plane::tool_arguments::own_tool_arguments;
 use ish_data_plane::tool_backend::ToolBackend;
@@ -26,12 +29,11 @@ pub(crate) type CanAsk = Arc<dyn Fn() -> bool + Send + Sync>;
 pub(crate) struct AskUserTool {
     pauses: Arc<Pauses>,
     can_ask: CanAsk,
-    /// How long a question waits; `None`: until it is answered or taken back.
-    limit: Option<Duration>,
+    limit: AnswerLimit,
 }
 
 impl AskUserTool {
-    pub(crate) fn new(pauses: Arc<Pauses>, can_ask: CanAsk, limit: Option<Duration>) -> Self {
+    pub(crate) fn new(pauses: Arc<Pauses>, can_ask: CanAsk, limit: AnswerLimit) -> Self {
         Self {
             pauses,
             can_ask,
@@ -97,13 +99,14 @@ fn parameters() -> Value {
     })
 }
 
+const GO_ON: &str = "Go on without the answer: choose a sensible, safe default and say so.";
+
 /// What the model reads.
 fn result_text(
     question: &Question,
     how: Settled,
     limit: Option<Duration>,
 ) -> Result<String, String> {
-    const GO_ON: &str = "Go on without the answer: choose a sensible, safe default and say so.";
     Ok(match how {
         Settled::Answered(Answer::Question { selected, text }) => {
             let mut lines = Vec::new();
@@ -124,7 +127,6 @@ fn result_text(
         Settled::Answered(_) => return Err("the answer does not belong to a question".into()),
         Settled::Declined => format!("The user chose not to answer. {GO_ON}"),
         Settled::TimedOut => format!("{} {GO_ON}", no_answer(limit)),
-        Settled::Unanswerable => format!("Nobody can answer right now. {GO_ON}"),
         Settled::Cancelled => return Err("The question was cancelled.".into()),
         Settled::Closed => return Err("The question was cancelled: the session closed.".into()),
     })
@@ -150,22 +152,33 @@ impl ToolBackend for AskUserTool {
             given.allow_text,
         )
         .map_err(|error| format!("Invalid arguments for '{ASK_USER}': {error}"))?;
+        if in_subagent() {
+            return Err(format!(
+                "Only the session's own agent asks the user, not a subagent. {GO_ON}"
+            ));
+        }
         // Checked again: the client may have gone since the tool was offered.
         if !(self.can_ask)() {
-            return result_text(&question, Settled::Unanswerable, self.limit);
+            return Ok(format!("Nobody can answer right now. {GO_ON}"));
         }
-        let request = PauseRequest::here(Ask::Question(question.clone()));
+        let limit = (self.limit)();
+        let request = PauseRequest::here(Ask::Question(question.clone())).for_at_most(limit);
         let waiter = self
             .pauses
             .open(request)
             .map_err(|error| error.to_string())?;
-        result_text(&question, waiter.wait(self.limit).await, self.limit)
+        // The last one who could answer left while the question was opened: it ends as cancelled.
+        if !(self.can_ask)() {
+            drop(waiter);
+            return result_text(&question, Settled::Cancelled, limit);
+        }
+        result_text(&question, waiter.wait(limit).await, limit)
     }
     fn schema_json(&self) -> Option<Value> {
         Some(parameters())
     }
     fn available_to_model(&self) -> bool {
-        (self.can_ask)()
+        !in_subagent() && (self.can_ask)()
     }
     fn read_only(&self) -> bool {
         true
