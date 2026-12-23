@@ -29,6 +29,8 @@ type Reply = Result<ModelResponse, ModelError>;
 /// an error. With an empty script it answers "done".
 #[derive(Default)]
 struct Script {
+    /// What the reply with this number (from 0) reasons, and in which pieces it streams.
+    thinks: Mutex<Vec<(usize, Vec<&'static str>)>>,
     replies: Mutex<Vec<(Option<Step>, Reply)>>,
     seen: Mutex<Vec<SeenRequest>>,
     /// The request with this number (from 0) waits until it is let go.
@@ -69,7 +71,7 @@ impl ModelBackend for Script {
         tools: &[Value],
         _schema: Option<&Value>,
         _options: &ModelCallOptions,
-        _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        on_event: &mut (dyn FnMut(ModelEvent) + Send),
     ) -> Result<ModelReply, ModelError> {
         self.seen.lock().push(SeenRequest {
             history: serde_json::to_string(history).unwrap(),
@@ -94,7 +96,31 @@ impl ModelBackend for Script {
         if let Some(step) = step {
             step();
         }
-        reply.map(ModelReply::from_response)
+        let thinks = self.thinks.lock().clone();
+        let thought = thinks.into_iter().find(|(at, _)| at + 1 == asked);
+        reply.map(|response| {
+            let mut reply = ModelReply::from_response(response);
+            if let Some((_, pieces)) = thought {
+                for piece in &pieces {
+                    on_event(ModelEvent::Reasoning {
+                        attempt: 0,
+                        text: piece.to_string(),
+                    });
+                }
+                for piece in &pieces {
+                    on_event(ModelEvent::Text {
+                        attempt: 0,
+                        text: piece.to_string(),
+                    });
+                }
+                reply.reasoning = vec![ish_models::ReasoningPart {
+                    text: Some(pieces.concat()),
+                    signature: Some("signed".into()),
+                    ..Default::default()
+                }];
+            }
+            reply
+        })
     }
 }
 
@@ -109,6 +135,10 @@ struct Factory {
     /// What a call of the tool `stop` does.
     on_stop: Mutex<Option<Step>>,
     answer_limit: Mutex<Option<Duration>>,
+    /// The config option `size` as each turn was built with it.
+    sizes: Mutex<Vec<Option<Value>>>,
+    /// The secret of a sender.
+    secrets: Mutex<Vec<(Option<Value>, String)>>,
 }
 
 struct Stop(Step);
@@ -152,8 +182,18 @@ impl SessionFactory for Factory {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         self.built.lock().push(build.mode.as_str());
         self.origins.lock().push(build.origin.cloned());
+        self.sizes.lock().push(build.config.get("size").cloned());
+        let mut config = self.config.lock().clone();
+        let secrets = self.secrets.lock().clone();
+        let own = secrets
+            .into_iter()
+            .find(|(who, _)| who.as_ref() == build.origin);
+        if let Some((_, secret)) = own {
+            config.secret_masker = Some(SecretMasker::new(vec![secret]));
+        }
         let mut tools: Vec<Arc<dyn ToolBackend>> = vec![FixedTool::new("look", true, "seen")];
-        if build.mode != ish_data_plane::events::Mode::Readonly {
+        use ish_data_plane::events::Mode;
+        if !matches!(build.mode, Mode::Readonly | Mode::Plan) {
             tools.push(FixedTool::new("write", false, "written"));
         }
         if let Some(step) = self.let_go.lock().clone() {
@@ -165,7 +205,7 @@ impl SessionFactory for Factory {
         Ok(TurnAgent {
             model: self.model.clone(),
             tools,
-            config: self.config.lock().clone(),
+            config,
             system_prompt: Some("You are here.".into()),
             host: None,
         })
@@ -202,6 +242,8 @@ impl World {
             let_go: Mutex::default(),
             on_stop: Mutex::default(),
             answer_limit: Mutex::default(),
+            sizes: Mutex::default(),
+            secrets: Mutex::default(),
         });
         let host = host(&path, &factory);
         Self {
@@ -301,9 +343,14 @@ fn add(session: &Arc<Session>, word: &str, delivery: Delivery) {
 
 async fn prompt(session: &Arc<Session>, word: &str) {
     let mut turn = session.prompt(text(word)).await.unwrap();
-    let ends = async { while turn.next().await.is_some() {} };
-    let ended = tokio::time::timeout(Duration::from_secs(20), ends).await;
-    ended.expect("the turn ends");
+    while next(&mut turn).await.is_some() {}
+}
+
+/// The next event of `turn`, waited for within a limit.
+async fn next(turn: &mut super::EventCursor) -> Option<ish_data_plane::events::CoreEvent> {
+    tokio::time::timeout(Duration::from_secs(20), turn.next())
+        .await
+        .expect("the turn goes on")
 }
 
 fn message(parts: Vec<ContentPart>) -> NewMessage {
@@ -528,7 +575,7 @@ async fn a_queued_message_runs_after_the_turn_and_no_prompt_gets_in_between() {
     });
     let second = model.hold(1);
     let mut turn = session.prompt(text("first")).await.unwrap();
-    while let Some(event) = turn.next().await {
+    while let Some(event) = next(&mut turn).await {
         if event.kind == "turn_end" {
             // The slot passed on as the end was recorded.
             assert!(session.prompt(text("between")).await.is_err());
@@ -952,7 +999,7 @@ async fn permission_requests_are_in_the_one_registry_and_a_question_takes_no_opt
     session.state.lock().options.interactive = true;
     let mut turn = session.prompt(text("go")).await.unwrap();
     let request = loop {
-        let event = turn.next().await.unwrap();
+        let event = next(&mut turn).await.unwrap();
         if event.kind == "permission_requested" {
             break event.payload_str("request_id").unwrap().to_string();
         }
@@ -972,9 +1019,10 @@ async fn permission_requests_are_in_the_one_registry_and_a_question_takes_no_opt
     let wrong = session.answer_permission(&plan_id, "allow_once");
     assert!(wrong.unwrap_err().message.contains("no permission"));
     session.answer_permission(&request, "allow_once").unwrap();
-    while turn.next().await.is_some() {}
+    while next(&mut turn).await.is_some() {}
     session.close().await;
-    assert_eq!(waiter.wait(None).await, Settled::Closed);
+    let settled = tokio::time::timeout(Duration::from_secs(20), waiter.wait(None)).await;
+    assert_eq!(settled.expect("the close settles it"), Settled::Closed);
 }
 
 // ----- 9: secrets -----
@@ -1016,7 +1064,7 @@ async fn the_stored_conversation_and_queue_hold_no_secret() {
         .await
         .unwrap();
     fail.notify_one();
-    while turn.next().await.is_some() {}
+    while next(&mut turn).await.is_some() {}
     let conn = rusqlite::Connection::open(&world.path).unwrap();
     let read = |sql: &str| -> String {
         let mut rows = conn.prepare(sql).unwrap();
@@ -1236,5 +1284,7 @@ fn a_prompt_nobody_waits_for_any_more_lets_go_of_the_turn() {
     });
 }
 
+#[path = "asking_tests.rs"]
+mod asking;
 #[path = "queue_ops_tests.rs"]
 mod queue_ops;

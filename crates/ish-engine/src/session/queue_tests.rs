@@ -314,7 +314,7 @@ async fn a_message_there_before_the_first_request_is_given_with_it() {
 }
 
 #[tokio::test]
-async fn an_answer_a_tool_gives_directly_is_a_safe_point_too() {
+async fn an_answer_a_tool_gives_directly_ends_the_turn_and_a_message_still_waits() {
     struct Direct;
     #[async_trait::async_trait]
     impl ish_data_plane::tool_backend::ToolBackend for Direct {
@@ -332,8 +332,9 @@ async fn an_answer_a_tool_gives_directly_is_a_safe_point_too() {
         }
     }
     let model = ScriptModel::new(vec![response(None, vec![call("1", "answer", json!({}))])]);
+    let steering = Arrives::new(&model, 1, vec![say("wait")]);
     let config = RunnerConfig {
-        safe_points: Some(Arrives::new(&model, 1, vec![say("wait")])),
+        safe_points: Some(steering.clone()),
         ..RunnerConfig::default()
     };
     let runner = CoreRunner::with_config(
@@ -344,15 +345,10 @@ async fn an_answer_a_tool_gives_directly_is_a_safe_point_too() {
         config,
     );
     let result = runner.run("d".into(), None, "go".into()).await.unwrap();
-    let expected = [
-        "user:go",
-        "assistant",
-        "tool",
-        "assistant",
-        "user:wait",
-        "assistant",
-    ];
+    let expected = ["user:go", "assistant", "tool", "assistant"];
     assert_eq!(shape(&result.history), expected);
+    assert_eq!(result.content, "direct");
+    assert_eq!(steering.waiting.lock().len(), 1);
 }
 
 #[tokio::test]

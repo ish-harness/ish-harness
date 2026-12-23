@@ -42,18 +42,18 @@ impl Session {
 
     pub fn answer_question(
         &self,
-        _request_id: &str,
-        _answer: QuestionAnswer,
+        request_id: &str,
+        answer: QuestionAnswer,
     ) -> Result<QuestionOutcome, UiError> {
-        Err(UiError::not_built("session.answer_question"))
+        self.settle_question(request_id, answer)
     }
 
     pub fn answer_plan(
         self: &Arc<Self>,
-        _request_id: &str,
-        _answer: PlanAnswer,
+        request_id: &str,
+        answer: PlanAnswer,
     ) -> Result<PlanOutcome, UiError> {
-        Err(UiError::not_built("session.answer_plan"))
+        self.settle_plan(request_id, &answer)
     }
 
     // ----- rules, trust, folders -----

@@ -57,14 +57,14 @@ use crate::RunnerConfig;
 use async_trait::async_trait;
 use ish_data_plane::events::{
     kind, payload, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind, JobInfo,
-    McpServerSpec, Mode, PermissionAsk, PermissionOption, PermissionResolved, RefusedBy,
-    SandboxMode, SessionDeleted, SessionOptions, SessionSettings, SettingsChange, UiError,
-    UiErrorCode,
+    McpServerSpec, Mode, ModeReason, PermissionAsk, PermissionOption, PermissionResolved,
+    RefusedBy, SandboxMode, SessionDeleted, SessionOptions, SessionSettings, SettingsChange,
+    UiError, UiErrorCode,
 };
 use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
-use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, Settled, Withdrawal};
+use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, PlanDecision, Settled, Withdrawal};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1532,14 +1532,60 @@ impl pause::PauseObserver for RequestLog {
         let Some(session) = self.0.upgrade() else {
             return false;
         };
-        let event = session.emit(request.kinds().0, request.payload());
+        let (opened, _) = request.kinds();
+        if let Ask::Plan(ask) = &request.ask {
+            let plan = plan::presented(request, ask);
+            let stored = session.commit::<_, UiError>(|state, events| {
+                state.plan = Some(plan);
+                events.push((opened.to_string(), request.payload()));
+                Ok(())
+            });
+            return stored.is_ok();
+        }
+        let event = session.emit(opened, request.payload());
         !event.event_id.is_empty()
     }
 
-    fn settled(&self, request: &PauseRequest, how: &Settled) {
-        if let Some(session) = self.0.upgrade() {
-            session.emit(request.kinds().1, request.resolution(how));
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+        let Some(session) = self.0.upgrade() else {
+            return false;
+        };
+        let (_, settled) = request.kinds();
+        if !matches!(request.ask, Ask::Plan(_)) {
+            let event = session.emit(settled, request.resolution(how));
+            return !event.event_id.is_empty();
         }
+        let approved = match how {
+            Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => Some(*mode),
+            _ => None,
+        };
+        // In one write: the session is never in the new mode without the approval, nor the
+        // other way round.
+        let stored = session.commit::<_, UiError>(|state, events| {
+            if let Some(plan) = state.plan.as_mut().filter(|p| p.request_id == request.id) {
+                plan::decided(plan, how);
+            }
+            events.push((settled.to_string(), request.resolution(how)));
+            if let Some(mode) = approved {
+                let mode = Mode::from(mode).as_str();
+                state.mode = mode.to_string();
+                let reason = ModeReason::PlanApproved;
+                events.push((
+                    kind::MODE_CHANGED.to_string(),
+                    json!({"mode": mode, "reason": reason}),
+                ));
+            }
+            Ok(())
+        });
+        if stored.is_ok() && approved.is_some() {
+            session.rebuild_turn();
+        }
+        stored.is_ok()
+    }
+
+    fn mask(&self, text: &str) -> String {
+        let session = self.0.upgrade();
+        session.map_or_else(String::new, |session| session.mask(text))
     }
 }
 
@@ -1634,9 +1680,11 @@ pub struct Session {
     /// The secret masker of the last turn built: what is stored of a conversation is masked with
     /// it, as the results of its tools are.
     masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
-    /// An agent was built, so `masker` says what there is.
-    masker_known: AtomicBool,
+    /// What the agents built for each sender mask with, the last one first.
+    maskers: Mutex<Vec<(Option<Value>, Option<ish_data_plane::masking::SecretMasker>)>>,
     turn_owner: Mutex<queue_ops::TurnOwner>,
+    /// The texts the running turn and its subagents are streaming.
+    streams: Mutex<HashMap<String, turn::ChunkStream>>,
     /// Hides secrets in everything the session stores and shows.
     redactor: Redactor,
     meter: Arc<meter::SessionMeter>,
@@ -1768,7 +1816,8 @@ impl Session {
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
-            masker_known: AtomicBool::new(false),
+            streams: Mutex::default(),
+            maskers: Mutex::default(),
             turn_owner: Mutex::default(),
             redactor,
             meter,
@@ -3019,9 +3068,19 @@ impl Session {
             }
         }
         for request in &pending {
-            if let Some((kind, resolved)) = PauseRequest::interrupted(request) {
-                self.emit(kind, resolved);
-            }
+            let Some((kind, resolved)) = PauseRequest::interrupted(request) else {
+                continue;
+            };
+            let id = request.payload_str("request_id");
+            let _ = self.commit::<_, UiError>(|state, events| {
+                if let Some(plan) = &mut state.plan {
+                    if Some(plan.request_id.as_str()) == id {
+                        plan::decided(plan, &Settled::Closed);
+                    }
+                }
+                events.push((kind.to_string(), resolved));
+                Ok(())
+            });
         }
         for call in calls {
             self.emit_with(

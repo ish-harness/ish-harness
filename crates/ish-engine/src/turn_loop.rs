@@ -3314,15 +3314,8 @@ impl CoreRunner {
             if let Some(content) = direct_result {
                 stop_reason = StopReason::EndTurn;
                 final_content = content;
+                // The tool's answer stands: no message of the user is taken here any more.
                 history.push(ChatMessage::assistant(final_content.clone()));
-                if turn + 1 < self.config.max_turns {
-                    let spent = spent!(turn as u64 + 1);
-                    if self.safe_point(&mut history, spent, true, true).await
-                        != crate::steering::AfterPoint::Same
-                    {
-                        continue;
-                    }
-                }
                 if let Some(runtime) = checkpoint_runtime.as_mut() {
                     runtime.state.history = history.clone();
                     runtime.state.source_data = source_data.clone();

@@ -428,7 +428,9 @@ async fn each_turn_is_built_for_the_one_who_sent_its_message() {
     assert_eq!(prompts(&world.events(&session)), ["go", "b"]);
     assert!(shape(&session.history()).contains(&"user:a".to_string()));
     let origins = world.factory.origins.lock().clone();
-    assert_eq!(origins, [Some(ann.clone()), Some(ann), Some(bob.clone())]);
+    // (The second one is asked what to hide in his message.)
+    let (hers, his) = (Some(ann), Some(bob.clone()));
+    assert_eq!(origins, [hers.clone(), his.clone(), hers, his]);
 
     // It is stored with the message.
     world.factory.origins.lock().clear();

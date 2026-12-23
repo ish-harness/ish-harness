@@ -2741,9 +2741,10 @@ async fn a_subagents_text_is_content_of_its_tool_call_and_never_the_agents_own_m
                         && u.get("status").is_none()
                 })
                 .collect();
-            assert_eq!(running.len(), 3, "{call_id}: {running:#?}");
+            // (the last letter of the thought came by itself: a secret can begin with it)
+            assert_eq!(running.len(), 4, "{call_id}: {running:#?}");
             assert_eq!(
-                texts(running[2]),
+                texts(running[3]),
                 [
                     format!("child {call_id} thinks"),
                     format!("child {call_id} says hi")

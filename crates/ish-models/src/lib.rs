@@ -60,7 +60,7 @@ pub use openai::OpenAIModel;
 pub use provider::ProviderModel;
 pub use reply_limit::PromptCount;
 pub use transport::{RetryClock, TransportOptions};
-pub use wire::{ReasoningPart, WireMessage, WirePart};
+pub use wire::{ReasoningPart, WireMessage, WirePart, HOLDS_SECRET};
 
 /// Typed model-layer failure. Public `ModelBackend` methods continue exposing
 /// strings for compatibility; the cascade uses this form internally.
