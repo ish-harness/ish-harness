@@ -379,14 +379,12 @@ impl HostInner {
     /// deleted: without its rows and copies nobody can. What the user should know of it.
     pub(super) fn end_restore(&self, id: &str) -> Result<Vec<String>, UiError> {
         changes::recover_session(&self.store, id)
-            .map_err(|why| UiError::unavailable(warning::RESTORE_INCOMPLETE, why.to_string()))
+            .map_err(|why| UiError::unavailable(RESTORE_INCOMPLETE, why.to_string()))
     }
 }
 
-mod warning {
-    /// `details.reason` of a delete that would lose a file.
-    pub(super) const RESTORE_INCOMPLETE: &str = "restore_incomplete";
-}
+/// `details.reason` of a delete that would lose a file.
+pub(super) const RESTORE_INCOMPLETE: &str = "restore_incomplete";
 
 impl Session {
     /// The folders whose files are recorded: those of the session that are there, and those its

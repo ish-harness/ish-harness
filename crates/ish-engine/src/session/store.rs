@@ -404,6 +404,9 @@ pub struct SessionStore {
     /// Called at the start of each removal of a session's rows.
     #[cfg(test)]
     pub(crate) on_delete: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called before the files of a session are removed.
+    #[cfg(test)]
+    pub(crate) on_remove_files: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Called at the start of each read of a session's open turn.
     #[cfg(test)]
     pub(crate) on_open_turn: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -683,6 +686,13 @@ fn read_history(conn: &Connection, id: &str) -> Result<Option<(i64, Vec<Value>)>
     Ok(Some((epoch, history)))
 }
 
+/// The warning of a delete that cannot find all jobs of the session.
+fn unread_jobs(what: &str) -> String {
+    format!(
+        "the stored session is damaged and {what} could not be read: processes they started may still run"
+    )
+}
+
 fn has_turns(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     conn.prepare_cached("SELECT 1 FROM ui_events WHERE session_id=?1 AND kind=?2 LIMIT 1")?
         .exists([id, kind::TURN_START])
@@ -840,6 +850,8 @@ impl SessionStore {
             on_delete: Mutex::new(None),
             #[cfg(test)]
             on_open_turn: Mutex::new(None),
+            #[cfg(test)]
+            on_remove_files: Mutex::new(None),
         })
     }
 
@@ -1060,6 +1072,35 @@ impl SessionStore {
             }
             None => None,
         })
+    }
+
+    /// What a delete needs of a state that [`Self::load_state`] cannot read: the jobs it can read,
+    /// and what to say of those it cannot.
+    pub(crate) fn jobs_of_unreadable(
+        &self,
+        id: &str,
+    ) -> Result<(Vec<JobRecord>, Option<String>), StoreError> {
+        let text: String = self.conn.lock().query_row(
+            "SELECT state_json FROM ui_sessions WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        let what = match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(mut saved)) => match saved.remove("jobs") {
+                None => return Ok((Vec::new(), None)),
+                Some(Value::Array(rows)) => {
+                    let all = rows.len();
+                    let read = |row| serde_json::from_value(row).ok();
+                    let jobs: Vec<JobRecord> = rows.into_iter().filter_map(read).collect();
+                    let lost = all - jobs.len();
+                    let what = format!("{lost} of its {all} background jobs");
+                    return Ok((jobs, (lost > 0).then(|| unread_jobs(&what))));
+                }
+                Some(_) => "its background jobs",
+            },
+            _ => "its background jobs",
+        };
+        Ok((Vec::new(), Some(unread_jobs(what))))
     }
 
     /// Writes `state` (the row's own JSON, so that nothing this build does not know is lost)

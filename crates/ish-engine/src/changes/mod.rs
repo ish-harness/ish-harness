@@ -68,8 +68,8 @@ pub(crate) use restore::{
     Action, Decision, GivenUp, Outcome, PlannedFile, Report, Restoring, Selection,
 };
 pub(crate) use tracker::{
-    recover_session, remove_copies, ChangeTracker, Checkpoint, CheckpointKind, CommandWatch,
-    FileWatch, Prepared, Recording, CLOSED,
+    recover_session, remove_copies, restoring_files, ChangeTracker, Checkpoint, CheckpointKind,
+    CommandWatch, FileWatch, Prepared, Recording, CLOSED,
 };
 
 use serde::{Deserialize, Serialize};

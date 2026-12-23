@@ -755,6 +755,28 @@ impl Journal {
         self.changes_where("ended_ms IS NULL AND ?2=0", 0)
     }
 
+    /// The changes of restores whose end was not recorded, and the paths of those whose row is
+    /// damaged.
+    pub(crate) fn unfinished_restores(&self) -> Result<(Vec<Change>, Vec<Vec<u8>>), Fault> {
+        let sql = format!("{CHANGE} WHERE session_id=?1 AND ended_ms IS NULL AND attribution='restore' ORDER BY change_id");
+        let rows = self.read(|conn| {
+            all(conn, &sql, [&self.session], |row| {
+                Ok(change_of(row).map_err(|_| {
+                    let folder: Vec<u8> = row.get(3).unwrap_or_default();
+                    joined(&folder, row.get(4).unwrap_or_default())
+                }))
+            })
+        })?;
+        let (mut changes, mut damaged) = (Vec::new(), Vec::new());
+        for row in rows {
+            match row {
+                Ok(change) => changes.push(change),
+                Err(path) => damaged.push(path),
+            }
+        }
+        Ok((changes, damaged))
+    }
+
     // ---- other sessions ------------------------------------------------------------------
 
     /// What the file tools (or restores) of other sessions did since `ms`, by path, latest first.

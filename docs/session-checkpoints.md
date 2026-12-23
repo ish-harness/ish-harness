@@ -68,6 +68,10 @@ When the process ends during a restore, the list shows it as `restore_incomplete
 prompt or another restore gives it up, with a `checkpoint_restored` event that says what it had done and `left` with the
 reason `interrupted`.
 
+A delete of the session first ends such a restore, file by file. When it cannot tell what became of a file, the delete is
+refused with the reason `restore_incomplete`. When the record of the file is damaged, the delete goes on, leaves the files as
+they are and names them in `warnings`, also those the restore left beside it.
+
 ## Whose change it is
 
 | What happened | `attribution` | `certain` | A restore |

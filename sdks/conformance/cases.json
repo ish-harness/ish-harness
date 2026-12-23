@@ -45695,7 +45695,7 @@
           ],
           "policy": [],
           "tool_results": [
-            "The call was cancelled before it finished: it may not have run, or may have run in part. Check its effects before you rely on them."
+            "The call was cancelled before it finished: it may not have run, or may have run in part or in full. Check its effects before you rely on them."
           ],
           "offered": [
             "lookup_order"
@@ -47622,7 +47622,8 @@
               }
             ]
           }
-        ]
+        ],
+        "interactive": true
       },
       "expected": {
         "request_temperature": null,
@@ -47637,9 +47638,7 @@
               "calls_before": [],
               "options": [
                 "allow_once",
-                "allow_always",
-                "reject_once",
-                "reject_always"
+                "reject_once"
               ]
             },
             {
@@ -47650,9 +47649,7 @@
               "calls_before": [],
               "options": [
                 "allow_once",
-                "allow_always",
-                "reject_once",
-                "reject_always"
+                "reject_once"
               ]
             }
           ],
@@ -47686,7 +47683,7 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "A session in mode readonly offers of the app's tools that Rust runs itself only the one that declares read_only, not the one named fetch that declares mutates; the model that calls it all the same is told that there is no such tool.",
+      "description": "A session in mode readonly offers of the app's tools that Rust runs itself only the one that declares read_only, not the one named fetch that declares mutates; the model that calls it all the same is told that the mode does not have it.",
       "session": {
         "drive": "session",
         "mode": "readonly",
@@ -47774,7 +47771,7 @@
             "publish"
           ],
           "tool_results": [
-            "Unknown tool 'fetch'. Available tools: publish.",
+            "Tool 'fetch' is not available in read-only mode.",
             "c8361f9b468e68c86da024270e0949ce139cb704b8d7cce586681b99f3a7ea56"
           ],
           "event_types": [],
@@ -48026,7 +48023,8 @@
               }
             ]
           }
-        ]
+        ],
+        "interactive": true
       },
       "expected": {
         "request_temperature": null,
