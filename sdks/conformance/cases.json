@@ -49429,6 +49429,17 @@
           "record": false
         },
         {
+          "key": "on_delete_again",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": [
+              "DELETE /api/sessions/",
+              "$ref:kept_info.session_id",
+              "?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            ]
+          }
+        },
+        {
           "key": "store_closed",
           "operation": "handle.close",
           "payload": {
@@ -49450,6 +49461,9 @@
           },
           "on_delete_kept": {
             "response": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 35\r\nConnection: close\r\n\r\n{\"jobs_not_ended\":[],\"warnings\":[]}"
+          },
+          "on_delete_again": {
+            "response": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 93\r\nConnection: close\r\n\r\n{\"code\":\"session_not_found\",\"error\":\"unknown session '<session id>'\"}"
           }
         }
       }

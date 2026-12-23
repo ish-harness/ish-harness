@@ -1174,6 +1174,19 @@ def mask_case_folder(value, folder):
     return value
 
 
+UNKNOWN_SESSION = re.compile(r"(unknown session ')[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(')")
+
+
+def mask_unknown_session(value):
+    """Puts `<session id>` where a string of an operation_sequence answer says that a session ish made is unknown: its id
+    differs from run to run."""
+    if isinstance(value, dict):
+        return {key: mask_unknown_session(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mask_unknown_session(item) for item in value]
+    return UNKNOWN_SESSION.sub(r"\1<session id>\2", value) if isinstance(value, str) else value
+
+
 TRACES = {}
 
 
@@ -1510,6 +1523,8 @@ def run_one(sdk, case):
         lines = [line for line in completed.stdout.splitlines() if line.strip()]
         output = json.loads(lines[-1])
         mask_wall_clock(output.get("operation_sequence_results"))
+        if "operation_sequence_results" in output:
+            output["operation_sequence_results"] = mask_unknown_session(output["operation_sequence_results"])
         if case.get("storage_path") and "operation_sequence_results" in output:
             output["operation_sequence_results"] = mask_case_folder(output["operation_sequence_results"], case["storage_path"])
         requests = state.requests
