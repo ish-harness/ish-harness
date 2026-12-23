@@ -13,8 +13,8 @@ use super::title::{one_line, shortened};
 use super::Session;
 use crate::CompactReport;
 use ish_data_plane::events::{
-    kind, CheckpointRestored, ContentPart, FilesConfinement, Mode, NetworkConfinement, SandboxState,
-    TrustState, UiError,
+    kind, CheckpointRestored, ContentPart, FilesConfinement, Mode, NetworkConfinement,
+    SandboxState, TrustState, UiError,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -448,9 +448,7 @@ impl Session {
                     mode: None,
                 }
             }
-            Command::BuiltIn(BuiltIn::Plan)
-                if !call.arguments.is_empty() || !others.is_empty() =>
-            {
+            Command::BuiltIn(BuiltIn::Plan) if !call.arguments.is_empty() || !others.is_empty() => {
                 let task = Some(call.arguments).filter(|task| !task.is_empty());
                 let task = task.map(|text| ContentPart::Text { text });
                 Asked::Prompt {
@@ -639,7 +637,11 @@ fn sandbox_text(state: &SandboxState) -> String {
         return mode.to_string();
     }
     let why = state.reason.as_ref().map(word).unwrap_or_default();
-    let why = if why.is_empty() { why } else { format!(": {why}") };
+    let why = if why.is_empty() {
+        why
+    } else {
+        format!(": {why}")
+    };
     format!("{mode} (not enforced for {}{why})", open.join(" and "))
 }
 

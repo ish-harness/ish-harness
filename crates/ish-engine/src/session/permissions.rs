@@ -1,8 +1,9 @@
 //! The session operations about permission rules, the trust of folders, and the folders themselves.
 
 use super::rules::RuleSource;
-use super::store::{SessionState, SessionStore};
-use super::{in_force, info, Session};
+use super::store::{FolderWrite, SessionState, SessionStore};
+use super::trust::FolderStore;
+use super::{in_force, info, Session, SessionHost};
 use crate::settings::ContentHash;
 use ish_caps::workspace::Folder;
 use ish_data_plane::events::{
@@ -81,6 +82,73 @@ pub(super) fn added_folders(
         return Err(too_many());
     }
     Ok(folders)
+}
+
+/// What `trust`, an answer about the folder shown as `seen`, changes: `None` when it holds already. The one place an
+/// answer is checked in, whoever gives it.
+fn answer_to_store(
+    seen: &FolderTrust,
+    trust: &SetTrust,
+    store: &FolderStore,
+) -> Result<Option<(FolderWrite, TrustState)>, UiError> {
+    if let Some(why) = &seen.error {
+        return Err(UiError::invalid_request(why.clone()));
+    }
+    if seen.content_hash.as_deref() != Some(trust.content_hash.as_str()) {
+        return Err(UiError::conflict(
+            "the folder's settings are not the ones that were shown; look at them again",
+        ));
+    }
+    let state = match trust.decision {
+        TrustDecision::Trusted => TrustState::Trusted,
+        TrustDecision::Declined => TrustState::Declined,
+    };
+    if seen.state == state {
+        return Ok(None);
+    }
+    let folder = Folder::open(Path::new(&seen.path)).map_err(UiError::conflict)?;
+    let shown = ContentHash(trust.content_hash.clone());
+    let write = store.answering(&folder, &shown, trust.decision);
+    Ok(Some((write.map_err(UiError::conflict)?, state)))
+}
+
+/// The trust of a folder without a session, for a terminal: the answers are those every session goes by, also one that
+/// is open.
+impl SessionHost {
+    fn answers(&self) -> FolderStore {
+        FolderStore::new(self.store().clone(), self.factory().rules_owner())
+    }
+
+    /// `session.trust` of the one folder `path`.
+    pub fn folder_trust(&self, path: &Path) -> Result<FolderTrust, UiError> {
+        let folder = Folder::open(path).map_err(UiError::invalid_argument)?;
+        let mut secrets = self.factory().secret_env_names();
+        secrets.extend(self.factory().auth_env_names());
+        crate::settings::resolve::trust_of(&folder, &self.answers(), &secrets)
+            .map_err(UiError::invalid_request)
+    }
+
+    /// `session.set_trust` for the one folder it names.
+    pub fn set_folder_trust(&self, trust: &SetTrust) -> Result<FolderTrust, UiError> {
+        let path = Path::new(&trust.path);
+        let store = self.answers();
+        let change = answer_to_store(&self.folder_trust(path)?, trust, &store)?;
+        if let Some((write, _)) = change {
+            store.write(&write).map_err(UiError::invalid_request)?;
+        }
+        self.folder_trust(path)
+    }
+
+    /// Take back every answer about the project of `path`, whichever settings it was about.
+    pub fn forget_folder_trust(&self, path: &Path) -> Result<FolderTrust, UiError> {
+        let folder = Folder::open(path).map_err(UiError::invalid_argument)?;
+        let store = self.answers();
+        let write = store.forgetting(&folder);
+        store
+            .write(&write.map_err(UiError::invalid_request)?)
+            .map_err(UiError::invalid_request)?;
+        self.folder_trust(path)
+    }
 }
 
 impl Session {
@@ -168,30 +236,10 @@ impl Session {
         };
         let missing = || UiError::item_not_found(ItemKind::Folder, &trust.path);
         let seen = view(&read).ok_or_else(missing)?;
-        if let Some(why) = &seen.error {
-            return Err(UiError::invalid_request(why.clone()));
-        }
-        if seen.content_hash.as_deref() != Some(trust.content_hash.as_str()) {
-            return Err(UiError::conflict(
-                "the folder's settings are not the ones that were shown; look at them again",
-            ));
-        }
-        let state = match trust.decision {
-            TrustDecision::Trusted => TrustState::Trusted,
-            TrustDecision::Declined => TrustState::Declined,
-        };
-        if seen.state == state {
+        let Some((write, state)) = answer_to_store(&seen, trust, &self.folder_store())? else {
             return Ok(seen);
-        }
-        let folder = Folder::open(Path::new(&seen.path)).map_err(UiError::conflict)?;
-        let shown = ContentHash(trust.content_hash.clone());
-        let write = self
-            .folder_store()
-            .answering(&folder, &shown, trust.decision);
-        self.commit_trust(
-            &write.map_err(UiError::conflict)?,
-            FolderTrust { state, ..seen },
-        )?;
+        };
+        self.commit_trust(&write, FolderTrust { state, ..seen })?;
         view(&*self.read_settings()?).ok_or_else(missing)
     }
 

@@ -11,3 +11,4 @@ pub mod settings;
 #[cfg(test)]
 mod source_paths;
 mod terminal;
+mod trust;

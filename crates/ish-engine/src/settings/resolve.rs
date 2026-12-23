@@ -185,6 +185,15 @@ fn git_settings(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     own.into_iter().chain(shared).collect()
 }
 
+/// What `session.trust` says about one folder, without a session.
+pub(crate) fn trust_of(
+    folder: &Folder,
+    store: &FolderStore,
+    secrets: &[String],
+) -> Result<FolderTrust, String> {
+    Ok(ProjectLayer::read(folder, store, secrets)?.view(true))
+}
+
 impl Layers {
     /// The layers a session begins with: the user's file, and for each folder what it brings and the user's answers
     /// about it. The programs of the user's hooks and servers that lie in the folders count as they are now for the

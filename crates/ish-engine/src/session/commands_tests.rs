@@ -568,9 +568,7 @@ async fn status_says_the_sandbox_the_trust_the_queue_and_the_cost() {
     std::fs::write(folder.join(".ish/settings.json"), asks).unwrap();
     let agent = TestFactory::new(ScriptModel::new(vec![]), vec![]);
     let host = SessionHost::new(crate::session::SessionHostConfig {
-        store: Arc::new(
-            crate::session::SessionStore::open(&dir.path().join("own/s.db")).unwrap(),
-        ),
+        store: Arc::new(crate::session::SessionStore::open(&dir.path().join("own/s.db")).unwrap()),
         factory: Arc::new(WithWorkspace(agent, Arc::new(Bench::default()))),
         jobs: crate::session::ProcessJobs::new(),
     });
@@ -584,7 +582,9 @@ async fn status_says_the_sandbox_the_trust_the_queue_and_the_cost() {
     };
     let session = host.start_session(options).await.unwrap();
     let held = session.commit::<_, UiError>(|state, _| {
-        state.queue.hold(crate::session::queue::HoldReason::Cancelled);
+        state
+            .queue
+            .hold(crate::session::queue::HoldReason::Cancelled);
         Ok(())
     });
     held.unwrap();

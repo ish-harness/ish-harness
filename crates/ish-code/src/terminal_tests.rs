@@ -45,8 +45,9 @@ pub(crate) async fn typed(
     run(&options, "m", &host, &shared, input, Screen::standard()).await
 }
 
-/// A folder of the test's own, removed when it ends, with the workspace and the store in it.
-struct Folder(PathBuf);
+/// A folder of the test's own, removed when it ends, with the workspace and the store in it, and whether a person
+/// types what its sessions read.
+struct Folder(PathBuf, bool);
 
 impl Folder {
     fn new(name: &str) -> Self {
@@ -56,13 +57,28 @@ impl Folder {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
-        let folder = Self(std::env::temp_dir().join(unique));
+        let folder = Self(std::env::temp_dir().join(unique), false);
         std::fs::create_dir_all(folder.workspace()).unwrap();
         folder
     }
 
     fn workspace(&self) -> PathBuf {
         self.0.join("workspace")
+    }
+
+    /// The workspace's own settings, which allow a call.
+    fn add_settings(&self, tool: &str) {
+        let file = self.workspace().join(".ish/settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let rules = json!({"rules": [{"kind": "tool", "tool": tool, "effect": "allow"}]});
+        std::fs::write(file, rules.to_string()).unwrap();
+    }
+
+    fn trust(&self) -> TrustState {
+        let options = self.options(&[]);
+        let store = open_store(&options).unwrap();
+        let host = host(&options, env(), store, None, None).unwrap();
+        host.folder_trust(&self.workspace()).unwrap().state
     }
 
     fn add_skill(&self, name: &str) {
@@ -106,6 +122,7 @@ impl Folder {
         let screen = Screen {
             answers: Box::new(answers.clone()),
             notes: Box::new(notes.clone()),
+            person: self.1,
         };
         let session = run(&options, "m", &host, &shared, input, screen);
         let left = tokio::time::timeout(std::time::Duration::from_secs(60), session)
@@ -595,6 +612,50 @@ async fn a_failed_or_cancelled_compaction_leaves_the_conversation_as_it_was() {
     assert!(last.contains(&long()) && last.ends_with("second\ntwo\nthird"));
     // Nothing runs any more: the next Ctrl-C ends the session.
     assert_eq!(interrupts.interrupt(), Pressed::Leave);
+}
+
+// ----- the trust of the folder's settings -----
+
+#[tokio::test]
+async fn a_person_is_asked_once_whether_the_folders_settings_are_trusted() {
+    let mut folder = Folder::new("trust");
+    folder.1 = true;
+    folder.add_settings("write");
+    let model = Model::new(vec![]);
+    let seen = folder.typed(&[], model.clone(), "\nhello\nagain\n").await;
+    assert!(
+        seen.notes.contains("allows without asking: "),
+        "{}",
+        seen.notes
+    );
+    assert_eq!(seen.notes.matches("Trust it? [y/N]").count(), 1);
+    assert_eq!(model.texts().len(), 2, "the answer is no prompt");
+    assert_eq!(folder.trust(), TrustState::Declined);
+    // the no is remembered for these settings, and only for them
+    let seen = folder.typed(&[], Model::new(vec![]), "hello\n").await;
+    assert!(!seen.notes.contains("Trust it?"), "{}", seen.notes);
+
+    folder.add_settings("edit");
+    let seen = folder.typed(&[], Model::new(vec![]), "y\n/status\n").await;
+    assert!(seen.answers.contains(": trusted\n"), "{}", seen.answers);
+    assert_eq!(folder.trust(), TrustState::Trusted);
+}
+
+#[tokio::test]
+async fn without_a_person_or_an_answer_nothing_is_trusted() {
+    let mut folder = Folder::new("no-trust");
+    folder.add_settings("write");
+    let model = Model::new(vec![]);
+    let seen = folder.typed(&[], model.clone(), "yes\n").await;
+    assert!(seen.notes.contains("is not trusted"), "{}", seen.notes);
+    assert!(!seen.notes.contains("Trust it?"), "{}", seen.notes);
+    assert!(model.last().ends_with("yes"), "the line is a prompt");
+    assert_eq!(folder.trust(), TrustState::Untrusted);
+
+    folder.1 = true;
+    let seen = folder.typed(&[], Model::new(vec![]), "").await;
+    assert!(seen.notes.contains("Trust it?"), "{}", seen.notes);
+    assert_eq!(folder.trust(), TrustState::Untrusted);
 }
 
 // ----- the commands -----

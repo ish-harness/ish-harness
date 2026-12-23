@@ -6,10 +6,11 @@ use crate::acp::{self, EnvFn};
 use crate::agent::{approval_preview, collapsed_blanks, expand_mentions, visible, visible_lines};
 use crate::cli::{failed_turn, kept_outputs, Interrupts, Options, Pressed};
 use crate::config::RunSettings;
+use crate::trust;
 use ish_data_plane::events::{
     kind, ContentPart, CoreEvent, Mode, PermissionAsk, PermissionOption, PlanAnswer, PlanDecision,
     PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SessionOptions, SettingsChange,
-    UiError,
+    TrustDecision, TrustState, UiError,
 };
 use ish_data_plane::types::ChatMessage;
 use ish_engine::session::commands::{
@@ -17,7 +18,8 @@ use ish_engine::session::commands::{
     WorkspaceCommands,
 };
 use ish_engine::session::{LoadOptions, Session, SessionHost, TurnHandle};
-use std::io::{BufRead, Write};
+use std::collections::HashSet;
+use std::io::{BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -35,6 +37,8 @@ pub(crate) struct Shared {
 pub(crate) struct Screen {
     pub(crate) answers: Box<dyn Write + Send>,
     pub(crate) notes: Box<dyn Write + Send>,
+    /// A person types the input: only then is something asked that no turn of theirs asks.
+    pub(crate) person: bool,
 }
 
 impl Screen {
@@ -42,6 +46,7 @@ impl Screen {
         Self {
             answers: Box::new(std::io::stdout()),
             notes: Box::new(std::io::stderr()),
+            person: std::io::stdin().is_terminal(),
         }
     }
 
@@ -120,6 +125,7 @@ pub(crate) async fn run(
         session,
         lines: Lines::of(input),
         screen,
+        asked_trust: HashSet::new(),
     };
     let left = terminal.run().await;
     terminal.leave().await;
@@ -162,6 +168,8 @@ struct TerminalSession<'a> {
     session: Arc<Session>,
     lines: Lines,
     screen: Screen,
+    /// The folders whose trust was asked about here, with their settings of then.
+    asked_trust: HashSet<(String, Option<String>)>,
 }
 
 impl TerminalSession<'_> {
@@ -175,6 +183,7 @@ impl TerminalSession<'_> {
         self.screen
             .say(&format!("ish code · {folder} · /help for commands"));
         loop {
+            self.ask_trust().await;
             // Waiting for a line ends on Ctrl-C too, so that the session closes as `/exit` closes it.
             let line = tokio::select! {
                 biased;
@@ -208,6 +217,53 @@ impl TerminalSession<'_> {
                     self.shared.interrupts.end_turn();
                 }
                 _ => self.prompt(line).await,
+            }
+        }
+    }
+
+    /// Between turns: put the settings of a folder that wait for an answer to the person. Each content is asked about
+    /// once; nothing but a typed yes trusts it, and without a person it is only said.
+    async fn ask_trust(&mut self) {
+        // (Settings that cannot be read are the next turn's error.)
+        for folder in self.session.trust().await.unwrap_or_default() {
+            let about = (folder.path.clone(), folder.content_hash.clone());
+            if folder.state != TrustState::Untrusted || !self.asked_trust.insert(about) {
+                continue;
+            }
+            let settings = visible(&folder.settings_path);
+            if let Some(why) = &folder.error {
+                let why = visible(why);
+                self.screen.note(&format!("{settings} is not used: {why}"));
+                continue;
+            }
+            if !self.screen.person {
+                self.screen.note(&format!(
+                    "{settings} is not trusted: its servers, hooks and permissions are not used. \
+                     `ish code trust` shows it and asks you."
+                ));
+                continue;
+            }
+            self.screen.note(&format!("{settings} asks for this:"));
+            for line in trust::asked(&folder) {
+                self.screen.note(&format!("  {line}"));
+            }
+            self.screen.ask("Trust it? [y/N]");
+            // A Ctrl-C, or the end of the input, is no answer: another session asks again.
+            let cancel = self.shared.interrupts.begin_turn();
+            let typed = self.answer(&cancel).await;
+            self.shared.interrupts.end_turn();
+            let Some(typed) = typed else { continue };
+            let decision = if trust::is_yes(&typed) {
+                TrustDecision::Trusted
+            } else {
+                TrustDecision::Declined
+            };
+            let answered = self
+                .session
+                .set_trust(trust::answer(&folder, decision))
+                .await;
+            if let Err(error) = answered {
+                self.screen.note(&format!("ish code: {}", error.message));
             }
         }
     }
