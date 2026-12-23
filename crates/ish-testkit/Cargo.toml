@@ -13,13 +13,10 @@ readme = "README.md"
 default = ["native-tls"]
 # The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
 # neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
-native-tls = ["ish-engine/native-tls", "ish-models/native-tls"]
-rustls-tls = ["ish-engine/rustls-tls", "ish-models/rustls-tls"]
+native-tls = ["ish-models/native-tls"]
+rustls-tls = ["ish-models/rustls-tls"]
 
 [dependencies]
-ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
-ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
 ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

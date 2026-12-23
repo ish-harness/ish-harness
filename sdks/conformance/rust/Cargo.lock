@@ -1385,13 +1385,11 @@ dependencies = [
  "ish-data-plane",
  "parking_lot",
  "regex",
- "rusqlite",
  "serde",
  "serde_json",
  "serde_yaml",
  "sha2",
  "thiserror 1.0.69",
- "uuid",
 ]
 
 [[package]]
@@ -1414,7 +1412,6 @@ dependencies = [
  "ish-models",
  "ish-server",
  "ish-storage",
- "ish-testkit",
  "ish-workflows",
  "libc",
  "parking_lot",
@@ -1423,9 +1420,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "serde_yaml",
- "sha2",
- "thiserror 1.0.69",
  "tokio",
  "tokio-util",
  "tracing",
@@ -1451,7 +1445,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror 1.0.69",
- "tokio",
  "tokio-util",
  "url",
  "uuid",
@@ -1487,9 +1480,7 @@ name = "ish-eval"
 version = "0.2.1"
 dependencies = [
  "ish-data-plane",
- "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -1502,7 +1493,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -1537,7 +1527,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ish-caps",
- "ish-context",
  "ish-data-plane",
  "ish-engine",
  "ish-models",
@@ -1565,22 +1554,9 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2",
  "thiserror 1.0.69",
  "tokio",
  "uuid",
-]
-
-[[package]]
-name = "ish-testkit"
-version = "0.2.1"
-dependencies = [
- "ish-data-plane",
- "ish-engine",
- "ish-models",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -1592,7 +1568,6 @@ dependencies = [
  "hex",
  "ish-data-plane",
  "ish-storage",
- "parking_lot",
  "serde",
  "serde_json",
  "sha2",
@@ -1605,7 +1580,6 @@ dependencies = [
 name = "ish_conformance_runner"
 version = "0.2.1"
 dependencies = [
- "async-trait",
  "base64 0.22.1",
  "ish-core",
  "ish-harness",

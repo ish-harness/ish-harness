@@ -27,14 +27,13 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
 tokio-util.workspace = true
 url.workspace = true
 uuid.workspace = true
-# ACP wire types: the official crate, pinned with the schema it implements (see src/acp/schema).
-agent-client-protocol = { version = "=5.9.0", default-features = false }
 # Validates ACP messages against the vendored schema (used by test suites; off by default).
 jsonschema = { version = "0.55", default-features = false, optional = true }
 
 [dev-dependencies]
+# The official ACP wire types, pinned with the vendored schema: a test holds the two to each other (src/acp/schema.rs).
+agent-client-protocol = { version = "=5.9.0", default-features = false }
 tempfile = "3.10"

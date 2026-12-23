@@ -14,13 +14,11 @@ hex.workspace = true
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
 parking_lot.workspace = true
 regex.workspace = true
-rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
 tempfile = "3.10"

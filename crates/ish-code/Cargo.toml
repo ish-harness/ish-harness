@@ -26,7 +26,6 @@ ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = fal
 ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
 ish-storage = { version = "0.2.1", path = "../ish-storage" }
 chrono.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
