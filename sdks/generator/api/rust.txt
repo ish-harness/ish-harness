@@ -661,6 +661,7 @@ const ish.types.DeliveredAs::PROMPT: DeliveredAs
 const ish.types.DeliveredAs::STEER: DeliveredAs
 const ish.types.DiffOmitted::BINARY: DiffOmitted
 const ish.types.DiffOmitted::CLEARED: DiffOmitted
+const ish.types.DiffOmitted::SECRET: DiffOmitted
 const ish.types.DiffOmitted::TOO_LARGE: DiffOmitted
 const ish.types.DriftPolicy::IGNORE: DriftPolicy
 const ish.types.DriftPolicy::RAISE: DriftPolicy
@@ -755,6 +756,7 @@ const ish.types.JobTracking::SESSION: JobTracking
 const ish.types.JobTracking::SUBREAPER: JobTracking
 const ish.types.LeftReason::CLEARED: LeftReason
 const ish.types.LeftReason::CONFLICT: LeftReason
+const ish.types.LeftReason::DAMAGED: LeftReason
 const ish.types.LeftReason::DISK_FULL: LeftReason
 const ish.types.LeftReason::FOLDER_MISSING: LeftReason
 const ish.types.LeftReason::FORKED: LeftReason
@@ -762,6 +764,7 @@ const ish.types.LeftReason::GIT_FAILED: LeftReason
 const ish.types.LeftReason::IGNORED: LeftReason
 const ish.types.LeftReason::INTERRUPTED: LeftReason
 const ish.types.LeftReason::NESTED_REPOSITORY: LeftReason
+const ish.types.LeftReason::OUTSIDE_FOLDERS: LeftReason
 const ish.types.LeftReason::PERMISSION: LeftReason
 const ish.types.LeftReason::READ_ONLY: LeftReason
 const ish.types.LeftReason::SECRET: LeftReason
@@ -933,6 +936,7 @@ const ish.types.QueueReason::TURN_FAILED: QueueReason
 const ish.types.ReconcileResolution::COMPLETED: ReconcileResolution
 const ish.types.ReconcileResolution::RETRY: ReconcileResolution
 const ish.types.RecordReason::CLEARED: RecordReason
+const ish.types.RecordReason::DAMAGED: RecordReason
 const ish.types.RecordReason::DISK_FULL: RecordReason
 const ish.types.RecordReason::FOLDER_MISSING: RecordReason
 const ish.types.RecordReason::FORKED: RecordReason
@@ -940,6 +944,7 @@ const ish.types.RecordReason::GIT_FAILED: RecordReason
 const ish.types.RecordReason::IGNORED: RecordReason
 const ish.types.RecordReason::INTERRUPTED: RecordReason
 const ish.types.RecordReason::NESTED_REPOSITORY: RecordReason
+const ish.types.RecordReason::OUTSIDE_FOLDERS: RecordReason
 const ish.types.RecordReason::PERMISSION: RecordReason
 const ish.types.RecordReason::READ_ONLY: RecordReason
 const ish.types.RecordReason::SECRET: RecordReason
@@ -2395,6 +2400,7 @@ field ish.types.ChangedFile.deletions: Option<i64>
 field ish.types.ChangedFile.diff: Option<String>
 field ish.types.ChangedFile.diff_omitted: Option<DiffOmitted>
 field ish.types.ChangedFile.folder: String
+field ish.types.ChangedFile.masked: bool
 field ish.types.ChangedFile.path: String
 field ish.types.ChangedFile.status: ChangeStatus
 field ish.types.ChangesSince.checkpoint_id: Option<String>
@@ -2415,6 +2421,7 @@ field ish.types.CheckpointRestored.checkpoint_id: String
 field ish.types.CheckpointRestored.conversation: Option<RestoredConversation>
 field ish.types.CheckpointRestored.files: Option<RestoredFiles>
 field ish.types.CheckpointRestored.head_moved: bool
+field ish.types.CheckpointRestored.notes: Vec<String>
 field ish.types.CheckpointRestored.restore: RestoreScope
 field ish.types.CheckpointRestored.undo_checkpoint_id: String
 field ish.types.CheckpointsChanged.cleared_through: i64
@@ -4430,12 +4437,19 @@ field ish.types.RemoteAgentRunRequest.timeout: Option<f64>
 field ish.types.RemoteAgentRunRequest.url: String
 field ish.types.RemoteAgentRunResponse.result: Json
 field ish.types.RestoredConversation.from_sequence: i64
+field ish.types.RestoredConversation.hidden: Vec<Vec<i64>>
 field ish.types.RestoredConversation.prompt: Vec<ContentPart>
 field ish.types.RestoredConversation.turns: i64
+field ish.types.RestoredCounts.deleted: i64
+field ish.types.RestoredCounts.failed: i64
+field ish.types.RestoredCounts.left: i64
+field ish.types.RestoredCounts.restored: i64
+field ish.types.RestoredFiles.counts: RestoredCounts
 field ish.types.RestoredFiles.deleted: Vec<String>
 field ish.types.RestoredFiles.failed: Vec<PathReason>
 field ish.types.RestoredFiles.left: Vec<LeftPath>
 field ish.types.RestoredFiles.restored: Vec<String>
+field ish.types.RestoredFiles.truncated: bool
 field ish.types.ResumeClaim.status: String
 field ish.types.ResumeClaim.updated_at: f64
 field ish.types.RulesChanged.change: RuleChange
@@ -4856,6 +4870,7 @@ field ish.types.SessionCheckpoint.changed_files: i64
 field ish.types.SessionCheckpoint.checkpoint_id: String
 field ish.types.SessionCheckpoint.created_at: String
 field ish.types.SessionCheckpoint.files: RecordedFiles
+field ish.types.SessionCheckpoint.interrupted: Vec<String>
 field ish.types.SessionCheckpoint.number: i64
 field ish.types.SessionCheckpoint.prompt_preview: String
 field ish.types.SessionCheckpoint.reason: Option<RecordReason>
@@ -4947,6 +4962,7 @@ field ish.types.SessionInfoResponse.cwd: Option<String>
 field ish.types.SessionInfoResponse.excluded: Vec<String>
 field ish.types.SessionInfoResponse.files_bytes: i64
 field ish.types.SessionInfoResponse.folders: Vec<WorkspaceFolder>
+field ish.types.SessionInfoResponse.hidden: Vec<Vec<i64>>
 field ish.types.SessionInfoResponse.last_sequence: i64
 field ish.types.SessionInfoResponse.mode: SessionMode
 field ish.types.SessionInfoResponse.options: SessionOptionsInForce
@@ -5009,6 +5025,7 @@ field ish.types.SessionPreviewCheckpointResponse.checkpoint_id: String
 field ish.types.SessionPreviewCheckpointResponse.conversation: Option<PreviewedConversation>
 field ish.types.SessionPreviewCheckpointResponse.files: Vec<PreviewedFile>
 field ish.types.SessionPreviewCheckpointResponse.jobs_running: bool
+field ish.types.SessionPreviewCheckpointResponse.notes: Vec<String>
 field ish.types.SessionPreviewCheckpointResponse.restore: RestoreScope
 field ish.types.SessionPromptPartsRequest.parts: Vec<ContentPart>
 field ish.types.SessionPromptPartsResponse.stream: String
@@ -7876,6 +7893,7 @@ fn ish.types.ChangedFile::deletions(mut self, value: impl Into<i64>) -> types.Ch
 fn ish.types.ChangedFile::diff(mut self, value: impl Into<String>) -> types.ChangedFile
 fn ish.types.ChangedFile::diff_omitted(mut self, value: impl Into<DiffOmitted>) -> types.ChangedFile
 fn ish.types.ChangedFile::folder(mut self, value: impl Into<String>) -> types.ChangedFile
+fn ish.types.ChangedFile::masked(mut self, value: impl Into<bool>) -> types.ChangedFile
 fn ish.types.ChangedFile::new() -> types.ChangedFile
 fn ish.types.ChangedFile::path(mut self, value: impl Into<String>) -> types.ChangedFile
 fn ish.types.ChangedFile::status(mut self, value: impl Into<ChangeStatus>) -> types.ChangedFile
@@ -7901,6 +7919,7 @@ fn ish.types.CheckpointRestored::conversation(mut self, value: impl Into<Restore
 fn ish.types.CheckpointRestored::files(mut self, value: impl Into<RestoredFiles>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::head_moved(mut self, value: impl Into<bool>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::new() -> types.CheckpointRestored
+fn ish.types.CheckpointRestored::notes(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::restore(mut self, value: impl Into<RestoreScope>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::undo_checkpoint_id(mut self, value: impl Into<String>) -> types.CheckpointRestored
 fn ish.types.CheckpointSource::as_str(&self) -> &str
@@ -10620,14 +10639,22 @@ fn ish.types.RestoreAction::as_str(&self) -> &str
 fn ish.types.RestoreReadiness::as_str(&self) -> &str
 fn ish.types.RestoreScope::as_str(&self) -> &str
 fn ish.types.RestoredConversation::from_sequence(mut self, value: impl Into<i64>) -> types.RestoredConversation
+fn ish.types.RestoredConversation::hidden(mut self, value: impl IntoIterator<Item = impl Into<Vec<i64>>>) -> types.RestoredConversation
 fn ish.types.RestoredConversation::new() -> types.RestoredConversation
 fn ish.types.RestoredConversation::prompt(mut self, value: impl IntoIterator<Item = impl Into<ContentPart>>) -> types.RestoredConversation
 fn ish.types.RestoredConversation::turns(mut self, value: impl Into<i64>) -> types.RestoredConversation
+fn ish.types.RestoredCounts::deleted(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredCounts::failed(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredCounts::left(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredCounts::new() -> types.RestoredCounts
+fn ish.types.RestoredCounts::restored(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredFiles::counts(mut self, value: impl Into<RestoredCounts>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::deleted(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::failed(mut self, value: impl IntoIterator<Item = impl Into<PathReason>>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::left(mut self, value: impl IntoIterator<Item = impl Into<LeftPath>>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::new() -> types.RestoredFiles
 fn ish.types.RestoredFiles::restored(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.RestoredFiles
+fn ish.types.RestoredFiles::truncated(mut self, value: impl Into<bool>) -> types.RestoredFiles
 fn ish.types.ResumeClaim::new() -> types.ResumeClaim
 fn ish.types.ResumeClaim::status(mut self, value: impl Into<String>) -> types.ResumeClaim
 fn ish.types.ResumeClaim::updated_at(mut self, value: impl Into<f64>) -> types.ResumeClaim
@@ -11203,6 +11230,7 @@ fn ish.types.SessionCheckpoint::changed_files(mut self, value: impl Into<i64>) -
 fn ish.types.SessionCheckpoint::checkpoint_id(mut self, value: impl Into<String>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::created_at(mut self, value: impl Into<String>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::files(mut self, value: impl Into<RecordedFiles>) -> types.SessionCheckpoint
+fn ish.types.SessionCheckpoint::interrupted(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::new() -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::number(mut self, value: impl Into<i64>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::prompt_preview(mut self, value: impl Into<String>) -> types.SessionCheckpoint
@@ -11325,6 +11353,7 @@ fn ish.types.SessionInfoResponse::cwd(mut self, value: impl Into<String>) -> typ
 fn ish.types.SessionInfoResponse::excluded(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::files_bytes(mut self, value: impl Into<i64>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::folders(mut self, value: impl IntoIterator<Item = impl Into<WorkspaceFolder>>) -> types.SessionInfoResponse
+fn ish.types.SessionInfoResponse::hidden(mut self, value: impl IntoIterator<Item = impl Into<Vec<i64>>>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::last_sequence(mut self, value: impl Into<i64>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::mode(mut self, value: impl Into<SessionMode>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::new() -> types.SessionInfoResponse
@@ -11401,6 +11430,7 @@ fn ish.types.SessionPreviewCheckpointResponse::conversation(mut self, value: imp
 fn ish.types.SessionPreviewCheckpointResponse::files(mut self, value: impl IntoIterator<Item = impl Into<PreviewedFile>>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPreviewCheckpointResponse::jobs_running(mut self, value: impl Into<bool>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPreviewCheckpointResponse::new() -> types.SessionPreviewCheckpointResponse
+fn ish.types.SessionPreviewCheckpointResponse::notes(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPreviewCheckpointResponse::restore(mut self, value: impl Into<RestoreScope>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPromptPartsRequest::new() -> types.SessionPromptPartsRequest
 fn ish.types.SessionPromptPartsRequest::parts(mut self, value: impl IntoIterator<Item = impl Into<ContentPart>>) -> types.SessionPromptPartsRequest
@@ -13480,6 +13510,7 @@ impl ish.types.RestoreAction: Default
 impl ish.types.RestoreReadiness: Default
 impl ish.types.RestoreScope: Default
 impl ish.types.RestoredConversation: Default
+impl ish.types.RestoredCounts: Default
 impl ish.types.RestoredFiles: Default
 impl ish.types.ResumeClaim: Default
 impl ish.types.ResumeFinishStatus: Default
@@ -15133,6 +15164,7 @@ struct ish.types.RestoreAction(Cow<'static, str>)
 struct ish.types.RestoreReadiness(Cow<'static, str>)
 struct ish.types.RestoreScope(Cow<'static, str>)
 struct ish.types.RestoredConversation
+struct ish.types.RestoredCounts
 struct ish.types.RestoredFiles
 struct ish.types.ResumeClaim
 struct ish.types.ResumeFinishStatus(Cow<'static, str>)

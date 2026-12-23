@@ -1164,6 +1164,7 @@ index.types: ChangedFile.deletions?: number | bigint
 index.types: ChangedFile.diff?: string
 index.types: ChangedFile.diff_omitted?: DiffOmitted
 index.types: ChangedFile.folder: string
+index.types: ChangedFile.masked: boolean
 index.types: ChangedFile.path: string
 index.types: ChangedFile.status: ChangeStatus
 index.types: ChangesSince.checkpoint_id?: string
@@ -1184,6 +1185,7 @@ index.types: CheckpointRestored.checkpoint_id: string
 index.types: CheckpointRestored.conversation?: RestoredConversation
 index.types: CheckpointRestored.files?: RestoredFiles
 index.types: CheckpointRestored.head_moved: boolean
+index.types: CheckpointRestored.notes: string[]
 index.types: CheckpointRestored.restore: RestoreScope
 index.types: CheckpointRestored.undo_checkpoint_id: string
 index.types: CheckpointSource.readonly RESTORE: "restore"
@@ -1671,6 +1673,7 @@ index.types: Diagnostic.operation: string
 index.types: Diagnostic.timestamp: number
 index.types: DiffOmitted.readonly BINARY: "binary"
 index.types: DiffOmitted.readonly CLEARED: "cleared"
+index.types: DiffOmitted.readonly SECRET: "secret"
 index.types: DiffOmitted.readonly TOO_LARGE: "too_large"
 index.types: DocumentIndexCompareRequest.limit_each?: number | bigint
 index.types: DocumentIndexCompareRequest.queries: DocumentQuery[]
@@ -2422,6 +2425,7 @@ index.types: LeftPath.path: string
 index.types: LeftPath.reason: LeftReason
 index.types: LeftReason.readonly CLEARED: "cleared"
 index.types: LeftReason.readonly CONFLICT: "conflict"
+index.types: LeftReason.readonly DAMAGED: "damaged"
 index.types: LeftReason.readonly DISK_FULL: "disk_full"
 index.types: LeftReason.readonly FOLDER_MISSING: "folder_missing"
 index.types: LeftReason.readonly FORKED: "forked"
@@ -2429,6 +2433,7 @@ index.types: LeftReason.readonly GIT_FAILED: "git_failed"
 index.types: LeftReason.readonly IGNORED: "ignored"
 index.types: LeftReason.readonly INTERRUPTED: "interrupted"
 index.types: LeftReason.readonly NESTED_REPOSITORY: "nested_repository"
+index.types: LeftReason.readonly OUTSIDE_FOLDERS: "outside_folders"
 index.types: LeftReason.readonly PERMISSION: "permission"
 index.types: LeftReason.readonly READ_ONLY: "read_only"
 index.types: LeftReason.readonly SECRET: "secret"
@@ -3508,6 +3513,7 @@ index.types: ReasoningPart.type: string
 index.types: ReconcileResolution.readonly COMPLETED: "completed"
 index.types: ReconcileResolution.readonly RETRY: "retry"
 index.types: RecordReason.readonly CLEARED: "cleared"
+index.types: RecordReason.readonly DAMAGED: "damaged"
 index.types: RecordReason.readonly DISK_FULL: "disk_full"
 index.types: RecordReason.readonly FOLDER_MISSING: "folder_missing"
 index.types: RecordReason.readonly FORKED: "forked"
@@ -3515,6 +3521,7 @@ index.types: RecordReason.readonly GIT_FAILED: "git_failed"
 index.types: RecordReason.readonly IGNORED: "ignored"
 index.types: RecordReason.readonly INTERRUPTED: "interrupted"
 index.types: RecordReason.readonly NESTED_REPOSITORY: "nested_repository"
+index.types: RecordReason.readonly OUTSIDE_FOLDERS: "outside_folders"
 index.types: RecordReason.readonly PERMISSION: "permission"
 index.types: RecordReason.readonly READ_ONLY: "read_only"
 index.types: RecordReason.readonly SECRET: "secret"
@@ -3572,12 +3579,19 @@ index.types: RestoreScope.readonly BOTH: "both"
 index.types: RestoreScope.readonly CONVERSATION: "conversation"
 index.types: RestoreScope.readonly FILES: "files"
 index.types: RestoredConversation.from_sequence: number | bigint
+index.types: RestoredConversation.hidden: ((number | bigint)[])[]
 index.types: RestoredConversation.prompt: ContentPart[]
 index.types: RestoredConversation.turns: number | bigint
+index.types: RestoredCounts.deleted: number | bigint
+index.types: RestoredCounts.failed: number | bigint
+index.types: RestoredCounts.left: number | bigint
+index.types: RestoredCounts.restored: number | bigint
+index.types: RestoredFiles.counts: RestoredCounts
 index.types: RestoredFiles.deleted: string[]
 index.types: RestoredFiles.failed: PathReason[]
 index.types: RestoredFiles.left: LeftPath[]
 index.types: RestoredFiles.restored: string[]
+index.types: RestoredFiles.truncated: boolean
 index.types: ResumeClaim.status: string
 index.types: ResumeClaim.updated_at: number
 index.types: ResumeFinishStatus.readonly COMPLETED: "completed"
@@ -4052,6 +4066,7 @@ index.types: SessionCheckpoint.changed_files: number | bigint
 index.types: SessionCheckpoint.checkpoint_id: string
 index.types: SessionCheckpoint.created_at: string
 index.types: SessionCheckpoint.files: RecordedFiles
+index.types: SessionCheckpoint.interrupted: string[]
 index.types: SessionCheckpoint.number: number | bigint
 index.types: SessionCheckpoint.prompt_preview: string
 index.types: SessionCheckpoint.reason?: RecordReason
@@ -4142,6 +4157,7 @@ index.types: SessionInfoResponse.cwd?: string
 index.types: SessionInfoResponse.excluded: string[]
 index.types: SessionInfoResponse.files_bytes: number | bigint
 index.types: SessionInfoResponse.folders: WorkspaceFolder[]
+index.types: SessionInfoResponse.hidden: ((number | bigint)[])[]
 index.types: SessionInfoResponse.last_sequence: number | bigint
 index.types: SessionInfoResponse.mode: SessionMode
 index.types: SessionInfoResponse.options: SessionOptionsInForce
@@ -4208,6 +4224,7 @@ index.types: SessionPreviewCheckpointResponse.checkpoint_id: string
 index.types: SessionPreviewCheckpointResponse.conversation?: PreviewedConversation
 index.types: SessionPreviewCheckpointResponse.files: PreviewedFile[]
 index.types: SessionPreviewCheckpointResponse.jobs_running: boolean
+index.types: SessionPreviewCheckpointResponse.notes: string[]
 index.types: SessionPreviewCheckpointResponse.restore: RestoreScope
 index.types: SessionPromptPartsRequest.parts: ContentPart[]
 index.types: SessionPromptPartsResponse.stream: string
@@ -5906,6 +5923,7 @@ index.types: export interface RegisterAccessRule
 index.types: export interface RemoteAgentRunRequest
 index.types: export interface RemoteAgentRunResponse
 index.types: export interface RestoredConversation
+index.types: export interface RestoredCounts
 index.types: export interface RestoredFiles
 index.types: export interface ResumeClaim
 index.types: export interface RulesChanged
@@ -6381,7 +6399,7 @@ index.types: export type ContextToolName = "write_context" | "read_context" | "l
 index.types: export type CoreEventKind = "turn_start" | "token" | "thought" | "tool_start" | "tool_update" | "tool_end" | "plan" | "usage" | "permission_requested" | "permission_resolved" | "mode_changed" | "config_changed" | "available_commands" | "background_job_started" | "background_job_ended" | "compaction" | "stream_retry" | "warning" | "error" | "turn_end" | "session_closed" | "queue_changed" | "question_requested" | "question_resolved" | "plan_presented" | "plan_resolved" | "rules_changed" | "trust_changed" | "folders_changed" | "hook_run" | "sandbox_state" | "compaction_started" | "checkpoint_created" | "checkpoint_restored" | "checkpoints_changed" | "files_changed" | "session_info_changed" | "session_forked" | (string & {})
 index.types: export type CryptoBackend = "software-scalar" | "aarch64-crypto" | "apple-commoncrypto" | (string & {})
 index.types: export type DeliveredAs = "prompt" | "steer" | (string & {})
-index.types: export type DiffOmitted = "too_large" | "binary" | "cleared" | (string & {})
+index.types: export type DiffOmitted = "too_large" | "binary" | "cleared" | "secret" | (string & {})
 index.types: export type DriftPolicy = "warn" | "ignore" | "raise" | (string & {})
 index.types: export type EnqueuedState = "waiting" | "started" | (string & {})
 index.types: export type EntityType = "agent" | "model" | "tool" | "subagent" | "workflow" | (string & {})
@@ -6405,7 +6423,7 @@ index.types: export type JobAction = "respond" | "launch" | "cancel" | (string &
 index.types: export type JobState = "running" | "exited" | "orphaned" | (string & {})
 index.types: export type JobStatus = "completed" | "failed" | "cancelled" | "running" | "interrupted" | "not_found" | "unknown" | (string & {})
 index.types: export type JobTracking = "subreaper" | "session" | "job_object" | "process_group" | (string & {})
-index.types: export type LeftReason = "too_many_files" | "too_large" | "too_slow" | "disk_full" | "git_failed" | "read_only" | "forked" | "cleared" | "folder_missing" | "ignored" | "secret" | "nested_repository" | "special_file" | "permission" | "interrupted" | "conflict" | "uncertain" | (string & {})
+index.types: export type LeftReason = "too_many_files" | "too_large" | "too_slow" | "disk_full" | "git_failed" | "read_only" | "forked" | "cleared" | "damaged" | "folder_missing" | "outside_folders" | "ignored" | "secret" | "nested_repository" | "special_file" | "permission" | "interrupted" | "conflict" | "uncertain" | (string & {})
 index.types: export type LifecycleEvent = "before_model" | "after_model" | "model_error" | "model_chunk" | "before_tool" | "after_tool" | "tool_error" | (string & {})
 index.types: export type McpFailureKind = "completion" | "resource" | "prompt" | (string & {})
 index.types: export type McpResultActionKind = "call_tool" | "read_resource" | "get_prompt" | "complete" | (string & {})
@@ -6444,7 +6462,7 @@ index.types: export type QueueChange = "added" | "updated" | "removed" | "delive
 index.types: export type QueueHoldReason = "cancelled" | "turn_failed" | "reloaded" | "restored" | (string & {})
 index.types: export type QueueReason = "cancelled" | "turn_failed" | "reloaded" | "restored" | "blocked" | (string & {})
 index.types: export type ReconcileResolution = "completed" | "retry" | (string & {})
-index.types: export type RecordReason = "too_many_files" | "too_large" | "too_slow" | "disk_full" | "git_failed" | "read_only" | "forked" | "cleared" | "folder_missing" | "ignored" | "secret" | "nested_repository" | "special_file" | "permission" | "interrupted" | (string & {})
+index.types: export type RecordReason = "too_many_files" | "too_large" | "too_slow" | "disk_full" | "git_failed" | "read_only" | "forked" | "cleared" | "damaged" | "folder_missing" | "outside_folders" | "ignored" | "secret" | "nested_repository" | "special_file" | "permission" | "interrupted" | (string & {})
 index.types: export type RecordedFiles = "available" | "partial" | "unavailable" | (string & {})
 index.types: export type RefusedBy = "user" | "rule" | "hook" | "policy" | "mode" | "excluded" | "not_interactive" | "unknown_tool" | "invalid_arguments" | (string & {})
 index.types: export type RegisterScope = "source" | "inherited" | (string & {})

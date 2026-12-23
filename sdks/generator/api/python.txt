@@ -1916,6 +1916,7 @@ ish.types: @dataclass(kw_only=True) class QueueChanged()
 ish.types: @dataclass(kw_only=True) class QueuedMessage()
 ish.types: @dataclass(kw_only=True) class RemoteAgentRunResponse()
 ish.types: @dataclass(kw_only=True) class RestoredConversation()
+ish.types: @dataclass(kw_only=True) class RestoredCounts()
 ish.types: @dataclass(kw_only=True) class RestoredFiles()
 ish.types: @dataclass(kw_only=True) class ResumeClaim()
 ish.types: @dataclass(kw_only=True) class RulesChanged()
@@ -3129,6 +3130,7 @@ ish.types: __all__ RestoreAction
 ish.types: __all__ RestoreReadiness
 ish.types: __all__ RestoreScope
 ish.types: __all__ RestoredConversation
+ish.types: __all__ RestoredCounts
 ish.types: __all__ RestoredFiles
 ish.types: __all__ ResumeClaim
 ish.types: __all__ ResumeFinishStatus
@@ -5095,6 +5097,7 @@ ish.types: field ChangedFile.deletions: int | None = None
 ish.types: field ChangedFile.diff: str | None = None
 ish.types: field ChangedFile.diff_omitted: DiffOmitted | None = None
 ish.types: field ChangedFile.folder: str
+ish.types: field ChangedFile.masked: bool
 ish.types: field ChangedFile.path: str
 ish.types: field ChangedFile.status: ChangeStatus
 ish.types: field ChangesSince.checkpoint_id: str | None = None
@@ -5115,6 +5118,7 @@ ish.types: field CheckpointRestored.checkpoint_id: str
 ish.types: field CheckpointRestored.conversation: RestoredConversation | None = None
 ish.types: field CheckpointRestored.files: RestoredFiles | None = None
 ish.types: field CheckpointRestored.head_moved: bool
+ish.types: field CheckpointRestored.notes: list[str]
 ish.types: field CheckpointRestored.restore: RestoreScope
 ish.types: field CheckpointRestored.undo_checkpoint_id: str
 ish.types: field CheckpointsChanged.cleared_through: int
@@ -7120,12 +7124,19 @@ ish.types: field RemoteAgentRunRequest.timeout: float
 ish.types: field RemoteAgentRunRequest.url: Required[str]
 ish.types: field RemoteAgentRunResponse.result: Any
 ish.types: field RestoredConversation.from_sequence: int
+ish.types: field RestoredConversation.hidden: list[list[int]]
 ish.types: field RestoredConversation.prompt: list[ContentPart]
 ish.types: field RestoredConversation.turns: int
+ish.types: field RestoredCounts.deleted: int
+ish.types: field RestoredCounts.failed: int
+ish.types: field RestoredCounts.left: int
+ish.types: field RestoredCounts.restored: int
+ish.types: field RestoredFiles.counts: RestoredCounts
 ish.types: field RestoredFiles.deleted: list[str]
 ish.types: field RestoredFiles.failed: list[PathReason]
 ish.types: field RestoredFiles.left: list[LeftPath]
 ish.types: field RestoredFiles.restored: list[str]
+ish.types: field RestoredFiles.truncated: bool
 ish.types: field ResumeClaim.status: str
 ish.types: field ResumeClaim.updated_at: float
 ish.types: field RulesChanged.change: RuleChange
@@ -7545,6 +7556,7 @@ ish.types: field SessionCheckpoint.changed_files: int
 ish.types: field SessionCheckpoint.checkpoint_id: str
 ish.types: field SessionCheckpoint.created_at: str
 ish.types: field SessionCheckpoint.files: RecordedFiles
+ish.types: field SessionCheckpoint.interrupted: list[str]
 ish.types: field SessionCheckpoint.number: int
 ish.types: field SessionCheckpoint.prompt_preview: str
 ish.types: field SessionCheckpoint.reason: RecordReason | None = None
@@ -7635,6 +7647,7 @@ ish.types: field SessionInfoResponse.cwd: str | None = None
 ish.types: field SessionInfoResponse.excluded: list[str]
 ish.types: field SessionInfoResponse.files_bytes: int
 ish.types: field SessionInfoResponse.folders: list[WorkspaceFolder]
+ish.types: field SessionInfoResponse.hidden: list[list[int]]
 ish.types: field SessionInfoResponse.last_sequence: int
 ish.types: field SessionInfoResponse.mode: SessionMode
 ish.types: field SessionInfoResponse.options: SessionOptionsInForce
@@ -7697,6 +7710,7 @@ ish.types: field SessionPreviewCheckpointResponse.checkpoint_id: str
 ish.types: field SessionPreviewCheckpointResponse.conversation: PreviewedConversation | None = None
 ish.types: field SessionPreviewCheckpointResponse.files: list[PreviewedFile]
 ish.types: field SessionPreviewCheckpointResponse.jobs_running: bool
+ish.types: field SessionPreviewCheckpointResponse.notes: list[str]
 ish.types: field SessionPreviewCheckpointResponse.restore: RestoreScope
 ish.types: field SessionPromptPartsRequest.parts: Required[list[ContentPart]]
 ish.types: field SessionPromptPartsResponse.stream: str
@@ -9124,7 +9138,7 @@ ish.types: name ContextToolName = Literal['write_context', 'read_context', 'list
 ish.types: name CoreEventKind = Literal['turn_start', 'token', 'thought', 'tool_start', 'tool_update', 'tool_end', 'plan', 'usage', 'permission_requested', 'permission_resolved', 'mode_changed', 'config_changed', 'available_commands', 'background_job_started', 'background_job_ended', 'compaction', 'stream_retry', 'warning', 'error', 'turn_end', 'session_closed', 'queue_changed', 'question_requested', 'question_resolved', 'plan_presented', 'plan_resolved', 'rules_changed', 'trust_changed', 'folders_changed', 'hook_run', 'sandbox_state', 'compaction_started', 'checkpoint_created', 'checkpoint_restored', 'checkpoints_changed', 'files_changed', 'session_info_changed', 'session_forked']
 ish.types: name CryptoBackend = Literal['software-scalar', 'aarch64-crypto', 'apple-commoncrypto']
 ish.types: name DeliveredAs = Literal['prompt', 'steer']
-ish.types: name DiffOmitted = Literal['too_large', 'binary', 'cleared']
+ish.types: name DiffOmitted = Literal['too_large', 'binary', 'cleared', 'secret']
 ish.types: name DriftPolicy = Literal['warn', 'ignore', 'raise']
 ish.types: name EnqueuedState = Literal['waiting', 'started']
 ish.types: name EntityType = Literal['agent', 'model', 'tool', 'subagent', 'workflow']
@@ -9148,7 +9162,7 @@ ish.types: name JobAction = Literal['respond', 'launch', 'cancel']
 ish.types: name JobState = Literal['running', 'exited', 'orphaned']
 ish.types: name JobStatus = Literal['completed', 'failed', 'cancelled', 'running', 'interrupted', 'not_found', 'unknown']
 ish.types: name JobTracking = Literal['subreaper', 'session', 'job_object', 'process_group']
-ish.types: name LeftReason = Literal['too_many_files', 'too_large', 'too_slow', 'disk_full', 'git_failed', 'read_only', 'forked', 'cleared', 'folder_missing', 'ignored', 'secret', 'nested_repository', 'special_file', 'permission', 'interrupted', 'conflict', 'uncertain']
+ish.types: name LeftReason = Literal['too_many_files', 'too_large', 'too_slow', 'disk_full', 'git_failed', 'read_only', 'forked', 'cleared', 'damaged', 'folder_missing', 'outside_folders', 'ignored', 'secret', 'nested_repository', 'special_file', 'permission', 'interrupted', 'conflict', 'uncertain']
 ish.types: name LifecycleEvent = Literal['before_model', 'after_model', 'model_error', 'model_chunk', 'before_tool', 'after_tool', 'tool_error']
 ish.types: name McpFailureKind = Literal['completion', 'resource', 'prompt']
 ish.types: name McpResultActionKind = Literal['call_tool', 'read_resource', 'get_prompt', 'complete']
@@ -9187,7 +9201,7 @@ ish.types: name QueueChange = Literal['added', 'updated', 'removed', 'delivered'
 ish.types: name QueueHoldReason = Literal['cancelled', 'turn_failed', 'reloaded', 'restored']
 ish.types: name QueueReason = Literal['cancelled', 'turn_failed', 'reloaded', 'restored', 'blocked']
 ish.types: name ReconcileResolution = Literal['completed', 'retry']
-ish.types: name RecordReason = Literal['too_many_files', 'too_large', 'too_slow', 'disk_full', 'git_failed', 'read_only', 'forked', 'cleared', 'folder_missing', 'ignored', 'secret', 'nested_repository', 'special_file', 'permission', 'interrupted']
+ish.types: name RecordReason = Literal['too_many_files', 'too_large', 'too_slow', 'disk_full', 'git_failed', 'read_only', 'forked', 'cleared', 'damaged', 'folder_missing', 'outside_folders', 'ignored', 'secret', 'nested_repository', 'special_file', 'permission', 'interrupted']
 ish.types: name RecordedFiles = Literal['available', 'partial', 'unavailable']
 ish.types: name RefusedBy = Literal['user', 'rule', 'hook', 'policy', 'mode', 'excluded', 'not_interactive', 'unknown_tool', 'invalid_arguments']
 ish.types: name RegisterScope = Literal['source', 'inherited']
