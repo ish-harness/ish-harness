@@ -463,6 +463,55 @@ func TestADateInAnAnyJSONValueIsRefused(t *testing.T) {{
 	}}
 }}
 
+type codecNamed string
+
+func (n codecNamed) MarshalText() ([]byte, error) {{ return []byte("named " + string(n)), nil }}
+
+type codecID [4]byte
+
+type codecPointerText struct{{ part string }}
+
+func (p *codecPointerText) MarshalText() ([]byte, error) {{ return []byte(p.part), nil }}
+
+type CodecEmbedded struct {{
+	Inner  string
+	Hidden string `json:"-"`
+	Shadow int
+}}
+
+type codecCaller struct {{
+	CodecEmbedded
+	Name   string
+	Age    int
+	Tagged int     `json:"tagged"`
+	Empty  []int   `json:"empty,omitempty"`
+	Zero   int     `json:"zero,omitzero"`
+	Quoted int     `json:"quoted,string"`
+	Shadow float64 // the shallower of the two members of one name
+	ID     codecID
+	Text   codecNamed
+	hidden int
+}}
+
+// A caller's own type inside an any-JSON value goes with the members encoding/json writes, and keeps the codec's number and bytes rules.
+func TestACallersOwnTypeKeepsItsMembers(t *testing.T) {{
+	value := codecCaller{{CodecEmbedded: CodecEmbedded{{Inner: "i", Hidden: "h", Shadow: 1}}, Name: "a", Age: 3, Tagged: 4, Quoted: 5, Shadow: 2, ID: codecID{{97, 98}}, Text: "x"}}
+	for _, check := range []struct {{
+		value any
+		want  string
+	}}{{
+		{{value, `{{"Age":3,"ID":"YWIAAA==","Inner":"i","Name":"a","Shadow":2.0,"Text":"named x","quoted":"5","tagged":4}}`}},
+		{{map[string]any{{"sum": codecID{{97, 98, 99, 100}}}}, `{{"sum":"YWJjZA=="}}`}},
+		{{map[codecNamed]codecNamed{{"k": "v"}}, `{{"k":"named v"}}`}},
+		{{[]codecPointerText{{{{part: "p"}}}}, `["p"]`}},
+	}} {{
+		text, err := core.Encode(check.value)
+		if err != nil || text != check.want {{
+			t.Fatalf("encoded %s, %v, want %s", text, err, check.want)
+		}}
+	}}
+}}
+
 func TestAWholeFloatKeepsItsFractionPart(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", map[string]any{{"whole": {WHOLE_FLOAT_TEXT}}}); err != nil {{
