@@ -1,6 +1,7 @@
 //! The session operations as every adapter (ACP, HTTP, the SDKs) calls them: one method each, on
 //! [`Session`] or, where no session has to be open, on [`SessionHost`].
 
+use super::checkpoints::no_conversation;
 use super::fork::{Copied, ForkPoint};
 use super::{shutting_down, ui_store_error, Session, SessionHost};
 use ish_data_plane::events::{
@@ -158,6 +159,10 @@ impl SessionHost {
         match copied? {
             Copied::Made => {}
             Copied::NoSession => return Err(UiError::session_not_found(id)),
+            Copied::NoConversation => {
+                let checkpoint = checkpoint_id.unwrap_or_default();
+                return Err(no_conversation(checkpoint));
+            }
             Copied::NoCheckpoint => {
                 let checkpoint = checkpoint_id.unwrap_or_default();
                 return Err(UiError::item_not_found(ItemKind::Checkpoint, checkpoint));

@@ -1,6 +1,7 @@
 use super::super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
 use super::super::{Session, SessionHost, SessionHostConfig, SessionOptions, TurnHandle};
 use super::*;
+use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::models::ModelBackend;
 use crate::session::store::{ClientSet, JobRecord, SessionOwner};
 use ish_data_plane::events::TitleSource;
@@ -358,7 +359,7 @@ fn a_copy_that_fails_half_way_leaves_nothing() {
 }
 
 /// The copy has the source's checkpoints as far as it goes: copied at one of them, it is the source copied
-/// there. One whose conversation the copy does not hold is not there.
+/// there. One whose conversation the copy does not hold keeps its number and is marked so.
 #[test]
 fn a_copy_can_be_copied_at_its_checkpoints() {
     let mut state = SessionState {
@@ -391,19 +392,28 @@ fn a_copy_can_be_copied_at_its_checkpoints() {
         log.store.load_state(to).unwrap().unwrap().history
     };
     let (one, two) = (format!("c{first}"), format!("c{second}"));
-    let mark = |id: &str| {
+    let mark = |id: &str, epoch: i64| {
         (
             id.to_string(),
-            0,
+            epoch,
             json!({"unavailable": "forked"}).to_string(),
         )
     };
     fork("s", "whole", ForkPoint::Whole);
-    assert_eq!(points("whole"), [mark(&one), mark(&two)]);
+    let gone = mark(&format!("c{old}"), -1);
+    assert_eq!(
+        points("whole"),
+        [gone.clone(), mark(&one, 0), mark(&two, 0)]
+    );
     fork("s", "part", ForkPoint::Checkpoint(&two));
-    assert_eq!(points("part"), [mark(&one)]);
+    assert_eq!(points("part"), [gone.clone(), mark(&one, 0)]);
     let at_first = fork("s", "at first", ForkPoint::Checkpoint(&one));
     assert_eq!(told(&at_first), ["system: s", "user: summary"]);
+    let refused = format!("c{old}");
+    let answer = log
+        .store
+        .fork("whole", "no", ForkPoint::Checkpoint(&refused));
+    assert_eq!(answer.unwrap(), Copied::NoConversation);
     for (from, to) in [("whole", "of whole"), ("part", "of part")] {
         assert_eq!(
             fork(from, to, ForkPoint::Checkpoint(&one)),
@@ -412,7 +422,7 @@ fn a_copy_can_be_copied_at_its_checkpoints() {
         );
         let last = |id: &str| log.store.last_sequence(id).unwrap();
         assert_eq!(last(to), last("at first"));
-        assert_eq!(points(to), []);
+        assert_eq!(points(to), std::slice::from_ref(&gone));
     }
 }
 
@@ -1625,4 +1635,29 @@ async fn opening_the_store_removes_what_a_dead_process_left_of_a_copy() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     panic!("it was not removed");
+}
+
+/// A conversation a restore can take back is the copy's too, with the archives it names.
+#[test]
+fn a_copy_has_the_archives_of_what_it_can_take_back() {
+    let key = format!("{CONTEXT_ARCHIVE_KEY_PREFIX}{}", "a".repeat(64));
+    let mut state = SessionState {
+        history: values(&["system:s", &format!("user:see {key}")]),
+        context_archives: [(key.clone(), "[]".to_string())].into(),
+        ..Default::default()
+    };
+    let mut log = Log::new(&state);
+    let first = log.prompt("one");
+    log.end("end_turn", "");
+    checkpoint(&log.store, "s", first + 1, (0, 2));
+    log.store
+        .execute_batch("UPDATE ui_checkpoints SET restore_json='{}'");
+    log.put("token", json!({"text": "x", "attempt": 1}));
+    state.rewrite_history(values(&["system:s"]));
+    log.store.save_state("s", &state, HOST).unwrap();
+    let forked = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    assert_eq!(forked, Copied::Made);
+    let copy = log.store.load_state("copy").unwrap().unwrap();
+    assert!(copy.context_archives.contains_key(&key));
+    assert_eq!(copy.history_epoch, 1);
 }

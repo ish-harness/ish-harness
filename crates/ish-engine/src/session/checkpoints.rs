@@ -144,6 +144,14 @@ fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
     ranges.any(|(first, last)| (*first..=*last).contains(&sequence))
 }
 
+/// What a copy of a session answers for a checkpoint whose conversation it was not given.
+pub(super) fn no_conversation(id: &str) -> UiError {
+    UiError::unavailable(
+        RecordReason::Forked.as_str(),
+        format!("this copy does not have the conversation of checkpoint '{id}'"),
+    )
+}
+
 /// The checkpoint `id`, unless a restore hides it: it is listed again when that is undone.
 fn shown_checkpoint(
     session: &Session,
@@ -1213,6 +1221,9 @@ impl Target {
     ) -> Result<Self, UiError> {
         let row = shown_checkpoint(session, tracker, id)?;
         let seq = row.id;
+        if scope != RestoreScope::Files && row.row.history.0 == changes::NO_CONVERSATION {
+            return Err(no_conversation(id));
+        }
         if scope == RestoreScope::Conversation {
             if paths.is_some() {
                 return Err(UiError::invalid_argument(

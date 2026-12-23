@@ -82,6 +82,8 @@ pub(super) enum Copied {
     Made,
     NoSession,
     NoCheckpoint,
+    /// The checkpoint's conversation is one the source was not given.
+    NoConversation,
 }
 
 /// Where the conversation stood before the prompt of a turn: the first `messages` of `epoch`.
@@ -100,9 +102,12 @@ fn fork_title(title: &str) -> String {
 
 impl SessionState {
     /// Keep the archives the conversation names, and those their texts name in turn.
-    fn keep_named_archives(&mut self) {
+    fn keep_named_archives(&mut self, earlier: &[(i64, Vec<Value>)]) {
         let mut named: Vec<String> = Vec::new();
-        let mut texts = vec![Value::from(self.history.clone()).to_string()];
+        let conversations = earlier.iter().map(|(_, held)| held).chain([&self.history]);
+        let mut texts: Vec<String> = conversations
+            .map(|held| Value::from(held.clone()).to_string())
+            .collect();
         while let Some(text) = texts.pop() {
             for (key, archive) in &self.context_archives {
                 if !named.contains(key) && text.contains(key.as_str()) {
@@ -117,7 +122,7 @@ impl SessionState {
     /// The copy goes on from `history`, an earlier state of the conversation.
     fn cut_to(&mut self, history: Vec<Value>) {
         self.history = history;
-        self.keep_named_archives();
+        self.keep_named_archives(&[]);
         // what the source was told of its last reply, and the plan it presented last, are not of it
         self.context.used = None;
         self.plan = None;
@@ -314,6 +319,9 @@ struct Plan {
     before: u64,
     /// The epoch of the source's conversation that `state.history` begins with.
     epoch: i64,
+    /// Conversations of the source that restores before `before` can take back, each with its
+    /// epoch there. The copy holds them as its epochs from 0, and its own behind them.
+    earlier: Vec<(i64, Vec<Value>)>,
     jobs: LoggedJobs,
     queue: LoggedQueue,
 }
@@ -356,13 +364,21 @@ impl Looked {
     }
 
     /// With the files that `state` names.
-    fn and(&self, state: &SessionState, outputs: &ForkedOutputs) -> Result<Named, StoreError> {
+    fn and(
+        &self,
+        state: &SessionState,
+        earlier: &[(i64, Vec<Value>)],
+        outputs: &ForkedOutputs,
+    ) -> Result<Named, StoreError> {
         let mut named = self.named.clone();
         outputs.look(&serde_json::to_string(state)?, &mut named);
         // (the state is written without it)
         outputs.look(&serde_json::to_string(&state.history)?, &mut named);
         for text in state.context_archives.values() {
             outputs.look(text, &mut named);
+        }
+        for (_, conversation) in earlier {
+            outputs.look(&serde_json::to_string(conversation)?, &mut named);
         }
         Ok(named)
     }
@@ -446,6 +462,7 @@ impl SessionStore {
             mut state,
             before,
             epoch,
+            mut earlier,
             jobs,
             queue,
         } = plan;
@@ -456,7 +473,7 @@ impl SessionStore {
         #[cfg(test)]
         tests::files_ahead();
         let brought = looked
-            .and(&state, &outputs)
+            .and(&state, &earlier, &outputs)
             .and_then(|named| outputs.take(&named).map_err(Into::into));
         if let Err(error) = brought {
             // a delete that finished meanwhile took the files with it
@@ -472,6 +489,12 @@ impl SessionStore {
             true => Renames::default(),
             false => state.rename(&outputs)?,
         };
+        if !outputs.is_empty() {
+            for (_, conversation) in &mut earlier {
+                let renamed = renames.of(&outputs, &serde_json::to_string(conversation)?);
+                *conversation = serde_json::from_str(&renamed)?;
+            }
+        }
         for (job, log) in state.jobs.iter_mut().zip(logs) {
             job.log_path = log;
         }
@@ -519,8 +542,26 @@ impl SessionStore {
             .into());
         }
         self.insert_session(&tx, new_id, &state, now)?;
-        let copied_of = (before, epoch, state.history.len());
-        crate::changes::fork_rows(&tx, id, new_id, i64::MAX, Some(copied_of))?;
+        let mut held = Vec::new();
+        for (as_epoch, (of, conversation)) in (0..).zip(&earlier) {
+            for (position, message) in (0_i64..).zip(conversation) {
+                tx.execute(
+                    "INSERT INTO ui_history(session_id, epoch, position, message_json) VALUES (?1,?2,?3,?4)",
+                    params![new_id, as_epoch, position, serde_json::to_string(message)?],
+                )?;
+            }
+            held.push(crate::changes::CopiedConversation {
+                epoch: *of,
+                messages: conversation.len(),
+                as_epoch,
+            });
+        }
+        held.push(crate::changes::CopiedConversation {
+            epoch,
+            messages: state.history.len(),
+            as_epoch: state.history_epoch,
+        });
+        crate::changes::fork_rows(&tx, id, new_id, i64::MAX, Some((before, &held)))?;
         let forked = payload(&SessionForked {
             from_session_id: id.to_string(),
             checkpoint_id: point.checkpoint(),
@@ -667,6 +708,7 @@ impl SessionStore {
             return Ok(Err(Copied::NoSession));
         };
         let mut epoch = state.history_epoch;
+        let archives = state.context_archives.clone();
         let before = match point {
             ForkPoint::Whole => match open_prompt(conn, id)? {
                 Some((sequence, turn_id)) => {
@@ -693,6 +735,9 @@ impl SessionStore {
                 let Some((before, of, messages, undone)) = found else {
                     return Ok(Err(Copied::NoCheckpoint));
                 };
+                if of == crate::changes::NO_CONVERSATION {
+                    return Ok(Err(Copied::NoConversation));
+                }
                 epoch = of;
                 let messages = usize::try_from(messages).unwrap_or(0);
                 let head = Self::history_head(conn, id, epoch, messages)?;
@@ -702,7 +747,13 @@ impl SessionStore {
             }
         };
         state.prompt_mark = None;
-        state.history_epoch = 0;
+        let earlier = Self::earlier_conversations(conn, id, before, epoch)?;
+        state.history_epoch = i64::try_from(earlier.len()).unwrap_or(i64::MAX);
+        if !earlier.is_empty() {
+            // what a restore can take back names its archives too
+            state.context_archives = archives;
+            state.keep_named_archives(&earlier);
+        }
         // What waits was written for the other session, which also keeps what it cost and the
         // copies of changed files.
         state.queue = Default::default();
@@ -729,9 +780,33 @@ impl SessionStore {
             state,
             before,
             epoch,
+            earlier,
             jobs,
             queue,
         }))
+    }
+
+    /// What the restores of session `id` before the event `before` took the conversation from,
+    /// beside the one of epoch `current`, which the copy has as far as it goes.
+    fn earlier_conversations(
+        conn: &Connection,
+        id: &str,
+        before: u64,
+        current: i64,
+    ) -> Result<Vec<(i64, Vec<Value>)>, StoreError> {
+        let mut statement = conn.prepare(
+            "SELECT history_epoch, MAX(history_len) FROM ui_checkpoints WHERE session_id=?1 AND restore_json IS NOT NULL AND before_sequence<?2 AND history_epoch>=0 AND history_epoch<>?3 GROUP BY history_epoch ORDER BY history_epoch",
+        )?;
+        let held = statement.query_map(params![id, sql_integer(before), current], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        let mut earlier = Vec::new();
+        for found in held {
+            let (epoch, messages) = found?;
+            let messages = usize::try_from(messages).unwrap_or(0);
+            earlier.push((epoch, Self::history_head(conn, id, epoch, messages)?));
+        }
+        Ok(earlier)
     }
 }
 
