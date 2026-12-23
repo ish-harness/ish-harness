@@ -1723,7 +1723,9 @@ async fn call_host_tool_callback(
     // Keep foreign host callbacks off Tokio workers. A dedicated native
     // thread also avoids leaving Tokio runtime TLS attached to threads that
     // a host runtime (notably Go's cgo bridge on Windows) temporarily adopts.
+    let at_work = crate::caps::jobs::HostToolAtWork::begin();
     run_on_host_callback_thread_for("ish-host-tool-callback", user_data, move || {
+        let _at_work = at_work;
         // A completion-mode host keeps waiting for this request after the run's token fires.
         completion::AWAITED_THROUGH_CANCEL.with(|flag| flag.set(awaited_through_cancel));
         let mut result = std::ptr::null();
