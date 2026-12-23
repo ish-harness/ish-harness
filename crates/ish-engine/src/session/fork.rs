@@ -453,7 +453,19 @@ impl SessionStore {
         // Bringing files can take long, so it is done before the store is written.
         let mut looked = Looked::default();
         while looked.page(&self.conn.lock(), id, before, &outputs)? {}
-        outputs.take(&looked.and(&state, &outputs)?)?;
+        #[cfg(test)]
+        tests::files_ahead();
+        let brought = looked
+            .and(&state, &outputs)
+            .and_then(|named| outputs.take(&named).map_err(Into::into));
+        if let Err(error) = brought {
+            // a delete that finished meanwhile took the files with it
+            let source = Self::load_state_on(&self.conn.lock(), id)?;
+            return match source {
+                Some(source) if source.closed_reason.as_deref() != Some("deleted") => Err(error),
+                _ => Ok(Copied::NoSession),
+            };
+        }
         #[cfg(test)]
         tests::files_brought(self);
         let renames = match outputs.is_empty() {

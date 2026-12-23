@@ -747,6 +747,40 @@ fn the_events_of_a_stored_copy_are_not_removed_as_leftovers() {
     assert_eq!(rows(&path, "copy"), before);
 }
 
+/// A source whose files a delete removed while the copy brought them is a source that is not there.
+#[test]
+fn a_source_whose_files_a_delete_took_is_not_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 1, 10);
+    let folders = Folders::beside(&path);
+    log.store
+        .create_session(&folders.id, &SessionState::default())
+        .unwrap();
+    folders.put(false, "bash-1.out", "x");
+    let named = folders.path(&folders.id).join("bash-1.out");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let event = json!({"output": named.to_string_lossy()}).to_string();
+    let insert = "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms) VALUES (?1, 1, 'e', 'plan', ?2, 1)";
+    conn.execute(insert, [folders.id.as_str(), &event]).unwrap();
+    let (gone, id) = (path.clone(), folders.id.clone());
+    let folder = folders.path(&folders.id);
+    FILES_AHEAD.set(Some(Box::new(move || {
+        // what stands there now is no folder to read from
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "").unwrap();
+        let conn = rusqlite::Connection::open(&gone).unwrap();
+        conn.execute("DELETE FROM ui_sessions WHERE id=?1", [&id])
+            .unwrap();
+    })));
+    let answer = log.store.fork(&folders.id, "copy", ForkPoint::Whole);
+    FILES_AHEAD.set(None);
+    // for the folders to be cleared away behind the test
+    std::fs::remove_file(folders.path(&folders.id)).unwrap();
+    std::fs::create_dir(folders.path(&folders.id)).unwrap();
+    assert_eq!(answer.unwrap(), Copied::NoSession);
+}
+
 /// The operation that is dropped while its copy is written leaves none.
 #[tokio::test]
 async fn a_dropped_fork_leaves_no_copy() {
@@ -1268,8 +1302,16 @@ thread_local! {
 type Once = std::cell::RefCell<Option<Box<dyn FnOnce()>>>;
 
 thread_local! {
+    /// What a test does once the files of a copy are named and before they are brought.
+    static FILES_AHEAD: Once = const { std::cell::RefCell::new(None) };
     /// What a test does when all of a copy is there and before its session row is written.
     static ALL_COPIED: Once = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn files_ahead() {
+    if let Some(work) = FILES_AHEAD.take() {
+        work();
+    }
 }
 
 pub(super) fn all_copied() {
