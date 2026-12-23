@@ -1,11 +1,13 @@
 #!/bin/sh
-# Install the static `ish` binary from a GitHub release: download, check the sha256, unpack, install.
+# Install the `ish` binary from a GitHub release on Linux or macOS: download, check the sha256, unpack, install. On Windows
+# download the .zip of the release instead; this script does not install there.
 #
 #   curl -fsSL https://raw.githubusercontent.com/ish-harness/ish-harness/main/scripts/install_ish.sh | ISH_VERSION=0.2.1 sh
 #
 # Variables: ISH_VERSION (required, an exact release version), ISH_INSTALL_DIR (default ~/.local/bin),
 # ISH_RELEASE_BASE (default https://github.com/ish-harness/ish-harness/releases/download; the script fetches
-# $ISH_RELEASE_BASE/v$ISH_VERSION/ish-$ISH_VERSION-<arch>-unknown-linux-musl.tar.gz and its .sha256).
+# $ISH_RELEASE_BASE/v$ISH_VERSION/ish-$ISH_VERSION-<target>.tar.gz and its .sha256, where <target> is
+# <arch>-unknown-linux-musl (a static binary) or <arch>-apple-darwin).
 #
 # The tarball holds one folder named like it without `.tar.gz`, with `ish` inside. The binary is copied to a temporary
 # name in the install folder, run once, and only then renamed to `ish`, so a failure never leaves a partial `ish`.
@@ -35,12 +37,24 @@ main() {
     INSTALL_DIR=${ISH_INSTALL_DIR:-"${HOME:?HOME must be set}/.local/bin"}
     BASE=${ISH_RELEASE_BASE:-https://github.com/ish-harness/ish-harness/releases/download}
 
-    [ "$(uname -s)" = Linux ] || fail "the static tarballs are for Linux"
+    OS=$(uname -s)
+    case "$OS" in
+        Linux) SYSTEM=unknown-linux-musl ;;
+        Darwin) SYSTEM=apple-darwin ;;
+        MINGW* | MSYS* | CYGWIN* | Windows_NT)
+            fail "this script does not install on Windows: download ish-$VERSION-x86_64-pc-windows-msvc.zip (or aarch64) and its .sha256 from $BASE/v$VERSION/, compare Get-FileHash with the .sha256, unzip, and put ish.exe in a folder on your PATH"
+            ;;
+        *) fail "there is no ish release for $OS; the releases are for Linux, macOS and Windows" ;;
+    esac
     case "$(uname -m)" in
         x86_64 | amd64) ARCH=x86_64 ;;
         aarch64 | arm64) ARCH=aarch64 ;;
         *) fail "unsupported architecture $(uname -m)" ;;
     esac
+    # A shell running under Rosetta reports x86_64 on an Apple silicon Mac.
+    if [ "$OS" = Darwin ] && [ "$ARCH" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+        ARCH=aarch64
+    fi
     for tool in curl tar mktemp; do
         command -v "$tool" >/dev/null 2>&1 || fail "$tool is required"
     done
@@ -52,7 +66,7 @@ main() {
         fail "neither sha256sum nor shasum is installed: cannot check the download"
     fi
 
-    TOP="ish-$VERSION-$ARCH-unknown-linux-musl"
+    TOP="ish-$VERSION-$ARCH-$SYSTEM"
     NAME="$TOP.tar.gz"
     TMP=$(mktemp -d)
     trap cleanup 0
@@ -85,10 +99,12 @@ main() {
     fi
 
     mkdir -p "$INSTALL_DIR"
+    # mv would put the binary inside a folder of that name and still succeed.
+    [ ! -d "$INSTALL_DIR/ish" ] || fail "$INSTALL_DIR/ish is a folder; move it away or set ISH_INSTALL_DIR"
     PART="$INSTALL_DIR/.ish.install.$$"
     cp "$BIN" "$PART"
     chmod 755 "$PART"
-    OUT=$("$PART" --version) || fail "the downloaded ish does not run"
+    OUT=$("$PART" --version </dev/null) || fail "the downloaded ish does not run"
     [ "${OUT##* }" = "$VERSION" ] || fail "the downloaded ish reports '$OUT', expected version $VERSION"
     mv -f "$PART" "$INSTALL_DIR/ish"
     PART=

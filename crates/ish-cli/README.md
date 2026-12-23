@@ -14,6 +14,9 @@ From a source checkout:
 cargo install --path crates/ish-cli
 ```
 
+Each GitHub release also carries the binary for Linux, macOS and Windows; see the
+[install instructions](https://github.com/ish-harness/ish-harness/tree/main/crates/ish-code#released-binaries).
+
 ## Run one headless task
 
 ```bash

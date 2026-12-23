@@ -1013,6 +1013,12 @@ jobs:
           found="$(find "$cache/ish/native" -name "$(basename "${{ matrix.library }}")" -type f | wc -l)"
           if [[ "$found" -ne 1 ]]; then echo "expected one extracted library under $cache/ish/native, found $found" >&2; exit 1; fi
 
+  ish-binaries:
+    name: ish binaries
+    uses: ./.github/workflows/ish-binaries.yml
+    permissions:
+      contents: read
+
   managed-packages:
     name: Assemble the NuGet package and the Maven jars with every platform's library
     # The files the release publishes (release-all.yml downloads them from this run): each package bundles the four libraries
@@ -1213,8 +1219,8 @@ jobs:
           set -euo pipefail
           export "CC_${TARGET//-/_}=musl-gcc"
           cargo build -p ish-cli --release --locked --target "$TARGET"
-      - name: Test the tarball packager and the install script
-        run: python3 -m unittest -v scripts/test_package_ish_release.py
+      - name: Test the packager, the install script, the signing script and the release workflows
+        run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py scripts/test_ish_release_workflows.py
       - name: Package the tarball and its sha256
         run: |
           set -euo pipefail
@@ -1241,6 +1247,8 @@ jobs:
           file "$bin" | tee "$RUNNER_TEMP/file.txt"
           grep -q "${{ matrix.file_arch }}" "$RUNNER_TEMP/file.txt"
           grep -Eq 'statically linked|static-pie linked' "$RUNNER_TEMP/file.txt"
+          # The same start every macOS and Windows binary gets (ish-binaries.yml).
+          python3 scripts/smoke_ish_binary.py "$bin" --version "$ISH_VERSION"
           if readelf -d "$bin" | grep -q NEEDED; then
             echo "ish has NEEDED entries; it is not static" >&2
             readelf -d "$bin" >&2
