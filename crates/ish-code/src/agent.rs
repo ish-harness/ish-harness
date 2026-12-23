@@ -194,17 +194,6 @@ pub fn create_coding_agent(
     workspace: impl AsRef<Path>,
     options: CodingAgentOptions,
 ) -> Result<CodingAgent, String> {
-    recorded_coding_agent(model, workspace, options, &Default::default())
-}
-
-/// [`create_coding_agent`] whose `write` and `edit` calls record in `created` what they create,
-/// for `/undo`.
-pub(crate) fn recorded_coding_agent(
-    model: Arc<dyn ModelBackend>,
-    workspace: impl AsRef<Path>,
-    options: CodingAgentOptions,
-    created: &crate::undo::Recorder,
-) -> Result<CodingAgent, String> {
     std::fs::create_dir_all(workspace.as_ref()).map_err(|e| {
         format!(
             "Could not create coding workspace '{}': {e}",
@@ -287,7 +276,7 @@ pub(crate) fn recorded_coding_agent(
     }
     let context = first_context(&workspace_text, &mode);
 
-    let mut tools = workspace_tools(&sandbox, &mode, created)?;
+    let mut tools = workspace_tools(&sandbox, &mode)?;
     let plan = mounted("planner").then(PlanState::new);
     if let Some(state) = plan.clone() {
         tools.push(Arc::new(CodingPlanTool { state }));
@@ -352,11 +341,9 @@ pub(crate) fn recorded_coding_agent(
 
 /// The preset's tools bound to `sandbox`, from ish-caps. Read-only mode mounts `read`, `grep` and `glob`; in `ask`
 /// mode every `bash`, `write` and `edit` call goes through the terminal approval prompt first. What a `write` or
-/// `edit` call creates is recorded in `created`.
 fn workspace_tools(
     sandbox: &Arc<ish_caps::LocalSandbox>,
     mode: &str,
-    created: &crate::undo::Recorder,
 ) -> Result<Vec<Arc<dyn ToolBackend>>, String> {
     // ish-setting: tools
     let selection = ToolSelection {
@@ -368,15 +355,6 @@ fn workspace_tools(
     Ok(mounted
         .into_iter()
         .map(|tool| {
-            let tool = if matches!(tool.name(), "write" | "edit") {
-                Arc::new(RecordedTool {
-                    inner: tool,
-                    sandbox: Arc::clone(sandbox),
-                    created: created.clone(),
-                }) as Arc<dyn ToolBackend>
-            } else {
-                tool
-            };
             if mode == "ask" && matches!(tool.name(), "bash" | "write" | "edit") {
                 Arc::new(ApprovedTool {
                     inner: tool,
@@ -388,79 +366,6 @@ fn workspace_tools(
             }
         })
         .collect())
-}
-
-/// A `write` or `edit` tool whose calls record, for `/undo`, the file and folders they create.
-struct RecordedTool {
-    inner: Arc<dyn ToolBackend>,
-    sandbox: Arc<ish_caps::LocalSandbox>,
-    created: crate::undo::Recorder,
-}
-
-#[async_trait::async_trait]
-impl ToolBackend for RecordedTool {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-    fn description(&self) -> &str {
-        self.inner.description()
-    }
-    fn schema_json(&self) -> Option<Value> {
-        self.inner.schema_json()
-    }
-    fn read_only(&self) -> bool {
-        self.inner.read_only()
-    }
-    fn declared_read_only(&self) -> bool {
-        self.inner.declared_read_only()
-    }
-    fn mutates(&self) -> bool {
-        self.inner.mutates()
-    }
-    fn own_tool(&self) -> bool {
-        self.inner.own_tool()
-    }
-    fn named_by_ish(&self) -> bool {
-        self.inner.named_by_ish()
-    }
-    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
-        self.inner.output_reader()
-    }
-    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
-        self.inner.result_limit()
-    }
-    fn parallel_safe(&self) -> bool {
-        self.inner.parallel_safe()
-    }
-    async fn call(&self, args: Value) -> Result<String, String> {
-        let _watch = self.watch(&args);
-        self.inner.call(args).await
-    }
-    async fn call_parts(
-        &self,
-        args: Value,
-        context: ToolCallContext<'_>,
-    ) -> Result<ToolOutput, ToolCallError> {
-        let _watch = self.watch(&args);
-        self.inner.call_parts(args, context).await
-    }
-}
-
-impl RecordedTool {
-    /// Watches the file the call names, as the tool itself reads and resolves the path; a call
-    /// the tool will refuse has none.
-    fn watch(&self, args: &Value) -> Option<crate::undo::Watch> {
-        use ish_caps::coding_tools::{mutating_call, MutatingCall};
-        let root = &self.sandbox.root_dir;
-        let file = match mutating_call(self.inner.name(), args) {
-            Ok(MutatingCall::Write { path, .. } | MutatingCall::Edit { path, .. }) => {
-                self.sandbox.tool_path(&path).ok()
-            }
-            _ => None,
-        }?;
-        ish_data_plane::paths::strip_canonical_prefix(&file, root)
-            .map(|relative| self.created.watch(root, relative))
-    }
 }
 
 /// Asks the person at the terminal before a mutating call runs.
@@ -1381,18 +1286,12 @@ mod preview_tests {
     }
 
     #[test]
-    fn an_approved_or_recorded_tool_says_of_itself_what_its_tool_does() {
-        use super::{ApprovedTool, RecordedTool};
+    fn an_approved_tool_says_of_itself_what_its_tool_does() {
+        use super::ApprovedTool;
         let workspace = Workspace::new("wrapped-tool");
         let sandbox = Arc::new(workspace.sandbox());
-        let recorded = RecordedTool {
-            inner: Arc::new(Telling),
-            sandbox: sandbox.clone(),
-            created: crate::undo::Recorder::default(),
-        };
-        assert_eq!(told(&recorded), told(&Telling));
         let approved = ApprovedTool {
-            inner: Arc::new(recorded),
+            inner: Arc::new(Telling),
             sandbox,
             confirm: |_, _| true,
         };
@@ -1400,8 +1299,8 @@ mod preview_tests {
     }
 
     #[test]
-    fn an_approved_or_recorded_call_runs_as_the_tools_own_call() {
-        use super::{ApprovedTool, RecordedTool, DECLINED};
+    fn an_approved_call_runs_as_the_tools_own_call() {
+        use super::{ApprovedTool, DECLINED};
         use ish_data_plane::tool_backend::{ToolCallContext, ToolOutput};
         use ish_engine::ToolBackend;
         let workspace = Workspace::new("wrapped-call");
@@ -1416,11 +1315,6 @@ mod preview_tests {
             inner: write.clone(),
             sandbox: sandbox.clone(),
             confirm: answer,
-        };
-        let recorded = RecordedTool {
-            inner: write.clone(),
-            sandbox: sandbox.clone(),
-            created: crate::undo::Recorder::default(),
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
@@ -1437,11 +1331,9 @@ mod preview_tests {
         };
         let yes: fn(&str, &str) -> bool = |_, _| true;
         let no: fn(&str, &str) -> bool = |_, _| false;
-        for tool in [&approved(yes) as &dyn ToolBackend, &recorded] {
-            let outcome = runtime.block_on(tool.call_parts(args(), context(Some(&cancelled))));
-            assert!(outcome.is_err(), "{outcome:?}");
-            assert_eq!(text(), "old line\n");
-        }
+        let outcome = runtime.block_on(approved(yes).call_parts(args(), context(Some(&cancelled))));
+        assert!(outcome.is_err(), "{outcome:?}");
+        assert_eq!(text(), "old line\n");
         let declined = runtime
             .block_on(approved(no).call_parts(args(), context(None)))
             .unwrap();
@@ -1474,17 +1366,18 @@ mod preview_tests {
 
     #[test]
     fn prompt_expands_only_files_inside_workspace() {
-        let root = std::env::temp_dir().join(format!("ish-code-mentions-{}", std::process::id()));
+        // the workspace and the file outside it, in a folder of this process
+        let base = std::env::temp_dir().join(format!("ish-code-mentions-{}", std::process::id()));
+        let root = base.join("workspace");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("notes.txt"), "local note").unwrap();
-        let outside = root.parent().unwrap().join("ish-code-outside.txt");
+        let outside = base.join("ish-code-outside.txt");
         std::fs::write(&outside, "outside note").unwrap();
         let workspace = root.canonicalize().unwrap();
         let expanded = expand_mentions(&workspace, "Read @notes.txt and @../ish-code-outside.txt");
         assert!(expanded.contains("local note"));
         assert!(expanded.contains("@../ish-code-outside.txt"));
-        std::fs::remove_file(outside).unwrap();
-        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

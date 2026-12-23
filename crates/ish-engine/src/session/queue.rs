@@ -164,6 +164,9 @@ pub(crate) fn write_rows(conn: &Connection, id: &str, queue: &QueueState) -> rus
     let mut write = conn.prepare_cached(
         "INSERT INTO ui_queue(session_id, message_id, position, delivery, parts_json, content_hash, state, created_ms, origin_json) VALUES (?1,?2,?3,?4,?5,?6,'waiting',?7,?8) ON CONFLICT(session_id, message_id) DO UPDATE SET position=?3, delivery=?4, parts_json=?5, content_hash=?6, origin_json=?8",
     )?;
+    let mut moves = conn.prepare_cached(
+        "UPDATE ui_queue SET position=?3, delivery=?4 WHERE session_id=?1 AND message_id=?2",
+    )?;
     for (position, message) in (0_i64..).zip(&queue.messages) {
         // The hash of what was sent, then that of an edited content.
         let mut hashes = message.sent_hash.clone();
@@ -177,8 +180,14 @@ pub(crate) fn write_rows(conn: &Connection, id: &str, queue: &QueueState) -> rus
             hashes,
             origin,
         );
-        if stored.get(&message.id) == Some(&row) {
-            continue;
+        match stored.get(&message.id) {
+            Some(was) if *was == row => continue,
+            // Only its place changed: the content, which may be large, stays as it is.
+            Some(was) if was.2 == row.2 && was.3 == row.3 => {
+                moves.execute(params![id, message.id, row.0, row.1])?;
+                continue;
+            }
+            _ => {}
         }
         let (position, delivery, hashes, origin) = row;
         write.execute(params![

@@ -112,7 +112,6 @@ impl Folder {
             .await
             .expect("the session ended");
         host.shutdown().await;
-        interrupts.drop_checkpoint();
         Seen {
             left,
             answers: answers.text(),
@@ -340,16 +339,16 @@ async fn clear_starts_a_new_conversation_and_keeps_the_old_one_stored() {
 
 #[tokio::test]
 async fn a_failed_turn_says_so_and_undo_takes_it_out_of_the_conversation() {
-    let repo = crate::undo::tests::repo();
+    let made = Folder::new("failed-undone");
     let model = Model::new(vec![
         write("made.txt"),
         Box::new(|| Some(Err("Model API error (400): refused".into()))),
     ]);
-    let interrupts = Interrupts::default();
-    let input = Cursor::new(b"first\n/undo\nsecond\n".to_vec());
-    let left = typed(model.clone(), &repo.0, "auto", input, &interrupts).await;
-    assert_eq!(left, Ok(false));
-    assert!(!repo.0.join("made.txt").exists());
+    let seen = made
+        .typed(&["--mode", "auto"], model.clone(), "first\n/undo\nsecond\n")
+        .await;
+    assert_eq!(seen.left, Ok(false));
+    assert!(!made.workspace().join("made.txt").exists());
     let last = model.texts().pop().unwrap();
     assert!(last.ends_with(&["second".into()]) && !last.contains(&"first".into()));
 
@@ -692,18 +691,133 @@ async fn the_command_runs_the_session_over_its_own_store() {
 
 #[tokio::test]
 async fn undo_after_a_compaction_brings_back_the_conversation_before_the_turn() {
-    let repo = crate::undo::tests::repo();
+    let folder = Folder::new("undo-compacted");
     let model = Model::new(vec![says(long()), says("two"), says("THE SUMMARY")]);
-    let input = Cursor::new(b"first\nsecond\n/compact\n/undo\nthird\n".to_vec());
-    let interrupts = Interrupts::default();
-    typed(model.clone(), &repo.0, "auto", input, &interrupts)
-        .await
-        .unwrap();
+    let lines = "first\nsecond\n/compact\n/undo\nthird\n";
+    let seen = folder
+        .typed(&["--mode", "auto"], model.clone(), lines)
+        .await;
+    assert_eq!(seen.left, Ok(false));
     let last = model.texts().pop().unwrap();
     assert!(last.iter().any(|text| text == "first"), "{}", last.len());
     assert!(!last
         .iter()
         .any(|text| text == "second" || text.contains("THE SUMMARY")));
+}
+
+// ----- /undo restores the session's checkpoints -----
+
+fn edit(path: &str, old: &str, new: &str) -> Answer {
+    let edits = json!([{"old_string": old, "new_string": new}]);
+    calls("edit", json!({"path": path, "edits": edits}))
+}
+
+fn bash(command: &str) -> Answer {
+    calls("bash", json!({"command": command}))
+}
+
+impl Folder {
+    fn put(&self, name: &str, content: &str) {
+        std::fs::write(self.workspace().join(name), content).unwrap();
+    }
+
+    fn read(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.workspace().join(name)).ok()
+    }
+}
+
+/// An edit that was approved is taken back; the repository's own refs and index are left alone.
+#[tokio::test]
+async fn undo_takes_back_an_edit_and_leaves_the_repository_alone() {
+    let folder = Folder::new("undo-edit");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(folder.workspace())
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    folder.put("a.txt", "one\n");
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "initial"]);
+    let before = (git(&["for-each-ref"]), git(&["diff", "--cached"]));
+    let model = Model::new(vec![edit("a.txt", "one", "two"), says("edited")]);
+    let seen = folder
+        .typed(&["--mode", "ask"], model, "change it\ny\n/undo\n")
+        .await;
+    assert!(seen.answers.contains("Went back"), "{}", seen.answers);
+    assert_eq!(folder.read("a.txt").unwrap(), "one\n");
+    assert_eq!((git(&["for-each-ref"]), git(&["diff", "--cached"])), before);
+}
+
+#[tokio::test]
+async fn undo_takes_back_what_a_command_changed() {
+    let folder = Folder::new("undo-command");
+    folder.put("changed.txt", "one\n");
+    folder.put("deleted.txt", "kept\n");
+    let command = "echo two > changed.txt && rm deleted.txt && echo new > made.txt";
+    let model = Model::new(vec![bash(command), says("ran")]);
+    let seen = folder
+        .typed(&["--mode", "auto"], model, "run it\n/undo\n")
+        .await;
+    assert!(seen.answers.contains("Went back"), "{}", seen.answers);
+    assert_eq!(folder.read("changed.txt").unwrap(), "one\n");
+    assert_eq!(folder.read("deleted.txt").unwrap(), "kept\n");
+    // a file that is new since a command may not be the command's: it stays, and is named
+    assert_eq!(folder.read("made.txt").unwrap(), "new\n");
+    let left = seen.answers.lines().find(|line| line.contains("made.txt"));
+    assert!(left.unwrap().contains("(uncertain)"), "{}", seen.answers);
+}
+
+#[tokio::test]
+async fn undo_twice_takes_back_two_turns_and_then_there_is_nothing() {
+    let folder = Folder::new("undo-twice");
+    let model = Model::new(vec![
+        write("first.txt"),
+        says("one"),
+        write("second.txt"),
+        says("two"),
+    ]);
+    let lines = "first\nsecond\n/undo\n/undo\n/undo\n";
+    let seen = folder.typed(&["--mode", "auto"], model, lines).await;
+    assert_eq!(folder.read("first.txt"), None, "{}", seen.answers);
+    assert_eq!(folder.read("second.txt"), None, "{}", seen.answers);
+    assert!(
+        seen.answers.contains("Nothing to undo."),
+        "{}",
+        seen.answers
+    );
+}
+
+#[tokio::test]
+async fn undo_works_after_a_restart() {
+    let folder = Folder::new("undo-restart");
+    let model = Model::new(vec![write("made.txt"), says("made")]);
+    folder.typed(&["--mode", "auto"], model, "make it\n").await;
+    assert!(folder.read("made.txt").is_some());
+    let stored = folder.stored().await;
+    let flags = ["--resume", &stored[0]];
+    let seen = folder.typed(&flags, Model::new(vec![]), "/undo\n").await;
+    assert!(seen.answers.contains("Went back"), "{}", seen.answers);
+    assert_eq!(folder.read("made.txt"), None);
+}
+
+#[tokio::test]
+async fn undo_works_outside_a_git_repository() {
+    let folder = Folder::new("undo-no-git");
+    assert!(!folder.workspace().join(".git").exists());
+    folder.put("a.txt", "one\n");
+    let model = Model::new(vec![write("a.txt"), says("written")]);
+    let seen = folder
+        .typed(&["--mode", "auto"], model, "write it\n/undo\n")
+        .await;
+    assert!(seen.answers.contains("Restored"), "{}", seen.answers);
+    assert_eq!(folder.read("a.txt").unwrap(), "one\n");
+    assert!(!folder.workspace().join(".git").exists());
 }
 
 #[tokio::test]
@@ -724,7 +838,6 @@ fn a_skill_of_the_folder_is_a_command_unless_a_built_in_has_its_name() {
     let commands = crate::commands::FolderCommands {
         context: Default::default(),
         skills: crate::agent::workspace_skills(&folder.workspace()),
-        interrupts: None,
     };
     let offered = advertised(&commands);
     let names: Vec<&str> = offered.iter().map(|c| c.name.as_str()).collect();

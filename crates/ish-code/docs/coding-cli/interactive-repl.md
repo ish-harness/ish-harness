@@ -63,7 +63,7 @@ every SDK.
 
 - Ctrl-C while a turn runs cancels that turn: the command it was waiting for is stopped, a question it asked is
   withdrawn, and the prompt returns. `/undo` still restores the files the turn changed.
-  Pressing it again while the turn is still winding down, or while `/undo` runs, does nothing more.
+  Pressing it again while the turn is still winding down does nothing more; a restore that has begun is finished.
 - Ctrl-C at the prompt ends the session with exit status 130, cleaning up as `/exit` does.
 - A turn that fails (the provider refused the request, a tool failed fatally) prints `ish code: the turn failed: ...`
   and the session goes on. The conversation keeps what the turn did, the files it changed stay changed, and the
@@ -71,38 +71,20 @@ every SDK.
 
 ## Undo checkpoints
 
-`/undo` puts the workspace's files back as they were before the latest agent turn. Before each turn (not in
-`readonly` mode) the session records the workspace's files (tracked, changed and untracked; not the files Git
-ignores, nor the files of a nested repository) as a commit under `refs/ish/undo/`, built with a temporary index, and
-copies the index file of the enclosing Git repository into its Git folder: the working tree, the index, the stash
-list and file modification times are left as they are. A session keeps one checkpoint, the latest turn's (a prompt cancelled
-before its turn starts leaves the one before, and `/undo` then undoes that turn, in the files and in the
-conversation; when a turn left the files as they were, `/undo` says there was nothing to undo); it is
-removed when the session ends, and what a killed session left behind is removed after seven days.
+`/undo` restores the session's checkpoint of the latest turn that is still shown: the files, and the conversation
+from before that turn. Running it again goes back one turn more. The checkpoints are the ones every client of a
+session has: they are taken at each prompt, kept with the stored session (so `/undo` works after `--resume`), and need
+no Git repository. Nothing is written into the repository of the workspace.
 
-`/undo` writes back every recorded file the turn changed or deleted and puts the index file back as it was
-(staged, partly staged and unmerged entries, and files a sparse checkout leaves out). It deletes a file or folder
-only when it saw a `write` or `edit` call of the turn create it. Any other path that is new since the checkpoint
-(a file a command made or moved, a file Git ignored when the checkpoint was taken) is left in place and listed,
-never deleted. A commit the turn made, a branch it changed and a stash it pushed stay; `/undo` says so when `HEAD`
-moved. `/undo` prints what it restored, removed, left in place and could not restore. When something could not be
-restored (a folder now stands where a file was, another Git command holds the index lock) the checkpoint is kept:
-put that right and run `/undo` again.
+A file the user or another session changed since is left as it is, and so is a file that is new since a command and
+may not be the command's; `/undo` names each file it restored, removed, left and could not restore. What a checkpoint
+records and what it does not is in the
+[session checkpoints guide](https://github.com/ish-harness/ish-harness/blob/main/docs/session-checkpoints.md).
 
-Files are recorded and written back byte for byte, whatever line-ending conversion or filters the repository
-configures. A file over 100 MiB that would have to be copied, tracked or not, and a file that cannot be read, is not
-recorded: you are warned when the checkpoint is taken and `/undo` lists it (`git checkout -- <path>` restores a tracked
-one that is unchanged). File names are printed with control and invisible characters written as escapes. Where the repository converts files (`core.autocrlf`, or a `text`, `eol`, `filter`, `ident`
-or `working-tree-encoding` attribute), the first checkpoint reads every such tracked file. On Windows a file's length and time do not tell a replaced file, so
-every checkpoint and `/undo` read every file there. A checkpoint that takes more than a second is reported, and Ctrl-C
-stops it. While a session
-runs, `ish-undo-*` files in the Git folder hold the copy of the index, the temporary index and the session's lock. A session killed inside `/undo` can leave a
-`.ish-undo-<session>+<numbers>` file beside the file it was writing; a checkpoint seven days later removes it.
+Version 0.2.0 kept these checkpoints under `refs/ish/undo/` in the workspace's repository. ish no longer reads or
+removes them. To delete what is left of them:
 
-What `/undo` does not cover:
-
-- Commits, branch changes and stashes the turn made.
-- Submodules and nested repositories.
-- A workspace that is not in a Git repository: no checkpoint is taken.
-- A turn from before `--resume`: the checkpoint ends with the terminal session that took it.
-- Your own edits to recorded files after the checkpoint: `/undo` reverts those too.
+```bash
+git for-each-ref --format='delete %(refname)' refs/ish/undo/ | git update-ref --stdin
+rm -f "$(git rev-parse --git-dir)"/ish-undo-*
+```

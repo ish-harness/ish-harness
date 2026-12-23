@@ -723,13 +723,21 @@ async fn a_process_killed_right_after_a_turn_started_keeps_the_prompt() {
         events.into_iter().map(|event| event.kind).collect()
     };
     let before = after.stored_events(session.id(), 0).unwrap();
-    assert_eq!(kinds(before), ["turn_start", "session_info_changed"]);
+    assert_eq!(
+        kinds(before),
+        ["turn_start", "checkpoint_created", "session_info_changed"]
+    );
     let loaded = after.load_session(session.id(), None).await.unwrap();
     assert_eq!(shape(&loaded.session.history()), ["user:go"]);
     let stored = after.stored_events(session.id(), 0).unwrap();
     assert_eq!(
         kinds(stored),
-        ["turn_start", "session_info_changed", "turn_end"]
+        [
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "turn_end"
+        ]
     );
 }
 

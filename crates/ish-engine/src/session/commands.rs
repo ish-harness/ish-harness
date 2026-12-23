@@ -12,7 +12,7 @@ use super::compact::{Compaction, NOTHING_TO_COMPACT};
 use super::title::{one_line, shortened};
 use super::Session;
 use crate::CompactReport;
-use ish_data_plane::events::{kind, ContentPart};
+use ish_data_plane::events::{kind, CheckpointRestored, ContentPart};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -317,14 +317,6 @@ pub struct SkillInfo {
     pub description: String,
 }
 
-/// What `/undo` did.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Undone {
-    pub text: String,
-    /// The turn is undone, so the conversation goes back to before it too.
-    pub undone: bool,
-}
-
 /// What the commands need of an agent and its workspace.
 pub trait WorkspaceCommands: Send + Sync {
     /// Every skill, also one whose name cannot be a command.
@@ -334,14 +326,6 @@ pub trait WorkspaceCommands: Send + Sync {
     /// The entries of the context store.
     fn context(&self) -> Vec<(String, Value)> {
         Vec::new()
-    }
-    /// Puts the files back as they were before the latest turn. The checkpoints are the
-    /// implementer's.
-    fn undo(&self) -> Undone {
-        Undone {
-            text: "Nothing to undo: no checkpoint of the files is kept here.".into(),
-            undone: false,
-        }
     }
     /// The prompt of the turn that uses the skill `name` as `arguments` ask.
     fn skill_prompt(&self, name: &str, arguments: &str) -> String {
@@ -356,7 +340,7 @@ pub trait WorkspaceCommands: Send + Sync {
     }
 }
 
-/// An agent without skills, a context store or checkpoints.
+/// An agent without skills or a context store.
 pub struct NoWorkspace;
 
 impl WorkspaceCommands for NoWorkspace {}
@@ -481,7 +465,7 @@ impl Session {
         let context = self.context_of(&self.state.lock());
         let workspace = self.factory().workspace(&context);
         match command {
-            BuiltIn::Undo => self.undo_turn(&*workspace),
+            BuiltIn::Undo => self.undo_turn(cancel).await,
             BuiltIn::Compact => {
                 let instructions = Some(arguments).filter(|text| !text.is_empty());
                 let compaction = self.compact_in_turn(instructions, cancel).await;
@@ -505,15 +489,23 @@ impl Session {
         }
     }
 
-    /// The files go back, and the conversation with them.
-    fn undo_turn(&self, workspace: &dyn WorkspaceCommands) -> String {
-        let Undone { text, undone } = workspace.undo();
-        match undone.then(|| self.back_before_turn()) {
-            Some(Err(error)) => format!(
-                "{text}\nThe conversation could not go back: {}",
-                error.message
-            ),
-            _ => text,
+    /// The files go back, and the conversation with them: a restore of the latest turn's
+    /// checkpoint, which every client can take back like any other.
+    async fn undo_turn(self: &Arc<Self>, cancel: &CancellationToken) -> String {
+        if cancel.is_cancelled() {
+            return "Not undone, nothing was changed: it was cancelled".into();
+        }
+        // this command's own turn
+        let start = self.host.store.last_sequence_of(&self.id, kind::TURN_START);
+        let done = match start {
+            Ok(Some(start)) => self.undo_latest(start).await,
+            Ok(None) => Ok(None),
+            Err(error) => Err(super::ui_store_error(error)),
+        };
+        match done {
+            Ok(Some(done)) => undone_text(&done),
+            Ok(None) => "Nothing to undo.".into(),
+            Err(error) => format!("Not undone, nothing was changed: {}", error.message),
         }
     }
 
@@ -574,6 +566,39 @@ impl Session {
         let event = store.events_after(&self.id, sequence - 1, 1).ok()?.pop()?;
         Some(event.payload)
     }
+}
+
+/// What `/undo` says it did.
+fn undone_text(done: &CheckpointRestored) -> String {
+    let mut lines = Vec::new();
+    if let Some(files) = &done.files {
+        lines.extend(files.restored.iter().map(|path| format!("Restored {path}")));
+        lines.extend(files.deleted.iter().map(|path| format!("Removed {path}")));
+        lines.extend(
+            files
+                .left
+                .iter()
+                .map(|left| format!("Left as it is: {} ({})", left.path, word(&left.reason))),
+        );
+        lines.extend(files.failed.iter().map(|failed| {
+            format!(
+                "Could not restore {}: {}",
+                failed.path,
+                word(&failed.reason)
+            )
+        }));
+    }
+    if done.head_moved {
+        lines.push("HEAD has moved since: commits and branches stay as they are.".into());
+    }
+    lines.extend(done.notes.iter().cloned());
+    lines.push("Went back to before the latest turn.".into());
+    lines.join("\n")
+}
+
+fn word(value: &impl serde::Serialize) -> String {
+    let value = serde_json::to_value(value).unwrap_or_default();
+    value.as_str().unwrap_or_default().replace('_', " ")
 }
 
 /// A command as the event lists it.

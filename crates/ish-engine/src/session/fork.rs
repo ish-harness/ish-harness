@@ -41,7 +41,6 @@
 
 use super::open_mark::OpenMark;
 use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreError};
-use super::{ui_store_error, Session};
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
 use ish_caps::output_fork::{ForkedOutputs, Named};
@@ -49,7 +48,6 @@ use tokio_util::sync::CancellationToken;
 
 use ish_data_plane::events::{
     kind, limits, payload, CoreEvent, QueueChange, QueueChanged, SessionForked, TitleSource,
-    UiError,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -390,27 +388,6 @@ pub(super) fn sweep_unfinished(store: &Arc<SessionStore>) {
         .spawn(work);
 }
 
-impl Session {
-    /// The conversation as it was before the last turn that asked the model.
-    pub(super) fn back_before_turn(&self) -> Result<(), UiError> {
-        let Some(mark) = self.state.lock().before_turn.clone() else {
-            return Ok(());
-        };
-        let history = {
-            let conn = self.host.store.conn.lock();
-            SessionStore::history_head(&conn, &self.id, mark.epoch, mark.messages)
-        };
-        let history = history.map_err(ui_store_error)?;
-        self.commit(|state, _| {
-            state.rewrite_history(Vec::new());
-            state.cut_to(history);
-            state.before_turn = None;
-            Ok(())
-        })
-        .map(drop)
-    }
-}
-
 /// The `compaction_started` of session `id` that no `compaction` has followed.
 fn open_compaction(conn: &Connection, id: &str) -> rusqlite::Result<Option<u64>> {
     let started: Option<i64> = conn.query_row(
@@ -419,24 +396,6 @@ fn open_compaction(conn: &Connection, id: &str) -> rusqlite::Result<Option<u64>>
         |row| row.get(0),
     )?;
     Ok(started.and_then(|sequence| u64::try_from(sequence).ok()))
-}
-
-/// Give the copy the checkpoints of session `id` before event `before`, so that it can go back and be
-/// copied as its source. Its conversation is of one epoch: the first `messages` of `epoch` there. A
-/// checkpoint of another epoch (one from before a compaction) has no conversation in the copy and is left
-/// out. The files belong to the source.
-fn copy_checkpoints(
-    conn: &Connection,
-    id: &str,
-    new_id: &str,
-    before: u64,
-    (epoch, messages): (i64, usize),
-) -> rusqlite::Result<()> {
-    conn.execute(
-        "INSERT INTO ui_checkpoints(session_id, checkpoint_id, number, source, turn_id, created_ms, before_sequence, history_epoch, history_len, undone_json, prompt_json, files_json, restore_json) SELECT ?2, checkpoint_id, number, source, turn_id, created_ms, before_sequence, 0, history_len, undone_json, prompt_json, json_set(files_json,'$.unavailable','forked'), json_remove(json_set(restore_json,'$.conversation',json('false')),'$.files','$.interrupted') FROM ui_checkpoints WHERE session_id=?1 AND before_sequence<?3 AND history_epoch=?4 AND history_len<=?5",
-        params![id, new_id, sql_integer(before), epoch, messages as i64],
-    )?;
-    Ok(())
 }
 
 impl SessionStore {
@@ -494,7 +453,19 @@ impl SessionStore {
         // Bringing files can take long, so it is done before the store is written.
         let mut looked = Looked::default();
         while looked.page(&self.conn.lock(), id, before, &outputs)? {}
-        outputs.take(&looked.and(&state, &outputs)?)?;
+        #[cfg(test)]
+        tests::files_ahead();
+        let brought = looked
+            .and(&state, &outputs)
+            .and_then(|named| outputs.take(&named).map_err(Into::into));
+        if let Err(error) = brought {
+            // a delete that finished meanwhile took the files with it
+            let source = Self::load_state_on(&self.conn.lock(), id)?;
+            return match source {
+                Some(source) if source.closed_reason.as_deref() != Some("deleted") => Err(error),
+                _ => Ok(Copied::NoSession),
+            };
+        }
         #[cfg(test)]
         tests::files_brought(self);
         let renames = match outputs.is_empty() {
@@ -526,6 +497,10 @@ impl SessionStore {
         // then writes fails at once with "database is locked" when another connection commits between
         // the read and the write.
         let tx = rusqlite::Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        // the last look: from the commit on, the copy is there whether or not somebody waits
+        #[cfg(test)]
+        tests::all_copied();
+        given_up(stop)?;
         // a source deleted meanwhile may have taken events and files the copy does not have yet
         let source = Self::load_state_on(&tx, id)?;
         if source.is_none_or(|source| source.closed_reason.as_deref() == Some("deleted")) {
@@ -544,7 +519,8 @@ impl SessionStore {
             .into());
         }
         self.insert_session(&tx, new_id, &state, now)?;
-        copy_checkpoints(&tx, id, new_id, before, (epoch, state.history.len()))?;
+        let copied_of = (before, epoch, state.history.len());
+        crate::changes::fork_rows(&tx, id, new_id, i64::MAX, Some(copied_of))?;
         let forked = payload(&SessionForked {
             from_session_id: id.to_string(),
             checkpoint_id: point.checkpoint(),
@@ -726,7 +702,6 @@ impl SessionStore {
             }
         };
         state.prompt_mark = None;
-        state.before_turn = None;
         state.history_epoch = 0;
         // What waits was written for the other session, which also keeps what it cost and the
         // copies of changed files.
@@ -779,12 +754,17 @@ fn pause(
 ) -> Result<(), StoreError> {
     #[cfg(test)]
     tests::piece_copied(_store, _new_id)?;
+    given_up(stop)?;
+    let spent = started.elapsed();
+    std::thread::sleep(spent.clamp(Duration::from_millis(1), Duration::from_millis(100)));
+    Ok(())
+}
+
+fn given_up(stop: &CancellationToken) -> Result<(), StoreError> {
     if stop.is_cancelled() {
         let gone = "the copy was given up: nobody waits for it";
         return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, gone).into());
     }
-    let spent = started.elapsed();
-    std::thread::sleep(spent.clamp(Duration::from_millis(1), Duration::from_millis(100)));
     Ok(())
 }
 

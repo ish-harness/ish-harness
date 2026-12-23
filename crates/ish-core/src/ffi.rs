@@ -3215,6 +3215,22 @@ impl ToolBackend for JsonOperationTool {
         self.handles_are_raw
     }
 
+    fn workspace(&self) -> Option<std::path::PathBuf> {
+        ish_caps::coding_tools::sandbox_workspace(&self.operation, &self.sandbox()?)
+    }
+
+    fn written_file(&self, arguments: &Value) -> Option<std::path::PathBuf> {
+        let arguments = operation_tool_payload(
+            &self.name,
+            &self.schema,
+            &self.base_payload,
+            self.arguments_field.as_deref(),
+            arguments,
+        )
+        .ok()?;
+        ish_caps::coding_tools::sandbox_written_file(&self.operation, &self.sandbox()?, &arguments)
+    }
+
     fn requires_approval(&self) -> Result<bool, String> {
         Ok(self.approval_required)
     }
@@ -3303,6 +3319,13 @@ fn operation_failure_is_fatal(code: &str) -> bool {
 }
 
 impl JsonOperationTool {
+    /// The sandbox its operation runs in.
+    fn sandbox(&self) -> Option<ish_caps::os_sandbox::LocalSandbox> {
+        let handle = self.base_payload.get("handle")?.as_str()?;
+        let sandbox = global_registry().sandboxes.get(handle)?;
+        Some(sandbox.clone())
+    }
+
     /// Run the operation: its answer text, or the error text with the error's stable code.
     fn invoke(&self, arguments: &Value) -> Result<String, (String, Option<String>)> {
         let data = self.invoke_data(arguments)?;
@@ -10442,6 +10465,36 @@ mod host_subagent_run_tests {
                     .to_string()
             })
             .collect()
+    }
+
+    /// What a session changed with its file tools is told from what a command did.
+    #[test]
+    fn a_sandbox_operation_tool_names_its_folder_and_the_file_it_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        let names = ["write", "edit", "read", "bash", "ls"];
+        let (_, specs) = sandbox_tool_descriptors(&root, &names);
+        assert_eq!(specs.len(), names.len());
+        for spec in specs {
+            let tool = json_operation_tool(&spec, &[]).unwrap();
+            let name = spec["name"].as_str().unwrap();
+            assert_eq!(tool.workspace(), (name != "ls").then(|| root.clone()));
+            let writes = matches!(name, "write" | "edit");
+            let mut arguments = match name {
+                "write" => json!({"path": "a.txt", "content": "x"}),
+                "bash" => json!({"command": "touch a.txt"}),
+                _ => json!({"path": "a.txt"}),
+            };
+            let file = tool.written_file(&arguments);
+            assert_eq!(file, writes.then(|| root.join("a.txt")), "{name}");
+            if writes {
+                let path = arguments.as_object_mut().unwrap().remove("path");
+                arguments["file_path"] = path.unwrap();
+                assert_eq!(tool.written_file(&arguments), Some(root.join("a.txt")));
+                arguments["file_path"] = json!("../a.txt");
+                assert_eq!(tool.written_file(&arguments), None);
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! One turn of a session: build the agent, run the loop with the session's cancellation token,
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
+use super::checkpoints::{Before, TurnCheckpoint};
 use super::commands::{Asked, BuiltIn};
 use super::gate::GatedTool;
 use super::queue::{HoldReason, QueueError, QueueState, QueuedMessage};
@@ -149,7 +150,7 @@ pub(super) enum Message {
 }
 
 /// What building an agent gave. A factory that panics fails its turn like any panic in it.
-type Built = std::thread::Result<Result<TurnAgent, UiError>>;
+pub(super) type Built = std::thread::Result<Result<TurnAgent, UiError>>;
 
 /// What a session is set to when a turn starts. The whole turn runs with it; only the mode is read
 /// again when the turn is built again.
@@ -254,6 +255,26 @@ impl TurnOrigin {
     }
 }
 
+/// The most files the line of [`told_of`] names.
+const NAMED_FILES: usize = 50;
+
+/// `message`, with a line before it that names the files the user took back since the last one.
+fn told_of(restored: &[String], message: &ChatMessage) -> ChatMessage {
+    let mut message = message.clone();
+    if !restored.is_empty() {
+        let mut names = restored[..restored.len().min(NAMED_FILES)].join(", ");
+        if restored.len() > NAMED_FILES {
+            names.push_str(&format!(" and {} more", restored.len() - NAMED_FILES));
+        }
+        let line = format!(
+            "[The user took these files back to an earlier state since your last message; read \
+             them again before you rely on what they held: {names}]"
+        );
+        message.content.insert(0, MessagePart::text(line));
+    }
+    message
+}
+
 impl Opening {
     /// `parts` for `agent`: within its model's image limits (those of an unknown model when there
     /// is no agent), with the secrets it knows masked.
@@ -299,7 +320,16 @@ impl Opening {
     }
 
     /// Start the turn in `state`: the message is in the conversation as the turn starts.
-    fn record(&self, state: &mut SessionState, events: &mut Vec<(String, Value)>) {
+    fn record(
+        &self,
+        state: &mut SessionState,
+        events: &mut Vec<(String, Value)>,
+        checkpoint: Option<&TurnCheckpoint>,
+    ) {
+        let before = Before::of(state);
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.end_restores(state);
+        }
         if let Ok(message) = &self.message {
             let first = state.history.first();
             let first = first.and_then(|first| serde_json::from_value(first.clone()).ok());
@@ -314,11 +344,14 @@ impl Opening {
                     state.rewrite_history(std::iter::once(system).chain(rest).collect());
                 }
             }
+            let restored = std::mem::take(&mut state.restored_files);
             mark_prompt(state, &self.turn_id);
-            state.before_turn = state.prompt_mark.clone();
-            state.history.push(json!(message));
+            state.history.push(json!(told_of(&restored, message)));
         }
         events.push(start_event(&self.turn_id, &self.parts, &self.origin));
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.record(&self.turn_id, &self.parts, before, state, events);
+        }
         if self.origin.command.is_none() {
             state.title_from(&self.parts, events);
         }
@@ -1353,13 +1386,15 @@ impl Session {
         self.turn_owner.lock().origin = origin;
         let mut opening = opening(&agent, parts, skill, begins, self.hider())?.await;
         opening.turn_id = turn_id;
+        let checkpoint = self.prepare_checkpoint(&agent).await;
         let (_, events) = self.commit(|state, events| {
             if cancel.is_cancelled() {
                 return Err(prompt_cancelled());
             }
-            opening.record(state, events);
+            opening.record(state, events, checkpoint.as_ref());
             Ok(())
         })?;
+        self.checkpoint_begun(checkpoint.as_ref()).await;
         let started = Box::new(opening.started(agent, settings));
         Ok((Message::Started(started), events[0].sequence))
     }
@@ -1417,6 +1452,11 @@ impl Session {
                         Ok(opening) => Some(opening.await),
                         Err(_) => None,
                     };
+                    // a message the guardrails refuse starts no turn
+                    let checkpoint = match &opening {
+                        None => None,
+                        Some(_) => self.prepare_checkpoint(&agent).await,
+                    };
                     let start = self.commit::<_, UiError>(|state, events| {
                         // Changed, removed or cancelled meanwhile: look again.
                         if slot.cancel.is_cancelled() {
@@ -1429,13 +1469,14 @@ impl Session {
                         if !state.queue.take(&message) {
                             return Ok(None);
                         }
-                        opening.record(state, events);
+                        opening.record(state, events, checkpoint.as_ref());
                         Ok(Some(opening))
                     });
                     match start {
                         Ok((None, _)) => continue,
                         Ok((Some(opening), _)) => {
                             *begun.lock() = Some(opening.turn_id.clone());
+                            self.checkpoint_begun(checkpoint.as_ref()).await;
                             self.run_turn(opening.started(agent, settings), slot).await;
                         }
                         Err(_) => {}
@@ -1479,7 +1520,8 @@ impl Session {
                 partial_text: text,
                 ..TurnOutcome::new(reason)
             },
-        );
+        )
+        .await;
     }
 
     /// The message to start with. A cancel that came before any started holds the queue.
@@ -1738,7 +1780,8 @@ impl Session {
                     failure: Some(failure),
                     ..TurnOutcome::new(StopReason::Error)
                 },
-            );
+            )
+            .await;
             return;
         }
         // The first run gets the message as its prompt, a later one goes on from the conversation.
@@ -1760,7 +1803,8 @@ impl Session {
                             failure: Some(failure),
                             ..TurnOutcome::new(StopReason::Error)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
             };
@@ -1782,7 +1826,8 @@ impl Session {
                         partial_text: leg.text,
                         ..TurnOutcome::new(StopReason::Error)
                     },
-                );
+                )
+                .await;
                 return;
             }
             match (leg.outcome, leg.rebuild) {
@@ -1828,7 +1873,8 @@ impl Session {
                             conversation: Some((history, leg.points)),
                             ..TurnOutcome::new(reason)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
                 (Err(error), _) => {
@@ -1848,7 +1894,7 @@ impl Session {
                         outcome.failure = Some(failure);
                     }
                     outcome.partial_text = leg.text;
-                    self.end_turn(&turn_id, outcome);
+                    self.end_turn(&turn_id, outcome).await;
                     return;
                 }
             }
@@ -2021,8 +2067,8 @@ impl Session {
     }
 
     /// Record how a turn ended. In one write: its conversation, what it cost, what the end does to
-    /// the queue, and `turn_end`.
-    fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
+    /// the queue, the files it changed, and `turn_end`.
+    async fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
         let TurnOutcome {
             reason,
             failure,
@@ -2030,6 +2076,7 @@ impl Session {
             partial_text,
             conversation,
         } = outcome;
+        let files = self.files_changed(turn_id).await;
         let had_result = result.is_some();
         let mut result = result.unwrap_or_else(|| {
             json!({"content": partial_text, "stop_reason": reason.as_str(), "tool_calls_count": 0})
@@ -2101,6 +2148,9 @@ impl Session {
                 state
                     .answer_open_calls_from(&settled, crate::history_shape::UNFINISHED_CALL_RESULT);
                 state.queue.turn_ended(reason);
+                if let Some(files) = files {
+                    files.record(state, events);
+                }
                 events.push((kind::TURN_END.to_string(), payload));
                 Ok(state.queue.next().is_some())
             });

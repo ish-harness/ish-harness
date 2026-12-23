@@ -709,16 +709,22 @@ impl SessionApi {
         }
     }
 
-    /// The server's notice hears of the session's requests from now on.
-    fn follow(&self, session: &Session) {
-        if let Some(notice) = &self.request_notice {
-            session.tell_requests_to(notice);
+    /// The server's notice hears of the session's requests from now on; what this gives ends once
+    /// it was told of those that are open.
+    fn follow(&self, session: &Session) -> impl std::future::Future<Output = ()> {
+        let told = self.request_notice.as_ref();
+        let told = told.and_then(|notice| session.tell_requests_to(notice));
+        async move {
+            if let Some(told) = told {
+                // a store that could not be read has been reported
+                let _ = told.await;
+            }
         }
     }
 
     /// Record a session this server made live; it holds the slot of `reservation` from now on.
     fn adopt(&self, reservation: &Arc<Reservation>, session: &Arc<Session>) {
-        self.follow(session);
+        drop(self.follow(session));
         let closed = {
             let mut state = self.owned.state.lock();
             if !state.closed {
@@ -832,7 +838,7 @@ impl SessionApi {
         // a request that names a live session is client activity (idle expiry)
         if let Some(Ok(session)) = parts.first().map(|id| self.host.session(id)) {
             session.touch();
-            self.follow(&session);
+            self.follow(&session).await;
         }
         match (parts.as_slice(), method) {
             ([], "POST") => self.create(request).await,
@@ -940,7 +946,7 @@ impl SessionApi {
         Ok(ApiReply::Sse(SseStream::from_turn(turn)))
     }
 
-    async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
+    pub(super) async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let mut body = object_body(request, None, true)?;
         let servers = mcp_servers_member(&body)?;
         body.remove("mcp_servers");

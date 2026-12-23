@@ -2,7 +2,7 @@
 //! `coding` preset's agent for each turn. Modes, config options, cancel, `session/load` and permission requests
 //! (`ask` mode) are the session runtime's; this file only says how a turn's agent is made.
 
-use crate::agent::{first_context, recorded_coding_agent, workspace_skills, CodingAgentOptions};
+use crate::agent::{create_coding_agent, first_context, workspace_skills, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::commands::FolderCommands;
 use crate::config::{validate_effort, RawFlags, RunSettings};
@@ -238,8 +238,7 @@ impl SessionFactory for CodingSessionFactory {
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
         let shared = self.terminal.clone().unwrap_or_default();
         options.output_dir = shared.output_dir;
-        let agent =
-            recorded_coding_agent(model, &workspace, options, &shared.created).map_err(invalid)?;
+        let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
         let runner = agent.runner();
         let mut tools: Vec<_> = runner.tools.values().cloned().collect();
         tools.sort_by(|a, b| a.name().cmp(b.name()));
@@ -264,10 +263,6 @@ impl SessionFactory for CodingSessionFactory {
         Arc::new(FolderCommands {
             context: first_context(&folder.to_string_lossy(), mode),
             skills: skills.unwrap_or_default(),
-            interrupts: self
-                .terminal
-                .as_ref()
-                .map(|shared| shared.interrupts.clone()),
         })
     }
 

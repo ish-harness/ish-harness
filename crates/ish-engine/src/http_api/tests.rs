@@ -2119,6 +2119,8 @@ async fn a_server_hears_the_requests_of_a_named_session_until_it_is_gone() {
         done(),
         question("c3"),
         done(),
+        question("c4"),
+        done(),
     ]);
     let (host, _) = host_with(TestFactory::new(model, vec![]));
     let options = SessionOptions {
@@ -2159,4 +2161,25 @@ async fn a_server_hears_the_requests_of_a_named_session_until_it_is_gone() {
     assert_eq!(turn().await, both);
     drop(first);
     assert_eq!(turn().await, both[1..]);
+
+    // A server that hears of the session while a request is open is told of it then, once.
+    let (heard, third) = (heard.clone(), server("third"));
+    let mut running = session
+        .prompt(vec![ContentPart::Text { text: "go".into() }])
+        .await
+        .unwrap();
+    let id = loop {
+        let event = running.next().await.expect("the stream stays open");
+        if event.kind == "question_requested" {
+            break event.payload_str("request_id").unwrap().to_string();
+        }
+    };
+    heard.lock().clear();
+    for _ in 0..2 {
+        third.handle(request("GET", &config, None)).await;
+    }
+    assert_eq!(*heard.lock(), ["third question_requested"]);
+    let answer = serde_json::from_value(json!({"text": "this"})).unwrap();
+    session.answer_question(&id, answer).unwrap();
+    running.finish().await.unwrap();
 }

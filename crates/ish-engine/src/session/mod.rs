@@ -6,6 +6,9 @@
 //! [`SessionHost`] and [`Session`].
 
 mod call;
+mod checkpoints;
+#[cfg(test)]
+mod checkpoints_tests;
 pub mod commands;
 mod compact;
 mod delegate;
@@ -46,6 +49,7 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
+pub(crate) use call::reads_record;
 pub use call::{call, call_host};
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
@@ -489,6 +493,13 @@ fn owner_runs(owner: &SessionOwner) -> bool {
 /// once it is stored. It runs under the session's locks: it must not wait nor call the session.
 pub type RequestNotice = dyn Fn(&CoreEvent) + Send + Sync;
 
+/// A notice a session tells of its requests.
+struct Notified {
+    notice: Weak<RequestNotice>,
+    /// The end of the log when it was given, while the requests open there could not be read.
+    unread: Option<u64>,
+}
+
 /// A server's client asked for a session's `mcp_servers` and `cwd` (in this request, or when the
 /// session was stored): what the server lets its clients choose applies to them at every open.
 #[derive(Clone)]
@@ -733,6 +744,70 @@ fn activity_clock_ms() -> u64 {
     u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// The turn of a session's log that has no end.
+struct OpenTurn {
+    turn_id: Value,
+    /// Its requests for the user that are not resolved.
+    pending: Vec<CoreEvent>,
+    /// Its calls in flight.
+    calls: Vec<CoreEvent>,
+}
+
+/// The turn of session `id` that is open in its log up to `last`. Only the last turn is read, and
+/// only when it has no end; of it only the requests and calls still open are kept, a page of the
+/// store at a time.
+fn open_turn(
+    store: &SessionStore,
+    id: &str,
+    last: u64,
+) -> Result<Option<OpenTurn>, store::StoreError> {
+    #[cfg(test)]
+    if let Some(hook) = store.on_open_turn.lock().as_ref() {
+        hook();
+    }
+    let Some(start) = store.last_sequence_up_to(id, kind::TURN_START, last)? else {
+        return Ok(None);
+    };
+    let end = store.last_sequence_up_to(id, kind::TURN_END, last)?;
+    if end.is_some_and(|end| end > start) {
+        return Ok(None);
+    }
+    let mut turn = OpenTurn {
+        turn_id: Value::Null,
+        pending: Vec::new(),
+        calls: Vec::new(),
+    };
+    let mut after = start - 1;
+    while after < last {
+        let page = store.events_after(id, after, STORED_PAGE)?;
+        let Some(read) = page.last() else {
+            break;
+        };
+        after = read.sequence;
+        for event in page.into_iter().take_while(|event| event.sequence <= last) {
+            match event.kind.as_str() {
+                kind::TURN_START => {
+                    turn.turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
+                }
+                kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED => {
+                    turn.pending.push(event)
+                }
+                kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
+                    let id = event.payload_str("request_id");
+                    turn.pending.retain(|p| p.payload_str("request_id") != id);
+                }
+                kind::TOOL_START => turn.calls.push(event),
+                kind::TOOL_END => {
+                    let id = event.payload_str("id");
+                    turn.calls.retain(|c| c.payload_str("id") != id);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(Some(turn))
+}
+
 /// A line on standard error about a store failure nobody is waiting to be told of. A standard
 /// error that cannot be written to (a closed pipe) is not a reason to stop.
 fn report(line: std::fmt::Arguments<'_>) {
@@ -790,6 +865,11 @@ impl SessionHost {
         inner.mask_left_outputs();
         inner.finish_deletes(&config.factory, None);
         fork::sweep_unfinished(&inner.store);
+        if let Err(error) = crate::changes::forget_left_files(&inner.store, owner_runs) {
+            report(format_args!(
+                "cannot remove what ended commands left: {error}"
+            ));
+        }
         Self {
             _life: life.expect("made with the host"),
             inner,
@@ -1222,6 +1302,16 @@ impl SessionHost {
             )?;
         }
         let last = self.inner.store.last_sequence(id).map_err(ui_store_error)?;
+        // read while the claim can still be given back: a turn that cannot be ended is not loaded
+        let interrupted = match open_turn(&self.inner.store, id, last) {
+            Ok(turn) => turn,
+            // a log that cannot be read can still be deleted
+            Err(error) if deleting => {
+                report(format_args!("{id}: cannot read its open turn: {error}"));
+                None
+            }
+            Err(error) => return Err(ui_store_error(error)),
+        };
         let mut state = state;
         // The stored record says what is true now: the session is open again, the options have
         // the values of the definition it is loaded under except where the client changed one,
@@ -1261,7 +1351,15 @@ impl SessionHost {
             .live
             .lock()
             .insert(id.to_string(), session.clone());
-        session.apply_interrupted_rules();
+        // also one that was cut short between two turns
+        session.find_cut_compaction();
+        session.end_compaction(
+            CompactStatus::Failed,
+            "the session's process ended during it",
+        );
+        if let Some(turn) = interrupted {
+            session.apply_interrupted_rules(turn);
+        }
         // The state as it was loaded, with what the log and every client are told about it: a
         // choice of the client that no longer holds. A store that refuses it is in the host's log.
         let _ = session.commit(|state, events| {
@@ -1275,6 +1373,9 @@ impl SessionHost {
             }
             Ok::<_, UiError>(())
         });
+        if !deleting {
+            session.recover_changes().await;
+        }
         session.adopt_jobs().await;
         session.spawn_job_listener();
         session.start_mcp_servers().await;
@@ -1493,7 +1594,12 @@ impl SessionHost {
             let (host, of, jobs) = (host.clone(), id.to_string(), jobs.clone());
             let results = session.mcp_outputs.clone();
             tokio::task::spawn_blocking(move || {
-                host.remove_stored(&of, &jobs, &left, &results, draining)
+                // without its rows and copies nobody can end a restore that was cut short
+                let notes = host.end_restore(&of)?;
+                let removed = host.remove_stored(&of, &jobs, &left, &results, draining);
+                let mut removed = removed.map_err(ui_store_error)?;
+                removed.warnings.extend(notes);
+                Ok::<_, UiError>(removed)
             })
             .await
         };
@@ -1518,7 +1624,7 @@ impl SessionHost {
                 }
                 session.open_mark.lock().take();
                 host.give_back(id, &session.runtime);
-                return Err(ui_store_error(error));
+                return Err(error);
             }
         };
         let mark = session.open_mark.lock().take();
@@ -1650,7 +1756,7 @@ impl pause::PauseObserver for RequestLog {
 /// The ACP clients that follow a session.
 #[derive(Default)]
 struct Clients {
-    /// The number the last one got; 0: there never was one.
+    /// The number the last one got.
     last: u64,
     /// Whether each of them shows forms.
     here: HashMap<u64, bool>,
@@ -1747,6 +1853,8 @@ pub struct Session {
     pub(crate) pauses: Arc<Pauses>,
     pub(crate) in_flight: Mutex<Vec<InFlightCall>>,
     pub(crate) call_hooks: gate::CallHooks,
+    /// What the session changes in its folders.
+    recorder: checkpoints::Recorder,
     pub(crate) plan_arguments: Mutex<HashMap<String, Value>>,
     pub(crate) usage_streamed: AtomicBool,
     /// The running turn is to be built again at its next safe point ([`Session::rebuild_turn`]).
@@ -1797,7 +1905,7 @@ pub struct Session {
     /// Decides the addresses of the connections to the HTTP MCP servers a client named.
     mcp_guard: Mutex<Option<AddressGuard>>,
     /// Told of every request for the user; one whose server is gone is told no more.
-    request_notices: Mutex<Vec<std::sync::Weak<RequestNotice>>>,
+    request_notices: Mutex<Vec<Notified>>,
     /// Notified each time a turn has ended.
     turn_over: tokio::sync::Notify,
     cursors: AtomicUsize,
@@ -1898,6 +2006,7 @@ impl Session {
             clients: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
             call_hooks: gate::CallHooks::default(),
+            recorder: checkpoints::Recorder::default(),
             plan_arguments: Mutex::new(HashMap::new()),
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
@@ -2164,6 +2273,7 @@ impl Session {
         save_gate::after_write(&self.id, held);
         match recorded {
             Ok(events) => {
+                next.checkpoint_writes.0.clear();
                 *state = next;
                 Ok((out, events))
             }
@@ -2263,13 +2373,62 @@ impl Session {
         Ok(events)
     }
 
-    /// Tell `notice` of every request for the user from now on, however its turn began. Told once,
-    /// also when it is given more than once, and for as long as its owner keeps it.
-    pub(crate) fn tell_requests_to(&self, notice: &Arc<RequestNotice>) {
-        let mut notices = self.request_notices.lock();
+    /// Tell `notice` of the requests for the user that are open and of every later one, however its
+    /// turn began. Told of each once, also when it is given more than once, and for as long as its
+    /// owner keeps it. Those open now are read from the store on a thread of its own, which the
+    /// caller may wait for; `None` when there is nothing to read. A read that failed is made again
+    /// the next time the notice is given.
+    pub(crate) fn tell_requests_to(
+        &self,
+        notice: &Arc<RequestNotice>,
+    ) -> Option<tokio::task::JoinHandle<Result<(), store::StoreError>>> {
         let given = Arc::downgrade(notice);
-        notices.retain(|known| known.strong_count() > 0 && !known.ptr_eq(&given));
-        notices.push(given);
+        // What is left to read of a notice that is known; taken, so one caller reads it.
+        let known = |notices: &mut [Notified]| {
+            let mut notices = notices.iter_mut();
+            let known = notices.find(|known| known.notice.ptr_eq(&given))?;
+            Some(known.unread.take())
+        };
+        let left = known(&mut self.request_notices.lock());
+        let last = match left {
+            Some(unread) => unread?,
+            None => {
+                // Under the log's lock: a request up to `last` is told from the store, a later one
+                // as it is recorded.
+                let log = self.log.lock();
+                let mut notices = self.request_notices.lock();
+                if let Some(unread) = known(&mut notices) {
+                    unread?
+                } else {
+                    notices.retain(|known| known.notice.strong_count() > 0);
+                    notices.push(Notified {
+                        notice: given.clone(),
+                        unread: None,
+                    });
+                    *log
+                }
+            }
+        };
+        let (store, id, session) = (self.host.store.clone(), self.id.clone(), self.weak.clone());
+        Some(self.runtime.spawn_blocking(move || {
+            // as the log stood then: one that is answered by now is told of all the same
+            let turn = open_turn(&store, &id, last).inspect_err(|error| {
+                report(format_args!("{id}: cannot read its open requests: {error}"));
+                if let Some(session) = session.upgrade() {
+                    let mut notices = session.request_notices.lock();
+                    let mut notices = notices.iter_mut();
+                    if let Some(known) = notices.find(|known| known.notice.ptr_eq(&given)) {
+                        known.unread = Some(last);
+                    }
+                }
+            })?;
+            for request in turn.into_iter().flat_map(|turn| turn.pending) {
+                if let Some(notice) = given.upgrade() {
+                    notice(&request);
+                }
+            }
+            Ok(())
+        }))
     }
 
     fn tell_requests(&self, events: &[CoreEvent]) {
@@ -2278,8 +2437,8 @@ impl Session {
                 event.kind.as_str(),
                 kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
             ) {
-                for notice in self.request_notices.lock().iter() {
-                    if let Some(notice) = notice.upgrade() {
+                for known in self.request_notices.lock().iter() {
+                    if let Some(notice) = known.notice.upgrade() {
                         notice(event);
                     }
                 }
@@ -2679,6 +2838,7 @@ impl Session {
             ));
             Ok::<_, UiError>(())
         });
+        self.job_ended();
     }
 
     /// The running turn's cancel token and the token that says it ended.
@@ -2842,6 +3002,7 @@ impl Session {
         }
         let connections = std::mem::take(&mut *self.mcp.lock().await);
         mcp::stop_all(connections).await;
+        self.close_record().await;
         // The state is held from the last save to `session_closed`: a control that meets the
         // close is written before both, or refused and not written.
         self.last_writes.store(true, Ordering::SeqCst);
@@ -2907,11 +3068,11 @@ impl Session {
         clients.close.take_if(|_| last)
     }
 
-    /// Whether someone can answer a question now: one of the ACP clients shows forms. A session no
-    /// such client ever followed is asked about by its `interactive` option alone.
+    /// Whether the model may ask a question now: in an `interactive` session someone answers, unless
+    /// ACP clients are attached and none of them shows forms.
     pub fn can_ask_questions(&self) -> bool {
         let clients = self.clients.lock();
-        let shown = clients.last == 0 || clients.here.values().any(|forms| *forms);
+        let shown = clients.here.is_empty() || clients.here.values().any(|forms| *forms);
         drop(clients);
         shown && self.state.lock().options.interactive
     }
@@ -2980,6 +3141,7 @@ impl Session {
             tool,
             arguments,
             rule,
+            ..
         } = *call;
         if !rule.always_ask && (self.mode() != Mode::Ask || rule.read_only) {
             return Ok(());
@@ -3197,56 +3359,12 @@ impl Session {
 
     /// A session whose process ended mid-turn: end the turn, its in-flight calls and its open
     /// requests as `interrupted`, appended as ordinary events (in that order).
-    fn apply_interrupted_rules(&self) {
-        self.find_cut_compaction();
-        self.end_compaction(
-            CompactStatus::Failed,
-            "the session's process ended during it",
-        );
-        // Only the last turn is read, and only when it has no end; of it only the requests and
-        // calls still open are kept, a page of the store at a time.
-        let store = &self.host.store;
-        let Ok(Some(open)) = store.last_sequence_of(&self.id, kind::TURN_START) else {
-            return;
-        };
-        match store.last_sequence_of(&self.id, kind::TURN_END) {
-            Ok(Some(end)) if end > open => return,
-            Ok(_) => {}
-            Err(_) => return,
-        }
-        let mut turn_id = Value::Null;
-        let mut pending: Vec<CoreEvent> = Vec::new();
-        let mut calls: Vec<CoreEvent> = Vec::new();
-        let mut after = open - 1;
-        loop {
-            let Ok(page) = store.events_after(&self.id, after, STORED_PAGE) else {
-                return;
-            };
-            let Some(last) = page.last() else {
-                break;
-            };
-            after = last.sequence;
-            for event in page {
-                match event.kind.as_str() {
-                    kind::TURN_START => {
-                        turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
-                    }
-                    kind::PERMISSION_REQUESTED
-                    | kind::QUESTION_REQUESTED
-                    | kind::PLAN_PRESENTED => pending.push(event),
-                    kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
-                        let id = event.payload_str("request_id");
-                        pending.retain(|p| p.payload_str("request_id") != id);
-                    }
-                    kind::TOOL_START => calls.push(event),
-                    kind::TOOL_END => {
-                        let id = event.payload_str("id");
-                        calls.retain(|c| c.payload_str("id") != id);
-                    }
-                    _ => {}
-                }
-            }
-        }
+    fn apply_interrupted_rules(&self, turn: OpenTurn) {
+        let OpenTurn {
+            turn_id,
+            pending,
+            calls,
+        } = turn;
         for request in &pending {
             let Some((kind, resolved)) = PauseRequest::interrupted(request) else {
                 continue;

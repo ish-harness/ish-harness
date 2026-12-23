@@ -4,12 +4,8 @@
 
 use crate::acp::{self, EnvFn};
 use crate::agent::{approval_preview, collapsed_blanks, expand_mentions, visible, visible_lines};
-use crate::cli::{
-    after_prepare, failed_turn, kept_outputs, slow_checkpoint, trace_id, Interrupts, Options,
-    Pressed,
-};
+use crate::cli::{failed_turn, kept_outputs, Interrupts, Options, Pressed};
 use crate::config::RunSettings;
-use crate::undo::{self, Recorder};
 use ish_data_plane::events::{
     kind, ContentPart, CoreEvent, Mode, PermissionAsk, PermissionOption, PlanAnswer, PlanDecision,
     PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SessionOptions, SettingsChange,
@@ -29,10 +25,8 @@ use tokio_util::sync::CancellationToken;
 /// What the agents of a terminal session's turns share.
 #[derive(Clone, Default)]
 pub(crate) struct Shared {
-    /// It holds the checkpoint `/undo` goes back to.
+    /// What Ctrl-C acts on.
     pub(crate) interrupts: Interrupts,
-    /// What `write` and `edit` calls created since that checkpoint.
-    pub(crate) created: Recorder,
     /// Where `--db` keeps the stored tool outputs.
     pub(crate) output_dir: Option<PathBuf>,
 }
@@ -92,7 +86,6 @@ pub(crate) async fn interactive(
     let left = run(options, &settings.model, &host, &shared, input, screen).await;
     acp::close(&host, acp::CLOSE_DEADLINE).await;
     watcher.abort();
-    shared.interrupts.drop_checkpoint();
     left
 }
 
@@ -126,8 +119,6 @@ pub(crate) async fn run(
         session,
         lines: Lines::of(input),
         screen,
-        checkpoint: trace_id(),
-        warned: Default::default(),
     };
     let left = terminal.run().await;
     terminal.leave().await;
@@ -170,10 +161,6 @@ struct TerminalSession<'a> {
     session: Arc<Session>,
     lines: Lines,
     screen: Screen,
-    /// The name the `/undo` checkpoints go by.
-    checkpoint: String,
-    /// The paths already warned about: each is said once.
-    warned: std::collections::HashSet<String>,
 }
 
 impl TerminalSession<'_> {
@@ -269,43 +256,10 @@ impl TerminalSession<'_> {
         Ok(())
     }
 
-    /// A turn that asks the model, with a checkpoint of the files before it.
+    /// A turn that asks the model.
     async fn prompt(&mut self, line: &str) {
-        let interrupts = &self.shared.interrupts;
-        // From here a Ctrl-C cancels this turn, also while the checkpoint is taken.
-        let cancel = interrupts.begin_turn();
-        // A read-only turn changes no file: no checkpoint then. The checkpoint before
-        // stays the one `/undo` uses until this turn starts.
-        let mut pending = None;
-        if self.session.mode() != Mode::Readonly {
-            let began = std::time::Instant::now();
-            let folder = self.folder();
-            let taken = undo::prepare(&folder, &self.checkpoint, &self.shared.created, &cancel);
-            if let Some(notice) = slow_checkpoint(began.elapsed()) {
-                self.screen.note(&notice);
-            }
-            pending = after_prepare(interrupts, &cancel, &mut self.warned, taken);
-        }
-        #[cfg(test)]
-        interrupts.captured();
-        if cancel.is_cancelled() {
-            interrupts.end_turn();
-            return;
-        }
-        match pending.map(undo::Pending::start).transpose() {
-            Ok(Some(checkpoint)) => {
-                if let Some(line) = interrupts.set_checkpoint(checkpoint) {
-                    self.screen.note(line);
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                interrupts.drop_checkpoint();
-                self.screen.note(&format!(
-                    "ish code: warning: no undo checkpoint for this turn: {error}"
-                ));
-            }
-        }
+        // From here a Ctrl-C cancels this turn.
+        let cancel = self.shared.interrupts.begin_turn();
         let text = expand_mentions(&self.folder(), line);
         self.turn(text, &cancel).await;
         self.shared.interrupts.end_turn();
@@ -375,8 +329,7 @@ impl TerminalSession<'_> {
     }
 
     fn failed(&mut self, error: &str) {
-        let kept = self.shared.interrupts.checkpoint().is_some();
-        self.screen.note(&failed_turn(error, kept));
+        self.screen.note(&failed_turn(error));
     }
 
     /// The next line as an answer; `None` when the input has ended or the turn is cancelled.

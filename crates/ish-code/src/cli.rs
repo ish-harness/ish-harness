@@ -324,7 +324,7 @@ pub(crate) struct Interrupts {
 pub(crate) enum Pressed {
     /// The running turn is being cancelled.
     Cancelled,
-    /// A cancelled turn is still winding down, or `/undo` is at work: nothing more to do.
+    /// A cancelled turn is still winding down: nothing more to do.
     AlreadyHandled,
     /// The session is idle: it ends.
     Leave,
@@ -333,14 +333,6 @@ pub(crate) enum Pressed {
 #[derive(Default)]
 struct InterruptState {
     turn: Option<CancellationToken>,
-    checkpoint: Option<crate::undo::Checkpoint>,
-    /// Work a Ctrl-C does not stop half-way (`/undo`) is running.
-    busy: bool,
-    /// The latest `/undo` left something of its checkpoint to restore.
-    incomplete: bool,
-    /// Runs when a checkpoint has been taken, before the turn starts.
-    #[cfg(test)]
-    after_capture: Option<Box<dyn FnMut() + Send>>,
 }
 
 impl Interrupts {
@@ -348,7 +340,6 @@ impl Interrupts {
     pub(crate) fn interrupt(&self) -> Pressed {
         let state = self.state.lock().unwrap();
         match &state.turn {
-            _ if state.busy => Pressed::AlreadyHandled,
             Some(turn) if turn.is_cancelled() => Pressed::AlreadyHandled,
             Some(turn) => {
                 turn.cancel();
@@ -361,20 +352,6 @@ impl Interrupts {
         }
     }
 
-    /// See `InterruptState::after_capture`.
-    #[cfg(test)]
-    pub(crate) fn captured(&self) {
-        let action = self.state.lock().unwrap().after_capture.take();
-        if let Some(mut action) = action {
-            action();
-            self.state.lock().unwrap().after_capture = Some(action);
-        }
-    }
-
-    pub(crate) fn set_busy(&self, busy: bool) {
-        self.state.lock().unwrap().busy = busy;
-    }
-
     /// Starts a turn: the token Ctrl-C cancels.
     pub(crate) fn begin_turn(&self) -> CancellationToken {
         let token = CancellationToken::new();
@@ -385,135 +362,13 @@ impl Interrupts {
     pub(crate) fn end_turn(&self) {
         self.state.lock().unwrap().turn = None;
     }
-
-    /// The checkpoint of the latest prompt. It takes the place of the previous one under the
-    /// same ref, so nothing of the previous one is left to delete.
-    /// The line to print when the one replaced had an `/undo` that was not complete.
-    pub(crate) fn set_checkpoint(
-        &self,
-        checkpoint: crate::undo::Checkpoint,
-    ) -> Option<&'static str> {
-        let mut state = self.state.lock().unwrap();
-        state.checkpoint = Some(checkpoint);
-        std::mem::take(&mut state.incomplete).then_some(
-            "ish code: the /undo before was not complete; what it had left to restore is no longer kept",
-        )
-    }
-
-    pub(crate) fn checkpoint(&self) -> Option<crate::undo::Checkpoint> {
-        self.state.lock().unwrap().checkpoint.clone()
-    }
-
-    /// There is no checkpoint from now on: the one held, if any, is deleted.
-    pub(crate) fn drop_checkpoint(&self) {
-        let held = self.state.lock().unwrap().checkpoint.take();
-        if let Some(held) = held {
-            crate::undo::discard(&held);
-        }
-    }
-
-    /// `/undo`: what to print, and whether the turn is undone (the conversation goes back too).
-    /// A checkpoint that could not be restored completely is kept, so `/undo` can be run again.
-    pub(crate) fn undo(&self) -> (String, bool) {
-        let Some(checkpoint) = self.checkpoint() else {
-            return ("Nothing to undo.".into(), false);
-        };
-        match crate::undo::restore(&checkpoint) {
-            Err(error) => (
-                format!("Undo failed, and nothing was changed: {error}\nRun /undo again once that is put right."),
-                false,
-            ),
-            Ok(report) if report.complete() => {
-                let mut state = self.state.lock().unwrap();
-                state.checkpoint = None;
-                state.incomplete = false;
-                drop(state);
-                let done = if report.restored.is_empty()
-                    && report.removed.is_empty()
-                    && !report.index_restored
-                {
-                    "There was nothing to undo in the files; the conversation is as it was before the most recent agent turn."
-                } else {
-                    "Restored the workspace state from before the most recent agent turn."
-                };
-                (format!("{}{done}", report.text()), true)
-            }
-            Ok(report) => {
-                self.state.lock().unwrap().incomplete = true;
-                (
-                    format!(
-                        "{}The undo is not complete. Run /undo again once the above is put right.",
-                        report.text()
-                    ),
-                    false,
-                )
-            }
-        }
-    }
-}
-
-/// What a turn starts with, once `taken` came of preparing its checkpoint: what cannot be
-/// taken is said, and the checkpoint before is given up when it would undo more than this turn.
-pub(crate) fn after_prepare(
-    interrupts: &Interrupts,
-    cancel: &CancellationToken,
-    warned: &mut std::collections::HashSet<String>,
-    taken: Result<Option<crate::undo::Pending>, String>,
-) -> Option<crate::undo::Pending> {
-    match taken {
-        Ok(Some(taken)) => {
-            for line in unrecorded_warnings(warned, taken.unrecorded()) {
-                eprintln!("{line}");
-            }
-            return Some(taken);
-        }
-        // What a cancelled prompt could not take says nothing about the repository.
-        Ok(None) | Err(_) if cancel.is_cancelled() => {}
-        Ok(None) => interrupts.drop_checkpoint(),
-        // Something ended git, which says nothing about the repository either.
-        Err(error) if crate::undo::ended_by_signal(&error) => eprintln!(
-            "ish code: warning: no undo checkpoint for this turn: {error}; \
-             /undo goes back to the one before"
-        ),
-        Err(error) => {
-            interrupts.drop_checkpoint();
-            eprintln!("ish code: warning: no undo checkpoint for this turn: {error}");
-        }
-    }
-    None
-}
-
-/// The warnings for what a checkpoint could not record, without those already in `warned`.
-fn unrecorded_warnings<'a>(
-    warned: &mut std::collections::HashSet<String>,
-    unrecorded: impl Iterator<Item = (String, &'a str)>,
-) -> Vec<String> {
-    unrecorded
-        .filter(|(path, _)| warned.insert(path.clone()))
-        .map(|(path, reason)| format!("ish code: warning: /undo will not restore {path}: {reason}"))
-        .collect()
-}
-
-/// The line for a checkpoint that took long enough to be noticed.
-pub(crate) fn slow_checkpoint(took: std::time::Duration) -> Option<String> {
-    (took > std::time::Duration::from_secs(1)).then(|| {
-        format!(
-            "ish code: the undo checkpoint took {:.1} s",
-            took.as_secs_f64()
-        )
-    })
 }
 
 /// What the session says when a turn failed: the error, and what became of the turn's work. The
-/// conversation keeps what the turn had done; `/undo` takes both back when there is a checkpoint.
-pub(crate) fn failed_turn(error: &str, checkpoint: bool) -> String {
-    let files = if checkpoint {
-        "Files it changed stay changed; /undo takes the turn back."
-    } else {
-        "Files it changed stay changed."
-    };
+/// conversation keeps what the turn had done; `/undo` takes both back.
+pub(crate) fn failed_turn(error: &str) -> String {
     format!(
-        "ish code: the turn failed: {error}\nish code: the conversation keeps what it did. {files}"
+        "ish code: the turn failed: {error}\nish code: the conversation keeps what it did. Files it changed stay changed; /undo takes the turn back."
     )
 }
 
@@ -903,17 +758,9 @@ mod tests {
         let turn = interrupts.begin_turn();
         assert_eq!(interrupts.interrupt(), Pressed::Cancelled);
         assert!(turn.is_cancelled());
-        // A second one while the cancelled turn winds down, or during `/undo`, ends nothing.
+        // A second one while the cancelled turn winds down ends nothing.
         assert_eq!(interrupts.interrupt(), Pressed::AlreadyHandled);
         interrupts.end_turn();
-        interrupts.set_busy(true);
-        assert_eq!(interrupts.interrupt(), Pressed::AlreadyHandled);
-        // (`/undo` runs in a turn of its own.)
-        let undoing = interrupts.begin_turn();
-        assert_eq!(interrupts.interrupt(), Pressed::AlreadyHandled);
-        assert!(!undoing.is_cancelled());
-        interrupts.end_turn();
-        interrupts.set_busy(false);
         assert!(!interrupts.leave.is_cancelled());
         assert_eq!(interrupts.interrupt(), Pressed::Leave);
         assert!(interrupts.leave.is_cancelled());
@@ -1161,312 +1008,13 @@ mod tests {
         assert_eq!(replies[5]["result"], json!({}));
     }
 
-    /// What a scripted model call does before it answers: `Some` is the tool call it makes,
-    /// `None` the answer "ok".
-    type Step = Box<dyn FnOnce() -> Option<(&'static str, Value)> + Send>;
-
-    /// A model that runs one step per call, then answers "ok".
-    struct Scripted(Mutex<std::collections::VecDeque<Step>>);
-
-    #[async_trait::async_trait]
-    impl ish_models::ModelBackend for Scripted {
-        async fn generate(
-            &self,
-            _history: &[ChatMessage],
-        ) -> Result<ish_data_plane::types::ModelResponse, String> {
-            let mut reply = ish_models::MockModel::new(Vec::new()).generate(&[]).await?;
-            let step = self.0.lock().unwrap().pop_front();
-            match step.and_then(|step| step()) {
-                Some((name, arguments)) => {
-                    reply.content = None;
-                    reply.tool_calls = vec![ish_data_plane::types::ToolCall {
-                        id: "call-1".into(),
-                        name: name.into(),
-                        arguments,
-                    }];
-                }
-                None => reply.content = Some("ok".into()),
-            }
-            Ok(reply)
-        }
-    }
-
-    /// From the second prompt on the checkpoint keeps its ref (so a `git gc` during the turn
-    /// prunes nothing of it), and `/undo` restores it: the file a command changed goes back,
-    /// and the file and folder a `write` call created are removed.
-    #[tokio::test]
-    async fn the_checkpoint_of_a_second_prompt_keeps_its_ref_and_undo_restores_it() {
-        use crate::undo::tests::{repo, run, state};
-        let repo = repo();
-        let root = repo.0.clone();
-        let before = state(&root);
-        let refs = Arc::new(Mutex::new(String::new()));
-        let steps: Vec<Step> = vec![
-            // The first prompt.
-            Box::new(|| None),
-            // The second prompt: a `write` call, then a change made as a command makes it.
-            Box::new({
-                let (root, refs) = (root.clone(), refs.clone());
-                move || {
-                    *refs.lock().unwrap() =
-                        run(&root, &["for-each-ref", "--format=%(refname)", "refs/ish/"]);
-                    run(&root, &["gc", "-q", "--prune=now"]);
-                    Some((
-                        "write",
-                        json!({"path": "new/made.txt", "content": "agent\n"}),
-                    ))
-                }
-            }),
-            Box::new({
-                let root = root.clone();
-                move || {
-                    assert!(root.join("new/made.txt").exists());
-                    std::fs::write(root.join("unstaged.txt"), "agent\n").unwrap();
-                    None
-                }
-            }),
-        ];
-        let model = Arc::new(Scripted(Mutex::new(steps.into())));
-        let interrupts = Interrupts::default();
-        let input = io::Cursor::new(b"first\nsecond\n/undo\n".to_vec());
-        typed(model, &root, "auto", input, &interrupts)
-            .await
-            .unwrap();
-        let refs = refs.lock().unwrap().clone();
-        assert!(refs.starts_with("refs/ish/undo/ish-code-"), "{refs:?}");
-        assert_eq!(refs.lines().count(), 1, "{refs:?}");
-        assert_eq!(state(&root), before);
-        assert!(!root.join("new").exists());
-        // The undo used the checkpoint up.
-        assert!(interrupts.checkpoint().is_none());
-        assert!(run(&root, &["for-each-ref", "refs/ish/"]).is_empty());
-    }
-
-    /// Records the conversation of each call of a [`Scripted`] model.
-    struct Heard {
-        model: Scripted,
-        seen: Arc<Mutex<Vec<Vec<String>>>>,
-    }
-
-    #[async_trait::async_trait]
-    impl ish_models::ModelBackend for Heard {
-        async fn generate(
-            &self,
-            history: &[ChatMessage],
-        ) -> Result<ish_data_plane::types::ModelResponse, String> {
-            self.seen
-                .lock()
-                .unwrap()
-                .push(history.iter().map(ChatMessage::text).collect());
-            self.model.generate(history).await
-        }
-    }
-
-    /// A prompt cancelled while its checkpoint is taken leaves the turn before undoable, in the
-    /// files and in the conversation alike.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn undo_after_a_prompt_cancelled_before_it_ran_undoes_the_turn_before() {
-        use crate::undo::tests::{repo, state};
-        let repo = repo();
-        let root = repo.0.clone();
-        let before = state(&root);
-        let steps: Vec<Step> = vec![Box::new(|| {
-            Some((
-                "write",
-                json!({"path": "unstaged.txt", "content": "agent\n"}),
-            ))
-        })];
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let model = Arc::new(Heard {
-            model: Scripted(Mutex::new(steps.into())),
-            seen: seen.clone(),
-        });
-        let interrupts = Interrupts::default();
-        let mut taken = 0;
-        interrupts.state.lock().unwrap().after_capture = Some(Box::new({
-            let interrupts = interrupts.clone();
-            move || {
-                taken += 1;
-                // The second prompt is cancelled before its turn starts.
-                if taken == 2 {
-                    assert_eq!(interrupts.interrupt(), Pressed::Cancelled);
-                }
-            }
-        }));
-        let input = io::Cursor::new(b"first\nsecond\n/undo\nthird\n".to_vec());
-        typed(model, &root, "auto", input, &interrupts)
-            .await
-            .unwrap();
-        assert_eq!(state(&root), before);
-        let last = seen.lock().unwrap().last().unwrap().clone();
-        assert!(last.iter().any(|text| text == "third"), "{last:?}");
-        assert!(
-            !last.iter().any(|text| text == "first" || text == "second"),
-            "{last:?}"
-        );
-    }
-
-    #[test]
-    fn an_undo_that_changes_nothing_does_not_claim_a_restore() {
-        use crate::undo::tests::repo;
-        let repo = repo();
-        let interrupts = Interrupts::default();
-        let recorder = crate::undo::Recorder::default();
-        interrupts.set_checkpoint(
-            crate::undo::capture(&repo.0, "nothing", &recorder)
-                .unwrap()
-                .unwrap(),
-        );
-        let (message, undone) = interrupts.undo();
-        assert!(undone, "{message}");
-        assert!(message.contains("nothing to undo"), "{message}");
-        assert!(!message.contains("Restored"), "{message}");
-    }
-
-    /// A Ctrl-C that reaches git before the token is cancelled costs no checkpoint.
-    #[test]
-    fn a_git_command_ended_by_a_signal_keeps_the_checkpoint() {
-        let repo = crate::undo::tests::repo();
-        let recorder = crate::undo::Recorder::default();
-        let interrupts = Interrupts::default();
-        let held = crate::undo::capture(&repo.0, "signalled", &recorder)
-            .unwrap()
-            .unwrap();
-        interrupts.set_checkpoint(held);
-        let taken = |error: &str| {
-            after_prepare(
-                &interrupts,
-                &CancellationToken::new(),
-                &mut std::collections::HashSet::new(),
-                Err(error.to_string()),
-            );
-            interrupts.checkpoint().is_some()
-        };
-        assert!(taken("git add was ended by a signal"));
-        assert!(!taken("git add failed: broken"));
-    }
-
-    #[test]
-    fn a_path_the_checkpoint_cannot_record_is_warned_about_once() {
-        let mut warned = std::collections::HashSet::new();
-        let mut said = |paths: &[&str]| {
-            unrecorded_warnings(
-                &mut warned,
-                paths.iter().map(|path| (path.to_string(), "too large")),
-            )
-        };
-        assert_eq!(
-            said(&["a"]),
-            ["ish code: warning: /undo will not restore a: too large"]
-        );
-        assert_eq!(said(&["a", "b"]).len(), 1);
-        assert!(said(&["a", "b"]).is_empty());
-    }
-
-    /// A prompt after an `/undo` that was not complete gives up what was left to restore.
-    #[test]
-    fn replacing_a_checkpoint_whose_undo_was_not_complete_is_said() {
-        use crate::undo::tests::repo;
-        let repo = repo();
-        let recorder = crate::undo::Recorder::default();
-        let next = || {
-            crate::undo::capture(&repo.0, "replaced", &recorder)
-                .unwrap()
-                .unwrap()
-        };
-        let interrupts = Interrupts::default();
-        assert_eq!(interrupts.set_checkpoint(next()), None);
-        interrupts.state.lock().unwrap().incomplete = true;
-        let line = interrupts.set_checkpoint(next()).expect("a line");
-        assert!(line.contains("not complete"), "{line}");
-        assert_eq!(interrupts.set_checkpoint(next()), None);
-    }
-
-    #[test]
-    fn a_checkpoint_that_takes_over_a_second_is_said() {
-        let second = std::time::Duration::from_secs(1);
-        assert_eq!(slow_checkpoint(second), None);
-        assert_eq!(
-            slow_checkpoint(second * 5 / 2).unwrap(),
-            "ish code: the undo checkpoint took 2.5 s"
-        );
-    }
-
     #[test]
     fn a_failed_turn_says_what_became_of_its_work() {
-        let with = failed_turn("the provider refused", true);
-        assert_eq!(
-            with,
-            "ish code: the turn failed: the provider refused\nish code: the conversation keeps what it did. Files it changed stay changed; /undo takes the turn back."
-        );
-        let without = failed_turn("the provider refused", false);
+        let said = failed_turn("the provider refused");
         assert!(
-            without.ends_with("Files it changed stay changed."),
-            "{without}"
+            said.contains("the turn failed: the provider refused"),
+            "{said}"
         );
-    }
-
-    #[test]
-    fn an_undo_that_is_not_complete_keeps_its_checkpoint_for_the_next_undo() {
-        use crate::undo::tests::{repo, state};
-        let repo = repo();
-        let root = &repo.0;
-        let before = state(root);
-        let interrupts = Interrupts::default();
-        assert_eq!(interrupts.undo(), ("Nothing to undo.".to_string(), false));
-        let recorder = crate::undo::Recorder::default();
-        interrupts.set_checkpoint(
-            crate::undo::capture(root, "retry", &recorder)
-                .unwrap()
-                .unwrap(),
-        );
-        // The turn edits one file and puts a folder where another was.
-        std::fs::write(root.join("unstaged.txt"), "agent\n").unwrap();
-        std::fs::remove_file(root.join("partly.txt")).unwrap();
-        std::fs::create_dir(root.join("partly.txt")).unwrap();
-        let (message, undone) = interrupts.undo();
-        assert!(!undone, "{message}");
-        assert!(message.contains("Restored 1: unstaged.txt"), "{message}");
-        assert!(
-            message.contains("Could not be restored:\n  partly.txt: a folder now stands"),
-            "{message}"
-        );
-        assert!(message.ends_with("Run /undo again once the above is put right."));
-        assert!(interrupts.state.lock().unwrap().incomplete);
-        // The folder is moved away, and the same `/undo` finishes.
-        std::fs::remove_dir(root.join("partly.txt")).unwrap();
-        let (message, undone) = interrupts.undo();
-        assert!(undone, "{message}");
-        assert!(message.contains("Restored 1: partly.txt"), "{message}");
-        assert_eq!(state(root), before);
-        assert_eq!(interrupts.undo(), ("Nothing to undo.".to_string(), false));
-    }
-
-    #[tokio::test]
-    async fn a_prompt_leaves_the_users_repository_as_it_was_and_readonly_takes_no_checkpoint() {
-        use crate::undo::tests::{repo, run, state, untouched};
-        for mode in ["auto", "readonly"] {
-            let repo = repo();
-            let before = state(&repo.0);
-            let kept = untouched(&repo.0);
-            let interrupts = Interrupts::default();
-            typed(
-                flaky(0),
-                &repo.0,
-                mode,
-                io::Cursor::new(b"hello\n".to_vec()),
-                &interrupts,
-            )
-            .await
-            .unwrap();
-            // Modification times and the index file, then status, stash list and the diffs.
-            assert_eq!(untouched(&repo.0), kept, "{mode}");
-            assert_eq!(state(&repo.0), before, "{mode}");
-            let refs = run(&repo.0, &["for-each-ref", "refs/ish/"]);
-            assert_eq!(refs.is_empty(), mode == "readonly", "{mode}: {refs}");
-            // The session's end removes its checkpoint.
-            interrupts.drop_checkpoint();
-            assert!(run(&repo.0, &["for-each-ref", "refs/ish/"]).is_empty());
-        }
+        assert!(said.contains("/undo takes the turn back"), "{said}");
     }
 }

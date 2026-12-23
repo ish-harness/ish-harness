@@ -11,14 +11,12 @@ use ish_data_plane::events::{
     CoreEvent, Delivery, EnqueueRequest, EnqueueState, Enqueued, QueuedChange, SettingsChange,
     UiErrorCode,
 };
-use parking_lot::Mutex;
 
 /// A workspace with what a test puts in it.
 #[derive(Default)]
 pub(crate) struct Bench {
     pub skills: Vec<(&'static str, &'static str)>,
     pub context: Vec<(String, Value)>,
-    undone: Mutex<usize>,
 }
 
 impl WorkspaceCommands for Bench {
@@ -33,13 +31,6 @@ impl WorkspaceCommands for Bench {
     }
     fn context(&self) -> Vec<(String, Value)> {
         self.context.clone()
-    }
-    fn undo(&self) -> Undone {
-        *self.undone.lock() += 1;
-        Undone {
-            text: "Restored.".into(),
-            undone: true,
-        }
     }
 }
 
@@ -310,7 +301,7 @@ fn announced(host: &SessionHost, session: &Session) -> Vec<Vec<String>> {
 
 /// What each command answers in a session of [`served`] that nobody has prompted.
 pub(crate) const ANSWERS: [(&str, &str); 8] = [
-    ("/undo", "Restored."),
+    ("/undo", "Nothing to undo."),
     (
         "/compact",
         "Nothing to compact: the conversation is short enough as it is.",
@@ -371,13 +362,17 @@ async fn a_command_is_a_turn_that_the_conversation_has_nothing_of() {
     assert_eq!(session.history(), before);
     assert_eq!(host.info(session.id()).unwrap().title, title);
     let log = log(&host, &session);
-    assert!(log.iter().all(|event| event.kind != "checkpoint_created"));
+    // only the turn that asked the model has a checkpoint
+    let checkpoints = log
+        .iter()
+        .filter(|event| event.kind == "checkpoint_created");
+    assert_eq!(checkpoints.count(), 1);
 
     // The model's next request has none of it either.
     turn(&session, text("go on")).await;
     let asked = model.seen.lock().last().unwrap().history.clone();
     assert!(asked.contains("hi") && asked.contains("go on"));
-    for word in ["/context", "/status", "Restored", "two words"] {
+    for word in ["/context", "/status", "two words"] {
         assert!(!asked.contains(word), "{word} in {asked}");
     }
 }
@@ -400,7 +395,11 @@ async fn an_undone_turn_leaves_the_conversation_also_after_a_compaction_and_a_lo
     let id = session.id().to_string();
     session.close().await;
     let session = host.load_session(&id, None).await.unwrap().session;
-    assert_eq!(say(&session, "/undo").await, "Restored.");
+    let undo = say(&session, "/undo").await;
+    assert!(
+        undo.ends_with("Went back to before the latest turn."),
+        "{undo}"
+    );
     assert_eq!(session.history(), before);
     session.close().await;
     let session = host.load_session(&id, None).await.unwrap().session;
@@ -515,7 +514,11 @@ async fn a_skill_command_is_a_prompt_that_names_the_skill_and_the_arguments() {
     assert_eq!(bare.lines().count(), 1, "{bare}");
 
     // A skill never takes the name of a command.
-    assert_eq!(say(&session, "/undo").await, "Restored.");
+    let undo = say(&session, "/undo").await;
+    assert!(
+        undo.ends_with("Went back to before the latest turn."),
+        "{undo}"
+    );
     let told = announced(&host, &session);
     assert_eq!(told, [[&ALL[..], &["review"]].concat()]);
 }
