@@ -180,11 +180,9 @@ impl McpOutputStore {
             .map_or(Ok(false), SessionOutputs::remove)
     }
 
-    /// The folder of results was removed, but its session stays: it may be made again.
-    pub fn restore(&self) {
-        if let Some(folder) = &self.session {
-            folder.restore();
-        }
+    /// How many bytes the stored results of a session have.
+    pub fn bytes(&self) -> u64 {
+        self.session.as_ref().map_or(0, SessionOutputs::bytes)
     }
 
     /// The session whose results these are.

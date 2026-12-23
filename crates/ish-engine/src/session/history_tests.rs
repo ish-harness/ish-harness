@@ -1,7 +1,10 @@
 use super::super::store::{SessionOwner, SessionState};
-use super::super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
+use super::super::tests::{
+    asking, call, host_with, response, text, FixedTool, ScriptModel, TestFactory,
+};
 use super::*;
 use crate::session::{NoJobs, SessionHostConfig, SessionOptions};
+use ish_data_plane::events::{Mode, UiErrorCode};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
@@ -217,9 +220,172 @@ async fn the_operation_gives_pages_from_the_end_to_the_first_event() {
     assert_eq!(page(Some(4), Some(3)), (vec![1, 2, 3], Some(1), false));
     assert_eq!(page(Some(1), None), (vec![], None, false));
     assert_eq!(page(None, Some(u64::MAX)).0.len(), 5);
-    let nothing = HistoryRequest {
-        before: None,
-        limit: Some(0),
+    for (before, limit) in [(None, Some(0)), (Some(0), None)] {
+        let error = host.history("s", HistoryRequest { before, limit });
+        assert_eq!(error.unwrap_err().code, UiErrorCode::InvalidArgument);
+    }
+    let long = host_of(numbered(300));
+    let page = |limit| {
+        let before = None;
+        let page = long.history("s", HistoryRequest { before, limit });
+        page.unwrap().events.len()
     };
-    assert!(host.history("s", nothing).is_err());
+    assert_eq!((page(None), page(Some(250))), (200, 250));
+}
+
+/// The pages, whatever their size, leave out what a retry in a later page superseded and what a restore
+/// hides, also where a page ends in it: together they are the history of the session.
+#[tokio::test]
+async fn pages_leave_out_chunks_a_later_retry_superseded_and_what_a_restore_hides() {
+    let token = |text: &str, attempt: u64| ("token", json!({"text": text, "attempt": attempt}));
+    let mut events = vec![("turn_start", json!({"turn_id": "t", "prompt": []}))];
+    // longer than what is read ahead at a time
+    events.extend((0..AHEAD * 2).map(|_| token("wrong", 1)));
+    events.push(("stream_retry", json!({"attempt": 2})));
+    events.push(token("right", 2));
+    events.push(("tool_start", json!({"id": "c", "name": "look"})));
+    events.push(("tool_end", json!({"id": "c", "result": "seen"})));
+    events.push(token("done", 1));
+    events.push(("turn_end", json!({"turn_id": "t"})));
+    let hidden = events.len() as u64 + 1;
+    events.extend((0..14).map(|n| ("plan", json!({"hidden": n}))));
+    events.extend((0..7).map(|n| ("plan", json!({ "n": n }))));
+    let store = stored(&events);
+    let state = SessionState {
+        undone: vec![(hidden, hidden + 13)],
+        ..Default::default()
+    };
+    store.save_state("s", &state, "test").unwrap();
+    let host = host_of(store);
+    let view = host.stored_history("s").unwrap();
+    let left_out = |e: &CoreEvent| e.payload["text"] == "wrong" || e.payload["hidden"].is_u64();
+    assert!(
+        view.len() == 14 && !view.iter().any(left_out),
+        "{}",
+        view.len()
+    );
+    for limit in [1, 7, 1_000] {
+        let (mut pages, mut before) = (Vec::new(), None);
+        loop {
+            let limit = Some(limit);
+            let page = host.history("s", HistoryRequest { before, limit });
+            let page = page.unwrap();
+            assert_eq!(page.first_sequence, page.events.first().map(|e| e.sequence));
+            // a client goes on from the first event of a page
+            assert!(page.first_sequence.is_some() || !page.has_more);
+            before = page.first_sequence;
+            pages.splice(0..0, page.events);
+            if !page.has_more {
+                break;
+            }
+        }
+        assert_eq!(pages, view, "pages of {limit}");
+    }
+}
+
+/// `session.info` tells a client that comes back without a replay what it needs.
+#[tokio::test]
+async fn a_running_turn_is_told_with_its_pending_permission_and_then_without() {
+    let look = |id: &str| call(id, "bash", json!({"command": "ls"}));
+    let model = ScriptModel::new(vec![
+        response(None, vec![look("c1")]),
+        response(None, vec![look("c2")]),
+        response(Some("ok"), vec![]),
+    ]);
+    let bash = FixedTool::new("bash", false, "ran");
+    let (host, _) = host_with(TestFactory::new(model, vec![bash]));
+    let options = SessionOptions {
+        mode: Some("ask".into()),
+        settings: asking(),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let info = || host.info(session.id()).unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    for tool_call in ["c1", "c2"] {
+        let request = loop {
+            let event = turn.next().await.unwrap();
+            if event.kind == "permission_requested" {
+                break event.payload["request_id"].as_str().unwrap().to_string();
+            }
+        };
+        // the first request, answered by now, is not told again
+        let told = info();
+        assert!(told.turn_running);
+        assert_eq!(told.pending.permissions.len(), 1);
+        let pending = json!(told.pending.permissions[0]);
+        assert_eq!(pending["tool_call_id"], tool_call);
+        assert_eq!(pending["request_id"], json!(request));
+        session.answer_permission(&request, "allow_once").unwrap();
+        assert!(info().pending.permissions.is_empty());
+    }
+    turn.finish().await;
+    assert!(!info().turn_running && info().pending.permissions.is_empty());
+    assert_eq!(info().last_sequence, session.last_sequence());
+}
+
+/// After the process died in a turn, a load ends that turn: the client is told of no turn and no
+/// request, and reads only what came after the last event it has.
+#[tokio::test]
+async fn a_session_is_told_as_it_was_after_a_restart_without_a_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let state = SessionState {
+        mode: "ask".into(),
+        title: Some("Mine".into()),
+        ..Default::default()
+    };
+    {
+        let store = SessionStore::open(&path).unwrap();
+        store.create_session("s", &state).unwrap();
+        store.claim("s", &owner(), |_| false).unwrap();
+        let request = json!({"request_id": "r", "tool_call_id": "c"});
+        for (sequence, kind, payload) in [
+            (1, "turn_start", json!({"turn_id": "t", "prompt": []})),
+            (2, "tool_start", json!({"id": "c", "name": "bash"})),
+            (3, "permission_requested", request),
+        ] {
+            let event = event(sequence, kind, payload);
+            store.append_event(&event, "test").unwrap();
+        }
+        store.release("s", &owner()).unwrap();
+    }
+    let host = host_of(Arc::new(SessionStore::open(&path).unwrap()));
+    host.load_session("s", None).await.unwrap();
+    let info = host.info("s").unwrap();
+    assert_eq!(
+        (info.mode, info.title.as_deref()),
+        (Mode::Ask, Some("Mine"))
+    );
+    assert!(!info.turn_running && info.pending.permissions.is_empty());
+    let mut events = host.session("s").unwrap().events(Some(3));
+    let mut kinds = Vec::new();
+    while kinds.last().is_none_or(|kind| kind != "turn_end") {
+        let event = events.next().await.unwrap();
+        assert!(event.sequence > 3 && event.sequence <= info.last_sequence);
+        kinds.push(event.kind);
+    }
+}
+
+/// What the session stored of its outputs is counted, in its folders and in no other.
+#[tokio::test]
+async fn the_size_of_the_stored_outputs_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let store = SessionStore::open(&path).unwrap();
+    store.create_session("s", &SessionState::default()).unwrap();
+    let host = host_of(Arc::new(store));
+    assert_eq!(host.info("s").unwrap().outputs_bytes, 0);
+    for (name, size) in [
+        ("sessions.db.outputs/s/jobs/bash-1.log", 1),
+        ("sessions.db.outputs/s/bash-1.out", 20),
+        ("sessions.db.outputs/s/.ish-masked", 50_000),
+        ("sessions.db.mcp/s/mcp-1.out", 300),
+        ("sessions.db.outputs/other/bash-1.out", 4000),
+    ] {
+        let file = dir.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "x".repeat(size)).unwrap();
+    }
+    assert_eq!(host.info("s").unwrap().outputs_bytes, 321);
 }

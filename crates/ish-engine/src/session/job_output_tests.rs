@@ -214,9 +214,11 @@ async fn bytes_that_are_not_utf_8_keep_the_positions() {
 #[tokio::test]
 async fn a_job_without_a_log_and_an_unknown_job_are_refused() {
     let (_host, _jobs, session) = with_job(None).await;
-    let error = session.read_job("j1", 0, None).await.unwrap_err();
-    assert_eq!(error.code, UiErrorCode::InvalidRequest);
-    let error = session.read_job("nope", 0, None).await.unwrap_err();
+    let ask = |id| session.job_output(id, Default::default());
+    let error = ask("j1").await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::Unavailable);
+    assert_eq!(error.details["reason"], "no_log");
+    let error = ask("nope").await.unwrap_err();
     assert_eq!(error.code, UiErrorCode::JobNotFound);
 }
 

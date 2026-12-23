@@ -13,6 +13,7 @@
 //! which the previous owner's writes are refused and its session closes. A store shared between
 //! machines or between containers is not supported for one session.
 
+use super::search::Mask;
 use crate::types::ChatMessage;
 use ish_data_plane::events::{
     kind, rfc3339, CoreEvent, JobInfo, McpServerSpec, Rule, RuleEffect, RuleKind, RuleScope,
@@ -910,11 +911,12 @@ impl SessionStore {
         host: &str,
         hurry: &dyn Fn() -> Option<Duration>,
     ) -> Result<(), StoreError> {
-        self.commit_unless(id, host, hurry, Some(state), &[])
+        self.commit_unless(id, host, hurry, Some(state), &[], &str::to_string)
     }
 
     /// Everything a step of a session leaves behind, in one transaction: the state with its
-    /// conversation (when given), and the events that say so. All of it is stored, or none.
+    /// conversation (when given), and the events that say so. All of it is stored, or none. `mask`
+    /// hides the session's secrets in the text a search finds that no single event holds whole.
     pub(crate) fn commit_unless(
         &self,
         id: &str,
@@ -922,6 +924,7 @@ impl SessionStore {
         hurry: &dyn Fn() -> Option<Duration>,
         state: Option<&SessionState>,
         events: &[CoreEvent],
+        mask: Mask,
     ) -> Result<(), StoreError> {
         #[cfg(test)]
         if let Some(hook) = state.and(self.on_save_state.lock().as_ref()) {
@@ -955,7 +958,7 @@ impl SessionStore {
                     return Ok(false);
                 }
                 if super::search::is_indexed(&event.kind) {
-                    self.index_event(&tx, event)?;
+                    self.index_event(&tx, event, mask)?;
                 }
             }
             tx.commit()?;
@@ -1145,7 +1148,7 @@ impl SessionStore {
 
     /// Append an event of a session `host` owns; [`StoreError::NotOwner`] when it no longer does.
     pub fn append_event(&self, event: &CoreEvent, host: &str) -> Result<(), StoreError> {
-        self.append_event_unless(event, host, &|| None)
+        self.append_event_unless(event, host, &|| None, &str::to_string)
     }
 
     /// [`Self::append_event`] for a session that may be closing: `hurry` says so.
@@ -1154,11 +1157,12 @@ impl SessionStore {
         event: &CoreEvent,
         host: &str,
         hurry: &dyn Fn() -> Option<Duration>,
+        mask: Mask,
     ) -> Result<(), StoreError> {
         // most events (a chunk of a reply) are one statement of their own
         if super::search::is_indexed(&event.kind) {
             let events = std::slice::from_ref(event);
-            return self.commit_unless(&event.session_id, host, hurry, None, events);
+            return self.commit_unless(&event.session_id, host, hurry, None, events, mask);
         }
         let payload = serde_json::to_string(&event.payload)?;
         let changed = self.retry_busy(hurry, |conn| insert_event(conn, event, &payload, host))?;
@@ -1303,20 +1307,19 @@ impl SessionStore {
         draining: bool,
     ) -> Result<(), StoreError> {
         let stub = serde_json::json!({ "jobs": jobs }).to_string();
-        let conn = self.conn.lock();
-        let tx = Self::removal(&conn, id, host)?;
-        remove_rows(&tx, id)?;
-        self.unindex(&tx, id)?;
-        tx.execute(
-            "UPDATE ui_sessions SET title=NULL, closed_reason=?2, state_json=?3 WHERE id=?1",
-            [id, DELETED, &stub],
-        )?;
-        if !draining {
-            tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
-            tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
-        }
-        tx.commit()?;
-        Ok(())
+        self.removal(id, host, |tx| {
+            remove_rows(tx, id)?;
+            self.unindex(tx, id)?;
+            tx.execute(
+                "UPDATE ui_sessions SET title=NULL, closed_reason=?2, state_json=?3 WHERE id=?1",
+                [id, DELETED, &stub],
+            )?;
+            if !draining {
+                tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+                tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
+            }
+            Ok(())
+        })
     }
 
     pub fn list(&self) -> Result<Vec<SessionSummary>, StoreError> {
@@ -1375,11 +1378,34 @@ impl SessionStore {
 
     /// The transaction that removes session `id` for `host`, holding the write lock from before
     /// the owner is looked at. A session without an owner row may be removed.
-    fn removal<'a>(
-        conn: &'a Connection,
+    fn removal(
+        &self,
         id: &str,
         host: &str,
-    ) -> Result<rusqlite::Transaction<'a>, StoreError> {
+        remove: impl Fn(&Connection) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        #[cfg(test)]
+        if let Some(hook) = self.on_delete.lock().as_ref() {
+            hook();
+        }
+        let mut refused = Ok(());
+        let done = self.retry_busy(&|| None, |conn| {
+            match Self::removed(conn, id, host, &remove) {
+                Err(StoreError::Sql(error)) => return Err(error),
+                other => refused = other,
+            }
+            Ok(())
+        });
+        done?;
+        refused
+    }
+
+    fn removed(
+        conn: &Connection,
+        id: &str,
+        host: &str,
+        remove: impl Fn(&Connection) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
         let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
         let others: i64 = tx.query_row(
             "SELECT COUNT(*) FROM ui_session_owners WHERE session_id=?1 AND host<>?2",
@@ -1389,42 +1415,50 @@ impl SessionStore {
         if others != 0 {
             return Err(StoreError::NotOwner);
         }
-        Ok(tx)
+        remove(&tx)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Say in the row of session `id` that its delete was begun, when the close could not.
+    pub(crate) fn begin_delete(&self, id: &str, host: &str) -> Result<(), StoreError> {
+        let changed = self.retry_busy(&|| None, |conn| {
+            conn.execute(
+                "UPDATE ui_sessions SET closed_reason=?2, \
+                 state_json=json_set(state_json, '$.closed_reason', ?2) WHERE id=?1 AND EXISTS \
+                 (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?3)",
+                [id, DELETED, host],
+            )
+        })?;
+        if changed == 0 {
+            return Err(StoreError::NotOwner);
+        }
+        Ok(())
     }
 
     /// Remove a session: its log, its state and its owner, all or nothing.
     /// [`StoreError::NotOwner`] when a host other than `host` owns it: nothing is removed.
     pub fn delete(&self, id: &str, host: &str) -> Result<(), StoreError> {
-        #[cfg(test)]
-        if let Some(hook) = self.on_delete.lock().as_ref() {
-            hook();
-        }
-        let conn = self.conn.lock();
-        let tx = Self::removal(&conn, id, host)?;
-        tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
-        remove_rows(&tx, id)?;
-        self.unindex(&tx, id)?;
-        tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
-        tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
-        tx.commit()?;
-        Ok(())
+        self.removal(id, host, |tx| {
+            tx.execute("DELETE FROM ui_events WHERE session_id=?1", [id])?;
+            remove_rows(tx, id)?;
+            self.unindex(tx, id)?;
+            tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
+            tx.execute("DELETE FROM ui_session_owners WHERE session_id=?1", [id])?;
+            Ok(())
+        })
     }
 
     /// Remove a session's state: the session is gone (not found, not listed). Its log stays for the
     /// readers still draining it, and so does its owner, whose row says that the delete is not done
     /// ([`Self::unfinished_deletes`]), until [`Self::delete_events`].
     pub fn delete_record(&self, id: &str, host: &str) -> Result<(), StoreError> {
-        #[cfg(test)]
-        if let Some(hook) = self.on_delete.lock().as_ref() {
-            hook();
-        }
-        let conn = self.conn.lock();
-        let tx = Self::removal(&conn, id, host)?;
-        remove_rows(&tx, id)?;
-        self.unindex(&tx, id)?;
-        tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
-        tx.commit()?;
-        Ok(())
+        self.removal(id, host, |tx| {
+            remove_rows(tx, id)?;
+            self.unindex(tx, id)?;
+            tx.execute("DELETE FROM ui_sessions WHERE id=?1", [id])?;
+            Ok(())
+        })
     }
 
     /// The sessions whose delete was begun and is not done: closed as deleted, or with a log or an

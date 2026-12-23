@@ -1,8 +1,8 @@
 use super::super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
 use super::super::*;
-use crate::models::ModelBackend;
+use crate::models::{ModelBackend, ModelCallOptions, ModelError, ModelEvent, ModelReply};
 use crate::types::{ChatMessage, ModelResponse, StreamEvent};
-use ish_data_plane::events::{CompactStatus, ConfigOption, CoreEvent, SessionOptions};
+use ish_data_plane::events::{CompactStatus, Compacted, ConfigOption, CoreEvent, SessionOptions};
 use serde_json::Value;
 use std::time::Duration;
 
@@ -128,9 +128,8 @@ async fn a_failed_summary_leaves_the_conversation_as_it_was() {
         let (host, _) = host_with(factory(&model));
         let session = two_turns(&host).await;
         let before = session.history();
-        let answer = session.compact(None).await.unwrap();
-        assert_eq!(answer.status, CompactStatus::Failed, "{answer:?}");
-        assert_eq!(answer.messages_after, answer.messages_before);
+        let error = session.compact(None).await.unwrap_err();
+        assert_eq!(error.code, UiErrorCode::ModelFailure, "{error:?}");
         assert_eq!(session.history(), before);
         let log = events(&host, session.id());
         let [usage, end] = &log[log.len() - 2..] else {
@@ -141,11 +140,17 @@ async fn a_failed_summary_leaves_the_conversation_as_it_was() {
             (end.kind.as_str(), &end.payload["status"]),
             ("compaction", &json!("failed"))
         );
-        assert_eq!(end.payload["compaction_id"], answer.compaction_id);
-        assert!(!end.payload["error"].as_str().unwrap().is_empty());
+        assert_eq!(end.payload["error"], json!(error.message));
+        assert!(!error.message.is_empty());
         // and the session is free
         drain(session.prompt(text("Go on")).await.unwrap()).await;
     }
+}
+
+fn nothing_to_compact(answer: Result<Compacted, UiError>) {
+    let error = answer.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::Unavailable, "{error:?}");
+    assert_eq!(error.details, json!({"reason": "nothing_to_compact"}));
 }
 
 #[tokio::test]
@@ -153,19 +158,11 @@ async fn a_short_conversation_is_not_compacted_and_costs_nothing() {
     let model = ScriptModel::new(vec![response(Some("Hi."), vec![])]);
     let (host, _) = host_with(factory(&model));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    let report = session.compact_now(None).await.unwrap().report.unwrap();
-    assert!(!report.compacted && report.messages_before == 0);
+    nothing_to_compact(session.compact(None).await);
     drain(session.prompt(text("Hello")).await.unwrap()).await;
     let (before, last) = (session.history(), session.last_sequence());
     let requests = model.seen.lock().len();
-    let report = session
-        .compact_now(Some("Be brief"))
-        .await
-        .unwrap()
-        .report
-        .unwrap();
-    assert!(!report.compacted);
-    assert_eq!(report.messages_after, report.messages_before);
+    nothing_to_compact(session.compact(Some("Be brief")).await);
     assert_eq!(model.seen.lock().len(), requests, "no model was called");
     assert_eq!((session.history(), session.last_sequence()), (before, last));
 }
@@ -181,8 +178,9 @@ async fn a_compaction_can_follow_a_compaction() {
     let session = two_turns(&host).await;
     session.compact_now(None).await.unwrap().report.unwrap();
     // right after one there is nothing new to summarise
-    let again = session.compact_now(None).await.unwrap().report.unwrap();
-    assert!(!again.compacted, "{again:?}");
+    let last = session.last_sequence();
+    nothing_to_compact(session.compact(None).await);
+    assert_eq!(session.last_sequence(), last);
     drain(session.prompt(text("Go on")).await.unwrap()).await;
     let second = session.compact_now(None).await.unwrap().report.unwrap();
     assert!(second.compacted);
@@ -190,6 +188,70 @@ async fn a_compaction_can_follow_a_compaction() {
     assert!(seen.history.contains(SUMMARY), "it builds on the first");
     let history = json!(session.history()).to_string();
     assert!(history.contains("Second summary") && !history.contains("gamma gamma"));
+}
+
+/// A model that refuses what is asked after `free` answers with `error`.
+struct Refusing(Arc<ScriptModel>, usize, ModelError);
+
+#[async_trait::async_trait]
+impl ModelBackend for Refusing {
+    async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
+        self.0.generate(history).await
+    }
+    async fn generate_with_tools(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+    ) -> Result<ModelResponse, String> {
+        self.0.generate_with_tools(history, tools).await
+    }
+    async fn call(
+        &self,
+        history: &[ChatMessage],
+        tools: &[Value],
+        _schema: Option<&Value>,
+        _options: &ModelCallOptions,
+        _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+    ) -> Result<ModelReply, ModelError> {
+        if self.0.seen.lock().len() >= self.1 {
+            return Err(self.2.clone());
+        }
+        let answer = self.0.generate_with_tools(history, tools).await;
+        Ok(ModelReply::from_response(answer.unwrap()))
+    }
+}
+
+/// The model's own failure is the error of the operation, with the code a turn's has, and the log
+/// says once that the compaction failed. What the error quotes of a secret is masked.
+#[tokio::test]
+async fn a_compaction_the_provider_refuses_is_refused_with_its_code() {
+    const SECRET: &str = "a-secret-the-factory-knows";
+    for (status, code) in [
+        (401, UiErrorCode::AuthRequired),
+        (400, UiErrorCode::ModelFailure),
+    ] {
+        let script = ScriptModel::new(script(vec![]));
+        let error = ModelError::ProviderResponse {
+            status: Some(status),
+            message: format!("no: {SECRET}"),
+            retry_after_seconds: None,
+        };
+        let model = Arc::new(Refusing(script.clone(), 3, error));
+        let (host, _) = host_with(Arc::new(Fixed(model, factory(&script))));
+        let session = two_turns(&host).await;
+        session.redactor.learn([SECRET.to_string()]);
+        let (before, last) = (session.history(), session.last_sequence());
+        let error = session.compact(None).await.unwrap_err();
+        assert_eq!(error.code, code, "{error:?}");
+        assert!(!json!(error.to_body()).to_string().contains(SECRET));
+        assert_eq!(session.history(), before);
+        let log = events(&host, session.id()).into_iter();
+        let new: Vec<_> = log.filter(|e| e.sequence > last).collect();
+        let ends: Vec<_> = new.iter().filter(|e| e.kind == "compaction").collect();
+        assert_eq!(ends.len(), 1, "{new:?}");
+        assert_eq!(ends[0].payload["status"], "failed");
+        assert!(session.active.lock().is_none());
+    }
 }
 
 /// A model whose answers wait until they are let go, after `free` answers.
@@ -218,9 +280,10 @@ impl ModelBackend for SlowModel {
     }
 }
 
-struct SlowFactory(Arc<SlowModel>, Arc<TestFactory>);
+/// The sessions of a [`TestFactory`] with another model.
+struct Fixed<M>(Arc<M>, Arc<TestFactory>);
 
-impl SessionFactory for SlowFactory {
+impl<M: ModelBackend + 'static> SessionFactory for Fixed<M> {
     fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
         self.1.config_options(context)
     }
@@ -240,7 +303,7 @@ fn slow() -> (Arc<SlowModel>, SessionHost) {
         asked: tokio::sync::Notify::new(),
         go: tokio::sync::Notify::new(),
     });
-    let host = host_with(Arc::new(SlowFactory(model.clone(), factory(&script)))).0;
+    let host = host_with(Arc::new(Fixed(model.clone(), factory(&script)))).0;
     (model, host)
 }
 
@@ -261,7 +324,8 @@ async fn a_turn_and_a_compaction_exclude_each_other() {
     model.asked.notified().await;
     let refused = session.prompt(text("Meanwhile")).await.err().unwrap();
     assert_eq!(refused.code, UiErrorCode::TurnRunning);
-    assert!(session.compact(None).await.is_err());
+    let error = session.compact(None).await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::TurnRunning);
     model.go.notify_one();
     let done = compacting.await.unwrap().unwrap();
     assert_eq!(done.status, CompactStatus::Completed);
@@ -334,7 +398,9 @@ async fn instructions_that_are_too_long_and_a_closed_session_are_refused() {
     let error = session.compact(Some(&"x".repeat(4_001))).await.unwrap_err();
     assert_eq!(error.code, UiErrorCode::InvalidArgument);
     session.close().await;
-    assert!(session.compact(None).await.is_err());
+    let error = session.compact(None).await.unwrap_err();
+    assert_eq!(error.code, UiErrorCode::InvalidRequest);
+    assert!(error.message.contains("closed"), "{error:?}");
 }
 
 /// Makes the store refuse the events of `kind`, or the changes of a state, from now on.
@@ -376,6 +442,21 @@ async fn the_first_title_is_stored_in_one_commit_with_the_turns_start() {
     assert!(session.prompt(text("Port the parser")).await.is_err());
     assert_eq!(session.state.lock().title, None);
     assert!(!events(&host, &id).iter().any(|e| e.kind == "turn_start"));
+}
+
+/// What a subagent compacts is no conversation a client shows: the log has neither its start nor its end.
+#[tokio::test]
+async fn a_subagents_compaction_is_not_told() {
+    let (host, _) = host_with(factory(&ScriptModel::new(vec![])));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    for kind in ["compaction_started", "compaction"] {
+        let event = StreamEvent {
+            event_type: kind.into(),
+            ..Default::default()
+        };
+        session.forward_child_event("c1", event);
+    }
+    assert_eq!(session.last_sequence(), 0);
 }
 
 /// The compaction a turn makes by itself is told like one asked for, and so is one that the end of

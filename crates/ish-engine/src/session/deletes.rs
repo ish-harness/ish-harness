@@ -64,6 +64,14 @@ fn left_of(job_id: &str, log_path: Option<String>, procs: Vec<(u32, u64)>) -> Jo
     }
 }
 
+/// What came of removing what is stored of a session.
+pub(super) struct Removed {
+    pub warnings: Vec<String>,
+    /// Why its rows are still there. Its files are gone, so the row stays closed as deleted, and
+    /// [`HostInner::finish_deletes`] removes it.
+    pub rows: Result<(), StoreError>,
+}
+
 /// A delete to finish, which this host has claimed.
 type Unfinished = (String, Option<open_mark::OpenMark>);
 
@@ -71,7 +79,7 @@ impl HostInner {
     /// Remove what is stored of session `id`, which this host owns: its files first, then its rows,
     /// without its log when it is `draining`. `processes` are those that could not be ended. What cannot be
     /// removed is reported and kept as a stub. The answer says it to the user: a warning for each file, and
-    /// one for the processes of no job.
+    /// one for the processes of no job. An error: nothing was removed.
     pub(super) fn remove_stored(
         &self,
         id: &str,
@@ -79,10 +87,14 @@ impl HostInner {
         processes: &[u32],
         results: &ish_caps::mcp::McpOutputStore,
         draining: bool,
-    ) -> Result<Vec<String>, StoreError> {
+    ) -> Result<Removed, StoreError> {
         // a session that was taken over keeps its files too
         if (self.store.holder(id)?).is_some_and(|holder| holder.host != self.owner.host) {
             return Err(StoreError::NotOwner);
+        }
+        // before the first file goes: a delete that ends early is found again by its row alone
+        if self.store.deleted_jobs(id)?.is_none() {
+            self.store.begin_delete(id, &self.owner.host)?;
         }
         let mut warnings = Vec::new();
         let mut failed = |error: std::io::Error| {
@@ -127,14 +139,21 @@ impl HostInner {
         if !others.is_empty() {
             left.push(left_of("", None, others));
         }
-        if !all || !left.is_empty() {
-            (self.store).keep_stub(id, &self.owner.host, &left, draining)?;
+        let rows = if !all || !left.is_empty() {
+            (self.store).keep_stub(id, &self.owner.host, &left, draining)
         } else if draining {
-            self.store.delete_record(id, &self.owner.host)?;
+            self.store.delete_record(id, &self.owner.host)
         } else {
-            self.store.delete(id, &self.owner.host)?;
+            self.store.delete(id, &self.owner.host)
+        };
+        if let Err(error) = &rows {
+            let what = format!(
+                "the rows of session {id} could not be removed: {error}; they are removed later"
+            );
+            report(format_args!("{what}"));
+            warnings.push(what);
         }
-        Ok(warnings)
+        Ok(Removed { warnings, rows })
     }
 
     /// Finish the deletes that the end of their process cut short, or that could not remove everything, but
@@ -198,7 +217,7 @@ impl HostInner {
         if let Some(jobs) = self.store.deleted_jobs(id)? {
             let was_whole = self.store.load_deleted(id)?.is_some();
             let results = open_mark::mcp_outputs(&self.store, id);
-            self.remove_stored(id, &jobs, &[], &results, false)?;
+            self.remove_stored(id, &jobs, &[], &results, false)?.rows?;
             if was_whole {
                 factory.session_deleted(id);
             }

@@ -90,12 +90,29 @@ impl SessionOutputs {
         crate::output_gone::remove(&folder).map(|()| true)
     }
 
-    /// The folder was removed, but its session stays: it may be made again.
-    pub fn restore(&self) {
-        match &self.0 {
-            Place::Temporary(name) => LocalSandbox::restore_session_output_dir(name),
-            Place::Kept { root, id } => crate::output_gone::restore(&root.join(id)),
+    /// How many bytes the files in the folder have, but for the note of what is masked in them.
+    pub fn bytes(&self) -> u64 {
+        let folder = match &self.0 {
+            Place::Temporary(name) => crate::os_sandbox::session_output_root(name),
+            Place::Kept { root, id } => root.join(id),
+        };
+        let mut folders = vec![folder];
+        let mut bytes = 0;
+        while let Some(folder) = folders.pop() {
+            let real = crate::os_sandbox::real_folder(&folder).is_ok_and(|found| found.is_some());
+            let entries = real.then(|| std::fs::read_dir(&folder).ok()).flatten();
+            for entry in entries.into_iter().flatten().flatten() {
+                if entry.file_name() == crate::output_mask::MARKS {
+                    continue;
+                }
+                match entry.metadata() {
+                    Ok(found) if found.is_dir() => folders.push(entry.path()),
+                    Ok(found) if found.is_file() => bytes += found.len(),
+                    _ => {}
+                }
+            }
         }
+        bytes
     }
 
     /// The folder all sessions of a store have theirs in, unless it is the temporary one.

@@ -262,9 +262,10 @@ impl Session {
             .or_else(listed)
             .ok_or_else(|| job_not_found(job_id))?;
         let Some(log) = log.map(PathBuf::from) else {
-            return Err(UiError::invalid_request(format!(
-                "the output of job '{job_id}' is not kept"
-            )));
+            return Err(UiError::unavailable(
+                "no_log",
+                format!("the output of job '{job_id}' is not kept"),
+            ));
         };
         let masker = self.known_masker().map_err(|error| {
             let why = format!(

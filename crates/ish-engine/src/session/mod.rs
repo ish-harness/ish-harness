@@ -332,6 +332,8 @@ pub(crate) struct HostInner {
     /// Held by the work of a session that outlives the host's handles (a turn, a close): the
     /// host counts as running, and keeps its sessions, until that work ended.
     life: Weak<HostLife>,
+    /// The searches that may run now.
+    searches: Arc<tokio::sync::Semaphore>,
 }
 
 struct LoadLock {
@@ -761,6 +763,7 @@ impl SessionHost {
                 live: Mutex::new(HashMap::new()),
                 owner,
                 load_locks: Mutex::new(HashMap::new()),
+                searches: Arc::new(tokio::sync::Semaphore::new(search::SEARCHES)),
                 #[cfg(test)]
                 answers: AtomicUsize::new(0),
                 life: weak_life,
@@ -1432,8 +1435,8 @@ impl SessionHost {
         };
         let left = session.close_for_delete().await;
         // The session goes here, under the load lock: a load of this id finds it either whole or
-        // gone, and a delete the store refused is the caller's answer (the session stays stored,
-        // closed). Its files go before its rows: as long as the rows are there, they name the files
+        // gone, and a delete the store refused before anything went is the caller's answer (the session
+        // stays stored, closed). Its files go before its rows: as long as the rows are there, they name the files
         // and a delete cut short can be finished ([`HostInner::finish_deletes`]). Only the log of a
         // session that still has readers outlives this call, until they have drained it (a bounded
         // wait); nothing can load a session from a log alone.
@@ -1453,11 +1456,11 @@ impl SessionHost {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return Err(shutting_down()),
         };
-        let warnings = match removed {
-            Ok(warnings) => warnings,
+        let deletes::Removed { warnings, rows } = match removed {
+            Ok(removed) => removed,
             Err(error) => {
-                // closed as any other: a later host must not finish a delete that was said to have
-                // failed
+                // nothing was removed: closed as any other, for a later host must not finish a
+                // delete that was said to have failed
                 let state = {
                     let mut state = session.state.lock();
                     state.closed_reason = Some("closed".into());
@@ -1468,9 +1471,6 @@ impl SessionHost {
                     Err(error) => report(format_args!("cannot keep session {id}: {error}")),
                 }
                 session.open_mark.lock().take();
-                // it can be loaded again, and stores its outputs as before
-                session.outputs.restore();
-                session.mcp_outputs.restore();
                 host.give_back(id, &session.runtime);
                 return Err(ui_store_error(error));
             }
@@ -1493,9 +1493,13 @@ impl SessionHost {
                 open_mark::remove_mark(&host.store, &id);
                 drop(mark);
             });
-        } else {
+        } else if rows.is_ok() {
             open_mark::remove_mark(&host.store, id);
             drop(mark);
+        } else {
+            // given up, so that a host that looks for deletes to finish can take it
+            drop(mark);
+            host.give_back(id, &session.runtime);
         }
         self.factory.session_deleted(id);
         // what another delete left may be free by now
@@ -2081,15 +2085,21 @@ impl Session {
             return unstored(events, *next);
         }
         let host = &self.host.owner.host;
+        let mask = |text: &str| self.hider().mask(text);
         let stored = match (state, events.as_slice()) {
-            (None, [event]) => self
-                .host
-                .store
-                .append_event_unless(event, host, &|| self.hurry()),
-            _ => self
-                .host
-                .store
-                .commit_unless(&self.id, host, &|| self.hurry(), state, &events),
+            (None, [event]) => {
+                self.host
+                    .store
+                    .append_event_unless(event, host, &|| self.hurry(), &mask)
+            }
+            _ => self.host.store.commit_unless(
+                &self.id,
+                host,
+                &|| self.hurry(),
+                state,
+                &events,
+                &mask,
+            ),
         };
         if let Err(error) = stored {
             let Some(event) = events.first() else {

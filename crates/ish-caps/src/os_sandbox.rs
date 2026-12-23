@@ -722,6 +722,11 @@ pub(crate) fn session_folder_name(id: &str) -> String {
     format!("session-{encoded}")
 }
 
+/// The output folder of session `id` in the temporary folder.
+pub(crate) fn session_output_root(id: &str) -> PathBuf {
+    output_root(&session_folder_name(id))
+}
+
 impl LocalSandbox {
     pub fn new(root_dir: &str) -> Self {
         let p = Path::new(root_dir);
@@ -776,7 +781,7 @@ impl LocalSandbox {
     /// same folder for every sandbox built for that session (each turn, and after a restart), so a
     /// path stored in one turn stays readable in the next.
     pub fn with_session_output_dir(mut self, id: &str) -> Self {
-        self.output_dir = output_root(&session_folder_name(id));
+        self.output_dir = session_output_root(id);
         self.private_root = per_user_root();
         // Kept across turns; removed when the session is deleted (`remove_session_output_dir`).
         self.disown_output_folder();
@@ -824,13 +829,6 @@ impl LocalSandbox {
         let name = session_folder_name(id);
         crate::output_gone::retire(&output_root(&name));
         remove_output_folder(&name)
-    }
-}
-
-impl LocalSandbox {
-    /// The output folder of session `id` was removed, but the session stays: it may be made again.
-    pub fn restore_session_output_dir(id: &str) {
-        crate::output_gone::restore(&output_root(&session_folder_name(id)));
     }
 }
 

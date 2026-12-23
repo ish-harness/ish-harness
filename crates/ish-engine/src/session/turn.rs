@@ -420,7 +420,7 @@ pub(super) struct Hider {
 }
 
 impl Hider {
-    fn mask(&self, text: &str) -> String {
+    pub(super) fn mask(&self, text: &str) -> String {
         match &self.masker {
             Some(masker) => self.redactor.mask(&masker.mask(text)),
             None => self.redactor.mask(text),
@@ -482,7 +482,7 @@ pub(super) fn masked_history(history: &[ChatMessage], masker: &Hider) -> Vec<Val
     stored.collect()
 }
 
-fn mask_value(value: &mut Value, masker: &Hider) {
+pub(super) fn mask_value(value: &mut Value, masker: &Hider) {
     match value {
         Value::String(text) => *text = masker.mask(text),
         Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
@@ -876,7 +876,10 @@ impl Session {
                     self.add_meter(&mut payload);
                 }
                 if other == kind::COMPACTION {
-                    let open = track.then(|| self.compaction.lock().take()).flatten();
+                    if !track {
+                        return Vec::new();
+                    }
+                    let open = self.compaction.lock().take();
                     if let Some(event) = payload.as_object_mut() {
                         let id = open.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
                         event.entry("compaction_id").or_insert(json!(id));

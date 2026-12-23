@@ -3659,7 +3659,8 @@ pub struct CompactReport {
 }
 
 /// The longest instructions a compaction takes, in characters.
-pub const MAX_COMPACT_INSTRUCTIONS: usize = 4_000;
+pub const MAX_COMPACT_INSTRUCTIONS: usize =
+    ish_data_plane::events::limits::COMPACT_INSTRUCTIONS_CHARS;
 
 impl CoreRunner {
     /// Compact a conversation on request, as a run compacts its own (the summary call with the

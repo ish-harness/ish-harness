@@ -6,6 +6,7 @@
 //! once. A command never reaches the model as text; only a skill's does, as the prompt [`run`]
 //! returns for it.
 
+use super::compact::NOTHING_TO_COMPACT;
 use super::Session;
 use crate::CompactReport;
 use async_trait::async_trait;
@@ -453,11 +454,11 @@ impl CommandHost for SessionCommands {
     }
 
     async fn compact(&mut self, instructions: Option<String>) -> Result<CompactReport, String> {
-        self.session
-            .compact_now(instructions.as_deref())
-            .await
-            .map_err(|error| error.message)?
-            .report
+        match self.session.compact_now(instructions.as_deref()).await {
+            Ok(done) => (done.report).ok_or_else(|| "the compaction was cancelled".into()),
+            Err(error) if error.details["reason"] == NOTHING_TO_COMPACT => Ok(Default::default()),
+            Err(error) => Err(error.message),
+        }
     }
 }
 

@@ -460,7 +460,7 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
     let id = session.id().to_string();
     session.set_mode("ask").unwrap();
     host.store().execute_batch(
-        "CREATE TRIGGER keep_sessions BEFORE DELETE ON ui_sessions \
+        "CREATE TRIGGER keep_sessions BEFORE UPDATE ON ui_sessions WHEN NEW.closed_reason='deleted' \
          BEGIN SELECT RAISE(ABORT, 'read-only'); END;",
     );
     let error = host.delete_session(&id).await.expect_err("reported");

@@ -45,12 +45,6 @@ impl Gone {
             oldest.map(|name| self.names.remove(&name));
         }
     }
-
-    fn remove(&mut self, name: &Path) {
-        if self.names.remove(name) {
-            self.oldest.retain(|other| other != name);
-        }
-    }
 }
 
 /// Nothing makes `folder` again from now on, nor a folder in it.
@@ -61,17 +55,6 @@ pub(crate) fn retire(folder: &Path) {
         gone.insert(real);
     }
     gone.insert(folder.to_path_buf());
-}
-
-/// `folder` may be made again: the session that was to be deleted stays.
-pub(crate) fn restore(folder: &Path) {
-    let mut gone = GONE.write();
-    if let (Some(base), Some(name)) = (folder.parent(), folder.file_name()) {
-        if let Ok(base) = ish_data_plane::paths::canonicalize(base) {
-            gone.remove(&base.join(name));
-        }
-    }
-    gone.remove(folder);
 }
 
 /// Make the folder `dir` with `make`, unless it was, or is in, one that was removed for good. A removal
@@ -227,9 +210,6 @@ mod tests {
         }
         assert!(!folder.exists());
         make(&base.path().join("session-2")).unwrap();
-        // unless its session stays after all
-        restore(&folder);
-        make(&real).unwrap();
     }
 
     /// Another program puts a link in the folder's place, before the removal or between two tries: what it

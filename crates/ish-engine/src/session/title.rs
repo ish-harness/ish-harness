@@ -306,7 +306,7 @@ impl SessionStore {
                 child_sequence: None,
             })
             .collect();
-        self.commit_unless(id, host, &|| None, Some(&state), &events)?;
+        self.commit_unless(id, host, &|| None, Some(&state), &events, &str::to_string)?;
         Ok(true)
     }
 }
