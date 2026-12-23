@@ -278,11 +278,10 @@ pub fn agent_request(request: Value) -> Result<AgentRunRequest, Error> {
     }
     // The Rust-run children (wire key `subagents`) are `SubagentDefinition` values on `subagent_definitions`; the host-run ones come from the
     // handlers.
-    built.subagent_definitions.clear();
-    for definition in request["subagents"].as_array().into_iter().flatten() {
-        let value: ish_harness::types::SubagentDefinition = typed(definition.clone())?;
-        built.subagent_definitions.push(value);
-    }
+    built.subagent_definitions = match request["subagents"].as_array() {
+        Some(given) => Some(given.iter().cloned().map(typed).collect::<Result<_, _>>()?),
+        None => None,
+    };
     if let Some(h) = handle("blob_table_handle") {
         built = built.blob_table(keep(held::attach_blob_table(h)));
     }

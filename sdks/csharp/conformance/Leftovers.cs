@@ -575,6 +575,30 @@ internal static class Leftovers
         return @out;
     }
 
+    /// <summary>`refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once.</summary>
+    public static JsonNode RefusedHandlerNotice()
+    {
+        var told = 0;
+        var running = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var woke = new ManualResetEventSlim();
+        Pending Hold(string name, JsonElement arguments, Cancellation cancel, ulong id)
+        {
+            cancel.OnCancel(() =>
+            {
+                Interlocked.Increment(ref told);
+                woke.Set();
+            });
+            return new Pending(false, () => running.Task);
+        }
+        var step = Js.Obj(("handle", Js.Clone(Js.At(Js.At(Host.CallEnvelope("persistence.create", Js.Obj(("mode", "memory"))), "data"), "handle"))),
+            ("workflow_id", "refused"), ("step_name", "hold"), ("step_key", "k"), ("input", new JsonObject()));
+        var call = new Prepared("ish_ffi_workflow_callback_step_run_completion", Codec.Encode(step), new Dictionary<string, Route> { ["hold"] = Hold }, null, 0);
+        var answer = Host.Envelope(() => Js.FromEl(Core.RunEntryCall(call, null, false)));
+        woke.Wait(10_000);
+        running.SetResult("null");
+        return Js.Obj(("code", Js.Clone(Js.At(answer, "code"))), ("told", Volatile.Read(ref told)));
+    }
+
     /// <summary>`callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
     /// function (operation host.value.require, rule callable); every SDK reports the same fact and raises this error.</summary>
     public static JsonNode? CallableRequirements()

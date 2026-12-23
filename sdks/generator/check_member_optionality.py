@@ -47,6 +47,18 @@ SDKS = ("python", "typescript", "go", "csharp", "java", "rust")
 NO_PLAIN = {"python", "typescript", "csharp", "java"}
 
 
+def wanted(state: str, sdk: str, empty_is_a_value: bool) -> str:
+    """How an SDK renders a member of this state: four have no plain members, and an unset list or map of Rust is an empty one, so Rust's is
+    optional where the core tells the two apart (`empty_is_a_value`)."""
+    return "optional" if state == "plain" and (sdk in NO_PLAIN or (sdk == "rust" and empty_is_a_value)) else state
+
+
+def empty_values(api: dict) -> set[tuple[str, str]]:
+    """(type or class, wire key) of every member whose empty list or map is a value that differs from an absent one."""
+    owners = [(n, t.get("fields") or []) for n, t in api["types"].items()] + [(n, c["members"]) for n, c in api["classes"].items()]
+    return {(name, m["key"]) for name, members in owners for m in members if m.get("empty_is_a_value")}
+
+
 # Every generated source file of each SDK (enumerated, not a hand-picked subset): types live in several files per emitter.
 GENERATED = {
     "python": ("sdks/python/src/ish", ["*.py"]),
@@ -720,7 +732,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--list", type=int, default=5)
     args = ap.parse_args(argv)
     api = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
-    expected = expected_states(api)
+    expected, empties = expected_states(api), empty_values(api)
     missing = [sdk for sdk in SDKS if not (ROOT / SOURCES[sdk]).exists()]
     if missing:
         print(f"generated sources missing for {missing}: run python3 sdks/generator/generate.py", file=sys.stderr)
@@ -754,7 +766,7 @@ def main(argv: list[str]) -> int:
                 bad.append((key[0], key[1], "rendered", absent_kind(api, key[0], key[1])))
                 continue
             c["compared"] += 1
-            want = "optional" if state == "plain" and sdk in NO_PLAIN else state
+            want = wanted(state, sdk, key in empties)
             if got[0] != want:
                 c[f"{want}->{got[0]}"] += 1
                 bad.append((key[0], key[1], want, got[0]))
@@ -777,7 +789,7 @@ def main(argv: list[str]) -> int:
                 findings[sdk].append((f"class {cname}", name, "rendered", "not rendered"))
                 continue
             c["compared"] += 1
-            want = "optional" if state == "plain" and sdk in NO_PLAIN else state
+            want = wanted(state, sdk, (cname, key) in empties)
             if got != want:
                 c[f"{want}->{got}"] += 1
                 findings[sdk].append((f"class {cname}", name, want, got))

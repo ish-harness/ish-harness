@@ -1052,8 +1052,11 @@ fn refuse(session: &Session, id: u64, error: Error) {
 }
 
 fn serve(session: Arc<Session>, id: u64, name: String, args: String, cancel: Cancellation) {
-    let work = route_work(&session, id, &name, &args, &cancel);
-    settle(&session, id, work).into_iter().for_each(|result| answer(&session, id, result));
+    // 2: Rust gave it up while this thread started, so its function is not started.
+    if ish_core::ffi::ish_ffi_callback_on_loop(id, 0) != 2 {
+        let work = route_work(&session, id, &name, &args, &cancel);
+        settle(&session, id, work).into_iter().for_each(|result| answer(&session, id, result));
+    }
     let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
 }
 

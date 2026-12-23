@@ -2257,6 +2257,7 @@ public final class CaseProbes {
       case "agent_stream_forms" -> Leftovers.agentStreamForms();
       case "agent_policy_forms" -> Leftovers.agentPolicyForms();
       case "host_handler_forms" -> Leftovers.hostHandlerForms();
+      case "refused_handler_notice" -> Leftovers.refusedHandlerNotice();
       case "callable_requirements" -> Leftovers.callableRequirements();
       case "host_argument_checks" -> Leftovers.hostArgumentChecks();
       case "required_member_missing" -> Leftovers.requiredMemberMissing();
@@ -2329,6 +2330,7 @@ public final class CaseProbes {
         "agent_stream_forms_results", c.leftoverResult.apply("agent_stream_forms"),
         "agent_policy_forms_results", c.leftoverResult.apply("agent_policy_forms"),
         "host_handler_forms_results", c.leftoverResult.apply("host_handler_forms"),
+        "refused_handler_notice_results", c.leftoverResult.apply("refused_handler_notice"),
         "callable_requirements_results", c.leftoverResult.apply("callable_requirements"),
         "host_argument_checks_results", c.leftoverResult.apply("host_argument_checks"),
         "required_member_missing_results", c.leftoverResult.apply("required_member_missing"),

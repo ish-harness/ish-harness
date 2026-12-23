@@ -38,11 +38,18 @@ fn on_cancel_callbacks_and_the_closed_hook_run_off_the_notifying_thread() {
         "work",
         "{}",
         "__ish_cancel",
-        "{\"id\":7}",
+        &format!("{{\"id\":{}}}", super::cancel_notice::NEVER_ISSUED),
         "__ish_test_closed",
     ]
     .map(|text| CString::new(text).unwrap());
-    unsafe { notify(7, names[0].as_ptr(), names[1].as_ptr(), user_data) };
+    unsafe {
+        notify(
+            super::cancel_notice::NEVER_ISSUED,
+            names[0].as_ptr(),
+            names[1].as_ptr(),
+            user_data,
+        )
+    };
     ready
         .recv_timeout(Duration::from_secs(10))
         .expect("the handler never ran");

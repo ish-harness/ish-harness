@@ -87,12 +87,18 @@ impl Pump {
         changes().changed.notify_all();
     }
 
-    /// Take the next item, if any. A stream event taken is held until the host acknowledges it.
+    /// Take the next item, if any. A stream event taken is held until the host acknowledges it. A request that is over
+    /// (cancelled, timed out) by the time the host takes from the pump is dropped: its function never starts.
     fn take(&self) -> Option<Value> {
         self.take_item().map(|(item, _)| item)
     }
 
     fn take_item(&self) -> Option<Item> {
+        std::iter::from_fn(|| self.pop())
+            .find(|(item, _)| !super::completion::over(item["id"].as_u64().unwrap_or_default()))
+    }
+
+    fn pop(&self) -> Option<Item> {
         let mut queue = self.queue.lock();
         let (item, source) = queue.items.pop_front()?;
         // Nothing left to tell the watcher of.
@@ -694,6 +700,50 @@ mod tests {
         value
     }
 
+    /// A request that waits for its answer until this is dropped: a pump hands out only such a request.
+    struct Asked {
+        id: u64,
+        waits: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Asked {
+        fn new() -> Self {
+            use crate::ffi::completion::CompletionHost;
+            unsafe extern "C" fn tell(
+                id: u64,
+                _: *const c_char,
+                _: *const c_char,
+                user: *mut c_void,
+            ) {
+                let _ = (*(user as *const std::sync::mpsc::Sender<u64>)).send(id);
+            }
+            let (sender, id) = std::sync::mpsc::channel::<u64>();
+            let waits = std::thread::spawn(move || {
+                let host = CompletionHost {
+                    notify: tell,
+                    user_data: &sender as *const _ as usize,
+                    token: None,
+                    timeout: None,
+                    closed: tokio_util::sync::CancellationToken::new(),
+                    inflight: Default::default(),
+                    answers_failures: false,
+                };
+                let _ = host.request_text("tool", &json!({}));
+            });
+            Self {
+                id: id.recv_timeout(Duration::from_secs(20)).unwrap(),
+                waits: Some(waits),
+            }
+        }
+    }
+
+    impl Drop for Asked {
+        fn drop(&mut self) {
+            crate::ffi::completion::finish(self.id, Ok("null".into()));
+            let _ = self.waits.take().map(std::thread::JoinHandle::join);
+        }
+    }
+
     /// No number of pumps made before gives two sessions the same id (past 2^21 of them an id built from the
     /// pump's own is no exact number in JavaScript), and none leaves what a JavaScript number holds.
     #[test]
@@ -808,6 +858,55 @@ mod tests {
         registry().calls.lock().remove(&key);
     }
 
+    /// A request Rust gave up while the host was busy is never handed out, so its function never starts; what was queued
+    /// after it is.
+    #[test]
+    fn a_request_given_up_before_the_host_took_it_is_not_handed_out() {
+        use crate::ffi::completion::CompletionHost;
+        let shared = ish_ffi_pump_create();
+        let user = 9_200_001_usize;
+        assert_eq!(
+            ish_ffi_pump_route(shared, Some(ended), user as *mut c_void),
+            0
+        );
+        let cancelled = tokio_util::sync::CancellationToken::new();
+        let host = |token, timeout| CompletionHost {
+            notify: ended,
+            user_data: user,
+            token,
+            timeout,
+            closed: tokio_util::sync::CancellationToken::new(),
+            inflight: Default::default(),
+            answers_failures: false,
+        };
+        let timed_out = host(None, Some(Duration::from_millis(20)));
+        assert!(timed_out.request_text("late", &json!({})).is_err());
+        let stopped = host(Some(cancelled.clone()), None);
+        std::thread::scope(|scope| {
+            let call = scope.spawn(|| stopped.request_text("stopped", &json!({})));
+            let queued = pump(shared).unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while queued.queue.lock().items.len() < 3 {
+                assert!(std::time::Instant::now() < deadline, "never asked");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            cancelled.cancel();
+            assert!(call.join().unwrap().is_err());
+        });
+        let mut taken = Vec::new();
+        loop {
+            let raw = ish_ffi_pump_next(0, shared);
+            if raw.is_null() {
+                break;
+            }
+            let item: Value = serde_json::from_str(&text(raw)).unwrap();
+            unsafe { ish_ffi_free(raw) };
+            taken.push(item["name"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(taken, ["__ish_cancel", "__ish_cancel"]);
+        assert_eq!(ish_ffi_pump_release(shared), 0);
+    }
+
     /// The host's environment ends (a Node worker that is terminated): a request it took and never
     /// answered fails, one it never took fails, and so does one made afterwards. An answered one stays answered.
     #[test]
@@ -906,7 +1005,8 @@ mod tests {
             ish_ffi_pump_route(shared, Some(never), 5_001 as *mut c_void),
             0
         );
-        assert!(routed(never, 5_001, 3, "__ish_storage", "{}"));
+        let (first, second) = (Asked::new(), Asked::new());
+        assert!(routed(never, 5_001, first.id, "__ish_storage", "{}"));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while wakes.load(Ordering::SeqCst) == 0 {
             assert!(
@@ -918,7 +1018,10 @@ mod tests {
         let taken = ish_ffi_pump_next(0, shared);
         let item: Value = serde_json::from_str(&text(taken)).unwrap();
         unsafe { ish_ffi_free(taken) };
-        assert_eq!((&item["id"], &item["session"]), (&json!(3), &json!(5_001)));
+        assert_eq!(
+            (&item["id"], &item["session"]),
+            (&json!(first.id), &json!(5_001))
+        );
         assert!(ish_ffi_pump_next(0, shared).is_null());
 
         let own = ish_ffi_pump_create();
@@ -938,9 +1041,12 @@ mod tests {
         });
         let wait = std::time::Duration::from_secs(20);
         std::thread::sleep(std::time::Duration::from_millis(50)); // the waiter blocks on both pumps
-        assert!(routed(never, 5_001, 4, "__ish_storage", "{}"));
+        assert!(routed(never, 5_001, second.id, "__ish_storage", "{}"));
         let item = taken_items.recv_timeout(wait).unwrap().unwrap();
-        assert_eq!((&item["routed"], &item["id"]), (&json!(true), &json!(4)));
+        assert_eq!(
+            (&item["routed"], &item["id"]),
+            (&json!(true), &json!(second.id))
+        );
         let entry = CString::new("ish_ffi_call").unwrap();
         let payload = CString::new(r#"{"operation":"abi.schema","payload":{}}"#).unwrap();
         assert_eq!(
@@ -1223,8 +1329,9 @@ mod tests {
             ish_ffi_pump_route(newer, Some(never), 4_002 as *mut c_void),
             0
         );
-        assert!(routed(never, 4_002, 2, "s", "{}"));
-        assert_eq!(next(newer)["id"], json!(2));
+        let asked = Asked::new();
+        assert!(routed(never, 4_002, asked.id, "s", "{}"));
+        assert_eq!(next(newer)["id"], json!(asked.id));
         assert_eq!(ish_ffi_pump_release(newer), 0);
     }
 
@@ -1383,12 +1490,13 @@ mod tests {
     fn a_routed_session_queues_its_requests_until_release() {
         let pump = ish_ffi_pump_create();
         assert_eq!(ish_ffi_pump_route(pump, Some(never), 77 as *mut c_void), 0);
-        assert!(routed(never, 77, 9, "__ish_storage", "{}"));
-        assert!(!routed(never, 78, 9, "__ish_storage", "{}"));
+        let asked = Asked::new();
+        assert!(routed(never, 77, asked.id, "__ish_storage", "{}"));
+        assert!(!routed(never, 78, asked.id, "__ish_storage", "{}"));
         let request = next(pump);
         assert_eq!(
             (request["id"].as_u64(), request["name"].as_str()),
-            (Some(9), Some("__ish_storage"))
+            (Some(asked.id), Some("__ish_storage"))
         );
         assert_eq!(request["routed"], json!(true));
         assert_eq!(ish_ffi_pump_release(pump), 0);
@@ -1427,9 +1535,11 @@ mod tests {
         let registry_pumps = registry().pumps.lock();
         let started = Arc::new(AtomicBool::new(false));
         let flag = started.clone();
+        let asked = Asked::new();
+        let id = asked.id;
         let request = std::thread::spawn(move || {
             flag.store(true, Ordering::SeqCst);
-            routed(never, 4_100, 7, "s", "{}")
+            routed(never, 4_100, id, "s", "{}")
         });
         while !started.load(Ordering::SeqCst) {
             std::thread::yield_now();
@@ -1442,7 +1552,7 @@ mod tests {
             request.join().unwrap(),
             "the request was delivered directly although the session was routed to a live pump"
         );
-        assert_eq!(next(newer)["id"], json!(7));
+        assert_eq!(next(newer)["id"], json!(asked.id));
         assert_eq!(ish_ffi_pump_release(newer), 0);
     }
 

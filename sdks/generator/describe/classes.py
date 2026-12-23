@@ -70,7 +70,7 @@ class ClassBuilder:
     def member(self, f: dict, **extra) -> dict:
         m = {"key": f["key"], "name": f["name"], "type": f["type"], "required": f["required"], "nullable": f["nullable"],
              "doc": f["doc"], "plain": f.get("plain", False)}
-        for k in ("default", "handle", "host", "const", "secret"):
+        for k in ("default", "handle", "host", "const", "secret", "empty_is_a_value"):
             if k in f:
                 m[k] = f[k]
         m.update(extra)

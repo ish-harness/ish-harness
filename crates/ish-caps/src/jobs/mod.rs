@@ -84,6 +84,11 @@ pub struct JobInfo {
     /// Milliseconds since the Unix epoch.
     pub started_at: u64,
     pub state: JobState,
+    /// The exit code of an ended job. A job ish ended has the code of the kill on every system and under every
+    /// kind of control: 128 + the signal, as a shell reports it (137 for `SIGKILL`), and on Windows, which has no
+    /// signals, the 1 its processes were terminated with. A job that ended by itself has its first process's code
+    /// where the system tells it to the supervisor: Linux (the supervisor adopts the job's processes) and
+    /// Windows, not macOS (the system adopts them and keeps the status).
     pub exit_code: Option<i32>,
     /// The signal ish sent to end the job, if it did.
     pub signal: Option<i32>,
@@ -97,6 +102,12 @@ pub struct JobInfo {
 }
 
 impl JobInfo {
+    /// The job has ended with nothing but its record to tell how: a signal ish sent it gives its exit code.
+    fn mark_exited(&mut self) {
+        self.state = JobState::Exited;
+        self.exit_code = self.exit_code.or(self.signal.map(killed_exit_code));
+    }
+
     /// The job as the public `Job` type reports it: no process list or owner, and the signal by name
     /// ([`signal_name`]).
     pub fn public_json(&self) -> serde_json::Value {
@@ -112,6 +123,15 @@ impl JobInfo {
             );
         }
         value
+    }
+}
+
+/// The exit code of a job ish ended with `signal` ([`JobInfo::exit_code`]).
+fn killed_exit_code(signal: i32) -> i32 {
+    if cfg!(windows) {
+        1
+    } else {
+        128 + signal
     }
 }
 
@@ -1889,11 +1909,14 @@ impl JobController {
             .find(|j| j.id == job_id)
             .cloned();
         // A concurrent look may already have forgotten its call: the job ended all the same.
-        Ok(found.unwrap_or_else(|| JobInfo {
-            state: JobState::Exited,
-            signal: taken.signal.or(Some(9)),
-            procs: Vec::new(),
-            ..taken
+        Ok(found.unwrap_or_else(|| {
+            let mut job = JobInfo {
+                signal: taken.signal.or(Some(9)),
+                procs: Vec::new(),
+                ..taken
+            };
+            job.mark_exited();
+            job
         }))
     }
 
@@ -1911,8 +1934,8 @@ impl JobController {
             if job.state == JobState::Exited {
                 return;
             }
-            job.state = JobState::Exited;
             job.signal.get_or_insert(9);
+            job.mark_exited();
             job.procs.clear();
             JobEvent::Ended {
                 job_id: job.id.clone(),
@@ -1933,6 +1956,7 @@ impl JobController {
             for j in rec.jobs.iter_mut().filter(|j| jobs.contains(&j.id)) {
                 if j.signal.is_none() && j.state == JobState::Exited {
                     j.signal = Some(sig);
+                    j.mark_exited();
                 }
             }
         }
@@ -2646,7 +2670,7 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
         j.procs
             .retain(|(pid, start)| procid::may_be_alive(*pid, *start));
         if j.procs.is_empty() {
-            j.state = JobState::Exited;
+            j.mark_exited();
             ended.push(JobEvent::Ended {
                 job_id: j.id.clone(),
                 owner: j.owner.clone(),

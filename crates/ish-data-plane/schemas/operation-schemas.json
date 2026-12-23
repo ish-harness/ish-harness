@@ -427,7 +427,8 @@
             ],
             "items": {
               "$ref": "#/$defs/LifecycleObserver"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "name": {
             "type": "string",
@@ -576,7 +577,8 @@
               "additionalProperties": false,
               "title": "SubagentDefinition"
             },
-            "x-ish-secret": true
+            "x-ish-secret": true,
+            "x-ish-empty-is-a-value": true
           },
           "max_depth": {
             "type": "integer",
@@ -891,13 +893,15 @@
             "items": {
               "type": "string"
             },
-            "x-ish-secret": true
+            "x-ish-secret": true,
+            "x-ish-empty-is-a-value": true
           },
           "expected_artifacts": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "artifact_barrier": {
             "type": "boolean",
@@ -912,13 +916,15 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "inherited_source_data": {
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "worker_id": {
             "type": [
@@ -1287,7 +1293,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>')."
+            "description": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
+            "x-ish-empty-is-a-value": true
           },
           "delegation": {
             "type": [
@@ -1338,7 +1345,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Context keys projected into the system prompt instead of the full context block."
+            "description": "Context keys projected into the system prompt instead of the full context block.",
+            "x-ish-empty-is-a-value": true
           },
           "context_storage_dir": {
             "type": [
@@ -1387,14 +1395,16 @@
             "items": {
               "type": "object",
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "context_host_entries": {
             "type": "array",
             "items": {
               "type": "object",
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "context_projections": {
             "type": "array",
@@ -1414,7 +1424,8 @@
               },
               "additionalProperties": false,
               "title": "ContextBinding"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "context_prompt": {
             "type": "string"
@@ -1430,7 +1441,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result."
+            "description": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
+            "x-ish-empty-is-a-value": true
           },
           "memory_handle": {
             "type": [
@@ -1485,7 +1497,8 @@
               "minLength": 1
             },
             "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
-            "x-ish-secret": true
+            "x-ish-secret": true,
+            "x-ish-empty-is-a-value": true
           },
           "skill_paths": {
             "type": [
@@ -1496,7 +1509,8 @@
               "type": "string",
               "minLength": 1
             },
-            "description": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle."
+            "description": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
+            "x-ish-empty-is-a-value": true
           },
           "web": {
             "type": [
@@ -4397,7 +4411,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Exact ordered sequence of tool calls expected in the run."
+            "description": "Exact ordered sequence of tool calls expected in the run.",
+            "x-ish-empty-is-a-value": true
           },
           "expected_tool_calls": {
             "type": "array",
@@ -4423,7 +4438,8 @@
               },
               "additionalProperties": false,
               "title": "ToolInvocation"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "observed_tool_calls": {
             "type": "array",
@@ -4625,7 +4641,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Exact ordered sequence of tool calls expected in the run."
+            "description": "Exact ordered sequence of tool calls expected in the run.",
+            "x-ish-empty-is-a-value": true
           },
           "expected_tool_calls": {
             "type": "array",
@@ -4652,7 +4669,8 @@
               "additionalProperties": false,
               "title": "ToolInvocation"
             },
-            "description": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored."
+            "description": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored.",
+            "x-ish-empty-is-a-value": true
           },
           "forbidden_tools": {
             "type": "array",
@@ -4911,14 +4929,16 @@
             "items": {
               "type": "object",
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "after_cases": {
             "type": "array",
             "items": {
               "type": "object",
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "before_artifact": {
             "type": "object",
@@ -7140,7 +7160,8 @@
                 "observed"
               ],
               "additionalProperties": true
-            }
+            },
+            "x-ish-empty-is-a-value": true
           },
           "capture_artifact": {
             "type": "boolean",
@@ -9884,7 +9905,8 @@
                 }
               },
               "title": "HostSubagentDescriptor"
-            }
+            },
+            "x-ish-empty-is-a-value": true
           }
         },
         "additionalProperties": false

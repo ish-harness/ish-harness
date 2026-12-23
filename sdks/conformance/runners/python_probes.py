@@ -996,6 +996,27 @@ def host_handler_forms() -> dict:
     return out
 
 
+def refused_handler_notice() -> dict:
+    """`refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once."""
+    told: list[bool] = []
+    loop = asyncio.new_event_loop()
+    running = loop.create_future()
+
+    def hold(_name: str, _args: Any, cancel: Cancellation, _rid: int) -> Any:
+        cancel.on_cancel(lambda: told.append(True))
+        return running
+
+    step = {"handle": _get(_call("persistence.create", {"mode": "memory"}), "data", "handle"),
+            "workflow_id": "refused", "step_name": "hold", "step_key": "k", "input": {}}
+    out = host.envelope(lambda: _kernel.run_call("ish_ffi_workflow_callback_step_run_completion", step, None, {"hold": hold}, None, None))
+    deadline = time.monotonic() + 10
+    while not told and time.monotonic() < deadline:
+        time.sleep(0.01)
+    running.set_result(None)
+    loop.close()
+    return {"code": out.get("code"), "told": len(told)}
+
+
 def callable_requirements() -> dict:
     """`callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
     function (operation host.value.require, rule callable); every SDK reports the same fact and raises this error."""
@@ -1297,6 +1318,7 @@ LEFTOVER_PROBES: dict[str, Callable[[], Any]] = {
     "agent_stream_forms": agent_stream_forms,
     "agent_policy_forms": agent_policy_forms,
     "host_handler_forms": host_handler_forms,
+    "refused_handler_notice": refused_handler_notice,
     "callable_requirements": callable_requirements,
     "host_argument_checks": host_argument_checks,
     "required_member_missing": required_member_missing,

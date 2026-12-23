@@ -641,7 +641,8 @@ class Session:
 
     def serve(self, rid: int, name: str, args: str, cancel: Cancellation) -> None:
         try:
-            self.complete(rid, self.outcome(rid, name, args, cancel))
+            if native_library().ish_ffi_callback_on_loop(rid, 0) != 2:  # 2: Rust gave it up while this thread started, so its function is not started
+                self.complete(rid, self.outcome(rid, name, args, cancel))
         except _Settled:
             pass
         except BaseException as error:
@@ -666,7 +667,7 @@ class Session:
         loop = _running(self.loop)
         if loop is not None:
             return self.in_loop(rid, awaitable, loop, cancel)
-        return asyncio.run(_await(awaitable)) if self.allow_async or self.loop is not None else self.reject(rid, awaitable)
+        return asyncio.run(_await(awaitable)) if self.allow_async or self.loop is not None else self.reject(rid, awaitable, cancel)
 
     def in_loop(self, rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop, cancel: Cancellation) -> Any:
         """Runs an async handler on the loop to its own end: a cancel notice fires its Cancellation, it never stops the handler. A loop that
@@ -692,9 +693,15 @@ class Session:
         error = require("event_loop", "stopped")
         raise error
 
-    def reject(self, rid: int, awaitable: Any) -> Any:
-        _close_awaitable(awaitable)
+    def reject(self, rid: int, awaitable: Any, cancel: Cancellation) -> Any:
+        """Rust refuses the request and sends its `__ish_cancel` notice. A future runs already: its Cancellation is kept until it ends. Any other
+        awaitable is not started, and what its function registered is told now."""
         native_library().ish_ffi_callback_reject_async(rid)
+        if not asyncio.isfuture(awaitable):
+            _close_awaitable(awaitable)
+            off_notify(cancel.cancel)
+        else:
+            _until_done(awaitable)
         raise _Settled
 
     def complete(self, rid: int, value: Any) -> None:
@@ -748,6 +755,15 @@ def _ends_on_loop(future: concurrent.futures.Future[Any], loop: asyncio.Abstract
         if not loop.is_running():
             return False
     return True
+
+
+def _until_done(future: asyncio.Future[Any]) -> None:
+    """Waits on another thread for a future to end, in short timed waits: its loop can close without ending it."""
+    ended = threading.Event()
+    if not future.get_loop().is_closed():
+        future.get_loop().call_soon_threadsafe(future.add_done_callback, lambda _: ended.set())
+    while not future.get_loop().is_closed() and not ended.wait(interrupt_check()):
+        continue
 
 
 _NOTICES = {"__ish_cancel": Session.abandon, "__ish_done": Session.finish}

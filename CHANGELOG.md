@@ -17,6 +17,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - The Rust crate `ish-caps` no longer exports `ProcessGroupLauncher`; `bash` runs under the job supervisor unless the caller sets its own launcher.
 - `McpClient.call_tool` returns a record (`text`, `parts`) instead of a string.
 - Go stream loops are `for event, err := range stream.Events()`; a pull error is yielded once and closes the stream.
+- In Rust a list or map member whose empty value means something other than a missing one is an `Option` (`Agent.skill_paths`, `AgentRunRequest.known_secrets`, `EvalAssertRequest.expected_tool_sequence` and others), so a call can give an empty list over the agent's, as in the other SDKs; the setters take what they took. In Go `SubagentDefinition.Tools` and `SessionLoadRequest.McpServers` are plain slices, where nil is "not given".
 - The `compaction` event names its archive `archive_id` (was `archive`) and carries `context_used_before` and `context_used`, ish's own estimates in tokens.
 - A message of a run's `history` without `content` is refused with `invalid_argument`, as one with null is; only an assistant message that calls tools may leave it out. Before, it was sent as an empty message.
 - An unknown `preset` is refused with `invalid_argument`.
