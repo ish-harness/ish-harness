@@ -330,7 +330,13 @@ impl SessionApi {
         let session = self.host.session(id)?;
         let body = object_body(request, Some(&["option_id"]), false)?;
         let option_id = super::string_member(&body, "option_id")?;
-        session.answer_permission_from(request_id, &option_id, self.limits.allow_unconfined)?;
+        let limits = self.limits;
+        session.answer_permission_from(
+            request_id,
+            &option_id,
+            limits.allow_unconfined,
+            limits.allow_trust,
+        )?;
         Ok(ok(json!({})))
     }
 }

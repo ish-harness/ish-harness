@@ -502,6 +502,8 @@ pub struct ClientOrigin {
     pub stop: CancellationToken,
     /// The client may turn the sandbox off, and let a command run outside it.
     pub allow_unconfined: bool,
+    /// The client may answer for a project: trust its settings, keep a rule for it.
+    pub allow_trust: bool,
 }
 
 impl ClientOrigin {
@@ -513,6 +515,7 @@ impl ClientOrigin {
             keep: None,
             stop: CancellationToken::new(),
             allow_unconfined: true,
+            allow_trust: true,
         }
     }
 }
@@ -899,6 +902,7 @@ impl SessionHost {
         let unconfined_allowed = may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
         let mut state = SessionState {
             unconfined_allowed,
+            trust_allowed: origin.as_ref().is_none_or(|origin| origin.allow_trust),
             mode: mode.as_str().into(),
             cwd: options.cwd.clone(),
             options: settings,
@@ -1074,6 +1078,7 @@ impl SessionHost {
             && state.config.get("sandbox").and_then(Value::as_str) == Some(off.as_str());
         let asked = if switched { Some(off) } else { chosen };
         state.unconfined_allowed = may_run_unconfined(origin, asked)?;
+        state.trust_allowed = origin.is_none_or(|origin| origin.allow_trust);
         self.apply_settings(change, &mut state.options)?;
         if let Some(folders) = &change.additional_folders {
             state.folders = permissions::added_folders(state.cwd.as_deref(), Some(folders))?;
@@ -1162,9 +1167,11 @@ impl SessionHost {
                 });
                 let changed = {
                     let mut state = session.state.lock();
-                    let before = state.unconfined_allowed;
+                    let may =
+                        |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
+                    let before = may(&state);
                     self.apply_load(&mut state, &settings, origin.as_ref())?;
-                    settings != SettingsChange::default() || state.unconfined_allowed != before
+                    settings != SettingsChange::default() || may(&state) != before
                 };
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
@@ -2397,16 +2404,17 @@ impl Session {
     /// Answer a permission request with one of its options. An unknown option keeps the request
     /// pending (`unknown_permission_option`).
     pub fn answer_permission(&self, request_id: &str, option_id: &str) -> Result<(), UiError> {
-        self.answer_permission_from(request_id, option_id, true)
+        self.answer_permission_from(request_id, option_id, true, true)
     }
 
     /// [`Self::answer_permission`] of a caller that may let a command run outside the sandbox
-    /// only when `unconfined`.
+    /// only when `unconfined`, and keep a rule for a project only when `may_trust`.
     pub(crate) fn answer_permission_from(
         &self,
         request_id: &str,
         option_id: &str,
         unconfined: bool,
+        may_trust: bool,
     ) -> Result<(), UiError> {
         let open = self.pauses.pending().into_iter();
         let ask = open
@@ -2420,6 +2428,9 @@ impl Session {
         };
         if ask.unconfined.is_some() && option_id.starts_with("allow") {
             self.allow_unconfined(unconfined)?;
+        }
+        if option_id == ish_data_plane::events::PermissionOption::ALLOW_PROJECT && !may_trust {
+            return Err(permissions::project_rule_refusal());
         }
         match self
             .pauses

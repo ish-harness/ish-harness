@@ -61,7 +61,7 @@ pub(super) fn context(
     SessionContext {
         session_id: id.map(str::to_string),
         cwd: state.cwd.clone(),
-        folders: state.folders.clone(),
+        folders: super::in_force::present_folders(&state.folders),
         config: state.config.clone(),
         settings: state.options.clone(),
         sandbox: state.sandbox,
@@ -71,7 +71,7 @@ pub(super) fn context(
 }
 
 fn folder(path: &str) -> WorkspaceFolder {
-    let there = Path::new(path).is_dir();
+    let there = super::in_force::added_folder(path).is_some();
     WorkspaceFolder {
         path: path.to_string(),
         state: if there {

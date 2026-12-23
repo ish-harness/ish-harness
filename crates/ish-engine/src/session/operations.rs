@@ -91,8 +91,14 @@ impl Session {
     }
 
     pub fn remove_rule(&self, rule_id: &str) -> Result<(), UiError> {
+        self.remove_rule_from(rule_id, true)
+    }
+
+    /// [`Self::remove_rule`] of a caller that may answer for a project only when `may_trust`: a rule kept for a project
+    /// holds in all its sessions.
+    pub(crate) fn remove_rule_from(&self, rule_id: &str, may_trust: bool) -> Result<(), UiError> {
         self.refuse_closed()?;
-        self.drop_rule(rule_id)
+        self.drop_rule(rule_id, may_trust)
     }
 
     pub async fn trust(&self) -> Result<Vec<FolderTrust>, UiError> {

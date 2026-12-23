@@ -1374,3 +1374,189 @@ async fn an_http_client_answers_for_trust_only_where_the_server_lets_it() {
         assert_eq!((status, &body["folders"]), (200, &json!([])));
     }
 }
+
+/// A rule kept for a project holds in all its sessions, so a client that may not answer for the project neither keeps
+/// nor removes one: not in a session it opened, nor in one of the program's own.
+#[tokio::test]
+async fn a_client_that_may_not_trust_keeps_and_removes_no_rule_of_a_project() {
+    use crate::http_api::tests::{json as reply, request};
+    use crate::http_api::{ApiPolicy, ClientLimits, SessionApi};
+    let work = work();
+    for may in [false, true] {
+        let limits = ClientLimits {
+            allow_trust: may,
+            ..ClientLimits::trusted_clients()
+        };
+        let api = SessionApi::new(work.host.clone(), ApiPolicy::default(), limits);
+        let status_of = |done: (u16, Value)| (done.0, done.1["code"].clone());
+        // of the program: the request has the option, and the client's answer that names it is refused
+        let own = work.start(Some("ask"), false).await;
+        let base = format!("/api/sessions/{}", own.id());
+        let ls = json!({"command": "ls"});
+        *work.factory.model.lock() = ScriptModel::new(vec![
+            response(None, vec![call("c1", "bash", ls)]),
+            response(Some("done"), vec![]),
+        ]);
+        let mut turn = own.prompt(text("go")).await.unwrap();
+        while let Some(event) = turn.next().await {
+            if event.kind == "permission_requested" {
+                assert!(json!(event.payload["options"])
+                    .to_string()
+                    .contains("allow_project"));
+                let id = event.payload_str("request_id").unwrap().to_string();
+                let answer = request(
+                    "POST",
+                    &format!("{base}/permissions/{id}"),
+                    Some(json!({"option_id": "allow_project"})),
+                );
+                let refused = status_of(reply(&api, answer).await);
+                if may {
+                    assert_eq!(refused.0, 200);
+                } else {
+                    assert_eq!(refused, (403, json!("forbidden")));
+                    assert_eq!(own.pending_permissions(), [id.as_str()], "it still waits");
+                    own.answer_permission(&id, "allow_project").unwrap();
+                }
+            }
+        }
+        let rules = own.rules().unwrap();
+        assert_eq!(rules.len(), 1);
+        let one = format!("{base}/rules/{}", rules[0].rule_id);
+        let removed = status_of(reply(&api, request("DELETE", &one, None)).await);
+        if may {
+            assert_eq!(removed.0, 200);
+            assert_eq!(own.rules().unwrap(), []);
+        } else {
+            assert_eq!(removed, (403, json!("forbidden")));
+            assert_eq!(own.rules().unwrap(), rules);
+            own.remove_rule(&rules[0].rule_id).unwrap();
+        }
+        // of the client: there is no such option, also after a load
+        let options =
+            json!({"options": {"mode": "ask", "cwd": work.path("main"), "interactive": true}});
+        let made = reply(&api, request("POST", "/api/sessions", Some(options))).await;
+        let id = made.1["session_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made:?}"));
+        for load in [false, true] {
+            if load {
+                work.host.session(id).unwrap().close().await;
+                let load = request("POST", &format!("/api/sessions/{id}/load"), Some(json!({})));
+                let loaded = reply(&api, load).await;
+                assert_eq!(loaded.0, 200, "{loaded:?}");
+            }
+            let session = work.host.session(id).unwrap();
+            let turn = work.bash(&session, "ls", "reject_once").await;
+            let offered = turn.options().contains(&"allow_project");
+            assert_eq!(offered, may, "load: {load}");
+        }
+    }
+}
+
+/// Make `link` lead to the folder `target`; on Windows by a junction, which needs no privilege.
+fn link_to_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        let mut make = std::process::Command::new("cmd");
+        make.args(["/C", "mklink", "/J"]).arg(link).arg(target);
+        assert!(make.output().unwrap().status.success());
+    }
+}
+
+/// The folder is added, then a link to another one takes its place: nobody added that one.
+#[tokio::test]
+async fn a_link_in_the_place_of_an_added_folder_is_no_folder_of_the_session() {
+    let mut work = work();
+    std::fs::create_dir_all(work.root.join("other/.ish")).unwrap();
+    std::fs::write(work.root.join("other/x.txt"), "in other\n").unwrap();
+    work.write("other/.ish/settings.json", &project_file(&work));
+    std::fs::write(work.root.join("extra/x.txt"), "in extra\n").unwrap();
+    let mut session = work.start(Some("auto"), true).await;
+    session.add_folder(&work.path("extra")).await.unwrap();
+    let read = json!({"path": work.path("extra/x.txt")});
+    let turn = work.turn(&session, "read", read.clone(), "").await;
+    assert!(turn.result().contains("in extra"), "{}", turn.result());
+    std::fs::rename(work.root.join("extra"), work.root.join("away")).unwrap();
+    link_to_folder(&work.root.join("other"), &work.root.join("extra"));
+    let state = |work: &Work, session: &Session| {
+        json!(work.host.info(session.id()).unwrap().folders[0].state)
+    };
+    for reloaded in [false, true] {
+        if reloaded {
+            session = work.again(session).await;
+        }
+        assert_eq!(state(&work, &session), "missing");
+        for path in ["extra/x.txt", "other/x.txt"] {
+            let read = json!({"path": work.path(path)});
+            let turn = work.turn(&session, "read", read, "").await;
+            assert_eq!(turn.status(), "failed", "{path}: {}", turn.result());
+        }
+        let trust = session.trust().await.unwrap();
+        let trust: Vec<_> = trust.iter().map(|folder| &folder.path).collect();
+        assert_eq!(trust, [&work.path("main")]);
+    }
+    // back in its place it counts again
+    #[cfg(unix)]
+    std::fs::remove_file(work.root.join("extra")).unwrap();
+    #[cfg(windows)]
+    std::fs::remove_dir(work.root.join("extra")).unwrap();
+    std::fs::rename(work.root.join("away"), work.root.join("extra")).unwrap();
+    assert_eq!(state(&work, &session), "present");
+    let turn = work.turn(&session, "read", read, "").await;
+    assert!(turn.result().contains("in extra"), "{}", turn.result());
+}
+
+/// A hook is a program of its own: it gets what a client gets, and no secret.
+#[tokio::test]
+async fn a_hook_is_given_no_secret() {
+    const SECRET: &str = "k3y-of-the-provider";
+    let work = work();
+    let log = work.path("data/told");
+    let note = json!([{"command": ["sh", "-c", format!("cat >> {log}; echo >> {log}")]}]);
+    work.write(
+        "data/settings.json",
+        &json!({"hooks": {"prompt_submit": note, "before_tool": note, "after_tool": note}}),
+    );
+    std::fs::write(work.root.join("main/a.txt"), format!("it is {SECRET}\n")).unwrap();
+    let session = work.start(Some("auto"), true).await;
+    // (the factory's secrets are known once a turn is built)
+    work.bash(&session, "true", "").await;
+    std::fs::remove_file(&log).unwrap();
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(
+            None,
+            vec![call(
+                "c1",
+                "bash",
+                json!({"command": format!("cat a.txt # {SECRET}")}),
+            )],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session
+        .prompt(text(&format!("use {SECRET}")))
+        .await
+        .unwrap();
+    while turn.next().await.is_some() {}
+    let told = std::fs::read_to_string(&log).unwrap();
+    assert!(!told.contains(SECRET), "{told}");
+    let told: Vec<Value> = told
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let [prompt, before, after] = &told[..] else {
+        panic!("three hooks: {told:?}")
+    };
+    let hidden = ish_data_plane::redact::REDACTED;
+    assert_eq!(prompt["prompt"], format!("use {hidden}"));
+    let command = format!("cat a.txt # {hidden}");
+    assert_eq!(before["tool"]["arguments"]["command"], command);
+    assert_eq!(after["tool"]["arguments"]["command"], command);
+    assert!(
+        after["result"].as_str().unwrap().contains(hidden),
+        "{after}"
+    );
+}

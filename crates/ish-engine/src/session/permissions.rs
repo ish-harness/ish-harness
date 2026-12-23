@@ -2,7 +2,7 @@
 
 use super::rules::RuleSource;
 use super::store::{SessionState, SessionStore};
-use super::{info, Session};
+use super::{in_force, info, Session};
 use crate::settings::ContentHash;
 use ish_caps::workspace::Folder;
 use ish_data_plane::events::{
@@ -19,6 +19,14 @@ pub(super) fn trust_refusal() -> UiError {
     UiError::forbidden(
         "allow_stdio_mcp_servers",
         "the clients of this server do not change which folders are trusted; the host of this server allows it with \
+         the server option allow_stdio_mcp_servers",
+    )
+}
+
+pub(super) fn project_rule_refusal() -> UiError {
+    UiError::forbidden(
+        "allow_stdio_mcp_servers",
+        "the clients of this server do not keep or remove rules of a project; the host of this server allows it with \
          the server option allow_stdio_mcp_servers",
     )
 }
@@ -91,7 +99,7 @@ impl Session {
         Ok(rules)
     }
 
-    pub(super) fn drop_rule(&self, rule_id: &str) -> Result<(), UiError> {
+    pub(super) fn drop_rule(&self, rule_id: &str, may_trust: bool) -> Result<(), UiError> {
         let missing = || UiError::item_not_found(ItemKind::Rule, rule_id);
         let removed = |rule: Rule| {
             let change = RulesChanged {
@@ -114,6 +122,9 @@ impl Session {
             let kept = store.stored_rules(folder);
             let kept = kept.map_err(UiError::invalid_request)?;
             if let Some(rule) = kept.into_iter().find(|rule| rule.rule_id == rule_id) {
+                if !may_trust {
+                    return Err(project_rule_refusal());
+                }
                 let write = store.removing(folder, rule_id);
                 let write = write.map_err(UiError::invalid_request)?;
                 // (`false`: another session just did)
@@ -197,7 +208,8 @@ impl Session {
         let path = folder_to_add(path)?;
         let (view, added) = self
             .commit::<_, UiError>(|state, events| {
-                if lies_in_one(&path, state.cwd.iter().chain(&state.folders)) {
+                let added = in_force::present_folders(&state.folders);
+                if lies_in_one(&path, state.cwd.iter().chain(&added)) {
                     return Ok((info::folders_view(state), false));
                 }
                 if state.folders.len() >= MAX_ADDED_FOLDERS {

@@ -162,7 +162,7 @@ async fn call_open(
         "session.remove_rule" => {
             let id: String = members.required("rule_id")?;
             members.end()?;
-            session.remove_rule(&id)?;
+            session.remove_rule_from(&id, may_trust)?;
             Ok(json!({}))
         }
         "session.trust" => {

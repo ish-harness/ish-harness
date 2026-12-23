@@ -67,6 +67,19 @@ fn hook_copies(settings: &std::path::Path) -> PathBuf {
     settings.with_file_name("hook-files")
 }
 
+/// An added folder by the path it is kept under, which is its own: `None` when it is not there, or a link now leads
+/// from there to another one, which nobody added.
+pub(super) fn added_folder(path: &str) -> Option<Folder> {
+    let folder = Folder::open(std::path::Path::new(path)).ok()?;
+    (folder.path() == std::path::Path::new(path)).then_some(folder)
+}
+
+/// Those of `folders` that are in place.
+pub(super) fn present_folders(folders: &[String]) -> Vec<String> {
+    let there = folders.iter().filter(|path| added_folder(path).is_some());
+    there.cloned().collect()
+}
+
 /// The folders of a session in `state`, as they are now. `Err`: why no path of it can be judged.
 fn folders_of(
     factory: &dyn SessionFactory,
@@ -80,7 +93,9 @@ fn folders_of(
     let mut folders = FolderSet::new(&root)?;
     for folder in &state.folders {
         // One that is not there now holds nothing to work on; it counts again once it is back.
-        let _ = folders.add(std::path::Path::new(folder));
+        if let Some(folder) = added_folder(folder) {
+            let _ = folders.add_opened(folder);
+        }
     }
     for file in own_files(store, &settings_file(factory, store)) {
         folders.exclude(&file);

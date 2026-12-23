@@ -235,6 +235,7 @@ impl Session {
     /// The answers as options; with each that keeps a rule for a project, the folder of the project.
     fn offers(&self, answers: Vec<Answer>) -> Vec<(PermissionOption, Option<PathBuf>)> {
         let store = self.folder_store();
+        let for_projects = self.state.lock().trust_allowed;
         let now = rfc3339(SessionStore::now_ms());
         let offers = answers.into_iter().filter_map(|answer| {
             let (id, word) = match (answer.scope, answer.allow) {
@@ -242,9 +243,11 @@ impl Session {
                 (Scope::Once, false) => (PermissionOption::REJECT_ONCE, "reject_once"),
                 (Scope::Session, true) => (PermissionOption::ALLOW_SESSION, "allow_always"),
                 (Scope::Session, false) => (PermissionOption::REJECT_SESSION, "reject_always"),
-                (Scope::Project, true) => (PermissionOption::ALLOW_PROJECT, "allow_always"),
-                // No answer rejects for a project.
-                (Scope::Project, false) => return None,
+                (Scope::Project, true) if for_projects => {
+                    (PermissionOption::ALLOW_PROJECT, "allow_always")
+                }
+                // Where the client may not answer for a project; and no answer rejects for one.
+                (Scope::Project, _) => return None,
             };
             let mut folder = None;
             let mut rules = Vec::new();

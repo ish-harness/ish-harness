@@ -1092,6 +1092,7 @@ impl Session {
                 state.unconfined_allowed,
             )
         };
+        let folders = super::in_force::present_folders(&folders);
         let build = TurnBuild {
             session_id: &self.id,
             mode,

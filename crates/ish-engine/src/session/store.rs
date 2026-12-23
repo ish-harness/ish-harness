@@ -191,6 +191,10 @@ pub struct SessionState {
     /// Each create and load sets it.
     #[serde(default = "yes")]
     pub unconfined_allowed: bool,
+    /// Whether the server whose client opened the session lets it answer for a project: trust its settings, keep a rule
+    /// for it. Each create and load sets it.
+    #[serde(default = "yes")]
+    pub trust_allowed: bool,
 }
 
 fn yes() -> bool {
@@ -293,6 +297,7 @@ impl Default for SessionState {
             options: SessionSettings::default(),
             sandbox: None,
             unconfined_allowed: true,
+            trust_allowed: true,
             config: BTreeMap::new(),
             rules: Vec::new(),
             mcp_servers: Vec::new(),

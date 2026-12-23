@@ -1,7 +1,9 @@
 //! The user's hooks in a live session: when they run, and the events that say so.
 
 use super::turn::Built;
-use super::user_hooks::{HookInput, HookOrigin, HookPhase, HookReport, HookStatus, HookVerdict};
+use super::user_hooks::{
+    HookInput, HookOrigin, HookPhase, HookReport, HookStatus, HookTool, HookVerdict,
+};
 use super::Session;
 use ish_data_plane::events::{kind, payload, HookOutcome, HookRun, HookSource, HookState};
 use serde_json::{json, Value};
@@ -94,13 +96,45 @@ impl Session {
             open: None,
         };
         let mut tell = |report| reports.tell(report);
+        // A hook is another program: it gets what a client gets.
+        let (mut text, mut arguments) = (String::new(), Value::Null);
+        let input = match *input {
+            HookInput::PromptSubmit { prompt } => {
+                text.push_str(&self.redactor.mask(prompt));
+                HookInput::PromptSubmit { prompt: &text }
+            }
+            HookInput::BeforeTool { tool } => {
+                arguments.clone_from(tool.arguments);
+                self.redactor.mask_value(&mut arguments);
+                let arguments = &arguments;
+                HookInput::BeforeTool {
+                    tool: HookTool { arguments, ..tool },
+                }
+            }
+            HookInput::AfterTool {
+                tool,
+                status,
+                result,
+            } => {
+                arguments.clone_from(tool.arguments);
+                self.redactor.mask_value(&mut arguments);
+                text.push_str(&self.redactor.mask(result));
+                let arguments = &arguments;
+                HookInput::AfterTool {
+                    tool: HookTool { arguments, ..tool },
+                    status,
+                    result: &text,
+                }
+            }
+            HookInput::SessionStart | HookInput::TurnEnd { .. } => *input,
+        };
         tokio::select! {
             biased;
             () = self.closing.cancelled() => HookVerdict::Blocked {
                 hook_id: String::new(),
                 message: "The session is closing.".into(),
             },
-            verdict = runner.run(hooks, input, &mut tell) => verdict,
+            verdict = runner.run(hooks, &input, &mut tell) => verdict,
         }
     }
 
