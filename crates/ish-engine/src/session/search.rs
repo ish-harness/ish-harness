@@ -21,6 +21,7 @@
 //! That takes in what a release without an index stored, before or after this one, and a reply that
 //! a crash cut off. What such a release deleted leaves the index then too.
 
+use super::fork::FORK_PAGE;
 use super::store::{sql_integer, SessionOwner, SessionState, SessionStore, StoreError};
 use super::{shutting_down, ui_store_error, SessionHost};
 use ish_data_plane::events::{
@@ -1116,30 +1117,71 @@ impl SessionStore {
         conn: &Connection,
         id: &str,
         (new_id, state, now): (&str, &SessionState, i64),
-        before: u64,
+        (before, forked): (u64, u64),
+        copied: Option<u64>,
     ) -> rusqlite::Result<()> {
         self.update_search(conn, new_id, |conn| {
+            // The row first, so that the copy counts as known: a row for a session the index does
+            // not know takes away the texts it finds under that id, and those are the copied ones.
+            conn.execute(
+                "INSERT INTO ui_search_sessions(session_id, created_ms, updated_ms, undone, sequence, open) VALUES (?1,?2,?2,'[]',0,0)",
+                params![new_id, now],
+            )?;
             put_state(conn, new_id, state, now)?;
-            // a source without an index leaves the copy to be indexed from its own log
-            let Some(mark) = Mark::of(conn, id)? else {
+            let before = sql_integer(before);
+            let texts: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM ui_search_docs WHERE session_id=?1 AND sequence<?2",
+                params![id, before],
+                |row| row.get(0),
+            )?;
+            // a source without an index, or one that was indexed anew while its texts were copied,
+            // leaves the copy to be indexed from its own log
+            let whole = copied.is_some_and(|copied| copied == u64::try_from(texts).unwrap_or(0));
+            let Some(mark) = Mark::of(conn, id)?.filter(|_| whole) else {
+                conn.execute(
+                    "DELETE FROM ui_search_docs WHERE session_id=?1 AND sequence IS NOT NULL",
+                    [new_id],
+                )?;
                 return Ok(());
             };
-            let before = sql_integer(before);
-            conn.execute(
-                "INSERT INTO ui_search_docs(session_id, sequence, source, time_ms, text) SELECT ?2, sequence, source, time_ms, text FROM ui_search_docs WHERE session_id=?1 AND sequence<?3 ORDER BY id",
-                params![id, new_id, before],
-            )?;
+            let forked = sql_integer(forked);
             // a copy up to a prompt ends where the source has indexed all before it
-            if mark.sequence < before {
+            if mark.sequence < forked {
                 mark
             } else {
                 Mark {
-                    sequence: before - 1,
+                    sequence: forked - 1,
                     open: false,
                 }
             }
             .set(conn, new_id)
         })
+    }
+
+    /// The next texts of session `id` before event `before`, after the text `after`, given to its
+    /// copy inside an open transaction: the last one's id and how many, or `None` when there are no
+    /// more.
+    pub(super) fn index_fork_piece(
+        &self,
+        conn: &Connection,
+        (id, new_id): (&str, &str),
+        before: u64,
+        after: i64,
+    ) -> rusqlite::Result<Option<(i64, u64)>> {
+        if !self.search_ready.load(Ordering::Relaxed) {
+            Self::in_savepoint(conn, make)?;
+        }
+        let (count, last): (i64, Option<i64>) = conn.query_row(
+            "SELECT COUNT(*), MAX(id) FROM (SELECT id FROM ui_search_docs WHERE session_id=?1 AND sequence<?2 AND id>?3 ORDER BY id LIMIT ?4)",
+            params![id, sql_integer(before), after, FORK_PAGE as i64],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let Some(last) = last else { return Ok(None) };
+        conn.execute(
+            "INSERT INTO ui_search_docs(session_id, sequence, source, time_ms, text) SELECT ?2, sequence, source, time_ms, text FROM ui_search_docs WHERE session_id=?1 AND sequence<?3 AND id>?4 AND id<=?5 ORDER BY id",
+            params![id, new_id, sql_integer(before), after, last],
+        )?;
+        Ok(Some((last, u64::try_from(count).unwrap_or(0))))
     }
 
     /// Take a session out of the index, inside the transaction that removes it. A broken index,
