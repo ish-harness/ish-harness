@@ -144,16 +144,6 @@ impl GatedTool {
             .unwrap_or_default()
     }
 
-    /// The file a call of one of ish's own file tools writes; `None` for every other tool, whose
-    /// changes are looked for in the whole workspace.
-    fn file(&self, arguments: &Value) -> Option<std::path::PathBuf> {
-        if !matches!(self.inner.name(), "write" | "edit") {
-            return None;
-        }
-        let path = arguments.get("path")?.as_str()?;
-        self.inner.delegable_path(path)?.ok()
-    }
-
     /// Let the call through, or give the refusal the model reads.
     async fn enter(&self, arguments: &Value) -> Result<CallRecord, ToolCallError> {
         let id = Self::call_id();
@@ -163,7 +153,7 @@ impl GatedTool {
                 tool: self.inner.name(),
                 arguments,
                 rule: self.rule,
-                file: self.file(arguments),
+                file: self.inner.written_file(arguments),
             })
             .await
             .map_err(|refusal| ToolCallError::RecoverableObservation(refusal.message))
@@ -237,6 +227,12 @@ impl ToolBackend for GatedTool {
     fn delegable_path(&self, path: &str) -> Option<Result<std::path::PathBuf, String>> {
         self.inner.delegable_path(path)
     }
+    fn workspace(&self) -> Option<std::path::PathBuf> {
+        self.inner.workspace()
+    }
+    fn written_file(&self, arguments: &Value) -> Option<std::path::PathBuf> {
+        self.inner.written_file(arguments)
+    }
     async fn before_policy(&self, call_id: &str, arguments: &Value) -> bool {
         let Ok(session) = self.session() else {
             return false;
@@ -246,7 +242,7 @@ impl ToolBackend for GatedTool {
             tool: self.inner.name(),
             arguments,
             rule: self.rule,
-            file: self.file(arguments),
+            file: self.inner.written_file(arguments),
         };
         session.before_policy(&call).await.is_ok()
     }

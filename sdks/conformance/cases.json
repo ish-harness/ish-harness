@@ -32811,9 +32811,13 @@
           "payload": {
             "handle": "$ref:session.handle"
           },
-          "expect_error": true,
           "fields": [
-            "details.reason"
+            "files",
+            "reason",
+            "checkpoints.0.checkpoint_id",
+            "checkpoints.0.source",
+            "checkpoints.0.prompt_preview",
+            "checkpoints.0.changed_files"
           ]
         },
         {
@@ -32826,7 +32830,8 @@
           },
           "expect_error": true,
           "fields": [
-            "details.reason"
+            "details.kind",
+            "details.id"
           ]
         },
         {
@@ -32839,7 +32844,8 @@
           },
           "expect_error": true,
           "fields": [
-            "details.reason"
+            "details.kind",
+            "details.id"
           ]
         },
         {
@@ -32858,9 +32864,9 @@
           "payload": {
             "handle": "$ref:session.handle"
           },
-          "expect_error": true,
           "fields": [
-            "details.reason"
+            "checkpoints_cleared",
+            "freed_bytes"
           ]
         },
         {
@@ -32870,9 +32876,9 @@
             "handle": "$ref:session.handle",
             "diff": true
           },
-          "expect_error": true,
           "fields": [
-            "details.reason"
+            "files",
+            "truncated"
           ]
         },
         {
@@ -33423,6 +33429,448 @@
             "warnings": []
           }
         }
+      }
+    },
+    {
+      "id": "a_session_goes_back_to_a_checkpoint_and_says_what_it_changed",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A turn makes its checkpoint with its start and says at its end which files it changed. session.checkpoints lists it, session.changes gives the file with its diff, session.preview_checkpoint says what going back would do, and session.restore_checkpoint takes back the file, once the changes of calls that are no file tools are included, and the conversation; that restore has a checkpoint of its own, which undoes it. A checkpoint nobody made is item_not_found, paths with a restore of the conversation are invalid_argument, and after session.clear_checkpoint_files the files cannot go back: unavailable, reason cleared. The same in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path/work"
+          },
+          "record": false
+        },
+        {
+          "key": "catalog",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:catalog.tools"
+            },
+            "options": {
+              "mode": "auto",
+              "cwd": "$case:storage_path/work"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "write the note"
+          },
+          "record": false
+        },
+        {
+          "key": "drain_0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_7",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_8",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "drain_9",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "content"
+          ]
+        },
+        {
+          "key": "listed",
+          "operation": "session.checkpoints",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "files",
+            "reason",
+            "checkpoints.0.checkpoint_id",
+            "checkpoints.0.number",
+            "checkpoints.0.source",
+            "checkpoints.0.prompt_preview",
+            "checkpoints.0.changed_files",
+            "checkpoints.0.files"
+          ]
+        },
+        {
+          "key": "changes",
+          "operation": "session.changes",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "diff": true
+          },
+          "fields": [
+            "files.0.status",
+            "files.0.attribution",
+            "files.0.certain",
+            "files.0.current",
+            "files.0.binary",
+            "files.0.additions",
+            "files.0.deletions",
+            "files.0.diff",
+            "truncated"
+          ]
+        },
+        {
+          "key": "since",
+          "operation": "session.changes",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-1",
+            "diff": false
+          },
+          "fields": [
+            "since.checkpoint_id",
+            "files.0.status",
+            "files.0.diff"
+          ]
+        },
+        {
+          "key": "preview",
+          "operation": "session.preview_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-1",
+            "restore": "both"
+          },
+          "fields": [
+            "checkpoint_id",
+            "restore",
+            "files.0.action",
+            "files.0.state",
+            "conversation.turns",
+            "jobs_running"
+          ]
+        },
+        {
+          "key": "left",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-1",
+            "restore": "files"
+          },
+          "fields": [
+            "undo_checkpoint_id",
+            "files.restored",
+            "files.deleted",
+            "files.left.0.reason"
+          ]
+        },
+        {
+          "key": "paths_of_a_conversation",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-1",
+            "restore": "conversation",
+            "paths": [
+              "a"
+            ]
+          },
+          "expect_error": true,
+          "fields": [
+            "code"
+          ]
+        },
+        {
+          "key": "missing",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-9",
+            "restore": "files"
+          },
+          "expect_error": true,
+          "fields": [
+            "code",
+            "details.kind",
+            "details.id"
+          ]
+        },
+        {
+          "key": "restored",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-1",
+            "restore": "both",
+            "include_command_changes": true
+          },
+          "fields": [
+            "checkpoint_id",
+            "restore",
+            "undo_checkpoint_id",
+            "files.restored",
+            "files.left",
+            "files.failed",
+            "conversation.turns",
+            "conversation.prompt.0.text",
+            "head_moved"
+          ]
+        },
+        {
+          "key": "nothing_left",
+          "operation": "session.changes",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "diff": false
+          },
+          "fields": [
+            "files"
+          ]
+        },
+        {
+          "key": "undone",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-3",
+            "restore": "both",
+            "include_command_changes": true
+          },
+          "fields": [
+            "undo_checkpoint_id",
+            "files.deleted",
+            "conversation.turns"
+          ]
+        },
+        {
+          "key": "again",
+          "operation": "session.changes",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "diff": false
+          },
+          "fields": [
+            "files.0.status"
+          ]
+        },
+        {
+          "key": "cleared",
+          "operation": "session.clear_checkpoint_files",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "through_checkpoint_id": "cp-1"
+          },
+          "fields": [
+            "checkpoints_cleared"
+          ]
+        },
+        {
+          "key": "too_late",
+          "operation": "session.restore_checkpoint",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "checkpoint_id": "cp-1",
+            "restore": "files"
+          },
+          "expect_error": true,
+          "fields": [
+            "code",
+            "details.reason"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_write_1",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"note.txt\", \"content\": \"hello\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "written"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "operation_sequence_results": {}
       }
     },
     {

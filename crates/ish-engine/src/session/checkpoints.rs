@@ -419,7 +419,7 @@ impl Session {
         // where the agent's own file tools work
         let mut workspaces: Vec<PathBuf> = Vec::new();
         for tool in agent.iter().flat_map(|agent| &agent.tools) {
-            if let Some(Ok(folder)) = tool.delegable_path(".") {
+            if let Some(folder) = tool.workspace() {
                 if !workspaces.contains(&folder) {
                     workspaces.push(folder);
                 }

@@ -31,11 +31,11 @@ impl ToolBackend for Write {
         std::fs::write(path, content).map_err(|error| error.to_string())?;
         Ok("written".into())
     }
-    fn delegable_path(&self, path: &str) -> Option<Result<PathBuf, String>> {
-        Some(Ok(match path {
-            "." => self.0.clone(),
-            path => self.0.join(path),
-        }))
+    fn workspace(&self) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+    fn written_file(&self, arguments: &Value) -> Option<PathBuf> {
+        Some(self.0.join(arguments["path"].as_str()?))
     }
 }
 
@@ -68,8 +68,8 @@ impl ToolBackend for Bash {
         }
         Ok("ran".into())
     }
-    fn delegable_path(&self, path: &str) -> Option<Result<PathBuf, String>> {
-        Some(Ok(self.folder.join(path)))
+    fn workspace(&self) -> Option<PathBuf> {
+        Some(self.folder.clone())
     }
 }
 

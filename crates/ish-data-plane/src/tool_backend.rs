@@ -334,6 +334,15 @@ pub trait ToolBackend: Send + Sync {
     fn delegable_path(&self, _path: &str) -> Option<Result<std::path::PathBuf, String>> {
         None
     }
+    /// The folder this tool works in, when it reads or changes files on this machine.
+    fn workspace(&self) -> Option<std::path::PathBuf> {
+        None
+    }
+    /// The one file a call with these arguments writes, under the tool's own path rule. `None`:
+    /// the tool may change any file, or none.
+    fn written_file(&self, _arguments: &serde_json::Value) -> Option<std::path::PathBuf> {
+        None
+    }
     /// For a host that runs this tool's command itself (an ACP client's terminal): the timeout,
     /// in seconds, the tool's own rule gives a call that asked for `requested` (its default when
     /// `None`), or `Err` for a timeout the rule refuses. `None`: the tool has no command rule,
