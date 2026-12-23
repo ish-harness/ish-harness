@@ -267,7 +267,11 @@ fn longer(what: &str, limit: usize) -> Why {
 
 impl Maker<'_> {
     fn late(&self) -> bool {
-        self.began.elapsed() > ALL_TIME
+        #[cfg(test)]
+        let most = super::hooks::ALL_TIME.get().unwrap_or(ALL_TIME);
+        #[cfg(not(test))]
+        let most = ALL_TIME;
+        self.began.elapsed() > most
     }
 
     /// Whether a file is as the session left it. `known`: how it looked when that was read last.

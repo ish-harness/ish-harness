@@ -46,6 +46,13 @@ fn the_list_of_many_files_holds_up_no_call() {
             space.write(&format!("many/{}/{at}.txt", at % 100), "x\n");
         }
     });
+    // each file must be read again, also where the look came long after the writes
+    {
+        let mut live = tracker.inner.lock().unwrap();
+        for entry in live.last.as_mut().unwrap().view.values_mut() {
+            entry.again = true;
+        }
+    }
     let (asks, asked) = mpsc::channel();
     let (goes_on, waits) = mpsc::channel::<()>();
     std::thread::scope(|scope| {
@@ -282,7 +289,12 @@ fn an_index_that_changes_during_a_look_is_not_believed() {
 /// that were there before when it changes: they are not the command's.
 #[test]
 fn an_ignore_file_git_does_not_list_is_among_the_rules() {
-    for (rules, folder) in [("gen/.gitignore", ""), (".gitignore", "gen")] {
+    for (rules, then, folder) in [
+        ("gen/.gitignore", "\n", ""),
+        // git ignores it before and after
+        ("gen/.gitignore", ".gitignore\n", ""),
+        (".gitignore", "\n", "gen"),
+    ] {
         let space = repo();
         space.write(rules, "*\n");
         space.write("gen/theirs.txt", "user\n");
@@ -293,15 +305,16 @@ fn an_ignore_file_git_does_not_list_is_among_the_rules() {
         let store = space.sessions("s");
         let tracker = ChangeTracker::open(&store, "s", &folders, Limits::default()).unwrap();
         let checkpoint = tracker.turn();
-        tracker.command(|| space.write(rules, "\n"));
+        tracker.command(|| space.write(rules, then));
         let theirs = space.root.join("gen/theirs.txt");
         let selection = Selection {
             paths: Some(vec![theirs]),
             include_command_changes: true,
         };
         let report = tracker.restore(checkpoint, &selection).unwrap();
-        assert_eq!(report.files.len(), 1, "{rules}: {report:?}");
-        assert_eq!(space.read("gen/theirs.txt").unwrap(), "user\n", "{rules}");
+        assert_eq!(report.files.len(), 1, "{rules} {then:?}: {report:?}");
+        let left = space.read("gen/theirs.txt");
+        assert_eq!(left.unwrap(), "user\n", "{rules} {then:?}");
     }
 }
 
@@ -453,4 +466,36 @@ fn a_git_that_does_not_answer_in_time_is_ended() {
     assert_eq!(unwatched[0].1.word, RecordReason::TooSlow);
     assert_eq!(tracker.back(checkpoint, true), pairs(&[]));
     assert_eq!(space.read("a.txt").unwrap(), "command\n");
+}
+
+/// The time for all files is over: no other is read, and none is said to be as it was left.
+#[test]
+fn a_list_of_changes_stops_when_its_time_is_over() {
+    let space = plain();
+    let tracker = space.tracker("s");
+    tracker.turn();
+    tracker.tool(&space, "a.txt", "agent\n");
+    tracker.tool(&space, "b.txt", "agent\n");
+    let read = Rc::new(Cell::new(0));
+    let count = read.clone();
+    hooks::set(Some(Box::new(move |step, _| {
+        if step == "compared" {
+            count.set(count.get() + 1);
+        }
+    })));
+    let in_time = tracker.all_changes(None).unwrap();
+    assert_eq!(read.replace(0), 2);
+    hooks::ALL_TIME.set(Some(Duration::ZERO));
+    let late = tracker.all_changes(None).unwrap();
+    hooks::ALL_TIME.set(None);
+    hooks::set(None);
+    assert_eq!(read.get(), 0);
+    let same = |changes: &SessionChanges| -> Vec<bool> {
+        let files = changes.files.iter();
+        files.map(|file| !file.changed_since).collect()
+    };
+    assert_eq!(
+        (same(&in_time), same(&late)),
+        (vec![true; 2], vec![false; 2])
+    );
 }

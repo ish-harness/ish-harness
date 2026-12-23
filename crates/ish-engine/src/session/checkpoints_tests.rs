@@ -1619,6 +1619,77 @@ async fn what_is_not_recorded_is_named_everywhere() {
     }
 }
 
+/// A folder with two reasons, of two commands, is named with both; one that is told twice is
+/// named once.
+#[tokio::test]
+async fn each_reason_of_a_folder_is_named_once() {
+    let bench = Bench::new([
+        bash("a.txt", "1\n"),
+        bash("a.txt", "2\n"),
+        bash("a.txt", "3\n"),
+        bash("a.txt", "4\n"),
+    ]);
+    let session = bench.session().await;
+    for prompt in ["first", "second", "third", "fourth"] {
+        turn(&session, prompt).await;
+    }
+    // by command: what it could not watch, and why nothing is known of it
+    let detail = |unwatched: &str, unknown: Option<&str>| {
+        let why = |word: &str| json!({"word": word, "text": word});
+        let gap = json!([[
+            bench.root.display().to_string().into_bytes(),
+            why(unwatched)
+        ]]);
+        json!({"unwatched": gap, "unknown": unknown.map(why)}).to_string()
+    };
+    let details = [
+        detail("too_slow", None),
+        detail("git_failed", None),
+        detail("too_slow", Some("disk_full")),
+        detail("git_failed", Some("disk_full")),
+    ];
+    let set = |conn: &rusqlite::Connection| {
+        let ids: Vec<i64> = conn
+            .prepare("SELECT id FROM ui_command_periods ORDER BY id")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        assert_eq!(ids.len(), details.len());
+        for (id, detail) in ids.iter().zip(&details) {
+            conn.execute(
+                "UPDATE ui_command_periods SET detail_json=json_patch(detail_json,?2) WHERE id=?1",
+                rusqlite::params![id, detail],
+            )?;
+        }
+        Ok(())
+    };
+    bench.host.store().write(false, set).unwrap();
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    let mut reasons: Vec<RecordReason> = Vec::new();
+    for gap in &changes.not_recorded {
+        assert_eq!(gap.path, bench.root.display().to_string());
+        reasons.push(gap.reason);
+    }
+    let named = [
+        RecordReason::TooSlow,
+        RecordReason::GitFailed,
+        RecordReason::DiskFull,
+    ];
+    assert_eq!(reasons, named);
+}
+
+/// The record of a session whose row is gone has no beginning, and none is made up.
+#[tokio::test]
+async fn the_changes_of_a_session_that_is_gone_are_not_told() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.session().await;
+    turn(&session, "go").await;
+    let gone = "UPDATE ui_sessions SET id='other'";
+    let store = bench.host.store();
+    store.write(false, |conn| conn.execute(gone, [])).unwrap();
+    let refused = session.changes(changes_since(None)).await.unwrap_err();
+    assert_eq!(refused.code, UiErrorCode::SessionNotFound);
+}
+
 /// The diff of a long file is left out for its length, not for a copy that is gone.
 #[tokio::test]
 async fn a_diff_that_is_too_long_says_so() {

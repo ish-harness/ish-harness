@@ -245,6 +245,8 @@ pub(crate) mod hooks {
         /// Another thread makes the same copy first and has it open, as Windows sees it.
         pub(crate) static COPY_IN_USE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// How long each git command of a scan may take.
+        /// How long a list of changes may take.
+        pub(crate) static ALL_TIME: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
         pub(crate) static GIT_LIMIT: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
         /// How often this thread read every checkpoint of a session.
         pub(crate) static READ_ALL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
