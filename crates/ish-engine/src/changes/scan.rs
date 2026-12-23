@@ -886,7 +886,7 @@ impl Scanner<'_> {
     fn look_at(
         &mut self,
         mut candidates: Vec<Candidate>,
-        git: Option<(&Repository, &BTreeMap<Vec<u8>, git::Staged>, Option<Seen>)>,
+        git: Option<(&Repository, &Index, Option<Seen>)>,
     ) {
         candidates.retain(|candidate| {
             !paths::is_temporary(&candidate.path) && !paths::of_store(&candidate.path, self.store)
@@ -1039,6 +1039,9 @@ fn unlike_any() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
+/// What the index of a repository holds, by name.
+type Index = BTreeMap<Vec<u8>, git::Staged>;
+
 /// The files besides `.gitignore` that decide what git ignores.
 fn ignore_files(repo: &Repository) -> Vec<PathBuf> {
     let mut files = vec![repo.exclude.clone()];
@@ -1046,9 +1049,10 @@ fn ignore_files(repo: &Repository) -> Vec<PathBuf> {
         files.push(git.join("config"));
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    let home = home.map(PathBuf::from);
     #[cfg(test)]
-    let home = Some(super::hooks::home(&repo.top)).or(home.map(PathBuf::from));
-    if let Some(home) = home.map(PathBuf::from) {
+    let home = Some(super::hooks::home(&repo.top)).or(home);
+    if let Some(home) = home {
         files.push(home.join(".gitconfig"));
         files.push(home.join(".config/git/config"));
         files.push(home.join(".config/git/ignore"));

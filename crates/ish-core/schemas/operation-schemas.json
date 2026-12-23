@@ -45670,7 +45670,7 @@
               "interrupted"
             ],
             "title": "RecordReason",
-            "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+            "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
           },
           "files_bytes": {
             "type": "integer",
@@ -45759,7 +45759,7 @@
                     "interrupted"
                   ],
                   "title": "RecordReason",
-                  "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                  "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                 },
                 "restore_incomplete": {
                   "type": "object",
@@ -45949,7 +45949,7 @@
                     "interrupted"
                   ],
                   "title": "RecordReason",
-                  "description": "Why the file cannot be restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                  "description": "Why the file cannot be restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                 }
               },
               "additionalProperties": false,
@@ -46139,7 +46139,7 @@
                         "uncertain"
                       ],
                       "title": "LeftReason",
-                      "description": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                      "description": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                     }
                   },
                   "additionalProperties": false,
@@ -46183,7 +46183,7 @@
                         "interrupted"
                       ],
                       "title": "RecordReason",
-                      "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                      "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                     }
                   },
                   "additionalProperties": false,
@@ -46536,7 +46536,7 @@
                 },
                 "current": {
                   "type": "boolean",
-                  "description": "The file is still as the session left it."
+                  "description": "The file is still as the session left it. False also when there was no time to look."
                 },
                 "binary": {
                   "type": "boolean",
@@ -46613,7 +46613,7 @@
                     "interrupted"
                   ],
                   "title": "RecordReason",
-                  "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                  "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                 }
               },
               "additionalProperties": false,
@@ -51110,7 +51110,7 @@
             "interrupted"
           ],
           "title": "RecordReason",
-          "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+          "description": "Why files are missing. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
         },
         "not_recorded": {
           "type": "array",
@@ -51147,7 +51147,7 @@
                   "interrupted"
                 ],
                 "title": "RecordReason",
-                "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
               }
             },
             "additionalProperties": false,
@@ -51245,7 +51245,7 @@
                       "uncertain"
                     ],
                     "title": "LeftReason",
-                    "description": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                    "description": "Why the file was left as it is. conflict: something else changed it since; uncertain: it is not known who changed it. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                   }
                 },
                 "additionalProperties": false,
@@ -51289,7 +51289,7 @@
                       "interrupted"
                     ],
                     "title": "RecordReason",
-                    "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
+                    "description": "Why a file is not recorded or was not restored. too_many_files, too_large and too_slow: over a limit; disk_full: too little free space; git_failed: git did not answer; read_only: the folder cannot be written; forked: the files belong to the session this one was copied from; cleared: the copies were removed; damaged: a copy is not what was written; folder_missing: the folder is gone; outside_folders: it lies outside the folders of the session; ignored: git ignores the file; secret: it may hold a secret; nested_repository: it lies in a repository of its own; special_file: it is no regular file; permission: it cannot be read or written; interrupted: the process ended before it was done."
                   }
                 },
                 "additionalProperties": false,

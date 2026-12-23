@@ -553,7 +553,7 @@ impl Intake<'_> {
         if let Some(masker) = &self.masker {
             self.tail.extend_from_slice(bytes);
             if masker.holds_known(&self.tail) {
-                self.copy = Copy::None(Some(HOLDS_SECRET.into()));
+                self.copy = Copy::None(Some(HOLDS_SECRET));
                 self.masker = None;
                 self.tail = Vec::new();
             } else {

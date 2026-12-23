@@ -1698,7 +1698,7 @@ async fn changes_leave_the_list_when_they_go_back() {
         .restore_checkpoint("cp-2", restore(RestoreScope::Files))
         .await
         .unwrap();
-    assert_eq!(listed(now().await.unwrap()), [a.clone()]);
+    assert_eq!(listed(now().await.unwrap()), std::slice::from_ref(&a));
     session
         .restore_checkpoint(&done.undo_checkpoint_id, restore(RestoreScope::Files))
         .await
@@ -1711,6 +1711,91 @@ async fn changes_leave_the_list_when_they_go_back() {
         assert_eq!(file.diff, None);
         assert_eq!(file.diff_omitted, Some(DiffOmitted::Cleared));
     }
+}
+
+/// What a subagent writes is seen across the call that started it, as what a command changes is:
+/// it is listed as not certain, and goes back when that is asked for.
+#[tokio::test]
+async fn a_subagents_write_goes_back_with_its_prompt() {
+    let mut bench = Bench::new([]);
+    bench.put("a.txt", "zero\n");
+    let worker: Arc<dyn crate::models::ModelBackend> =
+        ScriptModel::new(write("a.txt", "worker\n").into());
+    let dispatch = crate::subagents::build_dispatch_tool(
+        &json!([{"name": "worker", "description": "works"}]),
+        &worker,
+        &[Arc::new(Write(bench.root.clone())) as Arc<dyn ToolBackend>],
+        &crate::RunnerConfig::default(),
+        0,
+        Vec::new(),
+        3,
+        false,
+        0,
+    );
+    let dispatch = dispatch.unwrap().unwrap();
+    bench.host = bench
+        .host
+        .with_factory(TestFactory::new(bench.model.clone(), vec![dispatch]));
+    bench.model.push(calls(
+        "task",
+        json!({"subagent_name": "worker", "prompt": "work"}),
+    ));
+    let session = bench.session().await;
+    turn(&session, "delegate").await;
+    assert_eq!(bench.read("a.txt").unwrap(), "worker\n");
+    let changes = session.changes(changes_since(None)).await.unwrap();
+    assert_eq!(changes.files.len(), 1);
+    assert_eq!(changes.files[0].attribution, Attribution::Command);
+    assert!(!changes.files[0].certain);
+    let request = restore(RestoreScope::Files);
+    let done = session.restore_checkpoint("cp-1", request.clone()).await;
+    let left = &done.unwrap().files.unwrap().left;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].reason, LeftReason::Uncertain);
+    assert_eq!(bench.read("a.txt").unwrap(), "worker\n");
+    let request = RestoreRequest {
+        include_command_changes: true,
+        ..request
+    };
+    session.restore_checkpoint("cp-1", request).await.unwrap();
+    assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
+}
+
+/// A compaction is no prompt and has no checkpoint; the conversation goes back to before it, word
+/// for word, and to the compacted one again.
+#[tokio::test]
+async fn the_conversation_goes_back_across_a_compaction() {
+    let said = |word: &str| response(Some(word), vec![]);
+    let bench = Bench::new([[said("alpha"), said("beta")]]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let whole = session.history();
+    // what a compaction stores: a summary in place of the messages
+    let compacted = session.commit(|state, _| {
+        state.rewrite_history(vec![json!({"role": "user", "content": "Goal: done."})]);
+        Ok::<_, UiError>(())
+    });
+    compacted.unwrap();
+    let short = session.history();
+    assert_ne!(short, whole);
+    let list = session.checkpoints().await.unwrap();
+    assert_eq!(ids(&list), ["cp-2", "cp-1"]);
+    let done = session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    assert_eq!(session.history(), whole[..session.history().len()]);
+    assert_eq!(bench.shown(&id), ["first"]);
+    session
+        .restore_checkpoint(
+            &done.undo_checkpoint_id,
+            restore(RestoreScope::Conversation),
+        )
+        .await
+        .unwrap();
+    assert_eq!(session.history(), short);
 }
 
 /// The process ends after the record of a deleted session went and before its copies did: the

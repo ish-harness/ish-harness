@@ -1,0 +1,116 @@
+# Checkpoints, undo and changed files
+
+Each prompt of a session has a checkpoint: the point before it. A client can list them, see what going back to one
+would do, bring back the files, the conversation or both, and list what the session changed. Every form does the same
+thing in the Rust core; the SDK names are Python's, the other five spell them in their own style.
+
+| | SDK (`AgentSession`) | HTTP (`/api/sessions/{id}`) | ACP |
+| --- | --- | --- | --- |
+| List the checkpoints | `checkpoints()` | `GET /checkpoints` | `_ish/session/checkpoints/list` |
+| Look before going back | `preview_checkpoint(checkpoint_id, restore, paths=)` | `POST /checkpoints/{checkpoint_id}/preview` | `_ish/session/checkpoints/preview` |
+| Go back | `restore_checkpoint(checkpoint_id, restore, include_command_changes=, paths=)` | `POST /checkpoints/{checkpoint_id}/restore` | `_ish/session/checkpoints/restore` |
+| Free the space of the copies | `clear_checkpoint_files(through_checkpoint_id=)` | `POST /checkpoints/clear_files` | `_ish/session/checkpoints/clear_files` |
+| List the changed files | `changes(checkpoint_id=, diff=)` | `GET /changes?checkpoint_id=ID&diff=true` | `_ish/session/changes` |
+
+The members of an ACP extension request are `sessionId` and those of the HTTP body and path. A stored session that is
+not open is opened by such a request; over HTTP and ACP it stays open as after a load.
+
+```python
+for point in session.checkpoints().checkpoints:
+    print(point.checkpoint_id, point.prompt_preview, point.changed_files)
+plan = session.preview_checkpoint("cp-3", "both")
+done = session.restore_checkpoint("cp-3", "both")
+session.restore_checkpoint(done.undo_checkpoint_id, "both")  # and forward again
+```
+
+```bash
+curl -X POST $URL/api/sessions/$ID/checkpoints/cp-3/restore -H 'Content-Type: application/json' \
+  -d '{"restore": "files", "include_command_changes": true}'
+```
+
+```json
+{"jsonrpc": "2.0", "id": 9, "method": "_ish/session/checkpoints/restore",
+ "params": {"sessionId": "ID", "checkpoint_id": "cp-3", "restore": "both"}}
+```
+
+## Going back
+
+`restore` is `files`, `conversation` or `both`. A restore runs between turns: while a turn runs it fails with
+`turn_running`, and no turn starts before it is done.
+
+Files are written one by one, each as a whole or not at all, and only when the file still is as the session left it.
+The answer names every file:
+
+- `restored`: it is as it was before.
+- `deleted`: the session had created it.
+- `left`: it stays, with the reason. `conflict`: someone else changed it since. `uncertain`: it is not known who
+  changed it. Any other reason says why its earlier content was not kept.
+- `failed`: it could not be written.
+
+`notes` says in sentences what the restore did not cover: commits, what is staged, commands whose changes are not known.
+git's own files (commits, branches, the index) are never touched; `head_moved` says that `HEAD` moved since. A renamed
+file is one deleted and one added file.
+
+A restore makes a checkpoint of its own, `undo_checkpoint_id`, that undoes it. What a restore overwrites is kept there
+first; a file whose content cannot be kept is not replaced.
+
+The conversation goes back to before the prompt, which the answer returns to edit or send again. The later events stay in
+the log. `hidden` (here and in `info()`) names their sequences, and the history leaves them out. The checkpoints of the
+hidden prompts, the one the conversation went back to included, are not listed and answer `item_not_found` until the
+restore is undone. To bring back its files too, use `both`.
+
+After a restore of files only, the next message tells the model which files went back. Hooks, permission rules and guardrails
+do not see a restore: it is the user's own act. A server that takes requests lets its clients restore.
+
+When the process ends during a restore, the list shows it as `restore_incomplete`. The same restore finishes it; the next
+prompt or another restore gives it up, with a `checkpoint_restored` event that says what it had done and `left` with the
+reason `interrupted`.
+
+## Whose change it is
+
+| What happened | `attribution` | `certain` | A restore |
+| --- | --- | --- | --- |
+| A `write` or `edit` call of the session changed it | `tool` | yes | takes it back |
+| It changed while a command, a background job, a subagent or another tool of the session ran | `command` | no | leaves it, unless `include_command_changes` is set or `paths` names it |
+| The user or another session changed it too | `mixed` | no | leaves it as a conflict |
+| Only the user or another session changed it | not listed | | leaves it |
+
+A command that ran while the user saved a file cannot be told from the user. That is why such changes stay until they are
+asked for. A file that is new since a command began is deleted only when `paths` names it.
+
+`preview_checkpoint` tells what a restore without `include_command_changes` would do. `paths` are absolute, or in the session's
+working directory; a session without one takes absolute paths only.
+
+`changes` lists at most 2,000 files, by path, each with one diff over all its changes. It reads the files for at most five
+seconds; what it did not get to has `current` false. `diff_omitted` says why a diff is missing: `too_large`, `binary`,
+`cleared` or `secret` (a file whose name says that it holds credentials). A diff with `masked` holds a masked secret and cannot
+be applied.
+
+## What is recorded
+
+Copies of changed files lie beside the session store, by content and private to the user, and go with the session.
+`files_bytes` tells their size. In a git repository the files git tracks or does not ignore are watched during commands.
+A folder without git is watched up to 20,000 files and 256 MiB. Nested repositories and several session folders are watched
+each by itself.
+
+`files` is `available`, `partial` or `unavailable`, with a `reason`, and `not_recorded` names what is missing. Not kept
+are:
+
+- a file over 100 MiB
+- a file that holds a secret ish knows, or whose name says that it holds credentials
+- what commands change in the files git ignores and in dependency and cache folders
+- anything outside the session's folders and in `.git`
+- new copies while less than 1 GiB of disk space is free
+
+Limits:
+
+- On Windows git does not notice a file that is replaced within two seconds by another of the same length and date.
+- Two writes of the same length within one tick of the file system's clock, one just before and one just after ish read
+  the file, look like one.
+- On a network share whose clock is more than three seconds off, a file changed at the moment it is read can be taken for unchanged.
+
+## Events
+
+`checkpoint_created` follows `turn_start`, or comes with a restore. `files_changed` comes before `turn_end` when the turn
+changed files. `checkpoint_restored` is the answer of the restore, with at most 200 paths of each list, the `counts` of all,
+`truncated` when a list is cut, and only the text of the prompt. `checkpoints_changed` says that copies were cleared.

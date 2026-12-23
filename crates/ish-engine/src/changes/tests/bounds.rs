@@ -437,3 +437,20 @@ fn what_the_users_own_settings_ignore_is_left_alone() {
     assert_eq!(space.read("my.private").unwrap(), "user\n");
     hooks::HOMES.lock().remove(&space.root);
 }
+
+/// git has no time at all: the repository is not watched, on every system, and no change of the
+/// command is put down to anybody.
+#[test]
+fn a_git_that_does_not_answer_in_time_is_ended() {
+    let space = repo();
+    let tracker = space.tracker("s");
+    let checkpoint = tracker.turn();
+    hooks::GIT_LIMIT.set(Some(Duration::ZERO));
+    tracker.command(|| space.write("a.txt", "command\n"));
+    hooks::GIT_LIMIT.set(None);
+    let unwatched = tracker.unwatched();
+    assert_eq!(unwatched.len(), 1);
+    assert_eq!(unwatched[0].1.word, RecordReason::TooSlow);
+    assert_eq!(tracker.back(checkpoint, true), pairs(&[]));
+    assert_eq!(space.read("a.txt").unwrap(), "command\n");
+}
