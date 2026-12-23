@@ -2791,3 +2791,28 @@ async fn a_client_that_may_not_answer_for_a_project_is_not_offered_to() {
         session.answer_permission(asked, "reject_once").unwrap();
     }
 }
+
+/// No answer is kept for an app's function named like a built-in tool that runs, writes or removes.
+#[tokio::test]
+async fn an_apps_function_named_like_a_tool_that_changes_things_is_asked_each_time() {
+    for name in ["delete", "eval_code", "Write"] {
+        let mut work = work();
+        let app = FixedTool::new(name, false, "ran");
+        work.factory = Arc::new(Factory {
+            model: Mutex::new(ScriptModel::new(vec![])),
+            apps: vec![app.clone()],
+            options: Vec::new(),
+            helper: false,
+            given: &[],
+            rewrites: false,
+            agent: "ish",
+        });
+        work.host = host(&work.root, work.factory.clone());
+        let session = work.start(Some("ask"), false).await;
+        for _ in 0..2 {
+            let turn = work.turn(&session, name, json!({}), "allow_once").await;
+            assert_eq!(turn.asked(), 1, "{name}");
+            assert_eq!(turn.options(), ["allow_once", "reject_once"], "{name}");
+        }
+    }
+}

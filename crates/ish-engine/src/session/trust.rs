@@ -63,7 +63,10 @@ impl FolderStore {
     fn kept_for(&self, project: &str) -> Result<Vec<events::Rule>, String> {
         let mut kept = self.store.project_rules(project).map_err(failed)?;
         let own = self.store.project_rules(&self.of_functions(project));
-        kept.extend(own.map_err(failed)?);
+        // Under each key, only what is kept there: a folder's name may spell the other key.
+        kept.retain(|rule| rule.kind != events::RuleKind::AppTool);
+        let own = own.map_err(failed)?.into_iter();
+        kept.extend(own.filter(|rule| rule.kind == events::RuleKind::AppTool));
         Ok(kept)
     }
 
@@ -792,5 +795,27 @@ mod tests {
         assert!(of("another").write(&gone).unwrap());
         assert_eq!(kinds("another").0, [events::RuleKind::CommandPrefix]);
         assert_eq!(kinds("one").0.len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_named_like_an_applications_key_has_its_rules_to_itself() {
+        let work = work();
+        let project = work.folder("project");
+        let key = work.store().project_of(&project).unwrap();
+        // the folder whose own key starts as the key of an agent's functions does
+        let identity = key.rsplit_once('#').unwrap().1;
+        let spelled = format!("project#{identity}\nx");
+        std::fs::create_dir(work.path(&spelled)).unwrap();
+        let other = work.folder(&spelled);
+        let command = rule(json!({"kind": "command_prefix", "words": ["ls"], "effect": "allow"}));
+        work.store().keep(&other, &command).unwrap();
+        let identity = other.identity();
+        let agent = format!("x#{:x}-{:x}", identity.file_id, identity.created_ns);
+        let store = Arc::new(SessionStore::open(&work.file()).unwrap());
+        let kept = FolderStore::new(store, agent).stored_rules(&project);
+        let kept = kept.unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert_eq!(work.store().stored_rules(&other).unwrap().len(), 1);
     }
 }

@@ -92,7 +92,7 @@ impl ToolAccess for SessionAccess {
         };
         let turn = self.turn.as_ref();
         let can_ask = turn.is_none_or(|turn| session.runs_turn(turn));
-        admit_subagent(session, can_ask, tool, arguments).await
+        admit_subagent(session, can_ask, turn.is_some(), tool, arguments).await
     }
 
     fn detached(&self) -> Option<Arc<dyn ToolAccess>> {

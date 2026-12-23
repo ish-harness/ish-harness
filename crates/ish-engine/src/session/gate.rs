@@ -110,6 +110,7 @@ impl Admitted for OfSubagent {
 pub(super) async fn admit_subagent(
     session: Arc<Session>,
     can_ask: bool,
+    detached: bool,
     tool: &Arc<dyn ToolBackend>,
     arguments: &Value,
 ) -> Result<Option<Box<dyn Admitted>>, String> {
@@ -118,8 +119,9 @@ pub(super) async fn admit_subagent(
     }
     let mut tool = GatedTool::over(tool.clone(), Gate::Session(session), None);
     tool.can_ask = can_ask;
-    // what a subagent changes is recorded with the call that runs the subagent
-    tool.records_change = false;
+    // What a subagent changes is recorded with the call that runs the subagent; work that goes on beside that call
+    // records its own.
+    tool.records_change = detached;
     let entered = Box::pin(tool.enter(arguments)).await;
     let record = entered.map_err(|error| message(&error))?;
     Ok(Some(Box::new(OfSubagent { tool, record })))
