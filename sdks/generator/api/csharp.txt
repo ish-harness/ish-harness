@@ -3165,8 +3165,11 @@ Types.g/DiffOmitted: public static bool operator ==(DiffOmitted left, DiffOmitte
 Types.g/DiffOmitted: public static implicit operator DiffOmitted(string value)
 Types.g/DiffOmitted: public static readonly DiffOmitted Binary
 Types.g/DiffOmitted: public static readonly DiffOmitted Cleared
+Types.g/DiffOmitted: public static readonly DiffOmitted Damaged
+Types.g/DiffOmitted: public static readonly DiffOmitted DiskFull
 Types.g/DiffOmitted: public static readonly DiffOmitted Secret
 Types.g/DiffOmitted: public static readonly DiffOmitted TooLarge
+Types.g/DiffOmitted: public static readonly DiffOmitted Unreadable
 Types.g/DiffOmitted: public string Value { get; }
 Types.g/DocumentIndexCompareRequest: public IReadOnlyList<Ish.Harness.Types.DocumentQuery> Queries { get; set; } = default!
 Types.g/DocumentIndexCompareRequest: public long? LimitEach { get; set; }

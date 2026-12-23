@@ -809,7 +809,7 @@ impl ToolBackend for LateTool {
 }
 
 /// Ends its run with an error, whatever it did before.
-struct Fatal;
+pub(super) struct Fatal;
 
 #[async_trait]
 impl ToolBackend for Fatal {
