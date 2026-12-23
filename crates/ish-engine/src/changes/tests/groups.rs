@@ -36,7 +36,9 @@ fn sudo(args: &[&str], path: &Path) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+#[cfg(target_os = "linux")]
 const NOBODY: u32 = 65_534;
+#[cfg(target_os = "linux")]
 const GROUP: u32 = 4_242;
 
 fn is_root() -> bool {
