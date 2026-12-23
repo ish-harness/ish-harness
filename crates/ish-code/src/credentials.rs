@@ -99,7 +99,9 @@ fn account(provider: &str, base_url: &str) -> Option<String> {
 /// Why a system store did not do what it was asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Refusal {
-    /// This system, or this login session, has no such store.
+    /// This system, or this login session, has no such store: a Linux one without a
+    /// keyring program. macOS and Windows always have theirs.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     NoStore,
     /// It has one, which is locked, refused, or did not answer.
     Refused(String),
@@ -588,7 +590,7 @@ mod system {
 
     fn refused(error: Error) -> Refusal {
         Refusal::Refused(match error {
-            Error::Locked => "it is locked".into(),
+            Error::Locked => "it is locked: unlock your keyring and try again".into(),
             Error::Prompt => "its prompt was dismissed".into(),
             other => other.to_string(),
         })

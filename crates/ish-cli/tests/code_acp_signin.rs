@@ -560,3 +560,234 @@ fn a_session_takes_another_model_from_the_next_turn_and_keeps_it_on_load() {
     // the history went along
     assert!(stub.requests()[1].body.to_string().contains("one"));
 }
+
+#[test]
+fn a_stored_key_is_sent_to_the_address_it_was_stored_for_only() {
+    let dir = Scratch::new("signin-address");
+    let stub = Stub::start(vec![]);
+    let elsewhere = Stub::start(vec![]);
+    let login = fed(ish_code(&dir, &stub, "login"), &format!("\n{KEY}\n"));
+    assert!(login.status.success(), "{}", text(&login));
+    for (server, signed_in) in [(&stub, true), (&elsewhere, false)] {
+        // no `--api-key-env`: such an endpoint is called without a key
+        let mut run = ish(&dir.path("home"));
+        run.env_remove("STUB_KEY")
+            .args(["code", "run", "go", "--model", "stub-model"])
+            .args(["--base-url", &server.base_url, "--config-dir"])
+            .arg(dir.path("config"))
+            .arg("--workspace")
+            .arg(dir.path("ws"));
+        let run = run.output().unwrap();
+        assert!(run.status.success(), "{}", text(&run));
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        let sent = requests[0].headers.iter().any(|(_, v)| v.contains(KEY));
+        assert_eq!(sent, signed_in, "{:?}", requests[0].headers);
+    }
+    // the variables of the provider say the same for a provider's own endpoint
+    let other = ish_code(&dir, &elsewhere, "status").output().unwrap();
+    assert!(text(&other).contains("API key: none"), "{}", text(&other));
+}
+
+#[test]
+fn a_login_that_gives_no_key_stores_nothing() {
+    let dir = Scratch::new("signin-end");
+    let stub = Stub::start(vec![]);
+    // the input ends before the provider, before the key; an empty key
+    for input in ["", "\n", "\n\n", "\n   \n"] {
+        for (command, args) in [("login", &[][..]), ("serve-acp", &["--login"][..])] {
+            let mut login = ish_code(&dir, &stub, command);
+            login.args(args);
+            let output = fed(login, input);
+            assert_eq!(
+                output.status.code(),
+                Some(1),
+                "{input:?}: {}",
+                text(&output)
+            );
+            assert!(
+                text(&output).contains("nothing was stored"),
+                "{}",
+                text(&output)
+            );
+        }
+    }
+    assert!(!dir.path("config").join("credentials.json").exists());
+}
+
+#[test]
+fn two_servers_share_one_login() {
+    let dir = Scratch::new("signin-two");
+    let stub = Stub::start(vec![Reply::Text("one".into()), Reply::Text("two".into())]);
+    let mut servers = [
+        Server::start(ish_code(&dir, &stub, "serve-acp")),
+        Server::start(ish_code(&dir, &stub, "serve-acp")),
+    ];
+    for server in &mut servers {
+        server.initialize(true);
+        let status = server.ok("auth/status", json!({}));
+        assert_eq!(status["state"], "unauthenticated");
+    }
+    let login = fed(ish_code(&dir, &stub, "login"), &format!("\n{KEY}\n"));
+    assert!(login.status.success(), "{}", text(&login));
+    let sessions: Vec<Value> = servers
+        .iter_mut()
+        .map(|server| {
+            let session = server.new_session(&dir)["sessionId"].clone();
+            assert_eq!(server.prompt(&session, "go")["stopReason"], "end_turn");
+            session
+        })
+        .collect();
+    // signing out in one signs the other out
+    servers[0].ok("logout", json!({}));
+    let refused = servers[1].request(
+        "session/prompt",
+        json!({"sessionId": sessions[1], "prompt": [{"type": "text", "text": "go"}]}),
+    );
+    assert_eq!(refused["error"]["code"], -32000, "{refused}");
+    let status = servers[1].ok("auth/status", json!({}));
+    assert_eq!(status["state"], "unauthenticated");
+    // a second logout finds nothing to remove, which is no error
+    servers[1].ok("logout", json!({}));
+    for server in servers {
+        assert!(!server.finish().contains(KEY));
+    }
+}
+
+#[test]
+fn a_logout_lets_the_running_turn_end_and_stops_the_next() {
+    let dir = Scratch::new("signin-running");
+    let stub = Stub::start(vec![
+        Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command":
+                "echo > started; while [ ! -e go-on ]; do sleep 0.05; done; echo went-on"}),
+        },
+        Reply::Text("finished".into()),
+    ]);
+    let login = fed(ish_code(&dir, &stub, "login"), &format!("\n{KEY}\n"));
+    assert!(login.status.success(), "{}", text(&login));
+    let mut command = ish_code(&dir, &stub, "serve-acp");
+    command.arg("--isolated=force");
+    let mut server = Server::start(command);
+    server.initialize(false);
+    let session = server.new_session(&dir)["sessionId"].clone();
+    let prompt = json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]});
+    let turn = 1000;
+    server.send(
+        json!({"jsonrpc": "2.0", "id": turn, "method": "session/prompt",
+                       "params": prompt}),
+    );
+    wait_until("the turn's command runs", || {
+        dir.path("ws").join("started").exists()
+    });
+    server.ok("logout", json!({}));
+    std::fs::write(dir.path("ws").join("go-on"), "").unwrap();
+    let ended = loop {
+        let message = server.read();
+        if message["id"] == turn {
+            break message;
+        }
+    };
+    assert_eq!(ended["result"]["stopReason"], "end_turn", "{ended}");
+    assert_eq!(stub.requests().len(), 2);
+    let refused = server.request("session/prompt", prompt);
+    assert_eq!(refused["error"]["code"], -32000, "{refused}");
+    assert_eq!(stub.requests().len(), 2);
+    server.finish();
+}
+
+/// A login at a pseudo-terminal: what was typed, and everything the terminal showed.
+#[cfg(unix)]
+fn typed_login(mut command: Command, steps: &[(&str, &str)]) -> (std::process::ExitStatus, String) {
+    use std::io::Read;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::process::CommandExt;
+    let (mut ours, mut theirs) = (0, 0);
+    // SAFETY: openpty fills in both descriptors, which are owned from here on.
+    let (mut terminal, side) = unsafe {
+        let none = std::ptr::null_mut();
+        assert_eq!(
+            libc::openpty(&mut ours, &mut theirs, none, none.cast(), none.cast()),
+            0
+        );
+        libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);
+        (
+            std::fs::File::from_raw_fd(ours),
+            std::fs::File::from_raw_fd(theirs),
+        )
+    };
+    command
+        .stdin(side.try_clone().unwrap())
+        .stdout(side.try_clone().unwrap())
+        .stderr(side);
+    // SAFETY: both calls are async-signal-safe; they give the child the terminal as its own.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().unwrap();
+    // its copies of the terminal: the read below ends when the child's are closed
+    drop(command);
+    let mut shown = String::new();
+    let mut read = |shown: &mut String| {
+        let mut bytes = [0; 1024];
+        match terminal.read(&mut bytes) {
+            Ok(n) if n > 0 => shown.push_str(&String::from_utf8_lossy(&bytes[..n])),
+            // Linux reports the closed terminal as an error
+            _ => return false,
+        }
+        true
+    };
+    let mut keyboard = unsafe { std::fs::File::from_raw_fd(libc::dup(ours)) };
+    for (question, answer) in steps {
+        while !shown.contains(question) {
+            assert!(read(&mut shown), "no {question:?} in {shown:?}");
+        }
+        // the question is there before the echo is off: wait for the terminal, not for a time
+        if question.contains("not shown") {
+            wait_until("the terminal stops echoing", || unsafe {
+                let mut state = std::mem::zeroed::<libc::termios>();
+                libc::tcgetattr(ours, &mut state) == 0 && state.c_lflag & libc::ECHO == 0
+            });
+        }
+        keyboard.write_all(answer.as_bytes()).unwrap();
+    }
+    while read(&mut shown) {}
+    (child.wait().unwrap(), shown)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_key_typed_at_a_terminal_is_not_shown() {
+    let dir = Scratch::new("signin-tty");
+    let stub = Stub::start(vec![]);
+    let stored = dir.path("config").join("credentials.json");
+    let login = || {
+        let mut command = ish_code(&dir, &stub, "serve-acp");
+        command.arg("--login");
+        command
+    };
+    // Ctrl-D and Ctrl-C at the key end the login; a half typed key is not stored
+    let (ended, shown) = typed_login(login(), &[("[openai]", "\r"), ("not shown", "\x04")]);
+    assert_eq!(ended.code(), Some(1), "{shown}");
+    assert!(shown.contains("nothing was stored"), "{shown}");
+    let half = "half-typed-key\x03";
+    let (ended, shown) = typed_login(login(), &[("[openai]", "\r"), ("not shown", half)]);
+    assert!(!ended.success(), "{shown}");
+    assert!(!shown.contains("half-typed"), "{shown}");
+    assert!(!stored.exists());
+
+    let key = format!("{KEY}\r");
+    let (ended, shown) = typed_login(login(), &[("[openai]", "openai\r"), ("not shown", &key)]);
+    assert!(ended.success(), "{shown}");
+    assert!(shown.contains("Stored the key"), "{shown}");
+    assert!(!shown.contains(KEY), "{shown}");
+    // a control: what is typed at the first question is echoed
+    assert!(shown.contains("[openai]: openai"), "{shown}");
+    assert!(holds(&std::fs::read(&stored).unwrap(), KEY));
+}
