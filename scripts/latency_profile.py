@@ -113,6 +113,9 @@ class Stub:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            # Headers and body are two small writes: with Nagle on, the second waits for the client's delayed ACK (about 40 ms),
+            # which would be counted as overhead and hide the difference between the builds.
+            disable_nagle_algorithm = True
 
             def log_message(self, *args) -> None:  # silence the access log
                 pass
