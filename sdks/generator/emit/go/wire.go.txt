@@ -661,15 +661,23 @@ func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
 	if err = json.Unmarshal(base, &members); err != nil {
 		return nil, err
 	}
-	return EncodePlain(keptMembers(members, kept))
+	members, err = keptMembers(members, kept)
+	if err != nil {
+		return nil, err
+	}
+	return EncodePlain(members)
 }
 
 // keptMembers is members with every kept member added as it was.
-func keptMembers(members map[string]json.RawMessage, kept map[string]any) map[string]json.RawMessage {
+func keptMembers(members map[string]json.RawMessage, kept map[string]any) (map[string]json.RawMessage, error) {
 	for key, value := range kept {
-		members[key], _ = EncodeMarked(value)
+		raw, err := EncodeMarked(value)
+		if err != nil {
+			return nil, err
+		}
+		members[key] = raw
 	}
-	return members
+	return members, nil
 }
 
 // WithOpenMembers writes the typed members and the unknown members as given: the unknown ones under the member `extra`, which Rust folds beside the

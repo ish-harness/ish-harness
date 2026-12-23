@@ -530,6 +530,12 @@ func TestAMemberNameThatIsNotUnicodeIsRefusedByRust(t *testing.T) {{
 	}}
 }}
 
+func TestAKeptMemberThatCannotBeWrittenFailsTheEncoding(t *testing.T) {{
+	if out, err := core.MarshalKept(struct{{}}{{}}, map[string]any{{"at": time.Unix(0, 0)}}); err == nil {{
+		t.Fatalf("encoded %s", out)
+	}}
+}}
+
 func TestAWholeFloatKeepsItsFractionPart(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", map[string]any{{"whole": {WHOLE_FLOAT_TEXT}}}); err != nil {{
