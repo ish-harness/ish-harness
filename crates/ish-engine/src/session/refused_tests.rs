@@ -83,6 +83,7 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
         (RefusedBy::User, "ask"),
         (RefusedBy::Rule, "auto"),
         (RefusedBy::Hook, "auto"),
+        (RefusedBy::Policy, "auto"),
         (RefusedBy::Mode, "readonly"),
         (RefusedBy::Mode, "plan"),
         (RefusedBy::Excluded, "auto"),
