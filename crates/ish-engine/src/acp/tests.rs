@@ -1897,6 +1897,93 @@ async fn a_disconnect_cancels_the_running_turn_and_keeps_the_session_and_its_log
     assert_eq!(end.payload["stop_reason"], "cancelled");
 }
 
+/// A server that closes its sessions closes those of this connection only: also one that is still being made, not one
+/// that was live before, nor one an SDK handle holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_disconnect_closes_the_sessions_the_connection_opened() {
+    use crate::session::integrity_tests::{McpStub, OnDelete};
+    let stub = McpStub::start_with(OnDelete::Answer, true, false).await;
+    let s = setup(vec![], vec![], defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.close_sessions = Some(WAIT);
+    let client = MockClient::start(config);
+    client.initialize(no_caps()).await;
+    let before = s.host.start_session(Default::default()).await.unwrap();
+    let load = |id: String| {
+        client.request(
+            "session/load",
+            json!({"sessionId": id, "cwd": "/", "mcpServers": []}),
+        )
+    };
+    load(before.id().to_string()).await.unwrap();
+    let own = client.new_session(json!([])).await;
+    let loaded = client.new_session(json!([])).await;
+    s.host.close_session(&loaded).await.unwrap();
+    load(loaded.clone()).await.unwrap();
+    let held = client.new_session(json!([])).await;
+    let _hold = s.host.session(&held).unwrap().hold();
+    let making = client.start_request(
+        "session/new",
+        json!({"cwd": "/", "mcpServers": [
+            {"type": "http", "name": "slow", "url": stub.spec("slow", "127.0.0.1").url, "headers": []}]}),
+    );
+    while stub.seen("POST initialize") == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let releasing = tokio::spawn(async move {
+        loop {
+            stub.release.notify_waiters();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    client.finish().await;
+    releasing.abort();
+    drop(making);
+    let live: Vec<String> = s
+        .host
+        .list_sessions()
+        .unwrap()
+        .into_iter()
+        .map(|session| session.session_id)
+        .filter(|id| s.host.session(id).is_ok())
+        .collect();
+    assert_eq!(s.host.list_sessions().unwrap().len(), 5);
+    assert_eq!(live.len(), 2, "{live:?}");
+    assert!(live.contains(&held) && live.contains(&before.id().to_string()));
+    assert!(s.host.session(&own).is_err() && s.host.session(&loaded).is_err());
+}
+
+/// Deletes sent as the last thing before the client leaves run to their end, whatever the server does
+/// with its sessions then.
+#[tokio::test]
+async fn deletes_sent_right_before_the_client_leaves_are_carried_out() {
+    for close_sessions in [None, Some(WAIT)] {
+        let s = setup(vec![], vec![], defaults());
+        let mut config = AcpServerConfig::new(s.host.clone());
+        config.close_sessions = close_sessions;
+        let client = MockClient::start(config);
+        client.initialize(no_caps()).await;
+        let mut ids = Vec::new();
+        for _ in 0..30 {
+            ids.push(client.new_session(json!([])).await);
+        }
+        let sent = ids.iter();
+        let sent: Vec<_> = sent
+            .map(|id| client.start_request("session/delete", json!({"sessionId": id})))
+            .collect();
+        client.finish().await;
+        drop(sent);
+        let gone = async {
+            while !s.host.list_sessions().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        tokio::time::timeout(WAIT, gone)
+            .await
+            .expect("every session is deleted");
+    }
+}
+
 // ----- end to end -----
 
 #[tokio::test]

@@ -69,6 +69,10 @@ pub struct AcpServerConfig {
     pub stall_limit: Duration,
     /// How long the client has to answer `terminal/kill` and `terminal/output`.
     pub answer_wait: Duration,
+    /// When the client left, close the sessions this connection started or loaded (not the ones an
+    /// SDK handle holds) and wait for that at most this long. `None`: they stay open in the host,
+    /// for a caller that closes the host itself.
+    pub close_sessions: Option<Duration>,
 }
 
 /// The default of [`AcpServerConfig::max_message_bytes`]: room for the largest file the `edit`
@@ -90,6 +94,7 @@ impl AcpServerConfig {
             answer_wait: ANSWER_WAIT,
             max_queued_bytes: MAX_QUEUED_BYTES,
             stall_limit: STALL_LIMIT,
+            close_sessions: None,
         };
         config.add_auth_env_names(names);
         config
@@ -116,14 +121,9 @@ pub enum AcpError {
     Io(#[from] std::io::Error),
 }
 
-/// Serve ACP on the process's stdin and stdout.
-pub async fn serve_acp_stdio(config: AcpServerConfig) -> Result<(), AcpError> {
-    serve_acp(tokio::io::stdin(), tokio::io::stdout(), config).await
-}
-
 /// Serve ACP until `reader` ends (the client disconnected) or writing to `writer` fails (the client
 /// can no longer hear the server, though it may keep the input open). Running turns are
-/// cancelled; the sessions and their stored logs stay.
+/// cancelled; the stored logs stay, and [`AcpServerConfig::close_sessions`] says what becomes of the sessions.
 pub async fn serve_acp<R, W>(reader: R, writer: W, config: AcpServerConfig) -> Result<(), AcpError>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -413,6 +413,11 @@ pub(crate) struct Server {
     sessions: SessionMap,
     /// By session id.
     starting: Mutex<HashMap<String, Starting>>,
+    /// The requests that make, load, close or delete a session and have not ended.
+    requests: Mutex<tokio::task::JoinSet<()>>,
+    /// The sessions this connection made live.
+    opened: Mutex<Vec<Arc<Session>>>,
+    close_sessions: Option<Duration>,
 }
 
 /// The parts and the session id of a `session/prompt`. The parameters are checked before the
@@ -559,6 +564,9 @@ impl Server {
             initialized: AtomicBool::new(false),
             sessions: Arc::new(Mutex::new(HashMap::new())),
             starting: Default::default(),
+            requests: Default::default(),
+            opened: Default::default(),
+            close_sessions: config.close_sessions,
         }
     }
 
@@ -622,7 +630,7 @@ impl Server {
             method::SESSION_LIST => self.answer(&id, self.session_list(&params)),
             method::SESSION_NEW => {
                 let server = self.clone();
-                tokio::spawn(async move {
+                self.spawn(async move {
                     let result = server.session_new(&params).await;
                     server.answer(&id, result);
                     server.report_auth();
@@ -631,7 +639,7 @@ impl Server {
             method::SESSION_LOAD | method::SESSION_RESUME => {
                 let server = self.clone();
                 let resumed = name == method::SESSION_RESUME;
-                tokio::spawn(async move {
+                self.spawn(async move {
                     if let Err(error) = server.session_load(&id, &params, resumed).await {
                         server.link.respond_error(&id, &error);
                     }
@@ -640,14 +648,14 @@ impl Server {
             }
             method::SESSION_CLOSE => {
                 let server = self.clone();
-                tokio::spawn(async move {
+                self.spawn(async move {
                     let result = server.session_close(&params).await;
                     server.answer(&id, result);
                 });
             }
             method::SESSION_DELETE => {
                 let server = self.clone();
-                tokio::spawn(async move {
+                self.spawn(async move {
                     let result = server.session_delete(&params).await;
                     server.answer(&id, result);
                 });
@@ -667,6 +675,19 @@ impl Server {
                 ),
             ),
         }
+    }
+
+    fn spawn(&self, request: impl std::future::Future<Output = ()> + Send + 'static) {
+        let mut requests = self.requests.lock();
+        while requests.try_join_next().is_some() {}
+        requests.spawn(request);
+    }
+
+    /// The session is this connection's to close.
+    fn opened(&self, session: &Arc<Session>) {
+        let mut opened = self.opened.lock();
+        opened.retain(|session| !session.close_finished());
+        opened.push(session.clone());
     }
 
     fn answer(&self, id: &Value, result: Result<Value, RpcError>) {
@@ -845,6 +866,7 @@ impl Server {
             })
             .await
             .map_err(rpc)?;
+        self.opened(&session);
         self.attach(&session);
         let mut result = Self::session_state(&session, *self.caps.lock());
         result["sessionId"] = json!(session.id());
@@ -882,6 +904,9 @@ impl Server {
             .load_session_with(&id, options)
             .await
             .map_err(|error| session_rpc(params, error))?;
+        if loaded.newly_live {
+            self.opened(&loaded.session);
+        }
         self.attach(&loaded.session);
         let replay = Replay {
             host: self.host.clone(),
@@ -1096,7 +1121,7 @@ impl Server {
     }
 
     /// The client disconnected: cancel running turns, give them a moment to end, stop the pumps.
-    /// Sessions, their logs, MCP servers and jobs are left as they are.
+    /// Sessions, their MCP servers and jobs are left as they are, unless the connection closes the ones it opened.
     async fn shutdown(&self) {
         let contexts: Vec<Arc<SessionCtx>> = self.sessions.lock().values().cloned().collect();
         for ctx in &contexts {
@@ -1114,9 +1139,20 @@ impl Server {
         {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        for ctx in &contexts {
+        if let Some(limit) = self.close_sessions {
+            // A request that is still making a session ends first: then its session is known.
+            let ended = async {
+                let mut requests = std::mem::take(&mut *self.requests.lock());
+                while requests.join_next().await.is_some() {}
+                let opened = std::mem::take(&mut *self.opened.lock());
+                let closes = opened.iter().map(|session| session.close_unless_held());
+                futures::future::join_all(closes).await;
+            };
+            let _ = tokio::time::timeout(limit, ended).await;
+        }
+        let contexts = std::mem::take(&mut *self.sessions.lock());
+        for ctx in contexts.values() {
             ctx.stop();
         }
-        self.sessions.lock().clear();
     }
 }

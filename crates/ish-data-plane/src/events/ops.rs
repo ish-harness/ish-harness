@@ -227,6 +227,17 @@ words! {
         Approved = "approved",
         Rejected = "rejected",
         ChangesRequested = "changes_requested",
+        /// It is no longer open, and the user did not decide.
+        Undecided = "undecided",
+    }
+}
+
+words! {
+    /// Why a plan is undecided.
+    PlanReason {
+        TimedOut = "timed_out",
+        Cancelled = "cancelled",
+        Interrupted = "interrupted",
     }
 }
 
@@ -237,6 +248,9 @@ pub struct SessionPlan {
     pub revision: u64,
     pub text: String,
     pub state: PlanState,
+    /// Only with `undecided`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<PlanReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<Mode>,
     pub updated_at: String,
@@ -991,6 +1005,9 @@ pub struct SessionUsage {
     pub session_cost_usd: Option<f64>,
     /// ish's own count for the next request.
     pub context_used: Option<u64>,
+    /// `context_used` was estimated, not reported by the model (after a compaction).
+    #[serde(default)]
+    pub context_estimated: bool,
     pub context_window: Option<u64>,
 }
 

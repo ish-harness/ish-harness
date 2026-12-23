@@ -835,7 +835,12 @@ fn sessions_stored_before_there_was_an_index_are_found() {
     // nothing is told before all are indexed, one at least each time
     let first = store.search_while(AGENT, &ask, &mut || false);
     let first = first.unwrap().unwrap();
-    assert!(first.truncated && first.hits.is_empty() && first.next.is_some());
+    assert!(first.truncated && first.indexing && first.hits.is_empty());
+    assert_eq!(
+        first.next,
+        Some(query("needle").from()),
+        "the same place again"
+    );
     let (hits, pages) = step_by_step(&store, &ask);
     assert_eq!((hits.len(), pages), (SESSIONS + 1, SESSIONS - 1));
     assert_eq!(found(&store, "found reply").len(), SESSIONS);

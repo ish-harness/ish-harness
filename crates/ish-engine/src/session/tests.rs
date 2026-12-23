@@ -757,6 +757,108 @@ fn assert_call_answered(history: &[Value], id: &str, result: &str) {
     assert_eq!(answers[0].text(), result);
 }
 
+/// Returns as soon as its run is cancelled, as a function of an application does that listens.
+struct LateTool {
+    started: Arc<tokio::sync::Notify>,
+    /// It may change something: the run waits a while for what it says.
+    changes: bool,
+    answers: bool,
+}
+
+#[async_trait]
+impl ToolBackend for LateTool {
+    fn name(&self) -> &str {
+        "lookup"
+    }
+    fn description(&self) -> &str {
+        "answers late"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        unreachable!("called with its context")
+    }
+    async fn call_parts(
+        &self,
+        _arguments: Value,
+        context: ish_data_plane::tool_backend::ToolCallContext<'_>,
+    ) -> Result<ish_data_plane::tool_backend::ToolOutput, ish_data_plane::tool_backend::ToolCallError>
+    {
+        self.started.notify_one();
+        context.cancellation.unwrap().cancelled().await;
+        if !self.answers {
+            std::future::pending::<()>().await;
+        }
+        Ok(ish_data_plane::tool_backend::ToolOutput::text(
+            "late".to_string(),
+        ))
+    }
+    fn read_only(&self) -> bool {
+        !self.changes
+    }
+    fn cancellation_interrupts_in_flight(&self) -> bool {
+        !self.changes
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+/// The status its call ended with, and the conversation, after a cancel during a [`LateTool`].
+async fn cancelled_during(changes: bool, answers: bool) -> (Value, Vec<Value>) {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let model = ScriptModel::new(vec![response(None, vec![call("c1", "lookup", json!({}))])]);
+    let tool = Arc::new(LateTool {
+        started: started.clone(),
+        changes,
+        answers,
+    });
+    let (host, _) = host_with(TestFactory::new(model, vec![tool]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let turn = session.prompt(text("go")).await.unwrap();
+    started.notified().await;
+    session.cancel();
+    let events = collect(turn).await;
+    let end = events.last().unwrap();
+    assert_eq!(end.payload["stop_reason"], "cancelled");
+    let end = events.iter().find(|e| e.kind == "tool_end").unwrap();
+    let history = session.history();
+    assert_eq!(
+        history.len(),
+        4,
+        "system, prompt, call, result: {history:?}"
+    );
+    (end.payload["status"].clone(), history)
+}
+
+/// What the next turn reads does not depend on whether the function or the run was faster.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_result_that_comes_after_the_cancel_is_dropped() {
+    for _ in 0..40 {
+        let (status, history) = cancelled_during(false, true).await;
+        assert_eq!(status, "cancelled");
+        let note = crate::history_shape::UNFINISHED_CALL_RESULT;
+        assert_call_answered(&history, "c1", note);
+    }
+}
+
+/// What a call changed has happened: the model is told what it says within the limit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_changing_call_that_answers_after_the_cancel_keeps_its_result() {
+    for _ in 0..40 {
+        let (status, history) = cancelled_during(true, true).await;
+        assert_eq!(status, "completed");
+        assert_call_answered(&history, "c1", "late");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_changing_call_that_never_answers_a_cancel_says_so_after_the_limit() {
+    let (status, history) = cancelled_during(true, false).await;
+    assert_eq!(status, "failed");
+    let what = crate::batch::did_not_return_after_cancellation("tool 'lookup'");
+    let note = format!("Error executing tool 'lookup': {what}");
+    assert_call_answered(&history, "c1", &note);
+}
+
 #[tokio::test]
 async fn cancel_during_two_calls_keeps_the_finished_result_and_answers_the_other() {
     let started = Arc::new(tokio::sync::Notify::new());
@@ -1828,37 +1930,36 @@ async fn concurrent_load_session_after_restart_is_serialized() {
     );
 }
 
-/// Who has the answer of a create or load has everything: nothing the host did for it is still
-/// held. On one thread, so that a task that lets go of something later has not run yet.
+/// The task of a start or load holds nothing any more once its caller has the answer. One thread: that task has not run
+/// again when the caller goes on.
 #[tokio::test]
-async fn a_caller_with_its_session_can_end_the_host_and_load_it_in_another_at_once() {
-    let store = Arc::new(SessionStore::open_in_memory().unwrap());
-    let host_of = || {
-        SessionHost::new(SessionHostConfig {
-            store: store.clone(),
-            factory: TestFactory::new(ScriptModel::new(vec![]), vec![]),
-            jobs: Arc::new(NoJobs),
-        })
-    };
-    let host = host_of();
+async fn a_start_and_a_load_that_returned_hold_neither_the_host_nor_the_lock() {
+    let host = lock_test_host();
+    let owner = host.inner.owner.host.clone();
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
-    drop((session, host));
-    for _ in 0..3 {
-        let host = host_of();
-        let loaded = host.load_session(&id, None).await;
-        let loaded = loaded.unwrap_or_else(|error| panic!("the host is gone: {error:?}"));
-        assert!(loaded.newly_live);
-        assert!(host.inner.load_locks.lock().is_empty(), "the lock is free");
-        let again = host.load_session(&id, None).await.unwrap();
-        assert!(Arc::ptr_eq(&loaded.session, &again.session));
-        assert!(host.inner.load_locks.lock().is_empty(), "the lock is free");
-    }
+    let store = host.store().clone();
+    drop(host);
+    assert!(!live_hosts().lock().contains(&owner), "after a start");
+
+    let host = SessionHost::new(SessionHostConfig {
+        store,
+        ..lock_test_config()
+    });
+    let owner = host.inner.owner.host.clone();
+    let _loaded = host.load_session(&id, None).await.unwrap();
+    assert!(host.inner.load_locks.lock().is_empty());
+    drop(host);
+    assert!(!live_hosts().lock().contains(&owner), "after a load");
 }
 
 /// A host over an in-memory store with no live session, for tests of the load lock itself.
 fn lock_test_host() -> SessionHost {
-    SessionHost::new(SessionHostConfig {
+    SessionHost::new(lock_test_config())
+}
+
+fn lock_test_config() -> SessionHostConfig {
+    SessionHostConfig {
         store: Arc::new(SessionStore::open_in_memory().unwrap()),
         factory: Arc::new(TestFactory {
             model: ScriptModel::new(vec![]),
@@ -1866,7 +1967,7 @@ fn lock_test_host() -> SessionHost {
             max_turns: 1,
         }),
         jobs: Arc::new(NoJobs),
-    })
+    }
 }
 
 /// A load that stops waiting after the holder has handed it the lock (a client gone mid-load) leaves
