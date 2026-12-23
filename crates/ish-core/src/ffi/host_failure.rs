@@ -801,10 +801,20 @@ mod catalogue_tests {
         ];
         let catalogue = catalogue();
         let mut checked = std::collections::BTreeSet::new();
-        for error in errors {
+        let of_runs = errors.iter().map(|error| {
             let (code, details) = error.abi_error_details();
             let code = code.expect("a typed error has a code");
-            let required = catalogue["codes"][code]["required"]
+            (code.to_string(), details)
+        });
+        use super::super::sessions_tests;
+        let mut of_sessions = sessions_tests::answers_for_missing_items();
+        of_sessions.push(sessions_tests::answer_to_a_client_that_may_not());
+        let of_sessions = of_sessions.iter().map(|answer| {
+            let code = answer["code"].as_str().unwrap().to_string();
+            (code, answer["details"].clone())
+        });
+        for (code, details) in of_runs.chain(of_sessions) {
+            let required = catalogue["codes"][&code]["required"]
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
@@ -821,7 +831,7 @@ mod catalogue_tests {
         // Rust raises outside the typed run error (checked by the conformance suite).
         for (code, entry) in catalogue["codes"].as_object().unwrap() {
             if entry.get("required").is_some() {
-                let covered = checked.contains(code.as_str())
+                let covered = checked.contains(code)
                     || [
                         "subagent_depth_exceeded",
                         "subagent_cycle",
