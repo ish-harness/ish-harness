@@ -335,6 +335,9 @@ class ClassesMixin:
                 out.append("    is_async: ClassVar[bool] = False\n")
         else:
             out.append("    is_async: ClassVar[bool] = True\n")
+        secret = tuple(ident(m["name"]) for m in (c["members"] if not extends else []) if m.get("secret"))
+        if secret:
+            out.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
         if agent:
             out.append(self.agent_methods(c))
         return "".join(out)
@@ -386,7 +389,7 @@ class ClassesMixin:
         order = [n for n in ("Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Agent") if n in self.d["classes"]]
         fields = pprint.pformat(self.d["runtime"]["agent"]["members"], width=150, sort_dicts=False)
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import TYPE_CHECKING, Any, Callable, ClassVar\n\n"
-                "from . import types\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
+                "from . import types\nfrom .types import _redacted_repr\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .facades import {self.facade_names()}\n    from .types import AgentRunResponse, ModelConfig\n\n"
                 f"_FIELDS: list[dict[str, Any]] = {fields}\n")
         return head + "".join(self.value_py(self.d["classes"][n]) for n in order)

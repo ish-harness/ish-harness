@@ -216,6 +216,16 @@
       "mcp_server_failed": "a session's MCP server did not start and its tools are absent; the payload also has server and message"
     }
   },
+  "debug_text": {
+    "description": "What the debug text of a generated value (repr, ToString, toString, %v, util.inspect, Debug) shows. Serialization is not affected.",
+    "rules": [
+      "A secret member (`secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; a name-value pair as its name, with <redacted> for the value.",
+      "A plain dict, object or literal the caller wrote for a request (Python TypedDict, TypeScript interface) is the language's own value and has no debug text of the SDK's."
+    ],
+    "placeholder": "<redacted>",
+    "secret_keys": ["admin_api_key", "api_key", "auth_token", "authorization", "claim_token", "env", "extra_body", "extra_headers", "headers", "known_secrets", "lease_token", "provider_api_keys", "secret", "secret_key"],
+    "secret_members": ["NameValue.value"]
+  },
   "json_codec": {
     "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",
     "rules": [

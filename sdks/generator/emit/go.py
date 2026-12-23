@@ -21,7 +21,7 @@ from go_tests import TestsMixin
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
-from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, snake_words
+from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, redacting_format, snake_words, with_fmt
 from client_name import client_type, resolve, resolve_text
 
 HERE = Path(__file__).resolve().parent
@@ -271,6 +271,8 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         self.pkg_now = package
         summary = "Package types holds the request, response and data types of the ISH SDK." if public else "Package inner holds the types only the internal layer of the SDK names."
         extra = f'\t"{MODULE}/ish/types"\n' if not public else ""
+        if any(f.get("secret") for n, t in self.T.items() if self.is_public(n) == public for f in t.get("fields", [])):
+            extra += '\t"fmt"\n'
         sink = "var _ types.Tool\n" if not public else ""
         out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
         for name in sorted(self.T):
@@ -366,6 +368,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 lines.append("\t// extra keeps the members this SDK version does not know, so the value round-trips; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
+        lines.append(redacting_format(n, [self.member_name(n, f) for f in t["fields"] if f.get("secret") and f.get("render") != "filled"]))
         unions = self.union_fields(t)
         # a bytes member is read from the base64 text of its bytes only (runtime.json json_codec): the type's decoder checks the text it was given
         # (a request type is only written)
@@ -539,8 +542,8 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/types/types.go": e.types_go(),
         "internal/inner/inner.go": e.types_go(public=False),
         "ish/top.go": e.top_go(),
-        "ish/classes.go": e.classes_go(),
-        "ish/agent.go": e.agent_file_go(),
+        "ish/classes.go": with_fmt(e.classes_go()),
+        "ish/agent.go": with_fmt(e.agent_file_go()),
         "ish/generated_surface_test.go": e.surface_test_go(),
         "README.md": (HERE / "go" / "README.md.txt").read_text(encoding="utf-8")
         .replace("@LIBRARY_LOOKUP@", native_library.markdown("go").rstrip("\n"))

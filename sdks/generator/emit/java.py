@@ -294,7 +294,7 @@ class Emitter(ClassesMixin):
         cdefs = [(ty, name, f["doc"] if f else "Members this SDK version does not know, kept as given.", "null") for f, ty, name in members]
         implements = f" implements {', '.join(self.variant_of[n])}" if n in self.variant_of else ""
         nn = frozenset(name for f, ty, name in members if f and f.get('render') == 'required')
-        body = [constructors(n, cdefs, enums=frozenset(k for k, v in self.T.items() if v['kind'] == 'enum'), nonnull=nn, aside=True) + "\n"]
+        body = [constructors(n, cdefs, enums=frozenset(k for k, v in self.T.items() if v['kind'] == 'enum'), nonnull=nn, aside=True, secret=frozenset(name for f, _, name in members if f and f.get("secret"))) + "\n"]
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             body.append(f"  /** The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest. */\n"

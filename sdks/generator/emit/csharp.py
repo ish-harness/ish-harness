@@ -253,6 +253,8 @@ class Emitter(ClassesMixin, AgentMixin):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             lines.append(f"    /// <summary>The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest.</summary>\n"
                          f"    public static {n} From{pascal(f['name'])}(string value) => new() {{ {member(f['name'], n)} = value }};\n\n")
+        if any(f.get("secret") for f in t["fields"]):
+            lines.append(self.redacted_text(t))
         text = "".join(lines).rstrip("\n") + "\n}\n\n"
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
@@ -262,6 +264,18 @@ class Emitter(ClassesMixin, AgentMixin):
                      f"        reader.TokenType == JsonTokenType.String ? {n}.From{pascal(f['name'])}(reader.GetString()!) : JsonSerializer.Deserialize<{n}>(ref reader, options);\n\n"
                      f"    public override void Write(Utf8JsonWriter writer, {n} value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);\n}}\n\n")
         return text
+
+    def redacted_text(self, t: dict) -> str:
+        """The record's `ToString`: every public member by name, a secret one without its values (runtime.json debug_text)."""
+        n = t["name"]
+        rows = []
+        for f in t["fields"]:
+            if f.get("render") != "filled":
+                name = member(f["name"], n)
+                value = f"global::Ish.Harness.Redacted.Text({name})" if f.get("secret") else name
+                rows.append(f"{name} = {{({value})}}")
+        return (f"    /// <summary>The members by name; a secret member shows its names and never a value.</summary>\n"
+                f'    public override string ToString() => $"{n} {{{{ {", ".join(rows)} }}}}";\n\n')
 
     def union_cs(self, t: dict) -> str:
         n = t["name"]

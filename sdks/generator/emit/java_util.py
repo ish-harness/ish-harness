@@ -89,9 +89,17 @@ def setter(name: str) -> str:
     return "with" + name[:1].upper() + name[1:]
 
 
+def shown_parts(comps: list, secret: frozenset[str]) -> str:
+    """The members `toString` prints: a secret one through `Wire.redacted` (runtime.json debug_text)."""
+    if not secret:
+        return "parts()"
+    rows = (f"io.github.ishharness.internal.Wire.redacted({n})" if n in secret else n for _, n, _, _ in comps)
+    return f"new Object[] {{{', '.join(rows)}}}"
+
+
 def constructors(name: str, comps: list[tuple[str, str, str, str | None]], positional: list[str] | None = None, indent: str = "  ",
                  value_semantics: bool = True, setter_return: str | None = None, enums: frozenset[str] = frozenset(), nonnull: frozenset[str] = frozenset(), aside: bool = False, answered: dict[str, str] | None = None,
-                 handle_tail: str | None = None, options_type: str | None = None) -> str:
+                 handle_tail: str | None = None, options_type: str | None = None, secret: frozenset[str] = frozenset()) -> str:
     """The members and construction of a generated class: private members (null: not set, and not sent) and
     - a public constructor taking the `positional` members (a class whose required members are positional, rule 4), or the no-argument one;
     - `withX(value)` for every other member: it sets the member on the same object and returns it (Java has no named arguments);
@@ -155,5 +163,5 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], posit
         out += (f"{indent}private Object[] parts() {{\n{indent}  return new Object[] {{{parts}}};\n{indent}}}\n\n"
                 f"{indent}@Override\n{indent}public boolean equals(Object other) {{\n{indent}  return other != null && getClass() == other.getClass() && Arrays.deepEquals(parts(), (({name}) other).parts());\n{indent}}}\n\n"
                 f"{indent}@Override\n{indent}public int hashCode() {{\n{indent}  return Arrays.deepHashCode(parts());\n{indent}}}\n\n"
-                f"{indent}@Override\n{indent}public String toString() {{\n{indent}  return \"{name}\" + Arrays.deepToString(parts());\n{indent}}}\n")
+                f"{indent}@Override\n{indent}public String toString() {{\n{indent}  return \"{name}\" + Arrays.deepToString({shown_parts(comps, secret)});\n{indent}}}\n")
     return out.rstrip() + "\n"

@@ -335,8 +335,9 @@ export const operations = new Operations();
                 route = {f["key"]: ("hidden" if f.get("shown") is False else "known") for f in t["fields"]}
                 sent = [f["key"] for f in t["fields"] if f.get("null_sent")]
                 unset = [f["key"] for f in t["fields"] if f.get("empty_unset")]
+                secret = [f["key"] for f in t["fields"] if f.get("secret")]
                 rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') == 'keep')}, fields: {json.dumps(members, separators=(',', ':'))}"
-                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''} }},\n")
+                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''}{f', secret: {json.dumps(secret)}' if secret else ''} }},\n")
             elif t["kind"] == "union":
                 fields: dict = {}
                 sent = []
@@ -364,7 +365,7 @@ export const operations = new Operations();
                 "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | \"y\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
                 "// `sent`: the required any-JSON members, always sent (null as JSON null); every other typed member that is null is left out.\n"
                 "// `unset`: the plain text members, not set while they hold the empty string, which is never sent.\n"
-                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; sent?: string[]; unset?: string[] }\n\n"
+                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; sent?: string[]; unset?: string[]; secret?: string[] }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
                 "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
                 "/** The fields of every union: its variants' fields in one table (the generator checks that a key two variants hold has one shape). */\n"

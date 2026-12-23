@@ -3812,7 +3812,8 @@
      "doc": "",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "expected_artifacts",
@@ -6805,7 +6806,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "optional"
+     "render": "optional",
+     "secret": true
     },
     {
      "key": "temperature",
@@ -6901,7 +6903,8 @@
      "nullable": true,
      "doc": "",
      "plain": false,
-     "render": "optional"
+     "render": "optional",
+     "secret": true
     },
     {
      "key": "extra_body",
@@ -6913,7 +6916,8 @@
      "nullable": true,
      "doc": "",
      "plain": false,
-     "render": "optional"
+     "render": "optional",
+     "secret": true
     },
     {
      "key": "stream_options_include_usage",
@@ -7241,7 +7245,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "optional"
+     "render": "optional",
+     "secret": true
     },
     {
      "key": "temperature",
@@ -10931,7 +10936,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     }
    ],
    "open": false,
@@ -10990,7 +10996,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "status",
@@ -11455,7 +11462,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "snapshot_id",
@@ -11706,7 +11714,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "approved",
@@ -11975,7 +11984,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "finished",
@@ -12686,7 +12696,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "finished",
@@ -12759,7 +12770,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "outcome",
@@ -14936,7 +14948,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     }
    ],
    "open": false,
@@ -15208,7 +15221,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "result",
@@ -15493,7 +15507,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "error",
@@ -15951,7 +15966,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     }
    ],
    "open": false,
@@ -16051,7 +16067,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "lease_seconds",
@@ -16425,7 +16442,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "message",
@@ -21279,7 +21297,8 @@
      "doc": "Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "cors_origin",
@@ -21370,7 +21389,8 @@
      "nullable": false,
      "doc": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     }
    ],
    "open": false,
@@ -21484,7 +21504,8 @@
      "nullable": false,
      "doc": "The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.",
      "plain": false,
-     "render": "optional"
+     "render": "optional",
+     "secret": true
     }
    ],
    "open": false,
@@ -31692,7 +31713,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     }
    ],
    "open": false,
@@ -31838,7 +31860,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "lease_until",
@@ -38182,7 +38205,8 @@
      "nullable": true,
      "doc": "Environment of a stdio server (stdio only).",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "headers",
@@ -38197,7 +38221,8 @@
      "nullable": true,
      "doc": "HTTP headers (HTTP only).",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "timeout",
@@ -38379,7 +38404,8 @@
      "nullable": true,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "timeout",
@@ -38535,7 +38561,8 @@
      "nullable": true,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "timeout",
@@ -40182,7 +40209,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "temperature",
@@ -40339,7 +40367,8 @@
      "nullable": true,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "extra_body",
@@ -40351,7 +40380,8 @@
      "nullable": true,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "connect_timeout",
@@ -40660,7 +40690,8 @@
      "default": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "text",
@@ -40764,7 +40795,8 @@
      "nullable": true,
      "doc": "Header name to string value.",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     }
    ],
    "open": false,
@@ -41459,7 +41491,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "max_output_tokens",
@@ -41645,7 +41678,8 @@
      "nullable": true,
      "doc": "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.",
      "plain": false,
-     "render": "optional"
+     "render": "optional",
+     "secret": true
     },
     {
      "key": "connect_timeout",
@@ -42535,7 +42569,8 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "trace_export_data",
@@ -42600,7 +42635,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "secret_key",
@@ -42613,7 +42649,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "genai",
@@ -42696,7 +42733,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "service_name",
@@ -42864,7 +42902,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "service_name",
@@ -43638,7 +43677,8 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "api_key",
@@ -43651,7 +43691,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "secret_key",
@@ -43664,7 +43705,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "langfuse_host",
@@ -43719,7 +43761,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     }
    ],
    "open": false,
@@ -46843,7 +46886,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "expected_revision",
@@ -46943,7 +46987,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "status",
@@ -47508,7 +47553,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "payload",
@@ -50520,7 +50566,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "timeout",
@@ -54110,7 +54157,8 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "stdin",
@@ -55164,7 +55212,8 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "session_id",
@@ -55525,7 +55574,8 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "provenance",
@@ -55612,7 +55662,8 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "required"
+     "render": "required",
+     "secret": true
     },
     {
      "key": "provenance",
@@ -55844,7 +55895,8 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "render": "required"
+     "render": "required",
+     "secret": true
     }
    ],
    "open": false,
@@ -58238,7 +58290,8 @@
      "doc": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "authorization",
@@ -58252,7 +58305,8 @@
      "default": "",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "content_length",
@@ -59421,7 +59475,8 @@
      "nullable": false,
      "doc": "Environment variables of the started program (stdio).",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "url",
@@ -59450,7 +59505,8 @@
      "nullable": false,
      "doc": "HTTP headers sent to the server (http).",
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     }
    ],
    "open": false,
@@ -59512,7 +59568,8 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "required"
+     "render": "required",
+     "secret": true
     }
    ],
    "open": false,
@@ -59886,7 +59943,8 @@
      "doc": "Bearer token every request must carry; null: no authentication (loopback only).",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "max_body_bytes",
@@ -65546,7 +65604,8 @@
      "doc": "Header-shaped context: traceparent and optional tracestate; other keys are rejected.",
      "plain": true,
      "render": "required",
-     "null_sent": true
+     "null_sent": true,
+     "secret": true
     }
    ],
    "open": false,
@@ -69585,7 +69644,8 @@
      "doc": "Bearer token every request must carry; null: no authentication (loopback only).",
      "plain": true,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "max_body_bytes",
@@ -89248,7 +89308,8 @@
      "doc": "",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "expected_artifacts",
@@ -90667,7 +90728,8 @@
         "doc": "",
         "plain": true,
         "positional": false,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "expected_artifacts",
@@ -92286,7 +92348,8 @@
         "doc": "",
         "plain": true,
         "positional": false,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "expected_artifacts",
@@ -93622,7 +93685,8 @@
         "positional": false,
         "wire_parent": "options",
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "max_body_bytes",
@@ -97978,7 +98042,8 @@
      "plain": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "cors_origin",
@@ -98076,7 +98141,8 @@
      "doc": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     }
    ],
    "close": true,
@@ -99458,7 +99524,8 @@
         "plain": true,
         "default": "",
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "timeout",
@@ -99534,7 +99601,8 @@
         "nullable": true,
         "doc": "Header name to string value.",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        }
       ],
       "names": [
@@ -104912,7 +104980,8 @@
      "positional": false,
      "wire_parent": "options",
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "max_body_bytes",
@@ -105602,7 +105671,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       }
      ],
      "options": {
@@ -105763,7 +105833,8 @@
      "doc": "Environment of a stdio server (stdio only).",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "headers",
@@ -105779,7 +105850,8 @@
      "doc": "HTTP headers (HTTP only).",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "timeout",
@@ -108107,7 +108179,8 @@
      "doc": "",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "trace_export_data",
@@ -108177,7 +108250,8 @@
      "plain": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "secret_key",
@@ -108191,7 +108265,8 @@
      "plain": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "genai",
@@ -110724,7 +110799,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       },
       {
        "kind": "member",
@@ -110838,7 +110914,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       }
      ],
      "options": {
@@ -110898,7 +110975,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       },
       {
        "kind": "member",
@@ -112104,7 +112182,8 @@
      "carried": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true
+     "empty_unset": true,
+     "secret": true
     },
     {
      "key": "timeout",
@@ -113410,7 +113489,8 @@
         "nullable": false,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "stdin",
@@ -114454,7 +114534,8 @@
      "doc": "",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "plain",
+     "secret": true
     },
     {
      "key": "session_id",
@@ -114704,7 +114785,8 @@
        "nullable": false,
        "doc": "",
        "plain": true,
-       "render": "required"
+       "render": "required",
+       "secret": true
       }
      ],
      "options": {
@@ -114767,7 +114849,8 @@
        "nullable": false,
        "doc": "",
        "plain": true,
-       "render": "required"
+       "render": "required",
+       "secret": true
       }
      ],
      "options": {
@@ -117832,7 +117915,8 @@
        "doc": "Header-shaped context: traceparent and optional tracestate; other keys are rejected.",
        "plain": true,
        "render": "required",
-       "null_sent": true
+       "null_sent": true,
+       "secret": true
       }
      ],
      "options": {
@@ -119934,7 +120018,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       },
       {
        "kind": "member",
@@ -120020,7 +120105,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       }
      ],
      "options": {
@@ -120093,7 +120179,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       },
       {
        "kind": "member",
@@ -120179,7 +120266,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       },
       {
        "kind": "member",
@@ -120265,7 +120353,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       }
      ],
      "options": {
@@ -120338,7 +120427,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required"
+       "render": "required",
+       "secret": true
       },
       {
        "kind": "member",
@@ -121299,7 +121389,8 @@
         "doc": "",
         "plain": true,
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "authorization",
@@ -121313,7 +121404,8 @@
         "plain": true,
         "default": "",
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "content_length",
@@ -122276,7 +122368,8 @@
         "doc": "",
         "plain": true,
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "temperature",
@@ -122433,7 +122526,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "extra_body",
@@ -122445,7 +122539,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "connect_timeout",
@@ -122642,7 +122737,8 @@
         "doc": "",
         "plain": true,
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "temperature",
@@ -122799,7 +122895,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "extra_body",
@@ -122811,7 +122908,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "connect_timeout",
@@ -123008,7 +123106,8 @@
         "doc": "",
         "plain": true,
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "temperature",
@@ -123165,7 +123264,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "extra_body",
@@ -123177,7 +123277,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "connect_timeout",
@@ -123374,7 +123475,8 @@
         "doc": "",
         "plain": true,
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "temperature",
@@ -123531,7 +123633,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "extra_body",
@@ -123543,7 +123646,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "connect_timeout",
@@ -123740,7 +123844,8 @@
         "doc": "",
         "plain": true,
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "temperature",
@@ -123897,7 +124002,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "extra_body",
@@ -123909,7 +124015,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "connect_timeout",
@@ -124117,7 +124224,8 @@
         "doc": "",
         "plain": true,
         "render": "plain",
-        "empty_unset": true
+        "empty_unset": true,
+        "secret": true
        },
        {
         "key": "temperature",
@@ -124274,7 +124382,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "extra_body",
@@ -124286,7 +124395,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "plain",
+        "secret": true
        },
        {
         "key": "connect_timeout",
@@ -129857,6 +129967,33 @@
     "mcp_tool_rejected": "a tool of a session's MCP server was left out; the payload also has server, tool and message",
     "mcp_server_failed": "a session's MCP server did not start and its tools are absent; the payload also has server and message"
    }
+  },
+  "debug_text": {
+   "description": "What the debug text of a generated value (repr, ToString, toString, %v, util.inspect, Debug) shows. Serialization is not affected.",
+   "rules": [
+    "A secret member (`secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; a name-value pair as its name, with <redacted> for the value.",
+    "A plain dict, object or literal the caller wrote for a request (Python TypedDict, TypeScript interface) is the language's own value and has no debug text of the SDK's."
+   ],
+   "placeholder": "<redacted>",
+   "secret_keys": [
+    "admin_api_key",
+    "api_key",
+    "auth_token",
+    "authorization",
+    "claim_token",
+    "env",
+    "extra_body",
+    "extra_headers",
+    "headers",
+    "known_secrets",
+    "lease_token",
+    "provider_api_keys",
+    "secret",
+    "secret_key"
+   ],
+   "secret_members": [
+    "NameValue.value"
+   ]
   },
   "json_codec": {
    "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",

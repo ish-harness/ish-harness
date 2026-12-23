@@ -15,6 +15,7 @@ import facade_tests  # noqa: E402
 import typing_tests  # noqa: E402
 import close_tests  # noqa: E402
 import codec_tests  # noqa: E402
+import redaction_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 from targets import native_library  # noqa: E402
 import native_tests  # noqa: E402
@@ -57,6 +58,7 @@ def generated_tests(description: dict, header_text: str) -> dict[str, str]:
         "ish/envelope_generated_test.go": envelope_tests.go(description),
         "tests/generated_codec_test.go": codec_tests.go(),
         **{"ish/generated_warnings_test.go": text for text in [close_tests.go(description)] if text},
+        "tests/generated_redaction_test.go": redaction_tests.go(),
         "tests/generated_native_extraction_test.go": native_tests.go_extraction(),
         "tests/generated_typing_test.go": typing_tests.go(emitter.Emitter(description, header_text), description),
     }

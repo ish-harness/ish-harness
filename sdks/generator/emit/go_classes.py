@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 
-from go_util import BANNER, camel_words, doc, pascal_words
+from go_util import BANNER, camel_words, doc, pascal_words, redacting_format
 
 MODULE = "github.com/ish-harness/ish-harness/sdks/go"
 
@@ -182,6 +182,7 @@ class ClassesMixin:
             opt = self.options_type(c)
             fields = "".join(doc(m.get("doc", ""), "\t") + f"\t{self.member_field(c, m)} {self.member_ty(m)} {self.member_tag(m)}\n" for m in options)
             out += f"// {opt} holds the optional members of New{n}.\ntype {opt} struct {{\n{fields}}}\n\n"
+            out += redacting_format(opt, [self.member_field(c, m) for m in options if m.get("secret")])
             params.append(f"opts {opt}")
             sets += [f"\tc.{self.member_field(c, m)} = opts.{self.member_field(c, m)}\n" for m in options]
         creator = c["creator"]
@@ -333,7 +334,8 @@ class ClassesMixin:
             fields.append("\tcell *core.HandleCell\n")
             if (c.get("properties") or c.get("shadowed_properties")) and (c.get("creator") or {}).get("kind") in ("operation", "entry"):
                 fields.append(f"\tcreated *types.{c['creator']['response']}\n")
-        return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n"
+        secret = [self.member_field(c, m) for m in c.get("members", []) if m.get("secret")]
+        return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n" + redacting_format(n, secret, ["created"] if any(f.startswith("\tcreated ") for f in fields) else [])
 
     def member_field(self, c: dict, m: dict) -> str:
         """The exported field of a member: its name in Pascal case (the function of a tool or a subagent is `Function`, as in every SDK)."""
