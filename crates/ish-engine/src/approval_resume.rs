@@ -5,6 +5,7 @@
 //! owned here so those semantics stay identical across bindings.
 
 use crate::persistence::SqliteWalLogger;
+use crate::session::SessionFiles;
 use crate::types::{ChatMessage, ToolCall};
 use ish_data_plane::approvals::{self, RunSpent};
 use serde_json::{json, Value};
@@ -248,6 +249,58 @@ mod reapproval_tests {
     use crate::types::{ChatMessage, ToolCall};
     use serde_json::{json, Value};
 
+    /// The files of this machine are no part of the snapshot of an agent that works in a sandbox, nor of the next one.
+    #[test]
+    fn a_pause_of_an_agent_apart_takes_no_fingerprint_of_this_machine() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let action = ToolCall {
+            id: "call".into(),
+            name: "write".into(),
+            arguments: json!({"path": "note.txt"}),
+        };
+        let hashes = |id: &str| {
+            let snapshot: Value =
+                serde_json::from_str(&logger.get_snapshot(id).unwrap().unwrap()).unwrap();
+            let environment: Value =
+                serde_json::from_str(snapshot["environment_json"].as_str().unwrap()).unwrap();
+            environment["file_hashes"].as_object().unwrap().len()
+        };
+        let apart = crate::session::SessionFiles::Sandbox(crate::workplace::tests::unstarted());
+        for (name, files, here) in [("here", Default::default(), true), ("apart", apart, false)] {
+            let (first, token) = (format!("snap_{name}"), format!("token_{name}"));
+            persist_approval_pause(
+                &files,
+                &logger,
+                &first,
+                "tr",
+                vec![ChatMessage::user("go")],
+                action.clone(),
+                json!({}),
+                json!({}),
+                None,
+            )
+            .unwrap();
+            assert_eq!(hashes(&first) > 0, here, "{name}");
+            assert!(logger
+                .claim_approval_resume(&first, 1, &token, 1.0)
+                .unwrap());
+            let next = persist_reapproval(
+                &logger,
+                &first,
+                &token,
+                None,
+                "tr",
+                &mut vec![ChatMessage::user("go")],
+                action.clone(),
+                json!({}),
+                json!({}),
+                None,
+            )
+            .unwrap();
+            assert_eq!(hashes(&next) > 0, here, "{name}");
+        }
+    }
+
     #[test]
     fn reapproval_keeps_the_pause_the_resumed_run_already_persisted() {
         let logger = SqliteWalLogger::in_memory().unwrap();
@@ -270,6 +323,7 @@ mod reapproval_tests {
         };
         // The resumed run reached a new gate and persisted it under its id.
         persist_approval_pause(
+            &Default::default(),
             &logger,
             "snap_gate",
             "tr_resume",
@@ -438,6 +492,7 @@ pub fn persist_reapproval(
         None => previous_spent(logger, previous_snapshot_id)?,
     };
     let (snapshot_id, snapshot) = build_approval_snapshot(
+        worked_here(logger, previous_snapshot_id)?,
         requested_snapshot_id,
         trace_id,
         history,
@@ -462,6 +517,21 @@ pub fn persist_reapproval(
         return Err("Approval resume claim is no longer owned by this invocation".into());
     }
     Ok(snapshot_id)
+}
+
+/// Whether the paused run of `snapshot_id` worked on this machine: the snapshot of one that did not has an empty
+/// fingerprint, and so has the next.
+fn worked_here(logger: &SqliteWalLogger, snapshot_id: &str) -> Result<bool, String> {
+    let payload = logger
+        .get_snapshot(snapshot_id)
+        .map_err(|error| format!("Could not load approval snapshot: {error}"))?;
+    let hashes = payload
+        .and_then(|payload| serde_json::from_str::<Value>(&payload).ok())
+        .and_then(|snapshot| {
+            serde_json::from_str::<Value>(snapshot["environment_json"].as_str()?).ok()
+        })
+        .and_then(|environment| Some(environment["file_hashes"].as_object()?.is_empty()));
+    Ok(hashes != Some(true))
 }
 
 /// The `spent_json` of an approval snapshot, when it is stored and has one.
@@ -799,7 +869,9 @@ mod tests {
 /// Build the portable pending-approval snapshot: the conversation (with the
 /// assistant message that asked for `action`), the pending action, an
 /// environment fingerprint of the working directory, and the source data.
+#[allow(clippy::too_many_arguments)] // The members of the snapshot.
 fn build_approval_snapshot(
+    works_here: bool,
     requested_snapshot_id: Option<&str>,
     trace_id: &str,
     history: &mut Vec<ChatMessage>,
@@ -827,14 +899,15 @@ fn build_approval_snapshot(
         .filter(|id| !id.trim().is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| format!("snap_{}", uuid::Uuid::new_v4().simple()));
-    let base_dir = std::env::current_dir()
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| ".".into());
-    // Members in key order: a `HashMap` serializes in a different order on every run, and the fingerprint is part of the snapshot a host reads back.
-    let file_hashes: std::collections::BTreeMap<_, _> =
-        ish_context::capture_environment_fingerprint(&base_dir, 100)
-            .into_iter()
-            .collect();
+    // Members in key order: a `HashMap` serializes in a different order on every run, and the fingerprint is part of the
+    // snapshot a host reads back. Empty when the agent works elsewhere: the files here are not its own.
+    let mut file_hashes = std::collections::BTreeMap::new();
+    if works_here {
+        let base_dir = std::env::current_dir()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| ".".into());
+        file_hashes.extend(ish_context::capture_environment_fingerprint(&base_dir, 100));
+    }
     let mut snapshot = json!({
         "snapshot_id": snapshot_id,
         "trace_id": trace_id,
@@ -866,6 +939,7 @@ fn build_approval_snapshot(
 /// resuming use [`persist_reapproval`], which also completes the resume claim.)
 #[allow(clippy::too_many_arguments)] // The members of the stored pause.
 pub fn persist_approval_pause(
+    files: &SessionFiles,
     logger: &SqliteWalLogger,
     snapshot_id: &str,
     trace_id: &str,
@@ -876,6 +950,7 @@ pub fn persist_approval_pause(
     spent: Option<RunSpent>,
 ) -> Result<(), String> {
     let (snapshot_id, snapshot) = build_approval_snapshot(
+        matches!(files, SessionFiles::Machine),
         Some(snapshot_id),
         trace_id,
         &mut history,

@@ -2906,8 +2906,10 @@ impl CoreRunner {
                         let inherited = serde_json::to_value(&inherited_source_data)
                             .unwrap_or_else(|_| serde_json::json!({}));
                         let spent = spent.clone();
+                        let files = self.config.files.clone();
                         run_sqlite_blocking("persist approval snapshot", move || {
                             crate::approval_resume::persist_approval_pause(
+                                &files,
                                 &logger,
                                 &snapshot_id,
                                 &trace_id,
