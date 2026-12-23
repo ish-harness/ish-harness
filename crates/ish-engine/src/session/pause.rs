@@ -240,11 +240,10 @@ impl Ask {
                 "multiple": question.multiple,
                 "text": question.allow_text,
             }),
-            Ask::Plan(_) => json!([
-                {"decision": "approved", "mode": ["auto", "ask"]},
-                {"decision": "rejected", "text": "optional"},
-                {"decision": "changes_requested", "text": "required"},
-            ]),
+            Ask::Plan(_) => json!({
+                "decision": ["approved", "rejected", "changes_requested"],
+                "mode": ["auto", "ask"],
+            }),
             Ask::Permission(ask) => {
                 json!({"option_id": ask.options.iter().map(|o| &o.option_id).collect::<Vec<_>>()})
             }
