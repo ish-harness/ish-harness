@@ -12,6 +12,7 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=supervisor/main.rs");
+    println!("cargo:rerun-if-changed=src/jobs/runtime_hold.rs"); // a module of the supervisor on Windows
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=ISH_PORTABLE_SUPERVISOR");
     println!("cargo:rerun-if-env-changed=ISH_SUPERVISOR_CHECK_ONLY");

@@ -900,7 +900,7 @@ impl LocalSandbox {
         self
     }
 
-    /// Run `bash` tool calls through `launcher` instead of the process-group default.
+    /// Run `bash` tool calls through `launcher` instead of the job supervisor.
     pub fn with_shell_launcher(
         mut self,
         launcher: std::sync::Arc<dyn crate::shell::ShellLauncher>,

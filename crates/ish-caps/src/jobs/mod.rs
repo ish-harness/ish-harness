@@ -27,6 +27,8 @@ pub(crate) use launch::memory_limit_where;
 mod launcher;
 mod lost;
 pub mod procid;
+#[cfg(windows)]
+pub(crate) mod runtime_hold;
 pub use launcher::SupervisorLauncher;
 
 use ish_data_plane::tool_backend::ToolWarning;
@@ -741,7 +743,9 @@ impl JobController {
         error: std::io::Error,
     ) -> JobError {
         lost::stop_supervisor(server.pid, server.start);
-        let left = shell.as_ref().map(|s| lost::end(s, req.term_grace));
+        let left = shell
+            .as_ref()
+            .map(|s| lost::end(s, &req.shell, req.term_grace));
         self.inner.calls.lock().remove(key);
         let what = match left {
             None => "the command's processes could not be found and may still run".to_string(),
@@ -2285,7 +2289,6 @@ fn sorted(procs: &[(u32, u64)]) -> Vec<(u32, u64)> {
 const SETTLE: Duration = Duration::from_millis(50);
 
 /// The shell's own command line as the OS shows it (the shell path and its arguments).
-#[cfg(unix)]
 fn shell_line(req: &CallRequest) -> String {
     std::iter::once(req.shell.as_os_str())
         .chain(req.shell_args.iter().map(|a| a.as_os_str()))

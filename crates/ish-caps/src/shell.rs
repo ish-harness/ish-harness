@@ -1,5 +1,5 @@
 //! The `bash` tool's launch side (B.1): the shell's environment, the launcher interface the job
-//! supervisor implements, and the process-group-only launcher used when no supervisor is installed.
+//! supervisor implements, and a process-group-only launcher for tests.
 
 use crate::os_sandbox::ProcessLimits;
 use async_trait::async_trait;
@@ -65,7 +65,7 @@ pub struct ShellCallOutcome {
 
 /// Runs one `bash` call to its end and writes its output to `request.output_path`.
 ///
-/// The job supervisor implements this; [`ProcessGroupLauncher`] is the process-group-only mode.
+/// The job supervisor implements this.
 #[async_trait]
 pub trait ShellLauncher: Send + Sync + Debug {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String>;
@@ -471,12 +471,13 @@ fn is_wsl_launcher(path: &std::path::Path) -> bool {
         .ends_with("\\windows\\system32\\bash.exe")
 }
 
-/// The process-group-only launcher: one `bash -c` per call in its own process group, no job
+/// Tests only: the process-group-only launcher, one `bash -c` per call in its own process group, no job
 /// tracking. A timeout stops the call's group (SIGTERM, then SIGKILL after 5 s).
+#[cfg(any(test, ish_test_hooks))]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ProcessGroupLauncher;
 
-#[cfg(unix)]
+#[cfg(all(unix, any(test, ish_test_hooks)))]
 mod unix_launcher {
     use super::*;
     use std::fs::File;
@@ -727,7 +728,7 @@ mod unix_launcher {
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, any(test, ish_test_hooks)))]
 #[async_trait]
 impl ShellLauncher for ProcessGroupLauncher {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String> {
@@ -735,7 +736,7 @@ impl ShellLauncher for ProcessGroupLauncher {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), any(test, ish_test_hooks)))]
 #[async_trait]
 impl ShellLauncher for ProcessGroupLauncher {
     async fn run(&self, request: ShellCallRequest) -> Result<ShellCallOutcome, String> {
@@ -780,6 +781,12 @@ impl ShellLauncher for ProcessGroupLauncher {
             }
             Err(_) => {
                 outcome.timed_out = true;
+                #[cfg(windows)]
+                let _held = {
+                    let shell = request.shell.clone();
+                    tokio::task::spawn_blocking(move || crate::jobs::runtime_hold::hold(&shell))
+                        .await
+                };
                 let _ = child.kill().await;
             }
         }
