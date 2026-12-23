@@ -721,7 +721,7 @@
         ],
         "returns": null,
         "handler_kind": "tool",
-        "doc": "SandboxBackend.close_session: a sandbox is not needed any more.",
+        "doc": "SandboxBackend.close: a sandbox is not needed any more.",
         "typed": true,
         "awaitable": true
       }
@@ -968,7 +968,7 @@
           "execute",
           "upload_files",
           "download_files",
-          "close_session"
+          "close"
         ],
         "doc": "The functions of the application's sandbox by name; their names are the request's functions."
       },

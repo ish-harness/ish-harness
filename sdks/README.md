@@ -271,7 +271,7 @@ def sandbox_of(box: Callable[[str | None], Any]) -> Sandbox:
     """`box` answers with the provider's sandbox of a session."""
 
     def execute(request: SandboxCommand) -> SandboxCommandResult:
-        done = box(request.session_id).run(["sh", "-c", request.command], cwd=request.cwd, timeout=request.timeout)
+        done = box(request.session_id).run(["sh", "-c", request.command], timeout=request.timeout)
         return SandboxCommandResult(output=done.output, exit_code=done.status)
 
     def upload_files(request: SandboxUpload) -> list[SandboxFile]:
@@ -282,11 +282,15 @@ def sandbox_of(box: Callable[[str | None], Any]) -> Sandbox:
     def download_files(request: SandboxDownload) -> list[SandboxFile]:
         return [{"path": path, "content": box(request.session_id).read(path)} for path in request.paths]
 
-    return Sandbox(backend=SandboxBackend(execute, upload_files, download_files))
+    return Sandbox(backend=SandboxBackend(execute=execute, upload_files=upload_files, download_files=download_files))
 ```
 
-ish calls `execute` again while one runs, to end a command. In Python and TypeScript the functions may be asynchronous; in the other SDKs they block the thread they are called on,
-which is never one of the application's.
+`execute` has to take a second command while one runs: ish ends a command with another one. Where that is not possible, a command past its time fails the tool call and runs on until
+the function's own timeout.
+
+An optional fourth function, `close`, is told when a sandbox is not needed any more: with the id of a session that is over, and with null when the `Sandbox`
+was closed. In Python and TypeScript the functions may be asynchronous; in the other SDKs they block the thread they are called on, which is never one of the application's. After eight
+calls that were given up and never returned, the functions are not called any more until one returns (`sandbox_unavailable`).
 
 What to know before you rely on it:
 

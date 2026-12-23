@@ -53,8 +53,8 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **Session messages after a compaction**: a `session_id` run goes on from the summary; the stored transcript keeps every message. The summary message has `name` `ish_compaction`: a host store must keep `name`.
 - **`Sandbox.grep`**: the request member `query` is `pattern`.
 - **`AcpServer` is removed**; `Agent.serve_acp()` runs the ACP server on stdin/stdout, `Agent.serve_http(options)` serves the session API over HTTP, and `Agent.start_session` / `Agent.load_session` return
-  an `AgentSession` (prompt, cancel, permissions, modes, config, jobs, `events()` returning a `SessionEventStream`). The top-level public names go from 54 to 56 (`AgentSession`, `AgentHttpServer` and
-  `SessionEventStream` added, `AcpServer` removed).
+  an `AgentSession` (prompt, cancel, permissions, modes, config, jobs, `events()` returning a `SessionEventStream`). The top-level public names go from 54 to 57 (`AgentSession`, `AgentHttpServer`,
+  `SessionEventStream` and `SandboxBackend` added, `AcpServer` removed).
 - **`McpClient.call_tool` returns a record**, `types.McpTransportCallToolResponse` (`text`, the text it returned before; `parts`, the tool's content
   in order, images as image parts), instead of a string. A result the server marks `isError` fails the call. MCP `http` is Streamable HTTP
   (revision 2025-11-25); an MCP server spec with transport `sse` is refused with `invalid_request`.
@@ -690,7 +690,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 
 | Before (0.2.0) | After (0.2.1) | Change |
 |---|---|---|
-| — | `SandboxBackend(execute, upload_files, download_files, /, **options: Unpack[types._SandboxOpenBackendRequestOptions])` | new: a sandbox the application supplies; `close_session`, `working_dir` and `scope` are optional |
+| — | `SandboxBackend(**options: Unpack[types._SandboxOpenBackendRequestOptions])` | new: a sandbox the application supplies; `execute`, `upload_files` and `download_files` are required, `close`, `working_dir` and `scope` are optional |
 | — | `SandboxBackend.close() -> None` | new: closes the object; a `Sandbox` made with it keeps the functions until it is closed itself |
 
 ### `AgentSession` (new)

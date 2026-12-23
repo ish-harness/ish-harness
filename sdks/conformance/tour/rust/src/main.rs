@@ -138,10 +138,11 @@ async fn main() -> Result<(), Error> {
     render(sandbox.read_file("notes.txt")?);
     render(sandbox.execute("ls")?);
     let apart = SandboxBackend::new(
-        |_command: SandboxCommand| Ok(SandboxCommandResult::new().output("").exit_code(0)), // the application runs the command where it wants
-        |_upload: SandboxUpload| Ok(vec![]),
-        |_download: SandboxDownload| Ok(vec![]),
-        SandboxBackendOptions::new().working_dir("/work"),
+        SandboxBackendOptions::new()
+            .execute(|_command: SandboxCommand| Ok(SandboxCommandResult::new().output("").exit_code(0))) // the application runs the command where it wants
+            .upload_files(|_upload: SandboxUpload| Ok(vec![]))
+            .download_files(|_download: SandboxDownload| Ok(vec![]))
+            .working_dir("/work"),
     )?;
     render(Sandbox::new(SandboxOptions::new().backend(&apart))?.working_dir()?);
     plan.update_steps([PlanStepUpdate::new().title("Research").status("done")])?;

@@ -10,7 +10,9 @@ use ish_harness::types::{
     SandboxDownload, SandboxExecuteRequest, SandboxFile, SandboxFileProblem, SandboxSession,
     SandboxUpload, ToolCall,
 };
-use ish_harness::{Agent, ModelChunks, Sandbox, SandboxBackend, SandboxBackendOptions, SandboxOptions};
+use ish_harness::{
+    Agent, ModelChunks, Sandbox, SandboxBackend, SandboxBackendOptions, SandboxOptions,
+};
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -34,7 +36,12 @@ impl AppSandbox {
         let command = request.command.clone();
         self.asked.lock().push(request);
         if command.contains("refuse this") {
-            return Err(Error::from(std::io::Error::other("the box is full")));
+            return Err(Error::new(
+                "the box is full",
+                None,
+                Default::default(),
+                None,
+            ));
         }
         if command.contains("no box today") {
             let details = SandboxUnavailableDetails::default();
@@ -67,7 +74,11 @@ impl AppSandbox {
         let mut failed = Vec::new();
         for file in request.files {
             if file.path.starts_with("/locked/") {
-                failed.push(SandboxFile::new().path(file.path).error(SandboxFileProblem::PermissionDenied));
+                failed.push(
+                    SandboxFile::new()
+                        .path(file.path)
+                        .error(SandboxFileProblem::PERMISSION_DENIED),
+                );
             } else {
                 let content = file.content.unwrap_or_default();
                 self.files.lock().insert(file.path, content);
@@ -80,14 +91,17 @@ impl AppSandbox {
         let files = self.files.lock();
         let read = |path: String| match files.get(&path) {
             Some(content) => SandboxFile::new().path(path).content(content.clone()),
-            None => SandboxFile::new().path(path).error(SandboxFileProblem::FileNotFound),
+            None => SandboxFile::new()
+                .path(path)
+                .error(SandboxFileProblem::FILE_NOT_FOUND),
         };
         Ok(request.paths.into_iter().map(read).collect())
     }
 }
 
 fn shown(files: Vec<SandboxFile>) -> Value {
-    let one = |file: SandboxFile| json!({"path": file.path, "bytes": file.content, "error": file.error});
+    let one =
+        |file: SandboxFile| json!({"path": file.path, "bytes": file.content, "error": file.error});
     files.into_iter().map(one).collect()
 }
 
@@ -103,12 +117,12 @@ pub fn sandbox_backend(_case: &Value) -> Result<Value, InvokeError> {
     let app = Arc::new(AppSandbox::default());
     let (execute, upload, download, close) = (app.clone(), app.clone(), app.clone(), app.clone());
     let backend = SandboxBackend::new(
-        move |request| execute.execute(request),
-        move |request| upload.upload(request),
-        move |request| download.download(request),
         SandboxBackendOptions::new()
+            .execute(move |request| execute.execute(request))
+            .upload_files(move |request| upload.upload(request))
+            .download_files(move |request| download.download(request))
             .working_dir("/work")
-            .close_session(move |session: SandboxSession| {
+            .close(move |session: SandboxSession| {
                 close.closed.lock().push(session.session_id);
                 Ok(())
             }),
@@ -121,16 +135,21 @@ pub fn sandbox_backend(_case: &Value) -> Result<Value, InvokeError> {
     out["first"] = json!(first.join().expect("the first command")?);
     {
         let asked = app.asked.lock();
-        let second = asked.iter().find(|c| {
-            c.command.contains("the second") && !c.command.contains("wait for")
-        });
+        let second = asked
+            .iter()
+            .find(|c| c.command.contains("the second") && !c.command.contains("wait for"));
         let second = second.expect("the second command");
-        out["asked"] = json!({"environment": second.environment, "session_id": second.session_id, "timeout_given": second.timeout > 0.0});
+        out["asked"] =
+            json!({"session_id": second.session_id, "timeout_given": second.timeout > 0.0});
     }
-    out["uploaded"] = shown(sandbox.upload_files([
-        SandboxFile::new().path("/work/a.bin").content([0u8, 159, 255]),
-        SandboxFile::new().path("/locked/b").content([]),
-    ])?);
+    out["uploaded"] = shown(
+        sandbox.upload_files([
+            SandboxFile::new()
+                .path("/work/a.bin")
+                .content([0u8, 159, 255]),
+            SandboxFile::new().path("/locked/b").content([]),
+        ])?,
+    );
     out["downloaded"] = shown(sandbox.download_files(["/work/none", "/work/a.bin"])?);
     out["failed"] = failure(sandbox.execute("refuse this"));
     out["unavailable"] = failure(sandbox.execute("no box today"));
@@ -148,7 +167,10 @@ pub fn sandbox_backend(_case: &Value) -> Result<Value, InvokeError> {
                 }
                 let mut arguments = serde_json::Map::new();
                 arguments.insert("command".into(), json!(command));
-                let call = ToolCall::new().id("call-1").name("bash").arguments(arguments);
+                let call = ToolCall::new()
+                    .id("call-1")
+                    .name("bash")
+                    .arguments(arguments);
                 Ok(ModelResponse::new().tool_calls([call]))
             })
             .sandbox(&sandbox)

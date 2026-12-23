@@ -632,6 +632,9 @@ class ClassesMixin:
 )
         for m in c.get("members", []):
             alt_fn = bool(m.get("host")) and m["host"]["kind"] == "function" and m["host"].get("alternative")
+            if m.get("host") and m["host"].get("route"):  # a named function: kept, for ish alone to call
+                out.append(f"    private {self.opt(self.host_ty(m['host']))} {names[m['name']]} {{ get; }}\n\n")
+                continue
             if m["name"] == "is_async" or (m.get("host") and m["host"]["kind"] not in ("tools", "subagents") and not alt_fn):
                 continue
             merged = next((p for p in c.get("properties", []) if p["name"] == m["name"]), None)

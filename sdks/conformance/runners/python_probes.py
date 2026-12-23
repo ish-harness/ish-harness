@@ -2431,7 +2431,7 @@ class _AppSandbox:
     def download(self, request: types.SandboxDownload) -> list[types.SandboxFile]:
         return [{"path": path, "content": self.files[path]} if path in self.files else {"path": path, "error": "file_not_found"} for path in request.paths]
 
-    def close_session(self, session: types.SandboxSession) -> None:
+    def close(self, session: types.SandboxSession) -> None:
         self.closed.append(session.session_id)
 
 
@@ -2450,7 +2450,7 @@ def _sandbox_failure(call: Callable[[], Any]) -> dict:
 def _simple_sandbox_backend(_test_case: dict) -> dict:
     """An application's functions as the sandbox of an agent's tools and of the application's own calls."""
     app = _AppSandbox()
-    backend = SandboxBackend(app.execute, app.upload, app.download, close_session=app.close_session, working_dir="/work")
+    backend = SandboxBackend(execute=app.execute, upload_files=app.upload, download_files=app.download, close=app.close, working_dir="/work")
     sandbox = Sandbox(backend=backend)
     out: dict[str, Any] = {"working_dir": sandbox.working_dir(), "root_dir": sandbox.root_dir()}
     with ThreadPoolExecutor(1) as pool:
@@ -2458,7 +2458,7 @@ def _simple_sandbox_backend(_test_case: dict) -> dict:
         out["second"] = sandbox.execute("the second")
         out["first"] = first.result()
     asked = next(command for command in app.asked if "the second" in command.command and "wait for" not in command.command)
-    out["asked"] = {"environment": asked.environment, "session_id": asked.session_id, "timeout_given": asked.timeout > 0}
+    out["asked"] = {"session_id": asked.session_id, "timeout_given": asked.timeout > 0}
     out["uploaded"] = _sandbox_files(sandbox.upload_files([{"path": "/work/a.bin", "content": bytes([0, 159, 255])}, {"path": "/locked/b", "content": b""}]))
     out["downloaded"] = _sandbox_files(sandbox.download_files(["/work/none", "/work/a.bin"]))
     out["failed"] = _sandbox_failure(lambda: sandbox.execute("refuse this"))

@@ -561,11 +561,13 @@ def eager_handles(description: dict) -> str:
         if c["internal"] or not eager(c) or not c.get("close"):
             continue
         if (c.get("creator") or {}).get("needs_input"):
-            if not any(m.get("positional") for m in c["members"]):
+            if c["creator"].get("op") and not any(m.get("positional") or m["required"] for m in c["members"]):
                 opts = options_name(description, c)
                 needing.append((name, c["creator"]["op"], f"new {name}({f'new {opts}()' if opts else ''})"))
             continue
         positional = [m for m in c["members"] if m.get("positional")]
+        if not positional and any(m["required"] for m in c["members"]):
+            continue
         if positional:
             # A member the creator never receives (carried only, like a workflow id) cannot make Rust refuse the construction.
             if not any(m.get("carried_only") for m in positional) and all(m["type"]["k"] == "string" and not m.get("host") and not m.get("handle") for m in positional) and c["creator"]["kind"] == "operation":

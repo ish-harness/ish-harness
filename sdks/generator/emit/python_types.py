@@ -305,7 +305,7 @@ class TypesMixin:
         render = f.get("render") or next((x["render"] for x in t["fields"] if x["key"] == f["key"]), "optional")
         if t.get("root") != "request" and (f.get("nullable") or render == "optional") and not ty.endswith("| None"):
             ty = f"{ty} | None"
-        return f"Required[{ty}]" if render == "required" and not f.get("host") else ty
+        return f"Required[{ty}]" if render == "required" and (not f.get("host") or f.get("positional") is False) else ty
 
     # ---- dataclasses (answers) ----
     def record_py(self, t: dict, base: str | None, guard: dict | None = None) -> str:

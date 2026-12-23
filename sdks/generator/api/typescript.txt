@@ -3263,8 +3263,6 @@ index.types: SandboxBashRequest.cwd?: string
 index.types: SandboxBashRequest.timeout?: number
 index.types: SandboxBashResponse.output: string
 index.types: SandboxCommand.command: string
-index.types: SandboxCommand.cwd: string
-index.types: SandboxCommand.environment: { [key: string]: string; }
 index.types: SandboxCommand.session_id?: string
 index.types: SandboxCommand.timeout: number
 index.types: SandboxCommandResult.exit_code: number | bigint
@@ -3327,7 +3325,7 @@ index.types: SandboxFileProblem.readonly FILE_NOT_FOUND: "file_not_found"
 index.types: SandboxFileProblem.readonly INVALID_PATH: "invalid_path"
 index.types: SandboxFileProblem.readonly IS_DIRECTORY: "is_directory"
 index.types: SandboxFileProblem.readonly PERMISSION_DENIED: "permission_denied"
-index.types: SandboxFunction.readonly CLOSE_SESSION: "close_session"
+index.types: SandboxFunction.readonly CLOSE: "close"
 index.types: SandboxFunction.readonly DOWNLOAD_FILES: "download_files"
 index.types: SandboxFunction.readonly EXECUTE: "execute"
 index.types: SandboxFunction.readonly UPLOAD_FILES: "upload_files"
@@ -5573,7 +5571,7 @@ index.types: export type ResumeResolution = "retry" | "completed" | (string & {}
 index.types: export type RouteAction = "health" | "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "not_found" | (string & {})
 index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error" | (string & {})
 index.types: export type SandboxFileProblem = "file_not_found" | "is_directory" | "permission_denied" | "invalid_path" | "failed" | (string & {})
-index.types: export type SandboxFunction = "execute" | "upload_files" | "download_files" | "close_session" | (string & {})
+index.types: export type SandboxFunction = "execute" | "upload_files" | "download_files" | "close" | (string & {})
 index.types: export type SandboxScope = "session" | "shared" | (string & {})
 index.types: export type ServerHandler = "run" | "stream" | "events" | "approval_lookup" | "approval_resume" | "on_approval_required" | (string & {})
 index.types: export type SessionMode = "auto" | "ask" | "readonly" | (string & {})
@@ -6622,10 +6620,13 @@ index: SandboxBackend.[Symbol.asyncDispose](): Promise<void>
 index: SandboxBackend.[Symbol.dispose](): void
 index: SandboxBackend.close(): void
 index: SandboxBackend.closeAsync(): Promise<void>
-index: SandboxBackend.constructor(execute: (request: SandboxCommand) => SandboxCommandResult | Promise<SandboxCommandResult>, uploadFiles: (request: SandboxUpload) => SandboxFile[] | Promise<SandboxFile[]>, downloadFiles: (request: SandboxDownload) => SandboxFile[] | Promise<SandboxFile[]>, options?: SandboxBackendOptions)
+index: SandboxBackend.constructor(options: SandboxBackendOptions)
 index: SandboxBackend.readonly [CELL]: HandleCell
-index: SandboxBackendOptions.close_session?: (request: SandboxSession) => void | Promise<void>
+index: SandboxBackendOptions.close?: (request: SandboxSession) => void | Promise<void>
+index: SandboxBackendOptions.download_files: (request: SandboxDownload) => SandboxFile[] | Promise<SandboxFile[]>
+index: SandboxBackendOptions.execute: (request: SandboxCommand) => SandboxCommandResult | Promise<SandboxCommandResult>
 index: SandboxBackendOptions.scope?: SandboxScope
+index: SandboxBackendOptions.upload_files: (request: SandboxUpload) => SandboxFile[] | Promise<SandboxFile[]>
 index: SandboxBackendOptions.working_dir?: string
 index: SandboxOptions.backend?: SandboxBackend
 index: SandboxOptions.container?: ContainerOptions

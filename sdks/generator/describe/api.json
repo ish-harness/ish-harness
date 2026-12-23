@@ -72933,8 +72933,8 @@
      "value": "download_files"
     },
     {
-     "name": "close_session",
-     "value": "close_session"
+     "name": "close",
+     "value": "close"
     }
    ],
    "public": true
@@ -75550,19 +75550,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "Text for a POSIX shell (`sh -c`).",
-     "plain": false,
-     "render": "required"
-    },
-    {
-     "key": "cwd",
-     "name": "cwd",
-     "type": {
-      "k": "string"
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "The folder it starts in, an absolute path.",
+     "doc": "Text for a POSIX shell (`sh -c`), whatever folder it is started in: it holds everything the command needs.",
      "plain": false,
      "render": "required"
     },
@@ -75575,21 +75563,6 @@
      "required": true,
      "nullable": false,
      "doc": "Seconds after which the command may be ended.",
-     "plain": false,
-     "render": "required"
-    },
-    {
-     "key": "environment",
-     "name": "environment",
-     "type": {
-      "k": "map",
-      "of": {
-       "k": "string"
-      }
-     },
-     "required": true,
-     "nullable": false,
-     "doc": "Variables to set beside the sandbox's own.",
      "plain": false,
      "render": "required"
     },
@@ -75611,9 +75584,7 @@
    "string_shorthand": null,
    "required_order": [
     "command",
-    "cwd",
-    "timeout",
-    "environment"
+    "timeout"
    ],
    "direction": "response",
    "all_optional": false,
@@ -75766,7 +75737,7 @@
   "SandboxSession": {
    "kind": "struct",
    "name": "SandboxSession",
-   "doc": "A session that is over, whose sandbox is not needed any more.",
+   "doc": "Says which sandbox is not needed any more.",
    "fields": [
     {
      "key": "session_id",
@@ -75776,7 +75747,7 @@
      },
      "required": false,
      "nullable": true,
-     "doc": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`.",
+     "doc": "The session that is over. Null: the `Sandbox` was closed; nothing made for it is needed any more, sessions that were never closed included.",
      "plain": false,
      "render": "optional"
     }
@@ -118144,7 +118115,7 @@
        "execute",
        "upload_files",
        "download_files",
-       "close_session"
+       "close"
       ],
       "doc": "The functions of the application's sandbox by name; their names are the request's functions."
      },
@@ -118164,15 +118135,15 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "Runs one command to its end and answers with its output and status. It is called again while one runs.",
+     "doc": "Runs one command to its end and answers with its output and status. The function has to take a second command while one runs, because ish ends a command with another one; where it cannot, a command past its time fails the tool call with \"ran past its timeout and could not be ended\" and runs on until the function's own timeout.",
      "plain": true,
-     "positional": true,
+     "positional": false,
      "host": {
       "kind": "function",
       "signature": "sandbox_execute",
       "route": "execute"
      },
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": null,
@@ -118184,13 +118155,13 @@
      "nullable": false,
      "doc": "Writes files, with the folders they lie in, and answers with the files that failed; an empty list when none did.",
      "plain": true,
-     "positional": true,
+     "positional": false,
      "host": {
       "kind": "function",
       "signature": "sandbox_upload",
       "route": "upload_files"
      },
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": null,
@@ -118202,29 +118173,29 @@
      "nullable": false,
      "doc": "Reads files and answers with one entry per path, in the same order.",
      "plain": true,
-     "positional": true,
+     "positional": false,
      "host": {
       "kind": "function",
       "signature": "sandbox_download",
       "route": "download_files"
      },
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": null,
-     "name": "close_session",
+     "name": "close",
      "type": {
       "k": "json"
      },
      "required": false,
      "nullable": false,
-     "doc": "Told once when the sandbox of a session, or of the work outside sessions, is not needed any more.",
+     "doc": "Told when a sandbox is not needed any more: with a session's id when that session is over, and with null when the `Sandbox` was closed; nothing made for it is needed then, sessions that were never closed included. A `Sandbox` that is dropped without being closed tells nothing. Two of them made with one backend both tell null: where that matters, a backend serves one `Sandbox`.",
      "plain": true,
      "positional": false,
      "host": {
       "kind": "function",
       "signature": "sandbox_close",
-      "route": "close_session"
+      "route": "close"
      },
      "render": "optional"
     },
@@ -132902,7 +132873,7 @@
    "response": "SandboxOpenBackendResponse",
    "dispatch": {
     "by": "function",
-    "description": "The tool callback is called with the name of one of the declared `functions` and its request: `execute` with a SandboxCommand returns a SandboxCommandResult, `upload_files` with a SandboxUpload returns the SandboxFile entries of the files that failed (or null), `download_files` with a SandboxDownload returns one SandboxFile per path in the same order, `close_session` with a SandboxSession returns anything (value-types.json holds the shapes; bytes are base64). A second `execute` may arrive while one runs. A nonzero status fails the tool call with the result text; a failure with the code sandbox_unavailable ends the run.",
+    "description": "The tool callback is called with the name of one of the declared `functions` and its request: `execute` with a SandboxCommand returns a SandboxCommandResult, `upload_files` with a SandboxUpload returns the SandboxFile entries of the files that failed (or null), `download_files` with a SandboxDownload returns one SandboxFile per path in the same order, `close` with a SandboxSession returns anything (value-types.json holds the shapes; bytes are base64). `execute` has to take a second command while one runs, because ish ends a command with another one; where it cannot, a command past its time fails the tool call with \"ran past its timeout and could not be ended\" and runs on until the function's own timeout. A nonzero status fails the tool call with the result text; a failure with the code sandbox_unavailable ends the run.",
     "registered_field": "functions",
     "missing_handler_error": "a sandbox backend needs the function <name>"
    },
@@ -135253,7 +135224,7 @@
      ],
      "returns": null,
      "handler_kind": "tool",
-     "doc": "SandboxBackend.close_session: a sandbox is not needed any more.",
+     "doc": "SandboxBackend.close: a sandbox is not needed any more.",
      "typed": true,
      "awaitable": true
     }
@@ -135500,7 +135471,7 @@
       "execute",
       "upload_files",
       "download_files",
-      "close_session"
+      "close"
      ],
      "doc": "The functions of the application's sandbox by name; their names are the request's functions."
     },

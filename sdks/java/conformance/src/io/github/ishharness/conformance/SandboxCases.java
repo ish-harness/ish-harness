@@ -116,7 +116,7 @@ final class SandboxCases {
     try {
       call.run();
     } catch (IshError error) {
-      out.put("code", error.code()).put("message", error.getMessage());
+      out.put("code", error.getCode()).put("message", error.getMessage());
     }
     return out;
   }
@@ -131,17 +131,15 @@ final class SandboxCases {
   /** An application's functions as the sandbox of an agent's tools and of the application's own calls. */
   static JsonNode backend(JsonNode testCase) {
     AppSandbox app = new AppSandbox();
-    SandboxBackend backend = new SandboxBackend(app::execute, app::upload, app::download,
-        new SandboxBackendOptions().withWorkingDir("/work").withCloseSession(session -> app.closed.add(String.valueOf(session.getSessionId()))));
+    SandboxBackend backend = new SandboxBackend(new SandboxBackendOptions()
+        .withExecute(app::execute).withUploadFiles(app::upload).withDownloadFiles(app::download).withWorkingDir("/work").withClose(session -> app.closed.add(String.valueOf(session.getSessionId()))));
     Sandbox sandbox = new Sandbox(new SandboxOptions().withBackend(backend));
-    ObjectNode out = obj().put("working_dir", sandbox.workingDir()).put("root_dir", sandbox.rootDir());
+    ObjectNode out = obj().put("working_dir", sandbox.workingDir()).put("root_dir", sandbox.getRootDir());
     CompletableFuture<String> first = CompletableFuture.supplyAsync(() -> sandbox.execute("wait for the second"));
     out.put("second", sandbox.execute("the second"));
     out.put("first", first.join());
     SandboxCommand asked = app.asked.stream().filter(c -> c.getCommand().contains("the second") && !c.getCommand().contains("wait for")).findFirst().orElseThrow();
-    ObjectNode environment = obj();
-    asked.getEnvironment().forEach(environment::put);
-    out.set("asked", obj().put("session_id", asked.getSessionId()).put("timeout_given", asked.getTimeout() > 0).set("environment", environment));
+    out.set("asked", obj().put("session_id", asked.getSessionId()).put("timeout_given", asked.getTimeout() > 0));
     out.set("uploaded", shown(sandbox.uploadFiles(List.of(new SandboxFile().withPath("/work/a.bin").withContent(new byte[] {0, (byte) 159, (byte) 255}),
         new SandboxFile().withPath("/locked/b").withContent(new byte[0])))));
     out.set("downloaded", shown(sandbox.downloadFiles(List.of("/work/none", "/work/a.bin"))));

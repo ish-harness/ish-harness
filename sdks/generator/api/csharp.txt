@@ -906,7 +906,7 @@ Classes.g/Sandbox: public string? WorkingDir()
 Classes.g/Sandbox: public void Close()
 Classes.g/Sandbox: public void Dispose()
 Classes.g/SandboxBackend: public Ish.Harness.Types.SandboxScope? Scope { get; internal set; }
-Classes.g/SandboxBackend: public SandboxBackend(Func<Ish.Harness.Types.SandboxCommand, Ish.Harness.Types.SandboxCommandResult> execute, Func<Ish.Harness.Types.SandboxUpload, IReadOnlyList<Ish.Harness.Types.SandboxFile>> uploadFiles, Func<Ish.Harness.Types.SandboxDownload, IReadOnlyList<Ish.Harness.Types.SandboxFile>> downloadFiles, Action<Ish.Harness.Types.SandboxSession>? closeSession = default, string? workingDir = default, Ish.Harness.Types.SandboxScope? scope = default)
+Classes.g/SandboxBackend: public SandboxBackend(Func<Ish.Harness.Types.SandboxCommand, Ish.Harness.Types.SandboxCommandResult>? execute = default, Func<Ish.Harness.Types.SandboxUpload, IReadOnlyList<Ish.Harness.Types.SandboxFile>>? uploadFiles = default, Func<Ish.Harness.Types.SandboxDownload, IReadOnlyList<Ish.Harness.Types.SandboxFile>>? downloadFiles = default, Action<Ish.Harness.Types.SandboxSession>? close = default, string? workingDir = default, Ish.Harness.Types.SandboxScope? scope = default)
 Classes.g/SandboxBackend: public Task CloseAsync()
 Classes.g/SandboxBackend: public ValueTask DisposeAsync()
 Classes.g/SandboxBackend: public string? WorkingDir { get; internal set; }
@@ -5049,10 +5049,8 @@ Types.g/SandboxBashRequest: public double? Timeout { get; set; }
 Types.g/SandboxBashRequest: public string Command { get; set; } = default!
 Types.g/SandboxBashRequest: public string? Cwd { get; set; }
 Types.g/SandboxBashResponse: public string Output { get; set; } = default!
-Types.g/SandboxCommand: public IReadOnlyDictionary<string, string> Environment { get; set; } = default!
 Types.g/SandboxCommand: public double Timeout { get; set; }
 Types.g/SandboxCommand: public string Command { get; set; } = default!
-Types.g/SandboxCommand: public string Cwd { get; set; } = default!
 Types.g/SandboxCommand: public string? SessionId { get; set; }
 Types.g/SandboxCommandResult: public bool? Truncated { get; set; }
 Types.g/SandboxCommandResult: public long ExitCode { get; set; }
@@ -5131,7 +5129,7 @@ Types.g/SandboxFunction: public override string ToString()
 Types.g/SandboxFunction: public static bool operator !=(SandboxFunction left, SandboxFunction right)
 Types.g/SandboxFunction: public static bool operator ==(SandboxFunction left, SandboxFunction right)
 Types.g/SandboxFunction: public static implicit operator SandboxFunction(string value)
-Types.g/SandboxFunction: public static readonly SandboxFunction CloseSession
+Types.g/SandboxFunction: public static readonly SandboxFunction Close
 Types.g/SandboxFunction: public static readonly SandboxFunction DownloadFiles
 Types.g/SandboxFunction: public static readonly SandboxFunction Execute
 Types.g/SandboxFunction: public static readonly SandboxFunction UploadFiles

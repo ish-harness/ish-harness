@@ -37,7 +37,7 @@ function appSandbox() {
     return failed;
   };
   app.download = async (request) => request.paths.map((path) => (files.has(path) ? { path, content: files.get(path) } : { path, error: "file_not_found" }));
-  app.close_session = (session) => { app.closed.push(session.session_id ?? null); };
+  app.close = (session) => { app.closed.push(session.session_id ?? null); };
   return app;
 }
 
@@ -56,14 +56,14 @@ async function failure(call) {
 /** An application's functions as the sandbox of an agent's tools and of the application's own calls. */
 export async function sandbox_backend() {
   const app = appSandbox();
-  const backend = new ish.SandboxBackend(app.execute, app.upload, app.download, { close_session: app.close_session, working_dir: "/work" });
+  const backend = new ish.SandboxBackend({ execute: app.execute, upload_files: app.upload, download_files: app.download, close: app.close, working_dir: "/work" });
   const sandbox = new ish.Sandbox({ backend });
-  const out = { working_dir: sandbox.workingDir(), root_dir: sandbox.rootDir() ?? null };
+  const out = { working_dir: sandbox.working_dir(), root_dir: sandbox.root_dir() ?? null };
   const first = sandbox.executeAsync("wait for the second");
   out.second = await sandbox.executeAsync("the second");
   out.first = await first;
   const asked = app.asked.find((command) => command.command.includes("the second") && !command.command.includes("wait for"));
-  out.asked = { environment: asked.environment, session_id: asked.session_id ?? null, timeout_given: asked.timeout > 0 };
+  out.asked = { session_id: asked.session_id ?? null, timeout_given: asked.timeout > 0 };
   out.uploaded = shown(await sandbox.uploadFilesAsync([{ path: "/work/a.bin", content: Uint8Array.of(0, 159, 255) }, { path: "/locked/b", content: new Uint8Array() }]));
   out.downloaded = shown(await sandbox.downloadFilesAsync(["/work/none", "/work/a.bin"]));
   out.failed = await failure(() => sandbox.executeAsync("refuse this"));

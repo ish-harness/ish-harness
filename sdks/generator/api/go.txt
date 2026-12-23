@@ -309,7 +309,7 @@ const types.SandboxFileProblemFileNotFound SandboxFileProblem = "file_not_found"
 const types.SandboxFileProblemInvalidPath SandboxFileProblem = "invalid_path"
 const types.SandboxFileProblemIsDirectory SandboxFileProblem = "is_directory"
 const types.SandboxFileProblemPermissionDenied SandboxFileProblem = "permission_denied"
-const types.SandboxFunctionCloseSession SandboxFunction = "close_session"
+const types.SandboxFunctionClose SandboxFunction = "close"
 const types.SandboxFunctionDownloadFiles SandboxFunction = "download_files"
 const types.SandboxFunctionExecute SandboxFunction = "execute"
 const types.SandboxFunctionUploadFiles SandboxFunction = "upload_files"
@@ -985,14 +985,16 @@ field ish.Sandbox.RootDir *string `json:"root_dir,omitzero"`
 field ish.Sandbox.SecretEnvVars []string `json:"secret_env_vars,omitzero"`
 field ish.Sandbox.StrictCpu *bool `json:"strict_cpu,omitzero"`
 field ish.Sandbox.StrictMemory *bool `json:"strict_memory,omitzero"`
-field ish.SandboxBackend.CloseSession func(types.SandboxSession) error `json:"-"`
-field ish.SandboxBackend.DownloadFiles func(types.SandboxDownload) ([]SandboxFile, error) `json:"-"`
+field ish.SandboxBackend.DownloadFiles func(types.SandboxDownload) ([]types.SandboxFile, error) `json:"-"`
 field ish.SandboxBackend.Execute func(types.SandboxCommand) (types.SandboxCommandResult, error) `json:"-"`
 field ish.SandboxBackend.Scope *types.SandboxScope `json:"scope,omitzero"`
-field ish.SandboxBackend.UploadFiles func(types.SandboxUpload) ([]SandboxFile, error) `json:"-"`
+field ish.SandboxBackend.UploadFiles func(types.SandboxUpload) ([]types.SandboxFile, error) `json:"-"`
 field ish.SandboxBackend.WorkingDir string `json:"working_dir,omitzero"`
-field ish.SandboxBackendOptions.CloseSession func(types.SandboxSession) error `json:"-"`
+field ish.SandboxBackendOptions.Close func(types.SandboxSession) error `json:"-"`
+field ish.SandboxBackendOptions.DownloadFiles func(types.SandboxDownload) ([]types.SandboxFile, error) `json:"-"`
+field ish.SandboxBackendOptions.Execute func(types.SandboxCommand) (types.SandboxCommandResult, error) `json:"-"`
 field ish.SandboxBackendOptions.Scope *types.SandboxScope `json:"scope,omitzero"`
+field ish.SandboxBackendOptions.UploadFiles func(types.SandboxUpload) ([]types.SandboxFile, error) `json:"-"`
 field ish.SandboxBackendOptions.WorkingDir string `json:"working_dir,omitzero"`
 field ish.SandboxOptions.Backend *SandboxBackend `json:"-"`
 field ish.SandboxOptions.Container *types.ContainerOptions `json:"container,omitzero"`
@@ -3629,8 +3631,6 @@ field types.SandboxBashRequest.Cwd string `json:"cwd,omitzero"`
 field types.SandboxBashRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.SandboxBashResponse.Output string `json:"output"`
 field types.SandboxCommand.Command string `json:"command"`
-field types.SandboxCommand.Cwd string `json:"cwd"`
-field types.SandboxCommand.Environment map[string]string `json:"environment"`
 field types.SandboxCommand.SessionID *string `json:"session_id,omitzero"`
 field types.SandboxCommand.Timeout float64 `json:"timeout"`
 field types.SandboxCommandResult.ExitCode int `json:"exit_code"`
@@ -6219,7 +6219,7 @@ func ish.NewPermissions(opts PermissionsOptions) (*Permissions, error)
 func ish.NewPersistence(opts PersistenceOptions) (*Persistence, error)
 func ish.NewPlan() (*Plan, error)
 func ish.NewSandbox(opts SandboxOptions) (*Sandbox, error)
-func ish.NewSandboxBackend(execute func(types.SandboxCommand) (types.SandboxCommandResult, error), uploadFiles func(types.SandboxUpload) ([]SandboxFile, error), downloadFiles func(types.SandboxDownload) ([]SandboxFile, error), opts SandboxBackendOptions) (*SandboxBackend, error)
+func ish.NewSandboxBackend(opts SandboxBackendOptions) (*SandboxBackend, error)
 func ish.NewScratchpad(opts ScratchpadOptions) (*Scratchpad, error)
 func ish.NewSecretMasker(opts SecretMaskerOptions) (*SecretMasker, error)
 func ish.NewSkills() (*Skills, error)

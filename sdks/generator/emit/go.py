@@ -230,6 +230,8 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         if t.get("k") == "chunk_sink":
             return "*ModelChunks" if self.pkg_now == "types" else "*types.ModelChunks"
         ty = self.rty(t)
+        if t.get("k") == "list" and t["of"].get("k") == "type":
+            return f"[]{prefix}{self.rty(t['of'])}"
         return prefix + ty if t.get("k") == "type" else ty
 
     def field_ty(self, struct: dict, f: dict) -> tuple[str, bool]:

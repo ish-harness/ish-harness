@@ -79,15 +79,14 @@ internal static class SandboxProbes
     public static JsonNode SandboxBackend(JsonNode? testCase)
     {
         var app = new AppSandbox();
-        var backend = new SandboxBackend(app.Execute, app.Upload, app.Download, closeSession: session => app.Closed.Enqueue(session.SessionId), workingDir: "/work");
+        var backend = new SandboxBackend(execute: app.Execute, uploadFiles: app.Upload, downloadFiles: app.Download, close: session => app.Closed.Enqueue(session.SessionId), workingDir: "/work");
         var sandbox = new Sandbox(backend: backend);
-        var output = Js.Obj(("working_dir", sandbox.WorkingDir()), ("root_dir", sandbox.RootDir()));
+        var output = Js.Obj(("working_dir", sandbox.WorkingDir()), ("root_dir", sandbox.RootDir));
         var first = Task.Run(() => sandbox.Execute("wait for the second"));
         output["second"] = sandbox.Execute("the second");
         output["first"] = first.GetAwaiter().GetResult();
         var asked = app.Asked.First(command => command.Command.Contains("the second") && !command.Command.Contains("wait for"));
-        var environment = new JsonObject(asked.Environment.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)));
-        output["asked"] = Js.Obj(("environment", environment), ("session_id", asked.SessionId), ("timeout_given", asked.Timeout > 0));
+        output["asked"] = Js.Obj(("session_id", asked.SessionId), ("timeout_given", asked.Timeout > 0));
         output["uploaded"] = Shown(sandbox.UploadFiles([new SandboxFile { Path = "/work/a.bin", Content = [0, 159, 255] }, new SandboxFile { Path = "/locked/b", Content = [] }]));
         output["downloaded"] = Shown(sandbox.DownloadFiles(["/work/none", "/work/a.bin"]));
         output["failed"] = Failure(() => sandbox.Execute("refuse this"));

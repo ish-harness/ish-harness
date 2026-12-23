@@ -778,7 +778,7 @@ const ish.types.SandboxFileProblem::FILE_NOT_FOUND: SandboxFileProblem
 const ish.types.SandboxFileProblem::INVALID_PATH: SandboxFileProblem
 const ish.types.SandboxFileProblem::IS_DIRECTORY: SandboxFileProblem
 const ish.types.SandboxFileProblem::PERMISSION_DENIED: SandboxFileProblem
-const ish.types.SandboxFunction::CLOSE_SESSION: SandboxFunction
+const ish.types.SandboxFunction::CLOSE: SandboxFunction
 const ish.types.SandboxFunction::DOWNLOAD_FILES: SandboxFunction
 const ish.types.SandboxFunction::EXECUTE: SandboxFunction
 const ish.types.SandboxFunction::UPLOAD_FILES: SandboxFunction
@@ -1149,8 +1149,11 @@ field ish.PersistenceOptions.workflow_adapter: bool
 field ish.RemoteAgent.api_key: String
 field ish.RemoteAgent.timeout: Option<f64>
 field ish.RemoteAgent.url: Option<String>
-field ish.SandboxBackendOptions.close_session: Option<ToolHandler>
+field ish.SandboxBackendOptions.close: Option<ToolHandler>
+field ish.SandboxBackendOptions.download_files: Option<ToolHandler>
+field ish.SandboxBackendOptions.execute: Option<ToolHandler>
 field ish.SandboxBackendOptions.scope: Option<SandboxScope>
+field ish.SandboxBackendOptions.upload_files: Option<ToolHandler>
 field ish.SandboxBackendOptions.working_dir: String
 field ish.SandboxOptions.backend: Option<SandboxBackend>
 field ish.SandboxOptions.container: Option<ContainerOptions>
@@ -4028,8 +4031,6 @@ field ish.types.SandboxBashRequest.cwd: String
 field ish.types.SandboxBashRequest.timeout: Option<f64>
 field ish.types.SandboxBashResponse.output: String
 field ish.types.SandboxCommand.command: String
-field ish.types.SandboxCommand.cwd: String
-field ish.types.SandboxCommand.environment: BTreeMap<String, String>
 field ish.types.SandboxCommand.session_id: Option<String>
 field ish.types.SandboxCommand.timeout: f64
 field ish.types.SandboxCommandResult.exit_code: i64
@@ -5710,10 +5711,13 @@ fn ish.Sandbox::upload_files_with(&self, files: impl IntoIterator<Item = impl In
 fn ish.Sandbox::working_dir(&self) -> Result<String, Error>
 fn ish.Sandbox::write_file(&self, path: impl Into<String>, content: impl Into<String>) -> Result<String, Error>
 fn ish.SandboxBackend::close(&self) -> Result<(), Error>
-fn ish.SandboxBackend::new(execute: impl Fn(SandboxCommand) -> Result<SandboxCommandResult, Error> + Send + Sync + 'static, upload_files: impl Fn(SandboxUpload) -> Result<Vec<SandboxFile>, Error> + Send + Sync + 'static, download_files: impl Fn(SandboxDownload) -> Result<Vec<SandboxFile>, Error> + Send + Sync + 'static, opts: SandboxBackendOptions) -> Result<SandboxBackend, Error>
-fn ish.SandboxBackendOptions::close_session(mut self, function: impl Fn(SandboxSession) -> Result<(), Error> + Send + Sync + 'static) -> SandboxBackendOptions
+fn ish.SandboxBackend::new(opts: SandboxBackendOptions) -> Result<SandboxBackend, Error>
+fn ish.SandboxBackendOptions::close(mut self, function: impl Fn(SandboxSession) -> Result<(), Error> + Send + Sync + 'static) -> SandboxBackendOptions
+fn ish.SandboxBackendOptions::download_files(mut self, function: impl Fn(SandboxDownload) -> Result<Vec<SandboxFile>, Error> + Send + Sync + 'static) -> SandboxBackendOptions
+fn ish.SandboxBackendOptions::execute(mut self, function: impl Fn(SandboxCommand) -> Result<SandboxCommandResult, Error> + Send + Sync + 'static) -> SandboxBackendOptions
 fn ish.SandboxBackendOptions::new() -> SandboxBackendOptions
 fn ish.SandboxBackendOptions::scope(mut self, value: impl Into<SandboxScope>) -> SandboxBackendOptions
+fn ish.SandboxBackendOptions::upload_files(mut self, function: impl Fn(SandboxUpload) -> Result<Vec<SandboxFile>, Error> + Send + Sync + 'static) -> SandboxBackendOptions
 fn ish.SandboxBackendOptions::working_dir(mut self, value: impl Into<String>) -> SandboxBackendOptions
 fn ish.SandboxOptions::backend(mut self, value: impl Into<SandboxBackend>) -> SandboxOptions
 fn ish.SandboxOptions::container(mut self, value: impl Into<ContainerOptions>) -> SandboxOptions
@@ -9677,8 +9681,6 @@ fn ish.types.SandboxBashRequest::timeout(mut self, value: impl Into<f64>) -> typ
 fn ish.types.SandboxBashResponse::new() -> types.SandboxBashResponse
 fn ish.types.SandboxBashResponse::output(mut self, value: impl Into<String>) -> types.SandboxBashResponse
 fn ish.types.SandboxCommand::command(mut self, value: impl Into<String>) -> types.SandboxCommand
-fn ish.types.SandboxCommand::cwd(mut self, value: impl Into<String>) -> types.SandboxCommand
-fn ish.types.SandboxCommand::environment(mut self, value: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>) -> types.SandboxCommand
 fn ish.types.SandboxCommand::new() -> types.SandboxCommand
 fn ish.types.SandboxCommand::session_id(mut self, value: impl Into<String>) -> types.SandboxCommand
 fn ish.types.SandboxCommand::timeout(mut self, value: impl Into<f64>) -> types.SandboxCommand

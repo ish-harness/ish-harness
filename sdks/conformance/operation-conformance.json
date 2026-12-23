@@ -2878,6 +2878,14 @@
       "rust",
       "typescript"
     ],
+    "sandbox.download_files": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
     "sandbox.edit": [
       "csharp",
       "go",
@@ -2983,6 +2991,14 @@
       "typescript"
     ],
     "sandbox.tools": [
+      "csharp",
+      "go",
+      "java",
+      "python",
+      "rust",
+      "typescript"
+    ],
+    "sandbox.upload_files": [
       "csharp",
       "go",
       "java",

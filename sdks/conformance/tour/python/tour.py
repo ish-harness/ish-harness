@@ -116,9 +116,9 @@ sandbox.write_file("notes.txt", "hello")
 render(sandbox.read_file("notes.txt"))
 render(sandbox.execute("ls"))
 box = SandboxBackend(
-    lambda command: types.SandboxCommandResult(output="", exit_code=0),  # the application runs it where it wants
-    lambda upload: [],
-    lambda download: [{"path": path, "error": "file_not_found"} for path in download.paths],
+    execute=lambda command: types.SandboxCommandResult(output="", exit_code=0),  # the application runs it where it wants
+    upload_files=lambda upload: [],
+    download_files=lambda download: [{"path": path, "error": "file_not_found"} for path in download.paths],
     working_dir="/work",
 )
 render(Sandbox(backend=box).working_dir())

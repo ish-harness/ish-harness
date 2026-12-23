@@ -184,7 +184,7 @@ class ClassesMixin:
             out += f"// {opt} holds the optional members of New{n}.\ntype {opt} struct {{\n{fields}}}\n\n"
             out += redacting_format(opt, [self.member_field(c, m) for m in options if m.get("secret")])
             params.append(f"opts {opt}")
-            sets += [f"\tc.{self.member_field(c, m)} = opts.{self.member_field(c, m)}\n" for m in options]
+            sets += [f"\tc.{self.stored_field(c, m)} = opts.{self.member_field(c, m)}\n" for m in options]
         creator = c["creator"]
         op = creator.get("op") or creator.get("completion_entry", "")
         out += (f"// New{n} builds the {n}: Rust creates it now (`{op}`), so an invalid configuration fails here with Rust's error.\n"
@@ -283,7 +283,7 @@ class ClassesMixin:
             sets = "".join(f"\t\t\tcore.SetMember(given, {json.dumps(m['key'])}, c.{pascal_words(m['name'])})\n" for m in members)
             lines.append(f"\t\t{{\n\t\t\tgiven := map[string]any{{}}\n{sets}\t\t\tcore.SetMember(extra.Members, {json.dumps(parent)}, given)\n\t\t}}\n")
         for m in hosts:
-            field = pascal_words(m["name"])
+            field = self.stored_field(c, m)
             if m["host"].get("route"):  # a named function, under its own name
                 name = json.dumps(m["host"]["route"])
                 route = self.function_route(m["host"]["signature"], f"c.{field}").replace("\n", "\n\t")
@@ -333,7 +333,7 @@ class ClassesMixin:
         fields = []
         for m in c.get("members", []):
             tag = self.member_tag(m)
-            fields.append(doc(m.get("doc", ""), "\t") + f"\t{self.member_field(c, m)} {self.member_ty(m)} {tag}\n")
+            fields.append(doc(m.get("doc", ""), "\t") + f"\t{self.stored_field(c, m)} {self.member_ty(m)}{'' if self.stored_field(c, m)[:2] == 'on' and self.stored_field(c, m) != self.member_field(c, m) else ' ' + tag}\n")
         if c["name"] in ("Tool", "Subagent") and not any(m["name"] == "is_async" for m in c.get("members", [])):
             fields.append("\t// IsAsync says the function does not hold a run thread: the same struct serves a blocking and an asynchronous function.\n\tIsAsync bool `json:\"-\"`\n")
         if any(p.get("stored_name_member") or p.get("registers") for mm in c.get("methods", []) for p in mm["params"]):
@@ -348,6 +348,12 @@ class ClassesMixin:
     def member_field(self, c: dict, m: dict) -> str:
         """The exported field of a member: its name in Pascal case (the function of a tool or a subagent is `Function`, as in every SDK)."""
         return pascal_words(m["name"])
+
+    def stored_field(self, c: dict, m: dict) -> str:
+        """Where the class keeps a member: its field, or, for a function named like a method of the class (`Close`), an unexported one."""
+        field = self.member_field(c, m)
+        methods = self.method_names(c) | ({"Close"} if c.get("close") else set())
+        return f"on{field}" if m.get("host") and field in methods else field
 
     def member_tag(self, m: dict) -> str:
         if m.get("host") or m.get("handle") or m.get("internal_only"):

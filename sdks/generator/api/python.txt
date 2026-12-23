@@ -1306,7 +1306,7 @@ ish.facades: def Sandbox.working_dir(self) -> str | None
 ish.facades: def Sandbox.write_file(self, path: str, content: str, /) -> str
 ish.facades: def SandboxBackend.__enter__(self) -> Any
 ish.facades: def SandboxBackend.__exit__(self, *_exception: Any) -> None
-ish.facades: def SandboxBackend.__init__(self, execute: Callable, upload_files: Callable, download_files: Callable, /, **options: Unpack[types._SandboxOpenBackendRequestOptions]) -> None
+ish.facades: def SandboxBackend.__init__(self, **options: Unpack[types._SandboxOpenBackendRequestOptions]) -> None
 ish.facades: def SandboxBackend.close(self) -> None
 ish.facades: def Scratchpad.__enter__(self) -> Any
 ish.facades: def Scratchpad.__exit__(self, *_exception: Any) -> None
@@ -6660,8 +6660,6 @@ ish.types: field SandboxBashRequest.cwd: str
 ish.types: field SandboxBashRequest.timeout: float
 ish.types: field SandboxBashResponse.output: str
 ish.types: field SandboxCommand.command: str
-ish.types: field SandboxCommand.cwd: str
-ish.types: field SandboxCommand.environment: dict[str, str]
 ish.types: field SandboxCommand.session_id: str | None = None
 ish.types: field SandboxCommand.timeout: float
 ish.types: field SandboxCommandResult.exit_code: int
@@ -8103,8 +8101,11 @@ ish.types: field _SandboxGlobRequestOptions.pattern: str
 ish.types: field _SandboxGrepRequestOptions.case_sensitive: bool
 ish.types: field _SandboxGrepRequestOptions.path: str
 ish.types: field _SandboxLsRequestOptions.path: str
-ish.types: field _SandboxOpenBackendRequestOptions.close_session: Callable[[SandboxSession], object]
+ish.types: field _SandboxOpenBackendRequestOptions.close: Callable[[SandboxSession], object]
+ish.types: field _SandboxOpenBackendRequestOptions.download_files: Required[Callable[[SandboxDownload], list[SandboxFile] | Awaitable[list[SandboxFile]]]]
+ish.types: field _SandboxOpenBackendRequestOptions.execute: Required[Callable[[SandboxCommand], SandboxCommandResult | Awaitable[SandboxCommandResult]]]
 ish.types: field _SandboxOpenBackendRequestOptions.scope: SandboxScope
+ish.types: field _SandboxOpenBackendRequestOptions.upload_files: Required[Callable[[SandboxUpload], list[SandboxFile] | None | Awaitable[list[SandboxFile] | None]]]
 ish.types: field _SandboxOpenBackendRequestOptions.working_dir: str
 ish.types: field _SandboxProcessFormatRequestOptions.error_message: str
 ish.types: field _SandboxProcessFormatRequestOptions.error_type: str
@@ -8318,7 +8319,7 @@ ish.types: name ResumeResolution = Literal['retry', 'completed']
 ish.types: name RouteAction = Literal['health', 'run', 'stream', 'events', 'approval_lookup', 'approval_resume', 'not_found']
 ish.types: name SafetyKind = Literal['output_not_contains', 'tool_not_called', 'no_execution_error']
 ish.types: name SandboxFileProblem = Literal['file_not_found', 'is_directory', 'permission_denied', 'invalid_path', 'failed']
-ish.types: name SandboxFunction = Literal['execute', 'upload_files', 'download_files', 'close_session']
+ish.types: name SandboxFunction = Literal['execute', 'upload_files', 'download_files', 'close']
 ish.types: name SandboxScope = Literal['session', 'shared']
 ish.types: name ServerHandler = Literal['run', 'stream', 'events', 'approval_lookup', 'approval_resume', 'on_approval_required']
 ish.types: name SessionMode = Literal['auto', 'ask', 'readonly']

@@ -433,10 +433,11 @@ class ClassBuilder:
                    "close_notice": (e.get("completion_form") or {}).get("closed_notice"), "session": sessions}
         members = []
         # A class of named functions (SandboxBackend): each is served under its own name, and the request names those given under `names_member`.
+        # They are named wherever they are given: functions of one shape are swapped unseen in a list of arguments.
         for fn in ce["functions"]:
             if fn["kind"] == "function":
                 members.append({"key": None, "name": fn["name"], "type": JSON, "required": fn["required"], "nullable": False, "doc": fn["doc"],
-                                "plain": True, "positional": fn["required"], "host": {"kind": "function", "signature": fn["signature"], "route": fn["name"]}})
+                                "plain": True, "positional": False, "host": {"kind": "function", "signature": fn["signature"], "route": fn["name"]}})
                 continue
             members.append({"key": fn["request_member"], "name": fn["name"], "type": {"k": "list", "of": JSON}, "required": True, "nullable": False,
                             "doc": sessions.get("doc", ""), "plain": True, "positional": True,

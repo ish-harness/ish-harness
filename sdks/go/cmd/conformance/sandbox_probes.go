@@ -124,9 +124,10 @@ func sandboxFailure(err error) map[string]any {
 // simpleSandboxBackend: an application's functions as the sandbox of an agent's tools and of the application's own calls.
 func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error) {
 	app := &appSandbox{files: map[string][]byte{}, closed: []any{}, second: make(chan struct{})}
-	backend, err := ish.NewSandboxBackend(app.execute, app.upload, app.download, ish.SandboxBackendOptions{
+	backend, err := ish.NewSandboxBackend(ish.SandboxBackendOptions{
+		Execute: app.execute, UploadFiles: app.upload, DownloadFiles: app.download,
 		WorkingDir: "/work",
-		CloseSession: func(session types.SandboxSession) error {
+		Close: func(session types.SandboxSession) error {
 			app.lock.Lock()
 			defer app.lock.Unlock()
 			if session.SessionID == nil {
@@ -148,12 +149,8 @@ func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error
 	if out["working_dir"], err = sandbox.WorkingDir(); err != nil {
 		return nil, err
 	}
-	root, err := sandbox.RootDir()
-	if err != nil {
-		return nil, err
-	}
-	if root != nil {
-		out["root_dir"] = *root
+	if sandbox.RootDir != nil {
+		out["root_dir"] = *sandbox.RootDir
 	}
 	first := sandbox.ExecuteAsync("wait for the second")
 	if out["second"], err = sandbox.Execute("the second"); err != nil {
@@ -163,7 +160,7 @@ func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error
 		return nil, err
 	}
 	asked := app.commandWith(0, "the second", "wait for")
-	out["asked"] = map[string]any{"environment": asked.Environment, "session_id": asked.SessionID, "timeout_given": asked.Timeout > 0}
+	out["asked"] = map[string]any{"session_id": asked.SessionID, "timeout_given": asked.Timeout > 0}
 	uploaded, err := sandbox.UploadFiles([]types.SandboxFile{{Path: "/work/a.bin", Content: new([]byte{0, 159, 255})}, {Path: "/locked/b", Content: new([]byte{})}})
 	if err != nil {
 		return nil, err
@@ -180,7 +177,7 @@ func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error
 	out["unavailable"] = sandboxFailure(err)
 	_, err = sandbox.Execute("lost the box")
 	out["gone"] = sandboxFailure(err)
-	_, err = sandbox.ExecuteWith("the second", types.SandboxExecuteRequest{SessionID: new("nobody")})
+	_, err = sandbox.ExecuteWith("the second", types.SandboxExecuteRequest{SessionID: "nobody"})
 	out["unknown_session"] = sandboxFailure(err)["code"]
 
 	app.lock.Lock()

@@ -83,13 +83,13 @@ render(memory.promptText());
 sandbox.writeFile("notes.txt", "hello");
 render(sandbox.readFile("notes.txt"));
 render(sandbox.execute("ls"));
-const box = new SandboxBackend(
-  () => ({ output: "", exit_code: 0 }), // the application runs the command where it wants
-  () => [],
-  (download) => download.paths.map((path) => ({ path, error: "file_not_found" as const })),
-  { working_dir: "/work" },
-);
-render(new Sandbox({ backend: box }).workingDir());
+const box = new SandboxBackend({
+  execute: () => ({ output: "", exit_code: 0 }), // the application runs the command where it wants
+  upload_files: () => [],
+  download_files: (download) => download.paths.map((path) => ({ path, error: "file_not_found" as const })),
+  working_dir: "/work",
+});
+render(new Sandbox({ backend: box }).working_dir());
 plan.updateSteps([{ title: "Research", status: "done" }]);
 render(plan.markdown());
 events.subscribe("orders.*");

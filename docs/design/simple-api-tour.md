@@ -156,9 +156,9 @@ sandbox.write_file("notes.txt", "hello")
 render(sandbox.read_file("notes.txt"))
 render(sandbox.execute("ls"))
 box = SandboxBackend(
-    lambda command: types.SandboxCommandResult(output="", exit_code=0),  # the application runs it where it wants
-    lambda upload: [],
-    lambda download: [{"path": path, "error": "file_not_found"} for path in download.paths],
+    execute=lambda command: types.SandboxCommandResult(output="", exit_code=0),  # the application runs it where it wants
+    upload_files=lambda upload: [],
+    download_files=lambda download: [{"path": path, "error": "file_not_found"} for path in download.paths],
     working_dir="/work",
 )
 render(Sandbox(backend=box).working_dir())
@@ -347,13 +347,13 @@ render(memory.promptText());
 sandbox.writeFile("notes.txt", "hello");
 render(sandbox.readFile("notes.txt"));
 render(sandbox.execute("ls"));
-const box = new SandboxBackend(
-  () => ({ output: "", exit_code: 0 }), // the application runs the command where it wants
-  () => [],
-  (download) => download.paths.map((path) => ({ path, error: "file_not_found" as const })),
-  { working_dir: "/work" },
-);
-render(new Sandbox({ backend: box }).workingDir());
+const box = new SandboxBackend({
+  execute: () => ({ output: "", exit_code: 0 }), // the application runs the command where it wants
+  upload_files: () => [],
+  download_files: (download) => download.paths.map((path) => ({ path, error: "file_not_found" as const })),
+  working_dir: "/work",
+});
+render(new Sandbox({ backend: box }).working_dir());
 plan.updateSteps([{ title: "Research", status: "done" }]);
 render(plan.markdown());
 events.subscribe("orders.*");
@@ -636,14 +636,14 @@ func main() {
 	must(sandbox.WriteFile("notes.txt", "hello"))
 	render(must(sandbox.ReadFile("notes.txt")))
 	render(must(sandbox.Execute("ls")))
-	box := must(ish.NewSandboxBackend(
-		func(types.SandboxCommand) (types.SandboxCommandResult, error) { // the application runs the command where it wants
+	box := must(ish.NewSandboxBackend(ish.SandboxBackendOptions{
+		Execute: func(types.SandboxCommand) (types.SandboxCommandResult, error) { // the application runs the command where it wants
 			return types.SandboxCommandResult{ExitCode: 0}, nil
 		},
-		func(types.SandboxUpload) ([]types.SandboxFile, error) { return nil, nil },
-		func(types.SandboxDownload) ([]types.SandboxFile, error) { return nil, nil },
-		ish.SandboxBackendOptions{WorkingDir: new("/work")},
-	))
+		UploadFiles:   func(types.SandboxUpload) ([]types.SandboxFile, error) { return nil, nil },
+		DownloadFiles: func(types.SandboxDownload) ([]types.SandboxFile, error) { return nil, nil },
+		WorkingDir:    "/work",
+	}))
 	render(must(must(ish.NewSandbox(ish.SandboxOptions{Backend: box})).WorkingDir()))
 	must(plan.UpdateSteps([]types.PlanStepUpdate{{Title: "Research", Status: "done"}}))
 	render(must(plan.Markdown()))
@@ -864,9 +864,9 @@ sandbox.WriteFile("notes.txt", "hello");
 Render(sandbox.ReadFile("notes.txt"));
 Render(sandbox.Execute("ls"));
 var box = new SandboxBackend(
-    command => new SandboxCommandResult { Output = "", ExitCode = 0 }, // the application runs the command where it wants
-    upload => [],
-    download => [],
+    execute: command => new SandboxCommandResult { Output = "", ExitCode = 0 }, // the application runs the command where it wants
+    uploadFiles: upload => [],
+    downloadFiles: download => [],
     workingDir: "/work");
 Render(new Sandbox(backend: box).WorkingDir());
 plan.UpdateSteps([new() { Title = "Research", Status = "done" }]);
@@ -1087,11 +1087,11 @@ public final class Tour {
         sandbox.writeFile("notes.txt", "hello");
         render(sandbox.readFile("notes.txt"));
         render(sandbox.execute("ls"));
-        var box = new SandboxBackend(
-            command -> new SandboxCommandResult().withOutput("").withExitCode(0), // the application runs the command where it wants
-            upload -> List.of(),
-            download -> List.of(),
-            new SandboxBackendOptions().withWorkingDir("/work"));
+        var box = new SandboxBackend(new SandboxBackendOptions()
+            .withExecute(command -> new SandboxCommandResult().withOutput("").withExitCode(0)) // the application runs the command where it wants
+            .withUploadFiles(upload -> List.of())
+            .withDownloadFiles(download -> List.of())
+            .withWorkingDir("/work"));
         render(new Sandbox(new SandboxOptions().withBackend(box)).workingDir());
         plan.updateSteps(List.of(new PlanStepUpdate().withTitle("Research").withStatus("done")));
         render(plan.markdown());
@@ -1331,10 +1331,11 @@ async fn main() -> Result<(), Error> {
     render(sandbox.read_file("notes.txt")?);
     render(sandbox.execute("ls")?);
     let apart = SandboxBackend::new(
-        |_command: SandboxCommand| Ok(SandboxCommandResult::new().output("").exit_code(0)), // the application runs the command where it wants
-        |_upload: SandboxUpload| Ok(vec![]),
-        |_download: SandboxDownload| Ok(vec![]),
-        SandboxBackendOptions::new().working_dir("/work"),
+        SandboxBackendOptions::new()
+            .execute(|_command: SandboxCommand| Ok(SandboxCommandResult::new().output("").exit_code(0))) // the application runs the command where it wants
+            .upload_files(|_upload: SandboxUpload| Ok(vec![]))
+            .download_files(|_download: SandboxDownload| Ok(vec![]))
+            .working_dir("/work"),
     )?;
     render(Sandbox::new(SandboxOptions::new().backend(&apart))?.working_dir()?);
     plan.update_steps([PlanStepUpdate::new().title("Research").status("done")])?;

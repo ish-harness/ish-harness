@@ -11436,7 +11436,7 @@
         "request_temperature": null,
         "content": "ok",
         "model_calls": 1,
-        "sandbox_backend_results": {}
+        "sandbox_backend_results": {"working_dir": "/work", "root_dir": null, "second": "ran in the app\n[exit_code: 0]", "first": "both ran\n[exit_code: 0]", "asked": {"session_id": null, "timeout_given": true}, "uploaded": [{"path": "/work/a.bin", "bytes": null, "error": null}, {"path": "/locked/b", "bytes": null, "error": "permission_denied"}], "downloaded": [{"path": "/work/none", "bytes": null, "error": "file_not_found"}, {"path": "/work/a.bin", "bytes": [0, 159, 255], "error": null}], "failed": {"code": "unclassified_error", "message": "the box is full"}, "unavailable": {"code": "sandbox_unavailable", "message": "there is no box"}, "gone": {"code": "sandbox_gone", "message": "the box is gone"}, "unknown_session": "session_not_found", "agent": "done", "agent_without_a_box": "sandbox_unavailable", "agent_ran_in_app": true, "after_backend_close": "ran in the app\n[exit_code: 0]", "closed_sessions": [null]}
       }
     },
     {
@@ -11449,7 +11449,7 @@
         "request_temperature": null,
         "content": "ok",
         "model_calls": 1,
-        "sandbox_container_options_results": {}
+        "sandbox_container_options_results": {"with_root_dir": {"code": "invalid_argument", "message": "root_dir is for a sandbox in a folder of this machine and cannot be used with container"}, "with_folder_limit": {"code": "invalid_argument", "message": "max_memory_bytes is for a sandbox in a folder of this machine and cannot be used with container"}, "key_in_environment": {"code": "invalid_argument", "message": "environment must not hold OPENAI_API_KEY: ish reads a key from it, and keys stay outside a sandbox"}, "no_image": {"code": "invalid_argument", "message": "image must name a container image, not ''"}, "relative_working_dir": {"code": "invalid_argument", "message": "working_dir must be an absolute path inside the sandbox, not 'work'"}}
       }
     },
     {

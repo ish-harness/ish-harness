@@ -116,9 +116,9 @@ sandbox.WriteFile("notes.txt", "hello");
 Render(sandbox.ReadFile("notes.txt"));
 Render(sandbox.Execute("ls"));
 var box = new SandboxBackend(
-    command => new SandboxCommandResult { Output = "", ExitCode = 0 }, // the application runs the command where it wants
-    upload => [],
-    download => [],
+    execute: command => new SandboxCommandResult { Output = "", ExitCode = 0 }, // the application runs the command where it wants
+    uploadFiles: upload => [],
+    downloadFiles: download => [],
     workingDir: "/work");
 Render(new Sandbox(backend: box).WorkingDir());
 plan.UpdateSteps([new() { Title = "Research", Status = "done" }]);

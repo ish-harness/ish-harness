@@ -359,9 +359,12 @@ def build() -> dict:
     # The same flag on class members, method params and method options (emitters read `render` everywhere, never decide it):
     #  class members and method option members follow the request-type rule (the caller builds them: required -> optional, plain where the
     #    zero value is the schema default); `positional` is a separate fact about the constructor/call parameter list;
-    #  host functions, tools, subagents and cancellation are never required to be set at the type level: optional;
+    #  host functions, tools, subagents and cancellation are never required to be set at the type level: optional; only the functions a class
+    #    of named functions cannot do without (SandboxBackend) are `required`;
     #  method params (the positional arguments of a call) are `required`: the call cannot be written without them.
     def member_render(m: dict) -> str:
+        if m.get("host") and m.get("required") and m.get("positional") is False:
+            return "required"  # a function an object cannot be made without, given by name
         if m.get("host") or m.get("handle"):
             return "optional"  # host functions and class-valued members (an optional object)
         # A schema-required, non-nullable member is always sent (empty/zero included): `required`. `plain` only for a member that may be left out.
