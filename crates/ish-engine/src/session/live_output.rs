@@ -30,7 +30,8 @@ impl LiveCalls {
         }
     }
 
-    #[cfg(test)]
+    // (Its tests run shell commands.)
+    #[cfg(all(test, unix))]
     pub(super) fn sinks(&self) -> Vec<Arc<dyn LiveSink>> {
         let calls = self.0.lock();
         calls

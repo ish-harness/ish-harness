@@ -547,6 +547,36 @@ async fn a_first_request_cut_by_the_end_of_its_process_leaves_the_cost_incomplet
     assert_eq!(stored.meter().cost_usd(), None, "and it stays so");
 }
 
+/// Even where what was stored calls the sum complete, a turn without an end leaves it unknown.
+#[tokio::test]
+async fn a_turn_without_an_end_leaves_the_cost_unknown_whatever_was_stored() {
+    let model = Script::play(vec![looks("1"), says("one")]);
+    let world = Arc::new(World::new(&model, dollars()));
+    let session = world.session().await;
+    let copies: Arc<Mutex<Vec<(SessionHost, tempfile::TempDir)>>> = Arc::default();
+    let (crash, kept) = (world.clone(), copies.clone());
+    model.during(1, move || kept.lock().push(crash.crashed()));
+    prompt(&session, "go").await;
+
+    let (cut, _dir) = copies.lock().pop().unwrap();
+    let store = &cut.inner.store;
+    let mut state = store.load_state(session.id()).unwrap().unwrap();
+    let mut meter = state.meter();
+    assert!(meter.cost.known_usd > 0.0);
+    meter.cost.complete = true;
+    state.set_meter(meter);
+    let owner = super::super::store::SessionOwner {
+        host: "test".into(),
+        pid: i64::from(std::process::id()),
+        start_token: None,
+    };
+    store.claim(session.id(), &owner, |_| false).unwrap();
+    store.save_state(session.id(), &state, "test").unwrap();
+    store.release(session.id(), &owner).unwrap();
+    let loaded = cut.load_session(session.id(), None).await.unwrap().session;
+    assert_eq!(loaded.meter.read().cost_usd(), None);
+}
+
 /// While a turn runs, the session says what it knows and stores that more may come.
 #[tokio::test]
 async fn a_running_turn_shows_the_cost_so_far() {
@@ -569,6 +599,7 @@ async fn a_running_turn_shows_the_cost_so_far() {
 // ----- what a running command prints -----
 
 /// `bash` as a session's run calls it, or as the run of its subagent does.
+#[cfg(unix)]
 struct Bash {
     command: &'static str,
     child: bool,
@@ -576,6 +607,7 @@ struct Bash {
     watched: Mutex<Vec<Arc<dyn ish_caps::live_output::LiveSink>>>,
 }
 
+#[cfg(unix)]
 impl Bash {
     fn new(command: &'static str, child: bool) -> Arc<Self> {
         Arc::new(Self {
@@ -593,6 +625,7 @@ impl Bash {
     }
 }
 
+#[cfg(unix)]
 #[async_trait]
 impl ToolBackend for Bash {
     fn name(&self) -> &str {
@@ -634,6 +667,7 @@ impl ToolBackend for Bash {
     }
 }
 
+#[cfg(unix)]
 fn runs(id: &str) -> Reply {
     Ok(response(None, vec![call(id, "bash", json!({}))]))
 }

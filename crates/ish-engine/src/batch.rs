@@ -306,8 +306,10 @@ pub(crate) async fn call_tool_parts_with_cancellation(
                     biased;
                     _ = cancellation.cancelled() => ToolPartsCompletion::Cancelled { started: true },
                     result = call => if cancellation.is_cancelled() {
-                        // The cancel came while the call ended in the same poll.
-                        finished_through_cancel(tool.as_ref(), Some(result))
+                        // The cancel came while the call ended in the same poll. It wins, as it
+                        // does a moment earlier: what the model reads does not hang on which of
+                        // the two was faster.
+                        ToolPartsCompletion::Cancelled { started: true }
                     } else {
                         ToolPartsCompletion::Completed(result)
                     },
