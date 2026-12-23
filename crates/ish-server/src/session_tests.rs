@@ -1768,7 +1768,6 @@ async fn a_session_whose_folder_is_gone_is_loaded_into_another_folder_of_the_wor
             headers: vec![],
             origin: None,
             body: body.to_string().into_bytes(),
-            origin: None,
         };
         async {
             let ApiReply::Json { status, body } = api.handle(request).await else {
@@ -1823,7 +1822,6 @@ async fn a_folder_outside_the_workspace_is_refused_when_the_session_is_created()
         body: json!({"options": {"cwd": cwd, "agent": {"provider": "mock"}}})
             .to_string()
             .into_bytes(),
-        origin: None,
     };
     for cwd in ["..", "missing", "file"] {
         let ApiReply::Json { status, body } = api.handle(create(cwd)).await else {
