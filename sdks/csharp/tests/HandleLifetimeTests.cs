@@ -290,4 +290,24 @@ public static class HandleLifetimeTests
         Check.That(kinds.Count >= 2 && kinds[0] == CoreEventKind.TurnStart && kinds[^1] == CoreEventKind.TurnEnd, "the log of the collected session");
         WaitSessionClosed(handle);
     }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void DropAStreamUnread(Cancellation shared)
+    {
+        // A cancellable host token is what makes the stream own a token of its own, linked to the caller's Cancellation.
+        using var host = new CancellationTokenSource();
+        new Agent(modelConfig: ModelConfig.Value).StreamAsync("x", shared, cancellationToken: host.Token).GetAwaiter().GetResult();
+    }
+
+    [Test]
+    public static void ADroppedStreamLeavesNothingInTheCallersCancellation()
+    {
+        var shared = new Cancellation();
+        var callbacks = typeof(Cancellation).GetField("_callbacks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        int Linked() => ((System.Collections.ICollection)callbacks.GetValue(shared)!).Count;
+        for (var i = 0; i < 4; i++) DropAStreamUnread(shared);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (Linked() > 0 && clock.Elapsed < TimeSpan.FromSeconds(20)) CollectEverything();
+        Check.That(Linked() == 0, $"{Linked()} dropped streams are still linked");
+    }
 }

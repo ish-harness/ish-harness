@@ -990,6 +990,9 @@ class AgentMixin:
         _link = link;
     }}
 
+    /// <summary>A stream that is dropped unread unlinks the token it owns from the caller's Cancellation, which would otherwise keep it.</summary>
+    ~AgentStream() => Finish();
+
     /// <summary>The pull side of a stream Rust already runs (the turn of a session): there is no host task to start or release.</summary>
     internal static AgentStream Adopt(string handle) => new(new HandleCell(handle, true, "AgentStream"), null, null, null);
 
