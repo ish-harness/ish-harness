@@ -185,39 +185,43 @@ impl AsyncDelegationFleet {
         let owner = ish_caps::jobs::current_job_owner();
         let run = ish_caps::jobs::current_job_run();
         // And what the turn may use binds the job's tools too, also once the turn has ended.
-        let access = crate::access::current();
+        let access = crate::access::current_detached();
+        let reach = ish_caps::session_reach::carried();
         let mut task_map = self.tasks.lock();
-        let task = tokio::spawn(crate::access::within(access, async move {
-            let _ends_spend = ends_spend;
-            match ish_caps::jobs::with_job_owner(
-                owner,
-                ish_caps::jobs::with_job_run(
-                    run,
-                    within_run_usage(
-                        usage,
-                        within_delegation(
-                            parent,
-                            Box::pin(agent.run_with_trace_id(
-                                format!("async-subagent-{task_job_id}"),
-                                task_prompt,
-                            )),
+        let task = tokio::spawn(ish_caps::session_reach::within(
+            reach,
+            crate::access::within(access, async move {
+                let _ends_spend = ends_spend;
+                match ish_caps::jobs::with_job_owner(
+                    owner,
+                    ish_caps::jobs::with_job_run(
+                        run,
+                        within_run_usage(
+                            usage,
+                            within_delegation(
+                                parent,
+                                Box::pin(agent.run_with_trace_id(
+                                    format!("async-subagent-{task_job_id}"),
+                                    task_prompt,
+                                )),
+                            ),
                         ),
                     ),
-                ),
-            )
-            .await
-            {
-                Ok(result) => {
-                    let _ = jobs.complete(&task_job_id, &result.content);
+                )
+                .await
+                {
+                    Ok(result) => {
+                        let _ = jobs.complete(&task_job_id, &result.content);
+                    }
+                    Err(error) => {
+                        let _ = jobs.fail(&task_job_id, &error);
+                    }
                 }
-                Err(error) => {
-                    let _ = jobs.fail(&task_job_id, &error);
-                }
-            }
-            // The durable result is recorded before dropping the completed
-            // task handle, so long-lived fleets do not retain one per job.
-            tasks.lock().remove(&task_id_for_cleanup);
-        }));
+                // The durable result is recorded before dropping the completed
+                // task handle, so long-lived fleets do not retain one per job.
+                tasks.lock().remove(&task_id_for_cleanup);
+            }),
+        ));
         task_map.insert(job_id.clone(), task);
         drop(task_map);
         format!("Subagent '{subagent_name}' launched in background with job_id: '{job_id}'.")

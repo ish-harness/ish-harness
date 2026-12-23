@@ -418,7 +418,15 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
         .iter()
         .map(|o| o["option_id"].as_str().unwrap())
         .collect();
-    assert_eq!(options, ["allow_once", "reject_once"]);
+    assert_eq!(
+        options,
+        [
+            "allow_once",
+            "allow_session",
+            "reject_once",
+            "reject_session"
+        ]
+    );
     // an unknown option is an error and the request stays pending
     let id = request.payload["request_id"].as_str().unwrap().to_string();
     let err = session.answer_permission(&id, "maybe").unwrap_err();
@@ -1165,16 +1173,6 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}));
         session.emit("permission_requested", json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}));
     }
-    // decisions as an older build saved them
-    let decisions = json!({"bash": "allow", "app:bash": "allow",
-        r#"mcp:["docs","http",null,[],"https://docs.example/mcp","probe"]"#: "allow"});
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE ui_sessions SET state_json = json_set(state_json, '$.always', json(?1))",
-            [decisions.to_string()],
-        )
-        .unwrap();
     // a new process
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open(&path).unwrap()),
@@ -1205,15 +1203,8 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         ]
     );
     assert_gapless(&all, 1);
-    // the stored mode and config survive; of the old "always" decisions, the one about an MCP tool
+    // the stored mode survives
     assert_eq!(loaded.session.mode(), Mode::Ask);
-    let rules = loaded.session.state.lock().rules.clone();
-    let kept: Vec<_> = rules.iter().map(|rule| rule.tool.as_deref()).collect();
-    assert_eq!(kept, [Some("probe")]);
-    let server = serde_json::from_value(
-        json!({"name": "docs", "transport": "http", "url": "https://docs.example/mcp"}),
-    );
-    assert_eq!(rules[0].server, Some(mcp::rule_server(&server.unwrap())));
     // the loaded session continues from the next number
     let next = collect(loaded.session.prompt(text("hi")).await.unwrap()).await;
     assert_eq!(next[0].sequence, loaded.last_sequence + 1);

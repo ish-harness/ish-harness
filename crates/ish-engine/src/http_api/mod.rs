@@ -575,7 +575,9 @@ impl SessionApi {
         let refused = refused.clone();
         ClientOrigin {
             keep: None,
+            stop: self.owned.stop.clone(),
             allow_unconfined: limits.allow_unconfined,
+            allow_trust: limits.allow_trust,
             mcp_guard: guard.clone(),
             admit: Arc::new(move |state: SessionState| {
                 let (guard, refused) = (guard.clone(), refused.clone());

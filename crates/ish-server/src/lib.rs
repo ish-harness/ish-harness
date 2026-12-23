@@ -574,6 +574,8 @@ impl ResolvedSettings {
 pub(crate) struct WorkspaceTool {
     pub(crate) name: &'static str,
     pub(crate) sandbox: ish_caps::os_sandbox::LocalSandbox,
+    /// Every folder a session works in lies in it.
+    pub(crate) workspace: PathBuf,
 }
 
 #[async_trait::async_trait]
@@ -602,14 +604,20 @@ impl ish_engine::ToolBackend for WorkspaceTool {
     }
     async fn call(&self, args: Value) -> Result<String, String> {
         let path = args.get("path").and_then(Value::as_str).unwrap_or(".");
+        let mut reach = ish_caps::session_reach::current();
+        reach
+            .folders
+            .retain(|folder| sessions::in_workspace(&self.workspace, folder));
+        let (sandbox, path) = reach.sandbox_of(&self.sandbox, path)?;
+        let path = path.as_str();
         match self.name {
-            "read_file" => self.sandbox.read_file(
+            "read_file" => sandbox.read_file(
                 path,
                 args.get("offset").and_then(Value::as_u64).unwrap_or(1) as usize,
                 args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize,
             ),
-            "list_dir" => self.sandbox.ls(path),
-            _ => self.sandbox.grep(
+            "list_dir" => sandbox.ls(path),
+            _ => sandbox.grep(
                 args.get("query").and_then(Value::as_str).unwrap_or(""),
                 path,
                 args.get("case_sensitive")
@@ -4541,6 +4549,7 @@ async fn chat(
                 Arc::new(WorkspaceTool {
                     name,
                     sandbox: sandbox.clone(),
+                    workspace: state.workspace.clone(),
                 }) as Arc<dyn ish_engine::ToolBackend>
             })
             .collect();

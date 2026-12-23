@@ -7,7 +7,9 @@ use crate::cli::{agent_options, Options};
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
 use ish_caps::confine::SandboxMode;
-use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
+use ish_data_plane::events::{
+    ConfigOption, McpServerSpec, Mode, SessionSettings, UiError, UiErrorCode,
+};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
     sandbox_option, CommandPlaces, SessionContext, SessionFactory, SessionHost, SessionHostConfig,
@@ -44,6 +46,19 @@ fn start_mode(options: &Options) -> Result<Mode, String> {
             options.mode
         )
     })
+}
+
+/// A feature a session has on or off.
+fn feature(key: &str, name: &str, description: &str, on: bool) -> ConfigOption {
+    ConfigOption {
+        key: key.into(),
+        name: name.into(),
+        description: description.into(),
+        value_type: "bool".into(),
+        value: json!(on),
+        allowed_values: Vec::new(),
+        category: None,
+    }
 }
 
 fn invalid(message: impl Into<String>) -> UiError {
@@ -236,8 +251,57 @@ impl SessionFactory for CodingSessionFactory {
             self.model_option(current.as_ref()).into_iter().collect();
         let effort = current.and_then(|s| s.effort);
         options.push(ConfigOption::effort(effort.as_deref().unwrap_or("default")));
+        let (planner, subagents, skills) = (
+            self.options.planner,
+            self.options.subagents,
+            self.options.skills,
+        );
         options.push(sandbox_option(sandbox));
+        options.extend([
+            feature("planner", "Planner", "The agent keeps a task list", planner),
+            feature(
+                "subagents",
+                "Subagents",
+                "The agent can give work to subagents",
+                subagents,
+            ),
+            feature(
+                "skills",
+                "Skills",
+                "The skills of the workspace are offered",
+                skills,
+            ),
+        ]);
         options
+    }
+
+    /// The settings files are read, and hold unless a flag or a variable says otherwise.
+    fn default_settings(&self) -> SessionSettings {
+        SessionSettings {
+            settings_files: true,
+            ..SessionSettings::default()
+        }
+    }
+
+    fn given(&self, key: &str) -> bool {
+        let set = |name: &str| (self.env)(name).is_some_and(|value| !value.is_empty());
+        match key {
+            "mode" => self.options.mode_given,
+            "model" => self.options.flags.model.is_some() || set("ISH_MODEL"),
+            "effort" => self.options.flags.effort.is_some() || set("ISH_EFFORT"),
+            "planner" => self.options.planner,
+            "subagents" => self.options.subagents,
+            "skills" => self.options.skills,
+            _ => false,
+        }
+    }
+
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        let workspace = || self.options.workspace.clone();
+        let root = cwd.map(PathBuf::from).unwrap_or_else(workspace);
+        std::path::absolute(&root)
+            .map(Some)
+            .map_err(|e| e.to_string())
     }
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
@@ -259,6 +323,10 @@ impl SessionFactory for CodingSessionFactory {
             "auto"
         }
         .into();
+        let on = |key: &str| build.config.get(key).and_then(Value::as_bool);
+        options.planner = on("planner").unwrap_or(options.planner);
+        options.subagents = on("subagents").unwrap_or(options.subagents);
+        options.skills = on("skills").unwrap_or(options.skills);
         options.session_id = Some(build.session_id.to_string());
         options.job_controller = self.jobs.clone();
         // The session confines its commands itself, as it says at each of them.
@@ -939,6 +1007,65 @@ mod tests {
             default_names.iter().any(|n| n == "ENV_CUSTOM_KEY"),
             "{default_names:?}"
         );
+    }
+
+    /// Planner, subagents and skills are options of the session; what a flag or a variable says counts before the
+    /// settings files.
+    #[test]
+    fn features_are_switched_per_session_and_flags_count_before_the_files() {
+        let dir = std::env::temp_dir().join(format!("ish-acp-features-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap();
+        let factory = |args: &[&str], env: &[(&'static str, &'static str)]| {
+            let args = ["serve-acp"].iter().chain(args).map(|arg| arg.to_string());
+            CodingSessionFactory {
+                folders: Default::default(),
+                options: parse_options_from(args).unwrap(),
+                env: env_of(env),
+                jobs: None,
+                mode: Mode::Auto,
+                model: None,
+                turn_key: Default::default(),
+            }
+        };
+        let key = [("OPENAI_API_KEY", "fake-key-for-the-test")];
+        let plain = factory(&[], &key);
+        assert!(plain.default_settings().settings_files);
+        let values = |factory: &CodingSessionFactory| {
+            let all = factory.config_options(&SessionContext::default());
+            let feature = |key: &str| all.iter().find(|o| o.key == key).unwrap().value.clone();
+            json!([feature("planner"), feature("subagents"), feature("skills")])
+        };
+        assert_eq!(values(&plain), json!([false, false, false]));
+        let tools = |config: Value| {
+            let config = serde_json::from_value(config).unwrap();
+            let build = TurnBuild {
+                cwd: Some(cwd),
+                ..TurnBuild::new("features-test", Mode::Auto, &config)
+            };
+            let agent = plain.build_turn(&build).unwrap();
+            let names = agent.tools.iter().map(|tool| tool.name().to_string());
+            names.collect::<std::collections::BTreeSet<_>>()
+        };
+        let off = tools(json!({}));
+        let on = tools(json!({"planner": true, "subagents": true}));
+        let added: Vec<_> = on.difference(&off).map(String::as_str).collect();
+        assert!(
+            added.contains(&"task") && added.contains(&"update_plan"),
+            "{added:?}"
+        );
+        for key in ["mode", "model", "effort", "planner"] {
+            assert!(!plain.given(key), "{key}");
+        }
+        let given = factory(
+            &["--mode", "ask", "--planner", "--model", "m"],
+            &[("ISH_EFFORT", "low")],
+        );
+        for key in ["mode", "model", "effort", "planner"] {
+            assert!(given.given(key), "{key}");
+        }
+        assert_eq!(values(&given), json!([true, false, false]));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

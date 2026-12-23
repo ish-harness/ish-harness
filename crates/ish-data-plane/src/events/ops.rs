@@ -283,8 +283,10 @@ words! {
         CommandExact = "command_exact",
         /// `folder`: `write` and `edit` of files in that folder and below.
         Edit = "edit",
-        /// `tool`: any other tool by name.
+        /// `tool`: any other of ish's tools by name.
         Tool = "tool",
+        /// `tool`: a function of the application, by name.
+        AppTool = "app_tool",
         /// `server` and `tool`: one tool of one MCP server.
         McpTool = "mcp_tool",
     }
@@ -413,6 +415,9 @@ pub struct AskedMcpServer {
 pub struct AskedHook {
     pub event: HookEvent,
     pub command: Vec<String>,
+    /// The tools it runs for; absent: every tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
 }
 
 /// A program or script of a workspace folder that a project's settings start.

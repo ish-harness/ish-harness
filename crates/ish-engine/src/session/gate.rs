@@ -5,14 +5,18 @@
 //! resumes on `answer_permission` (the item 4 spike outcome: an async approval hook in the tool
 //! layer, not the snapshot pause/resume across requests).
 
+mod ask;
 pub mod decide;
 mod hooks;
 
 pub(crate) use hooks::{CallHooks, CallRecord, GatedCall, Refusal};
 
+use super::rules::{McpCall, ToolOwner};
 use super::Session;
+use crate::access::Admitted;
 use async_trait::async_trait;
 use ish_data_plane::interceptors::LifecycleEntity;
+use ish_data_plane::tool_arguments::own_tool_arguments;
 use ish_data_plane::tool_backend::{
     PreparedToolInvocation, ToolBackend, ToolCallContext, ToolCallError, ToolHandleResolutionMode,
     ToolOutput,
@@ -32,8 +36,12 @@ pub struct GatedTool {
     gate: Gate,
     /// Snapshot at the start of the turn: a changed declaration applies next turn.
     rule: GateRule,
+    /// Whose tool it is, for the permission rules.
+    owner: ToolOwner,
     /// The ACP client's file and terminal capabilities, when it advertised them.
     delegation: Option<super::delegate::Delegation>,
+    /// See [`GatedCall::can_ask`].
+    can_ask: bool,
     /// The staged calls that were let through and have not ended, by the id of the call.
     records: Mutex<HashMap<String, CallRecord>>,
 }
@@ -77,6 +85,42 @@ pub fn host_functions_gated(tools: &[Arc<dyn ToolBackend>]) -> Vec<Arc<dyn ToolB
         .collect()
 }
 
+/// Whether the running call is one of a subagent.
+pub(super) fn in_subagent() -> bool {
+    crate::subagents::current_delegation().is_some_and(|state| state.depth > 1)
+}
+
+/// A subagent's call on its way through the gate of the session.
+struct OfSubagent {
+    tool: GatedTool,
+    record: CallRecord,
+}
+
+#[async_trait]
+impl Admitted for OfSubagent {
+    async fn done(self: Box<Self>, result: Result<String, String>) {
+        self.tool.leave(self.record, result).await;
+    }
+}
+
+/// The gate for a call that a subagent of `session` makes, whose tools nobody wraps: the same decision as for the
+/// session's own calls. `Err`: the refusal the model reads.
+pub(super) async fn admit_subagent(
+    session: Arc<Session>,
+    can_ask: bool,
+    tool: &Arc<dyn ToolBackend>,
+    arguments: &Value,
+) -> Result<Option<Box<dyn Admitted>>, String> {
+    if tool.gated() || !in_subagent() {
+        return Ok(None);
+    }
+    let mut tool = GatedTool::over(tool.clone(), Gate::Session(session), None);
+    tool.can_ask = can_ask;
+    let entered = Box::pin(tool.enter(arguments)).await;
+    let record = entered.map_err(|error| message(&error))?;
+    Ok(Some(Box::new(OfSubagent { tool, record })))
+}
+
 impl GatedTool {
     pub(super) fn new(
         inner: Arc<dyn ToolBackend>,
@@ -86,6 +130,25 @@ impl GatedTool {
         // A host's function runs in the host, whatever its name.
         let delegation = delegation.filter(|_| inner.host_function().is_none());
         Self::over(inner, Gate::Session(session), delegation)
+    }
+
+    /// The tool of an MCP server.
+    pub(super) fn of_server(mut self, server: Option<&McpCall>) -> Self {
+        if let Some(server) = server {
+            self.owner = ToolOwner::Mcp(server.clone());
+        }
+        self
+    }
+
+    /// `arguments` under the names the tool declares: what one of ish's own tools runs with.
+    fn declared(&self, arguments: &Value) -> Value {
+        let named = (self.owner == ToolOwner::Ish)
+            .then(|| self.inner.schema_json())
+            .flatten()
+            .and_then(|schema| {
+                own_tool_arguments(self.inner.name(), &schema, arguments.clone()).ok()
+            });
+        named.unwrap_or_else(|| arguments.clone())
     }
 
     fn over(
@@ -100,11 +163,20 @@ impl GatedTool {
             always_ask: inner.host_function().is_some()
                 && inner.requires_approval().unwrap_or(false),
         };
+        let owner = if inner.own_tool() && inner.host_function().is_none() {
+            ToolOwner::Ish
+        } else {
+            ToolOwner::App {
+                read_only: rule.read_only,
+            }
+        };
         Self {
             inner,
             gate,
             rule,
+            owner,
             delegation,
+            can_ask: true,
             records: Mutex::default(),
         }
     }
@@ -148,7 +220,10 @@ impl GatedTool {
                 id: &id,
                 tool: self.inner.name(),
                 arguments,
+                declared: &self.declared(arguments),
+                owner: &self.owner,
                 rule: self.rule,
+                can_ask: self.can_ask,
             })
             .await
             .map_err(|refusal| ToolCallError::RecoverableObservation(refusal.message))
@@ -207,7 +282,7 @@ impl GatedTool {
     }
 }
 
-fn message(error: &ToolCallError) -> String {
+pub(crate) fn message(error: &ToolCallError) -> String {
     match error {
         ToolCallError::RecoverableObservation(text)
         | ToolCallError::Recoverable(text)
@@ -231,7 +306,10 @@ impl ToolBackend for GatedTool {
             id: call_id,
             tool: self.inner.name(),
             arguments,
+            declared: &self.declared(arguments),
+            owner: &self.owner,
             rule: self.rule,
+            can_ask: self.can_ask,
         };
         session.before_policy(&call).await.is_ok()
     }
@@ -345,6 +423,9 @@ impl ToolBackend for GatedTool {
     }
     fn openai_schema_json(&self) -> Option<Value> {
         self.inner.openai_schema_json()
+    }
+    fn gated(&self) -> bool {
+        true
     }
     fn exposed_to_model(&self) -> bool {
         self.inner.exposed_to_model()

@@ -812,7 +812,12 @@ async fn permission_allow_once_runs_the_call_and_asks_again_next_time() {
         .collect();
     assert_eq!(
         options,
-        [("allow_once", "allow_once"), ("reject_once", "reject_once"),]
+        [
+            ("allow_once", "allow_once"),
+            ("allow_session", "allow_always"),
+            ("reject_once", "reject_once"),
+            ("reject_session", "reject_always"),
+        ]
     );
     s.client.finish().await;
 }
@@ -3090,7 +3095,10 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
                     id: "c2",
                     tool: "bash",
                     arguments: &json!({}),
+                    declared: &json!({}),
+                    owner: &crate::session::rules::ToolOwner::App { read_only: false },
                     rule: crate::session::gate::GateRule::plain(false),
+                    can_ask: true,
                 };
                 session.before_call(&call).await.map(drop)
             },

@@ -3245,6 +3245,54 @@ fn agent_at(model: &Model, persistence: &str, root: &std::path::Path) -> Value {
 }
 
 #[test]
+fn a_sessions_tools_reach_a_folder_that_was_added() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let added = tempfile::tempdir().unwrap();
+    std::fs::write(added.path().join("a.txt"), "beside\n").unwrap();
+    let file = added.path().join("a.txt").to_str().unwrap().to_string();
+    let call = || chat_tool_call_reply("read", &json!({"path": file}));
+    // A read outside the folders ends its turn, so the first turn asks the model once.
+    let new = added.path().join("b.txt");
+    let write = json!({"path": new.to_str().unwrap(), "content": "there\n"});
+    let replies = [
+        call(),
+        call(),
+        chat_reply("done", 3, 2),
+        chat_tool_call_reply("write", &write),
+        chat_reply("done", 3, 2),
+    ];
+    let model = Model::scripted(replies.into());
+    let dir = tempfile::tempdir().unwrap();
+    let agent = agent_at(&model, &store(&dir), root.path());
+    let cwd = root.path().to_str().unwrap();
+    let opened = data(
+        "session.start",
+        json!({"agent": agent, "options": {"mode": "auto", "cwd": cwd}}),
+    );
+    let handle = &opened["handle"];
+    let read = || {
+        let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+        let events = drain(turn["stream"].as_str().unwrap());
+        let end = events
+            .iter()
+            .find(|event| event["event_type"] == "tool_end");
+        end.unwrap_or_else(|| panic!("{events:?}"))["data"]["result"].to_string()
+    };
+    assert!(!read().contains("beside"));
+    let added = added.path().to_str().unwrap();
+    data(
+        "session.add_folder",
+        json!({"handle": handle, "path": added}),
+    );
+    let after = read();
+    assert!(after.contains("beside"), "{after}");
+    read();
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "there\n");
+    data("handle.close", json!({"handle": handle}));
+}
+
+#[test]
 fn a_sessions_tools_work_in_its_folder_and_the_diff_is_of_that_file() {
     use super::sse_fixtures::chat_tool_call_reply;
     let root = tempfile::tempdir().unwrap();

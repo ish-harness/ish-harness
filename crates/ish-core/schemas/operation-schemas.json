@@ -45776,6 +45776,7 @@
                     "command_exact",
                     "edit",
                     "tool",
+                    "app_tool",
                     "mcp_tool"
                   ],
                   "title": "RuleKind",
@@ -46026,6 +46027,13 @@
                               "type": "string"
                             },
                             "description": "The program and its arguments."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                           }
                         },
                         "additionalProperties": false,
@@ -46292,6 +46300,13 @@
                         "type": "string"
                       },
                       "description": "The program and its arguments."
+                    },
+                    "tools": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                     }
                   },
                   "additionalProperties": false,
@@ -47712,6 +47727,10 @@
                       "type": "string",
                       "description": "The tool call that asks; absent for a request without one."
                     },
+                    "from": {
+                      "type": "string",
+                      "description": "The name of the subagent that asks; absent: the session's own agent."
+                    },
                     "tool": {
                       "type": "string",
                       "description": "The tool's name."
@@ -47846,6 +47865,7 @@
                                     "command_exact",
                                     "edit",
                                     "tool",
+                                    "app_tool",
                                     "mcp_tool"
                                   ],
                                   "title": "RuleKind",
@@ -47991,6 +48011,10 @@
                       "type": "string",
                       "description": "The tool call that asks; absent for a request without one."
                     },
+                    "from": {
+                      "type": "string",
+                      "description": "The name of the subagent that asks; absent: the session's own agent."
+                    },
                     "question": {
                       "type": "string",
                       "description": "The question."
@@ -48061,6 +48085,10 @@
                   "tool_call_id": {
                     "type": "string",
                     "description": "The tool call that asks; absent for a request without one."
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "The name of the subagent that asks; absent: the session's own agent."
                   },
                   "revision": {
                     "type": "integer",
@@ -48495,6 +48523,13 @@
                               "type": "string"
                             },
                             "description": "The program and its arguments."
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                           }
                         },
                         "additionalProperties": false,
@@ -50095,6 +50130,10 @@
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
         },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
+        },
         "tool": {
           "type": "string",
           "description": "The tool's name."
@@ -50229,6 +50268,7 @@
                         "command_exact",
                         "edit",
                         "tool",
+                        "app_tool",
                         "mcp_tool"
                       ],
                       "title": "RuleKind",
@@ -51075,6 +51115,10 @@
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
         },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
+        },
         "question": {
           "type": "string",
           "description": "The question."
@@ -51179,6 +51223,10 @@
         "tool_call_id": {
           "type": "string",
           "description": "The tool call that asks; absent for a request without one."
+        },
+        "from": {
+          "type": "string",
+          "description": "The name of the subagent that asks; absent: the session's own agent."
         },
         "revision": {
           "type": "integer",
@@ -51331,6 +51379,7 @@
                 "command_exact",
                 "edit",
                 "tool",
+                "app_tool",
                 "mcp_tool"
               ],
               "title": "RuleKind",
@@ -51517,6 +51566,13 @@
                       "type": "string"
                     },
                     "description": "The program and its arguments."
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The tools the hook runs for: names, or mcp:<server>/<tool>; every tool when absent."
                   }
                 },
                 "additionalProperties": false,

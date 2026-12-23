@@ -721,9 +721,10 @@ impl SessionFactory for Refusing {
         Ok(cwd.map(str::to_string))
     }
     fn admit_folder(&self, path: &str) -> Result<(), UiError> {
-        match path {
-            "/gone" => Err(UiError::invalid_argument("'/gone' is not a folder")),
-            _ => Ok(()),
+        // a folder with `refused` in it is one the policy does not have
+        match std::path::Path::new(path).join("refused").exists() {
+            true => Err(UiError::invalid_argument(format!("'{path}' is refused"))),
+            false => Ok(()),
         }
     }
     fn end_jobs_on_close(&self) -> bool {
@@ -763,12 +764,19 @@ async fn a_load_checks_the_stored_folders_again() {
         factory: Arc::new(Refusing(AtomicBool::new(false))),
         jobs: Arc::new(NoJobs),
     });
+    let dir = tempfile::tempdir().unwrap();
+    let there = std::fs::canonicalize(dir.path()).unwrap();
+    let there = there.to_str().unwrap().to_owned();
+    let refused = tempfile::tempdir().unwrap();
+    let refused = std::fs::canonicalize(refused.path())
+        .map(|path| (path, refused))
+        .unwrap();
     let folders = |path: &str| SettingsChange {
         additional_folders: Some(vec![path.into()]),
         ..SettingsChange::default()
     };
     let options = SessionOptions {
-        settings: folders("/there"),
+        settings: folders(&there),
         ..SessionOptions::default()
     };
     let session = host.start_session(options).await.unwrap();
@@ -776,14 +784,20 @@ async fn a_load_checks_the_stored_folders_again() {
     session.close().await;
     host.load_session(&id, None).await.unwrap();
     let session = host.session(&id).unwrap();
-    session.state.lock().folders.push("/gone".into());
+    std::fs::write(refused.0.join("refused"), "").unwrap();
+    let gone = refused.0.to_str().unwrap().to_owned();
+    session.state.lock().folders.push("/no/such/folder".into());
+    session.close().await;
+    host.load_session(&id, None).await.unwrap();
+    let session = host.session(&id).unwrap();
+    session.state.lock().folders.push(gone.clone());
     session.close().await;
     let error = host.load_session(&id, None).await.err().unwrap();
     assert_eq!(error.code, UiErrorCode::InvalidArgument);
-    assert!(error.message.contains("/gone") && error.message.contains("additional_folders"));
+    assert!(error.message.contains(&gone) && error.message.contains("additional_folders"));
     assert_eq!(host.store().holder(&id).unwrap(), None);
     let options = LoadOptions {
-        settings: folders("/there"),
+        settings: folders(&there),
         ..LoadOptions::default()
     };
     host.load_session_with(&id, options).await.unwrap();

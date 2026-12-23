@@ -8,6 +8,10 @@
 //! 6. allowing rules;
 //! 7. the mode: `auto` runs, `ask` asks.
 //!
+//! Whatever the rules and the mode, a call that changes what git, ish, a hook or an MCP server runs is asked about each
+//! time, and so is a removal of a folder that is too large to look through for such a file (`target`, `node_modules`):
+//! the question says which of the two it is.
+//!
 //! A read-only call skips 5 to 7. Where nobody can be asked, what would be asked is refused: a call never waits for an
 //! answer that cannot come.
 
@@ -300,6 +304,7 @@ fn always(call: &Call, offer: &Offer, allow: bool, scope: Scope) -> Answer {
                 subject,
                 source: source.clone(),
                 unconfined,
+                stored_id: None,
             })
             .collect(),
     }
@@ -421,6 +426,10 @@ mod tests {
     }
     fn tool(name: &str, effect: &str, source: RuleSource) -> Rule {
         let value = json!({"kind": "tool", "tool": name, "effect": effect});
+        rule(value, source)
+    }
+    fn app_tool(name: &str, effect: &str, source: RuleSource) -> Rule {
+        let value = json!({"kind": "app_tool", "tool": name, "effect": effect});
         rule(value, source)
     }
     fn app(tool: &str, read_only: bool) -> Call {
@@ -866,7 +875,7 @@ mod tests {
         ] {
             let rules = [
                 tool("delete", "allow", source.clone()),
-                tool("send", "allow", source.clone()),
+                app_tool("send", "allow", source.clone()),
             ];
             let state = now(Mode::Ask, &rules);
             for (path, wanted) in [("src/a.rs", main_runs), ("../extra/b", extra_runs)] {
@@ -964,7 +973,7 @@ mod tests {
                 format!("exactly the command `cd ../extra && make x` in {main}"),
             ),
             (write("src/a.rs"), format!("edits of files in {main}")),
-            (app("send", false), "the tool `send`".to_string()),
+            (app("send", false), "the app's tool `send`".to_string()),
         ] {
             let decision = work.decide(&call, &state);
             assert_eq!(

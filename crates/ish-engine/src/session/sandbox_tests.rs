@@ -148,13 +148,22 @@ async fn turn(session: &Arc<Session>) -> (Value, String) {
 
 /// [`turn`], where `meanwhile` gets the id of a call that waits for permission before it is allowed.
 async fn turn_asked(session: &Arc<Session>, meanwhile: impl Fn(&str)) -> (Value, String) {
+    turn_answered(session, "allow_once", meanwhile).await
+}
+
+/// [`turn_asked`] with what the user answers.
+async fn turn_answered(
+    session: &Arc<Session>,
+    answer: &str,
+    meanwhile: impl Fn(&str),
+) -> (Value, String) {
     let mut turn = session.prompt(text("go")).await.unwrap();
     let mut events = Vec::new();
     while let Some(event) = turn.next().await {
         if event.kind == "permission_requested" {
             meanwhile(event.payload["tool_call_id"].as_str().unwrap());
             let request = event.payload["request_id"].as_str().unwrap();
-            session.answer_permission(request, "allow_once").unwrap();
+            session.answer_permission(request, answer).unwrap();
         }
         events.push(event);
     }
@@ -364,19 +373,19 @@ async fn a_command_runs_outside_only_when_its_call_was_let_out() {
         ..SessionOptions::default()
     };
     let session = host.start_session(options).await.unwrap();
-    // asking alone lets nothing out, nor does an answer to another call with the same command
-    let (_, result) = turn_asked(&session, |_| {}).await;
+    // a no lets nothing out
+    let (_, result) = turn_answered(&session, "reject_once", |_| {}).await;
     assert!(offers(&world), "the model is told that it may ask");
     assert!(!wrote(&world.at("beside/out")), "{result}");
-    turn_asked(&session, |_| session.let_command_out("other", &outside)).await;
-    assert!(!wrote(&world.at("beside/out")));
     // allowed: it runs outside and says so
-    let (confinement, result) =
-        turn_asked(&session, |id| session.let_command_out(id, &outside)).await;
+    let (confinement, result) = turn(&session).await;
     assert_eq!(confinement, json!({"files": "off", "network": "off"}));
     assert!(wrote(&world.at("beside/out")), "{result}");
     // what was let out and did not run is taken back at the end of a turn
-    turn_asked(&session, |_| session.let_command_out("c9", &outside)).await;
+    turn_answered(&session, "reject_once", |_| {
+        session.let_command_out("c9", &outside)
+    })
+    .await;
     assert!(!session.sandbox_lets_out("c9", &outside));
 }
 
@@ -481,7 +490,7 @@ async fn a_session_that_may_not_run_outside_does_not_offer_it() {
         host.load_session_with(&id, options).await.unwrap();
         session.state.lock().unconfined_allowed = allowed;
         session.sandbox_changed();
-        let (confinement, _) = turn(&session).await;
+        let (confinement, _) = turn_answered(&session, "reject_once", |_| {}).await;
         assert!(serde_json::to_string(&*world.offered.lock())
             .unwrap()
             .contains("bash"));

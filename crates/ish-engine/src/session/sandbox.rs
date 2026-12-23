@@ -79,26 +79,26 @@ fn may_ask(state: &SessionState) -> bool {
     state.unconfined_allowed && state.options.interactive
 }
 
-/// The sandbox a session asks for: the option its client set, else what it was started or loaded with, else `default`.
-fn mode_of(state: &SessionState, default: SandboxMode) -> SandboxMode {
+/// The sandbox the client chose for a session: the option it set, else what it was started or loaded with.
+pub(super) fn chosen(state: &SessionState) -> Option<SandboxMode> {
     let set = state
         .config_set
         .contains("sandbox")
         .then(|| state.config.get("sandbox")?.as_str())
         .flatten();
-    set.and_then(SandboxMode::parse)
-        .or(state.sandbox)
-        .unwrap_or(default)
+    set.and_then(SandboxMode::parse).or(state.sandbox)
 }
 
 fn wanted(
     factory: &dyn SessionFactory,
     context: &SessionContext,
     state: &SessionState,
+    of_settings: Option<SandboxMode>,
     settled: &mut BTreeMap<PathBuf, PathBuf>,
 ) -> Wanted {
     let places = factory.command_places(context);
-    let named = state.cwd.iter().chain(&state.folders).map(PathBuf::from);
+    let added = super::in_force::present_folders(&state.folders);
+    let named = state.cwd.iter().chain(&added).map(PathBuf::from);
     let named: Vec<PathBuf> = named.chain(places.folders).collect();
     // One that was taken away and is given again is looked up again.
     settled.retain(|folder, _| named.contains(folder));
@@ -112,7 +112,7 @@ fn wanted(
         }
     }
     Wanted {
-        mode: mode_of(state, places.sandbox),
+        mode: chosen(state).or(of_settings).unwrap_or(places.sandbox),
         folders,
         own: places.own,
     }
@@ -174,8 +174,9 @@ pub(super) fn of_stored(
     factory: &dyn SessionFactory,
     context: &SessionContext,
     state: &SessionState,
+    of_settings: Option<SandboxMode>,
 ) -> SandboxState {
-    wanted(factory, context, state, &mut BTreeMap::new()).state()
+    wanted(factory, context, state, of_settings, &mut BTreeMap::new()).state()
 }
 
 /// The last `sandbox_state` in the log of session `id`.
@@ -195,7 +196,8 @@ impl Sandbox {
     ) -> Self {
         let mut settled = BTreeMap::new();
         let context = super::info::context(Some(id), state, None);
-        let wanted = wanted(factory, &context, state, &mut settled);
+        // (the settings files are read once the session is there; until then nothing runs in it)
+        let wanted = wanted(factory, &context, state, None, &mut settled);
         let commands = SessionSandbox::new(wanted.mode, wanted.folders, may_ask(state));
         Sandbox {
             commands: Arc::new(commands),
@@ -217,13 +219,31 @@ impl Session {
     }
 
     fn wanted_sandbox(&self, state: &SessionState) -> Wanted {
+        // What the settings files say now where that is stricter than what the running turn began with, at once; a
+        // looser value holds from the next turn.
+        let of_turn = self.sandbox_of_settings(state.unconfined_allowed);
+        let of_now = self
+            .settings_read()
+            .and_then(|read| read.sandbox_mode(state.unconfined_allowed));
+        let of_settings = [of_turn, of_now]
+            .into_iter()
+            .flatten()
+            .min_by_key(|mode| match mode {
+                SandboxMode::Workspace => 0,
+                SandboxMode::WorkspaceNetwork => 1,
+                SandboxMode::Off => 2,
+            });
+        let own_files = self.settings_own_files();
         let mut settled = self.sandbox.settled.lock();
-        wanted(
+        let mut wanted = wanted(
             &*self.factory(),
             &self.context_of(state),
             state,
+            of_settings,
             &mut settled,
-        )
+        );
+        wanted.own.extend(own_files);
+        wanted
     }
 
     /// What confines the session's commands, as its log says.
@@ -312,8 +332,9 @@ impl Session {
     /// Lets the command of the `bash` call `call_id` with `arguments` run once outside the sandbox: called by the gate
     /// of that call, on its task, when a person or a rule that names it allowed what it asked for (`unconfined`).
     /// Without this it does not run.
-    #[cfg_attr(not(test), allow(dead_code))] // the permission flow calls it
     pub(crate) fn let_command_out(&self, call_id: &str, arguments: &Value) {
+        #[cfg(test)]
+        self.settings.joined.lock().push(format!("out {call_id}"));
         if let Ok(MutatingCall::Bash { command, .. }) = mutating_call("bash", arguments) {
             let call = match ish_caps::jobs::current_job_owner() {
                 Some(owner) => owner.call_named(call_id),

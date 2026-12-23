@@ -1,6 +1,7 @@
 //! The JSON form of the session operations, one for ACP, HTTP and the SDKs: the members of a
 //! request in, the answer out. An adapter only finds the operation's name and its members.
 
+use super::permissions::trust_refusal;
 use super::{Session, SessionHost};
 use ish_data_plane::events::UiError;
 use serde::de::DeserializeOwned;
@@ -81,6 +82,17 @@ pub async fn call(
     id: &str,
     members: Map<String, Value>,
 ) -> Result<Value, UiError> {
+    call_from(host, operation, id, members, true).await
+}
+
+/// [`call`] for a caller that may trust folders only when `may_trust`.
+pub(crate) async fn call_from(
+    host: &SessionHost,
+    operation: &str,
+    id: &str,
+    members: Map<String, Value>,
+    may_trust: bool,
+) -> Result<Value, UiError> {
     let mut members = Members::new(members);
     match operation {
         // these work on a session that is not open
@@ -104,7 +116,7 @@ pub async fn call(
             members.end()?;
             answer(host.delete_session(id).await?)
         }
-        _ => call_open(&host.session(id)?, operation, members).await,
+        _ => call_open(&host.session(id)?, operation, members, may_trust).await,
     }
 }
 
@@ -112,6 +124,7 @@ async fn call_open(
     session: &Arc<Session>,
     operation: &str,
     mut members: Members,
+    may_trust: bool,
 ) -> Result<Value, UiError> {
     match operation {
         "session.enqueue" => answer(session.enqueue(members.rest()?).await?),
@@ -150,14 +163,15 @@ async fn call_open(
         "session.remove_rule" => {
             let id: String = members.required("rule_id")?;
             members.end()?;
-            session.remove_rule(&id)?;
+            session.remove_rule_from(&id, may_trust)?;
             Ok(json!({}))
         }
         "session.trust" => {
             members.end()?;
             Ok(json!({ "folders": session.trust().await? }))
         }
-        "session.set_trust" => answer(session.set_trust(members.rest()?).await?),
+        "session.set_trust" if !may_trust => Err(trust_refusal()),
+        "session.set_trust" => answer(session.set_trust_from(members.rest()?, may_trust).await?),
         "session.add_folder" => {
             let path: String = members.required("path")?;
             members.end()?;

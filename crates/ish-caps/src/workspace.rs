@@ -257,7 +257,11 @@ impl FolderSet {
     /// A folder inside another one of the set is kept beside it: it has its own settings file and needs its own
     /// trust, and stays in the set when the outer one is removed.
     pub fn add(&mut self, path: &Path) -> Result<bool, String> {
-        let folder = Folder::open(path)?;
+        self.add_opened(Folder::open(path)?)
+    }
+
+    /// [`Self::add`] of a folder that was opened before.
+    pub fn add_opened(&mut self, folder: Folder) -> Result<bool, String> {
         if let Some(known) = self.folders.iter_mut().find(|f| f.path == folder.path) {
             // Asked for again after it was replaced: the folder now there is the one that is meant.
             let same = known.identity == folder.identity;

@@ -1156,7 +1156,7 @@ async fn a_client_that_may_not_run_unconfined_neither_turns_the_sandbox_off_nor_
     assert_eq!(refused.code.as_str(), "forbidden");
     // the host that loads the session itself may, a client of the server that asks for less not
     world.host.load_session(session.id(), None).await.unwrap();
-    let refused = session.answer_permission_from(&id, "allow_once", false);
+    let refused = session.answer_permission_from(&id, "allow_once", false, true);
     assert_eq!(refused.unwrap_err().code.as_str(), "forbidden");
     session.answer_permission(&id, "allow_once").unwrap();
 }

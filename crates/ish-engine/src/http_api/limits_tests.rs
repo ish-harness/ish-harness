@@ -898,6 +898,48 @@ async fn closing_the_server_waits_for_a_create_or_load_in_progress() {
     }
 }
 
+/// The server closes while a create or load waits for an MCP server that does not answer: the wait ends with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn closing_the_server_gives_up_the_mcp_servers_a_create_or_load_still_starts() {
+    use crate::session::integrity_tests::{McpStub, OnDelete};
+    use std::time::{Duration, Instant};
+    for load in [false, true] {
+        let stub = McpStub::start_with(OnDelete::Answer, true, false).await;
+        let (api, _, _) = api_with(vec![], vec![], serve_policy());
+        let limits = ClientLimits {
+            allow_private_mcp_servers: true,
+            ..ClientLimits::default()
+        };
+        let api = limited(api, limits);
+        let servers = serde_json::to_value([stub.spec("silent", "127.0.0.1")]).unwrap();
+        let asked = if load {
+            let id = create(&api, json!({})).await;
+            api.host().close_session(&id).await.unwrap();
+            let body = json!({ "mcp_servers": servers });
+            request("POST", &format!("/api/sessions/{id}/load"), Some(body))
+        } else {
+            let body = json!({ "options": { "mcp_servers": servers } });
+            request("POST", "/api/sessions", Some(body))
+        };
+        let making = tokio::spawn({
+            let api = api.clone();
+            async move { json(&api, asked).await }
+        });
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while stub.seen("POST initialize") == 0 {
+            assert!(Instant::now() < deadline, "never started");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // the MCP server never answers
+        let closing = Instant::now();
+        api.close_sessions(Duration::from_secs(20)).await;
+        assert!(closing.elapsed() < Duration::from_secs(10), "load {load}");
+        let (_, body) = making.await.unwrap();
+        let id = body["session_id"].as_str().unwrap();
+        assert!(api.host().session(id).is_err(), "load {load}: {body}");
+    }
+}
+
 /// A slot no session holds is free when the reply is sent, whenever the load's task ends.
 #[tokio::test]
 async fn a_slot_nobody_needs_is_free_when_the_reply_is_sent() {
