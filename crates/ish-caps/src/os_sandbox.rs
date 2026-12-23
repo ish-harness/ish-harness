@@ -367,6 +367,9 @@ pub struct LocalSandbox {
     /// The tool the omission marker of a capped result names for reading the stored output:
     /// `read` unless the run mounted the output-folder reader under another name.
     pub(crate) output_reader_name: Option<String>,
+    /// Masks what one call stores: that of the session the call is made in, taken along to the
+    /// thread its file work runs on.
+    pub(crate) output_masker: Option<crate::output_mask::OutputMasker>,
     /// Set while the output folder is one ish chose for this sandbox (not `with_output_dir`, not a
     /// session's): shared by every copy of the sandbox, it removes the folder when the last copy
     /// is dropped (an SDK handle really closed, a run's sandbox gone).
@@ -745,6 +748,7 @@ impl LocalSandbox {
             last_output_path: Default::default(),
             interrupt: Default::default(),
             output_reader_name: None,
+            output_masker: None,
         }
     }
 
@@ -800,6 +804,15 @@ impl LocalSandbox {
         }
     }
 
+    /// Masks what is in the output folder of session `id` and nobody writes, now that the secrets of
+    /// its agent are known ([`crate::output_mask`]).
+    pub fn mask_session_output_dir(id: &str, masker: &ish_data_plane::masking::SecretMasker) {
+        if let Ok(Some(base)) = output_base() {
+            let folder = base.join(session_folder_name(id));
+            crate::output_mask::mask_folder(&folder, masker, crate::output_mask::Reach::Session);
+        }
+    }
+
     /// Removes the output folder of session `id` (the one [`with_session_output_dir`] names), for
     /// a deleted session. Only that folder is ever removed: it must be a real folder (a link is
     /// never followed) directly inside the output root, whose folders must be real folders too
@@ -843,7 +856,7 @@ fn refuse_folder(what: String) -> std::io::Error {
 }
 
 /// The metadata of the real folder at `path` (a link is refused, never followed); `None` when there is none.
-fn real_folder(path: &Path) -> std::io::Result<Option<fs::Metadata>> {
+pub(crate) fn real_folder(path: &Path) -> std::io::Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_dir() => Ok(Some(meta)),
         Ok(_) => Err(refuse_folder(format!(
@@ -857,7 +870,7 @@ fn real_folder(path: &Path) -> std::io::Result<Option<fs::Metadata>> {
 
 /// The folder that holds this user's output folders, checked as [`remove_output_folder`] says; `None` when it
 /// does not exist.
-fn output_base() -> std::io::Result<Option<PathBuf>> {
+pub(crate) fn output_base() -> std::io::Result<Option<PathBuf>> {
     let base = match per_user_root() {
         Some(root) => {
             let Some(_meta) = real_folder(&root)? else {

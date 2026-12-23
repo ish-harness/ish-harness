@@ -578,9 +578,9 @@ mod unix_launcher {
                     .unwrap_or(0);
             }
             if self.size >= BACKGROUND_LOG_ROTATE_BYTES {
-                let mut previous = self.path.clone().into_os_string();
-                previous.push(".1");
-                let _ = std::fs::rename(&self.path, PathBuf::from(previous));
+                // Open until the new file is: one of the two always says that the log is still written.
+                let _old = self.file.take();
+                crate::jobs::output::rotate(&self.path, self.size);
                 self.file = crate::private::append_file(&self.path).ok();
                 self.size = 0;
             }

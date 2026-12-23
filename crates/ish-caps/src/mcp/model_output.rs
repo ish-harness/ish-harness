@@ -8,6 +8,7 @@ use super::transports::NativeMcpClient;
 use super::{tool_parts_text, ClientToolOutput};
 use crate::file_tools::ToolOutputRecord;
 use crate::os_sandbox::LocalSandbox;
+use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::types::MessagePart;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -105,7 +106,7 @@ fn remove_abandoned(root: &Path) {
 
 /// The name, for [`LocalSandbox`], of the folder of session `id`'s MCP results: its own, apart
 /// from the folder of the session's sandbox outputs.
-fn session_output_id(id: &str) -> String {
+pub(crate) fn session_output_id(id: &str) -> String {
     format!("mcp/{id}")
 }
 
@@ -181,6 +182,20 @@ impl McpOutputStore {
         store
     }
 
+    /// Masks the results an earlier run of the session stored, now that the secrets of its agent are
+    /// known ([`crate::output_mask`]).
+    pub fn mask(&self, masker: &ish_data_plane::masking::SecretMasker) {
+        match &self.session {
+            None => {}
+            Some(SessionFolder::Temporary(name)) => {
+                LocalSandbox::mask_session_output_dir(name, masker);
+            }
+            Some(SessionFolder::Kept { folder, .. }) => {
+                crate::output_mask::mask_folder(folder, masker, crate::output_mask::Reach::Session);
+            }
+        }
+    }
+
     /// Removes a session's folder of results, for a deleted session.
     pub fn remove(&self) -> std::io::Result<bool> {
         match &self.session {
@@ -198,6 +213,14 @@ impl McpOutputStore {
                     Err(error) => Err(error),
                 }
             }
+        }
+    }
+
+    /// The session whose results these are.
+    fn session_id(&self) -> Option<&str> {
+        match self.session.as_ref()? {
+            SessionFolder::Temporary(name) => name.rsplit('/').next(),
+            SessionFolder::Kept { folder, .. } => folder.file_name()?.to_str(),
         }
     }
 
@@ -269,8 +292,14 @@ impl McpOutputStore {
         self
     }
 
-    /// Stores `bytes` as `name`; `None` when the disk is nearly full.
-    fn write(&self, name: &str, bytes: &[u8]) -> Result<Option<PathBuf>, String> {
+    /// Stores `bytes` as `name`, masked as the session's or, without one, the run's results are
+    /// (`run`); `None` when the disk is nearly full.
+    fn write(
+        &self,
+        name: &str,
+        bytes: &[u8],
+        run: Option<Arc<SecretMasker>>,
+    ) -> Result<Option<PathBuf>, String> {
         if let Some(SessionFolder::Kept { root, .. }) = &self.session {
             // on its own, so that it is as private as the folders in it
             crate::private::create_dir_all(root).map_err(|error| {
@@ -286,6 +315,8 @@ impl McpOutputStore {
         let path = folder.join(name);
         crate::private::write(&path, bytes)
             .map_err(|error| format!("could not store the MCP tool result: {error}"))?;
+        let masker = crate::jobs::output_masker(self.session_id(), run);
+        crate::output_mask::MaskUnlessDone::new(&path, masker.as_ref()).done();
         let Some(limit) = self.limit else {
             return Ok(Some(path));
         };
@@ -337,8 +368,9 @@ impl McpOutputStore {
         let store = self;
         let path = format!("{stem}-{}.out", uuid::Uuid::new_v4().simple());
         let (tool, reader) = (tool.to_string(), reader.to_string());
+        let run = crate::jobs::current_run_masker();
         let (view, stored) = tokio::task::spawn_blocking(move || {
-            let path = store.write(&path, text.as_bytes())?;
+            let path = store.write(&path, text.as_bytes(), run)?;
             let view = marked_view(&text, path.as_deref(), &reader);
             let record = path.map(|path| ToolOutputRecord {
                 tool,
@@ -526,6 +558,47 @@ impl NativeMcpClient {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_stored_result_is_masked_where_it_is_kept() {
+        let kept = tempfile::tempdir().unwrap();
+        for stored in [false, true] {
+            let id = format!("mask-{}", uuid::Uuid::new_v4());
+            let masker = Arc::new(SecretMasker::new(vec!["correct-horse".into()]));
+            crate::jobs::set_output_masker(&id, &masker);
+            let store = match stored {
+                false => McpOutputStore::for_session(&id),
+                true => McpOutputStore::for_session_in(kept.path().join("sessions.db.mcp"), &id),
+            }
+            .with_min_free(0);
+            let path = store
+                .write("mcp-1.out", b"a correct-horse b", None)
+                .unwrap()
+                .unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"a ************* b");
+            // one that was kept before the secret was known
+            std::fs::write(path.with_file_name("mcp-2.out"), "a battery-staple b").unwrap();
+            store.mask(&SecretMasker::new(vec!["battery-staple".into()]));
+            let masked = std::fs::read(path.with_file_name("mcp-2.out")).unwrap();
+            assert_eq!(masked, b"a ************** b");
+            assert!(store.remove().unwrap());
+        }
+    }
+
+    /// Without a session, a result is masked as the run it belongs to masks it; not at all in a run
+    /// that masks nothing.
+    #[test]
+    fn a_result_stored_without_a_session_is_masked_as_its_run_is() {
+        let store = McpOutputStore::default().with_min_free(0);
+        let masker = Arc::new(SecretMasker::new(vec!["correct-horse".into()]));
+        for (name, run, kept) in [
+            ("mcp-1.out", Some(masker), "a ************* b"),
+            ("mcp-2.out", None, "a correct-horse b"),
+        ] {
+            let path = store.write(name, b"a correct-horse b", run).unwrap();
+            assert_eq!(std::fs::read_to_string(path.unwrap()).unwrap(), kept);
+        }
+    }
+
     /// More than the limit of a client without a session: that store drops the oldest result, a
     /// session's keeps it.
     #[test]
@@ -541,7 +614,7 @@ mod tests {
             let file = std::fs::File::create(&old).unwrap();
             file.set_len(MCP_STORED_OUTPUT_LIMIT_BYTES).unwrap();
             let store = store.with_min_free(0);
-            store.write("mcp-new.out", b"new").unwrap().unwrap();
+            store.write("mcp-new.out", b"new", None).unwrap().unwrap();
             assert_eq!(old.exists(), kept);
             store.remove().unwrap();
         }

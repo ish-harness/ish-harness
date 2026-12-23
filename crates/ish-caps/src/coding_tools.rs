@@ -501,6 +501,7 @@ impl CodingTool {
     fn call_sandbox(&self) -> (Arc<LocalSandbox>, RaiseOnDrop) {
         let mut sandbox = (*self.sandbox).clone();
         sandbox.interrupt = Interrupt::default();
+        sandbox.output_masker = crate::jobs::current_output_masker();
         let guard = RaiseOnDrop(sandbox.interrupt.clone());
         (Arc::new(sandbox), guard)
     }

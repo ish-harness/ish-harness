@@ -951,6 +951,11 @@ impl HistoryView {
         std::mem::take(&mut self.view)
     }
 
+    /// The sequence of the oldest event a later `stream_retry` could still supersede chunks from.
+    pub fn oldest_open(&self) -> Option<u64> {
+        self.run.first().map(|(event, _)| event.sequence)
+    }
+
     /// The view of everything pushed (and not yet taken).
     pub fn finish(mut self) -> Vec<CoreEvent> {
         self.open.clear();
