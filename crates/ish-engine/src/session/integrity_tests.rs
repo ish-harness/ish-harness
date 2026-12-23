@@ -2391,3 +2391,133 @@ async fn a_session_whose_open_turn_cannot_be_read_can_be_deleted() {
     host.delete_session(&id).await.unwrap();
     assert!(!store.exists(&id).unwrap());
 }
+
+/// A call without a result in the conversation, and the end of the one before it damaged in the log.
+#[tokio::test]
+async fn a_session_whose_last_results_cannot_be_read_can_be_deleted() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    let call = |id: &str| json!({"id": id, "name": "bash", "arguments": "{}"});
+    let calls =
+        json!({"role": "assistant", "content": null, "tool_calls": [call("c1"), call("c2")]});
+    session.state.lock().history.push(calls);
+    session.save_state();
+    session.emit(kind::TOOL_START, json!({"id": "c1", "name": "bash"}));
+    let ended = json!({"id": "c1", "name": "bash", "status": "completed", "result": "done"});
+    session.emit(kind::TOOL_END, ended);
+    session.emit(kind::TOOL_START, json!({"id": "c2", "name": "bash"}));
+    store.execute_batch("UPDATE ui_events SET payload_json='{' WHERE kind='tool_end'");
+    assert_eq!(
+        store.load_state(&id).unwrap().unwrap().open_calls().len(),
+        2
+    );
+    assert!(store.results_of_last_turn(&id, false).is_err());
+    drop((session, host));
+
+    let host = host_on(&store, quiet_factory());
+    assert!(host.load_session(&id, None).await.is_err());
+    host.delete_session(&id).await.unwrap();
+    assert!(!store.exists(&id).unwrap());
+    assert!(store.all_events(&id).unwrap().is_empty());
+}
+
+/// Remembers which jobs it was given and whether it was told to end them.
+#[derive(Default)]
+struct TakenJobs(Mutex<Vec<String>>);
+
+impl JobHost for TakenJobs {
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<JobNotice> {
+        NoJobs.subscribe()
+    }
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        NoJobs.list(session_id)
+    }
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        NoJobs.end(session_id, job_id)
+    }
+    fn end_all(&self, session_id: &str) -> JobsEnded {
+        self.0.lock().push("end all".into());
+        NoJobs.end_all(session_id)
+    }
+    fn cancel_calls(&self, session_id: &str) {
+        NoJobs.cancel_calls(session_id)
+    }
+    fn adopt(&self, _session_id: &str, recorded: &[store::JobRecord]) -> Vec<store::JobRecord> {
+        let ids = recorded.iter().map(|job| job.job_id.clone());
+        self.0.lock().extend(ids);
+        recorded.to_vec()
+    }
+}
+
+/// Its jobs are ended all the same, and a delete the store refuses leaves the rows as they were.
+#[tokio::test]
+async fn a_session_whose_conversation_cannot_be_read_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.db");
+    let store = Arc::new(SessionStore::open(&path).unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    let job = json!({"job_id": "j1", "pid": 1, "command": "serve", "started_at": 1,
+        "state": "exited"});
+    {
+        let mut state = session.state.lock();
+        state.jobs = vec![serde_json::from_value(job).unwrap()];
+        state.history.push(json!({"role": "user", "content": "go"}));
+    }
+    session.save_state();
+    drop((session, host));
+    store.execute_batch("UPDATE ui_history SET message_json='{' WHERE position=0");
+    let jobs = Arc::new(TakenJobs::default());
+    let host = SessionHost::new(SessionHostConfig {
+        store: store.clone(),
+        factory: quiet_factory(),
+        jobs: jobs.clone(),
+    });
+    let row = || {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let row = "SELECT state_json, closed_reason, updated_ms FROM ui_sessions";
+        conn.query_row(row, [], |row| {
+            let state: String = row.get(0)?;
+            let reason: Option<String> = row.get(1)?;
+            Ok((state, reason, row.get::<_, i64>(2)?))
+        })
+        .unwrap()
+    };
+    assert!(host.load_session(&id, None).await.is_err());
+    let before = row();
+    store.execute_batch(
+        "CREATE TRIGGER refuse_delete BEFORE DELETE ON ui_sessions \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+    assert!(host.delete_session(&id).await.is_err());
+    assert_eq!(row(), before);
+    store.execute_batch("DROP TRIGGER refuse_delete;");
+    jobs.0.lock().clear();
+    host.delete_session(&id).await.unwrap();
+    assert_eq!(*jobs.0.lock(), ["j1", "end all"]);
+    assert!(!store.exists(&id).unwrap());
+}
+
+/// A stored session that is opened to be deleted is nobody else's to use meanwhile.
+#[tokio::test]
+async fn a_session_opened_to_be_deleted_cannot_be_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, id) = damaged_turn(&dir.path().join("s.db")).await;
+    repair_request(&store);
+    let host = host_on(&store, quiet_factory());
+    let found: Arc<Mutex<Vec<bool>>> = Arc::default();
+    // each write of the state on the way, from the end of the open turn to the close
+    let (looks, looked, named) = (host.clone(), found.clone(), id.clone());
+    *store.on_save_state.lock() = Some(Box::new(move || {
+        looked.lock().push(looks.session(&named).is_ok());
+    }));
+    host.delete_session(&id).await.unwrap();
+    *store.on_save_state.lock() = None;
+    let found = found.lock();
+    assert!(!found.is_empty() && !found.contains(&true), "{found:?}");
+    assert!(!store.exists(&id).unwrap());
+}

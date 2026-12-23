@@ -990,6 +990,22 @@ impl SessionStore {
         })
     }
 
+    /// What a delete needs of a state that [`Self::load_state`] cannot read: the jobs it can read.
+    pub(crate) fn jobs_of_unreadable(&self, id: &str) -> Result<Vec<JobRecord>, StoreError> {
+        let text: String = self.conn.lock().query_row(
+            "SELECT state_json FROM ui_sessions WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        let mut saved: Value = serde_json::from_str(&text).unwrap_or_default();
+        let jobs = saved.get_mut("jobs").map(Value::take).unwrap_or_default();
+        let jobs = serde_json::from_value::<Vec<Value>>(jobs).unwrap_or_default();
+        Ok(jobs
+            .into_iter()
+            .filter_map(|job| serde_json::from_value(job).ok())
+            .collect())
+    }
+
     /// Writes `state` (the row's own JSON, so that nothing this build does not know is lost)
     /// over the row it was read from, whose text was `read`. A row that changed
     /// since is left alone, so a state saved meanwhile is not replaced by an older one. A failure

@@ -1194,7 +1194,8 @@ impl SessionHost {
     }
 
     /// The load, for a caller that already holds the load lock of `id`. `deleting`: it is opened to
-    /// be deleted, which no policy of the agent refuses.
+    /// be deleted, which no policy of the agent refuses and no damaged row; nobody else can find
+    /// it then.
     async fn load_session_locked(
         &self,
         id: &str,
@@ -1259,7 +1260,19 @@ impl SessionHost {
             runtime: tokio::runtime::Handle::current(),
             kept: false,
         };
-        let Some(state) = self.inner.store.load_state(id).map_err(ui_store_error)? else {
+        let store = &self.inner.store;
+        let (state, unreadable) = match store.load_state(id) {
+            Err(error) if deleting => {
+                report(format_args!("{id}: cannot read its state: {error}"));
+                let state = SessionState {
+                    jobs: store.jobs_of_unreadable(id).map_err(ui_store_error)?,
+                    ..SessionState::default()
+                };
+                (Some(state), true)
+            }
+            state => (state.map_err(ui_store_error)?, false),
+        };
+        let Some(state) = state else {
             // deleted elsewhere just now
             open_mark::remove_mark(&self.inner.store, id);
             return Err(UiError::session_not_found(id));
@@ -1340,8 +1353,14 @@ impl SessionHost {
         state.queue.no_turn();
         state.queue.hold(queue::HoldReason::Reloaded);
         if !state.open_calls().is_empty() {
-            let ended = self.inner.store.results_of_last_turn(id, false);
-            state.answer_open_calls_from(&ended.map_err(ui_store_error)?, &interrupted_call());
+            let ended = match self.inner.store.results_of_last_turn(id, false) {
+                Err(error) if deleting => {
+                    report(format_args!("{id}: cannot read its last results: {error}"));
+                    BTreeMap::new()
+                }
+                ended => ended.map_err(ui_store_error)?,
+            };
+            state.answer_open_calls_from(&ended, &interrupted_call());
         }
         if let Some(servers) = mcp_servers {
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
@@ -1358,10 +1377,16 @@ impl SessionHost {
         *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
         // held before anyone can find it, and so before a close can give up its servers' start
         let hold = session.hold_for_load(held);
-        self.inner
-            .live
-            .lock()
-            .insert(id.to_string(), session.clone());
+        if unreadable {
+            // what is stored stays as it is until it is deleted: this state is not the whole one
+            let _log = session.log.lock();
+            session.log_ended.store(true, Ordering::SeqCst);
+            session.state_sealed.store(true, Ordering::SeqCst);
+        }
+        if !deleting {
+            let mut live = self.inner.live.lock();
+            live.insert(id.to_string(), session.clone());
+        }
         if let Some(turn) = interrupted {
             session.apply_interrupted_rules(turn);
         }
@@ -1594,6 +1619,8 @@ impl SessionHost {
                     .session
             }
         };
+        // a session whose stored state could not be read writes nothing
+        let writes = !session.state_sealed.load(Ordering::SeqCst);
         let left = session.close_for_delete().await;
         // The session goes here, under the load lock: a load of this id finds it either whole or
         // gone, and a delete the store refused is the caller's answer (the session stays stored,
@@ -1607,9 +1634,11 @@ impl SessionHost {
                 state.closed_reason = Some("closed".into());
                 state.clone()
             };
-            match host.store.save_state(id, &state, &host.owner.host) {
-                Ok(()) | Err(store::StoreError::NotOwner) => {}
-                Err(error) => report(format_args!("cannot keep session {id}: {error}")),
+            if writes {
+                match host.store.save_state(id, &state, &host.owner.host) {
+                    Ok(()) | Err(store::StoreError::NotOwner) => {}
+                    Err(error) => report(format_args!("cannot keep session {id}: {error}")),
+                }
             }
             session.open_mark.lock().take();
             host.give_back(id, &session.runtime);
