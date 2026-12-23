@@ -835,8 +835,8 @@ impl FileSink {
     }
 }
 
-/// A new file at `path`, so it gets the umask's mode and this process's owner. A file left there (by a run that
-/// died) is removed first.
+/// A new file at `path` for its owner only, as ish's other files are: it holds the whole conversation and what the
+/// tools read. A file left there (by a run that died) is removed first.
 fn create_new_file(path: &Path) -> std::io::Result<std::fs::File> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
@@ -846,10 +846,11 @@ fn create_new_file(path: &Path) -> std::io::Result<std::fs::File> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
 }
 
 pub struct TrajectoryWriter {
@@ -1004,10 +1005,9 @@ impl TrajectoryWriter {
     }
 }
 
-/// Writes `bytes` to `path` through a temp file in the same folder and a rename. The file is output
-/// the user asked for at a path they chose: it gets the process umask's default mode (0644 under umask
-/// 022), as any command-line tool's output does, so a runner reading it as another user can. Folders
-/// are created with default modes too; an existing folder is left as it is.
+/// Writes `bytes` to `path` through a temp file in the same folder and a rename. The file is readable by its
+/// owner only, whatever the umask and the mode of a file it replaces. Folders are created with default modes; an
+/// existing folder is left as it is.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
@@ -1359,15 +1359,13 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_trajectory_file_follows_the_umask_and_is_replaced_atomically() {
+    fn the_trajectory_file_is_its_owners_only_and_is_replaced_atomically() {
         use std::os::unix::fs::PermissionsExt;
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
         let root = Scratch::new("mode");
         let root = &root.0;
-        // the mode a new file gets under this process's umask
-        let probe = root.join("probe");
-        std::fs::write(&probe, b"").unwrap();
-        let expected = mode(&probe);
+        let expected = 0o600;
+        let open = std::fs::Permissions::from_mode(0o644);
         // a folder the user made keeps its mode
         let shared = root.join("shared");
         std::fs::create_dir(&shared).unwrap();
@@ -1377,9 +1375,9 @@ mod tests {
         assert_eq!(mode(&path), expected);
         assert_eq!(mode(&shared), 0o750);
         // a file that was there is replaced by a new one (rename: a new inode), not rewritten
-        // in place, and with the umask's mode rather than its own
+        // in place, and does not take its mode
         use std::os::unix::fs::MetadataExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(&path, open.clone()).unwrap();
         let before = std::fs::metadata(&path).unwrap().ino();
         write_atomic(&path, b"{\"a\":1}").unwrap();
         assert_ne!(std::fs::metadata(&path).unwrap().ino(), before);
@@ -1389,7 +1387,7 @@ mod tests {
         let mut stale = path.as_os_str().to_owned();
         stale.push(format!(".tmp-{}", std::process::id()));
         std::fs::write(&stale, b"old").unwrap();
-        std::fs::set_permissions(&stale, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(&stale, open.clone()).unwrap();
         write_atomic(&path, b"{}").unwrap();
         assert_eq!(mode(&path), expected);
         assert!(!std::path::Path::new(&stale).exists());
@@ -1399,14 +1397,10 @@ mod tests {
         let probe_dir = root.join("probe_dir");
         std::fs::create_dir(&probe_dir).unwrap();
         assert_eq!(mode(&created), mode(&probe_dir));
-        // the trajectory writer's file, and a spare a run that died left with other modes, get the umask's mode
+        // the trajectory writer's file, and a spare a run that died left open to others
         let trajectory = root.join("t.json");
         std::fs::write(sibling(&trajectory, SPARE_SUFFIX), b"old").unwrap();
-        std::fs::set_permissions(
-            sibling(&trajectory, SPARE_SUFFIX),
-            std::fs::Permissions::from_mode(0o600),
-        )
-        .unwrap();
+        std::fs::set_permissions(sibling(&trajectory, SPARE_SUFFIX), open.clone()).unwrap();
         let mut w = TrajectoryWriter::new(&trajectory, "m", "s");
         w.begin("t").unwrap();
         assert_eq!(mode(&trajectory), expected);

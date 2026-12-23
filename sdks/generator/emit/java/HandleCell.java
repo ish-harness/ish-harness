@@ -69,6 +69,13 @@ final class HandleCell implements AutoCloseable {
     }
   }
 
+  /** Tells Rust the SDK no longer refers to the handle, as the finalizer does. The cell is closed from then on. */
+  void release() {
+    if (!borrowed) {
+      new Release(id, closed).run();
+    }
+  }
+
   /** The finalizer: tells Rust the SDK no longer refers to the handle, once, best effort, never raising. */
   private static final class Release implements Runnable {
     private final AtomicReference<String> id;
