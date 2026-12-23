@@ -186,7 +186,11 @@ fn a_session_runs_turns_and_reports_its_log() {
     assert_eq!(first["sequence"], 1);
     assert_eq!(first["session_id"], session_id.as_str());
     assert_eq!(first["kind"], "sandbox_state");
-    let second = data("session.events.advance", json!({"stream": log}))["event"].clone();
+    let second = data(
+        "session.events.advance",
+        crate::ffi::stream::behind(log.clone()),
+    )["event"]
+        .clone();
     assert_eq!(second["kind"], "turn_start");
 
     // prompt parts are the same turn with typed parts; a reasoning part is not a prompt part
@@ -1233,7 +1237,7 @@ fn an_event_of_the_log_is_answered_until_a_pull_names_it() {
     });
     super::test_pause::clear(&log);
     let taken = data("session.events.advance", first.clone());
-    assert_eq!(taken["event"]["kind"], "turn_start", "{taken}");
+    assert_eq!(taken["event"]["kind"], "sandbox_state", "{taken}");
     assert_eq!(taken["sequence"], taken["event"]["sequence"], "{taken}");
     assert_eq!(data("session.events.advance", first), taken);
     let mut ahead = super::stream::behind(log.clone());

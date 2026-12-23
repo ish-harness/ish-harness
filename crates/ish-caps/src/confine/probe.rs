@@ -206,7 +206,6 @@ unsafe fn makes_first_terminal() -> bool {
     // The numbers are the kernel's, the same on both architectures.
     const TIOCSPTLCK: u32 = 0x4004_5431;
     const TIOCGPTN: u32 = 0x8004_5430;
-    const TIOCGPTPEER: u32 = 0x5441;
     let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
     let main = libc::open(c"/dev/ptmx".as_ptr(), flags);
     let (unlock, mut number) = (0i32, -1i32);
@@ -214,7 +213,8 @@ unsafe fn makes_first_terminal() -> bool {
         && libc::ioctl(main, TIOCSPTLCK as _, &unlock) == 0
         && libc::ioctl(main, TIOCGPTN as _, &mut number) == 0
         && number == 0
-        && libc::ioctl(main, TIOCGPTPEER as _, flags) >= 0
+        // by path, as programs open it
+        && libc::open(c"/dev/pts/0".as_ptr(), flags) >= 0
 }
 
 /// Confines a child under `policy` and has it try everything the policy refuses, and one thing it allows.
