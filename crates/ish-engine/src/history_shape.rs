@@ -22,7 +22,7 @@ use crate::types::ChatMessage;
 /// finished.
 pub(crate) const UNFINISHED_CALL_RESULT: &str =
     "The call was cancelled before it finished: it may not \
-     have run, or may have run in part. Check its effects before you rely on them.";
+     have run, or may have run in part or in full. Check its effects before you rely on them.";
 
 /// [`UNFINISHED_CALL_RESULT`] for a call that ended as `status` says (`cancelled`, `failed` or
 /// `interrupted`): the client and the model read the same words.

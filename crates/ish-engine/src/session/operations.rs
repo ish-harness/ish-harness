@@ -13,13 +13,6 @@ use std::sync::Arc;
 
 /// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
 const NOT_BUILT: &[&str] = &[
-    "session.enqueue",
-    "session.queue",
-    "session.update_queued",
-    "session.remove_queued",
-    "session.resume_queue",
-    "session.answer_question",
-    "session.answer_plan",
     "session.rules",
     "session.remove_rule",
     "session.trust",
@@ -46,46 +39,46 @@ pub(crate) fn built(name: &str) -> bool {
 impl Session {
     // ----- messages while a turn runs -----
 
-    pub async fn enqueue(self: &Arc<Self>, _request: EnqueueRequest) -> Result<Enqueued, UiError> {
-        Err(UiError::not_built("session.enqueue"))
+    pub async fn enqueue(self: &Arc<Self>, request: EnqueueRequest) -> Result<Enqueued, UiError> {
+        self.enqueue_message(request).await
     }
 
     pub fn queue(&self) -> Result<QueueView, UiError> {
-        Err(UiError::not_built("session.queue"))
+        Ok(self.state.lock().queue.view())
     }
 
     pub async fn update_queued(
         self: &Arc<Self>,
-        _message_id: &str,
-        _change: QueuedChange,
+        message_id: &str,
+        change: QueuedChange,
     ) -> Result<QueuedMessage, UiError> {
-        Err(UiError::not_built("session.update_queued"))
+        self.update_message(message_id, change).await
     }
 
-    pub fn remove_queued(self: &Arc<Self>, _message_id: &str) -> Result<(), UiError> {
-        Err(UiError::not_built("session.remove_queued"))
+    pub fn remove_queued(self: &Arc<Self>, message_id: &str) -> Result<(), UiError> {
+        self.remove_message(message_id)
     }
 
-    pub fn resume_queue(self: &Arc<Self>) -> Result<QueueResumed, UiError> {
-        Err(UiError::not_built("session.resume_queue"))
+    pub async fn resume_queue(self: &Arc<Self>) -> Result<QueueResumed, UiError> {
+        self.resume_messages().await
     }
 
     // ----- questions and plans -----
 
     pub fn answer_question(
         &self,
-        _request_id: &str,
-        _answer: QuestionAnswer,
+        request_id: &str,
+        answer: QuestionAnswer,
     ) -> Result<QuestionOutcome, UiError> {
-        Err(UiError::not_built("session.answer_question"))
+        self.settle_question(request_id, answer)
     }
 
     pub fn answer_plan(
         self: &Arc<Self>,
-        _request_id: &str,
-        _answer: PlanAnswer,
+        request_id: &str,
+        answer: PlanAnswer,
     ) -> Result<PlanOutcome, UiError> {
-        Err(UiError::not_built("session.answer_plan"))
+        self.settle_plan(request_id, &answer)
     }
 
     // ----- rules, trust, folders -----

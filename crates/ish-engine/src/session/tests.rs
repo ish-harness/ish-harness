@@ -842,8 +842,8 @@ async fn a_call_open_when_an_error_ends_the_turn_may_have_run_in_part() {
     assert_eq!(events.last().unwrap().payload["stop_reason"], "error");
     let end = events.iter().find(|e| e.kind == "tool_end").unwrap();
     assert_eq!(end.payload["status"], "failed");
-    let told = "The call failed before it finished: it may not have run, or may have run in part. \
-                Check its effects before you rely on them.";
+    let told = "The call failed before it finished: it may not have run, or may have run in part \
+                or in full. Check its effects before you rely on them.";
     assert_eq!(end.payload["result"], told);
     assert_call_answered(&session.history(), "c1", told);
 }

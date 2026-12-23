@@ -1249,6 +1249,7 @@ for line in sys.stdin:
                 query: None,
                 headers: vec![],
                 body: body.to_string().into_bytes(),
+                origin: None,
             };
             let api = &api;
             async move {

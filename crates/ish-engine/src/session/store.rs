@@ -474,11 +474,13 @@ CREATE TABLE IF NOT EXISTS ui_queue(
     message_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     delivery TEXT NOT NULL,
-    parts_json TEXT NOT NULL,
     content_hash TEXT NOT NULL,
     origin_json TEXT,
     state TEXT NOT NULL,
     created_ms INTEGER NOT NULL,
+    -- Last: a row is compared at every write of the state, and a column behind a large value
+    -- is read through all of it.
+    parts_json TEXT NOT NULL,
     PRIMARY KEY(session_id, message_id)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ui_checkpoints(
@@ -678,6 +680,7 @@ impl SessionState {
     pub(crate) fn meter(&self) -> super::meter::Meter {
         super::meter::Meter {
             used: self.context.used,
+            estimated: self.context.estimated,
             window: self.context.size,
             cost: self.cost,
         }
@@ -685,6 +688,7 @@ impl SessionState {
 
     pub(crate) fn set_meter(&mut self, meter: super::meter::Meter) {
         self.context.used = meter.used;
+        self.context.estimated = meter.estimated;
         self.context.size = meter.window;
         self.cost = meter.cost;
     }

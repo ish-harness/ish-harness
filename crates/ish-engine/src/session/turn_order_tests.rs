@@ -2,7 +2,7 @@
 //! process that ends at any of them leaves behind.
 
 use super::pause::{Ask, PauseRequest};
-use super::queue::{Delivery, HoldReason, QueueError};
+use super::queue::{Delivery, Edit, HoldReason, NewMessage, QueueError};
 use super::tests::{call, response, text, FixedTool, SeenRequest};
 use super::{
     ProcessJobs, Session, SessionFactory, SessionHost, SessionHostConfig, SessionOptions,
@@ -29,6 +29,8 @@ type Reply = Result<ModelResponse, ModelError>;
 /// an error. With an empty script it answers "done".
 #[derive(Default)]
 struct Script {
+    /// What the reply with this number (from 0) reasons, and in which pieces it streams.
+    thinks: Mutex<Vec<(usize, Vec<&'static str>)>>,
     replies: Mutex<Vec<(Option<Step>, Reply)>>,
     seen: Mutex<Vec<SeenRequest>>,
     /// The request with this number (from 0) waits until it is let go.
@@ -69,7 +71,7 @@ impl ModelBackend for Script {
         tools: &[Value],
         _schema: Option<&Value>,
         _options: &ModelCallOptions,
-        _on_event: &mut (dyn FnMut(ModelEvent) + Send),
+        on_event: &mut (dyn FnMut(ModelEvent) + Send),
     ) -> Result<ModelReply, ModelError> {
         self.seen.lock().push(SeenRequest {
             history: serde_json::to_string(history).unwrap(),
@@ -94,7 +96,31 @@ impl ModelBackend for Script {
         if let Some(step) = step {
             step();
         }
-        reply.map(ModelReply::from_response)
+        let thinks = self.thinks.lock().clone();
+        let thought = thinks.into_iter().find(|(at, _)| at + 1 == asked);
+        reply.map(|response| {
+            let mut reply = ModelReply::from_response(response);
+            if let Some((_, pieces)) = thought {
+                for piece in &pieces {
+                    on_event(ModelEvent::Reasoning {
+                        attempt: 0,
+                        text: piece.to_string(),
+                    });
+                }
+                for piece in &pieces {
+                    on_event(ModelEvent::Text {
+                        attempt: 0,
+                        text: piece.to_string(),
+                    });
+                }
+                reply.reasoning = vec![ish_models::ReasoningPart {
+                    text: Some(pieces.concat()),
+                    signature: Some("signed".into()),
+                    ..Default::default()
+                }];
+            }
+            reply
+        })
     }
 }
 
@@ -103,11 +129,18 @@ struct Factory {
     model: Arc<Script>,
     config: Mutex<RunnerConfig>,
     built: Mutex<Vec<&'static str>>,
+    origins: Mutex<Vec<Option<Value>>>,
     /// Done when a turn lets go of its tools, right after its end is recorded.
     let_go: Mutex<Option<Step>>,
     /// What a call of the tool `stop` does.
     on_stop: Mutex<Option<Step>>,
     answer_limit: Mutex<Option<Duration>>,
+    /// The config option `size` as each turn was built with it.
+    sizes: Mutex<Vec<Option<Value>>>,
+    /// The secret of a sender.
+    secrets: Mutex<Vec<(Option<Value>, String)>>,
+    /// More tools of every turn.
+    more: Mutex<Vec<Arc<dyn ToolBackend>>>,
 }
 
 struct Stop(Step);
@@ -150,8 +183,19 @@ impl ToolBackend for LetGo {
 impl SessionFactory for Factory {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         self.built.lock().push(build.mode.as_str());
+        self.origins.lock().push(build.origin.cloned());
+        self.sizes.lock().push(build.config.get("size").cloned());
+        let mut config = self.config.lock().clone();
+        let secrets = self.secrets.lock().clone();
+        let own = secrets
+            .into_iter()
+            .find(|(who, _)| who.as_ref() == build.origin);
+        if let Some((_, secret)) = own {
+            config.secret_masker = Some(SecretMasker::new(vec![secret]));
+        }
         let mut tools: Vec<Arc<dyn ToolBackend>> = vec![FixedTool::new("look", true, "seen")];
-        if build.mode != ish_data_plane::events::Mode::Readonly {
+        use ish_data_plane::events::Mode;
+        if !matches!(build.mode, Mode::Readonly | Mode::Plan) {
             tools.push(FixedTool::new("write", false, "written"));
         }
         if let Some(step) = self.let_go.lock().clone() {
@@ -160,10 +204,11 @@ impl SessionFactory for Factory {
         if let Some(step) = self.on_stop.lock().clone() {
             tools.push(Arc::new(Stop(step)));
         }
+        tools.extend(self.more.lock().iter().cloned());
         Ok(TurnAgent {
             model: self.model.clone(),
             tools,
-            config: self.config.lock().clone(),
+            config,
             system_prompt: Some("You are here.".into()),
             host: None,
         })
@@ -196,9 +241,13 @@ impl World {
             model: model.clone(),
             config: Mutex::new(config),
             built: Mutex::default(),
+            origins: Mutex::default(),
             let_go: Mutex::default(),
             on_stop: Mutex::default(),
             answer_limit: Mutex::default(),
+            sizes: Mutex::default(),
+            secrets: Mutex::default(),
+            more: Mutex::default(),
         });
         let host = host(&path, &factory);
         Self {
@@ -298,9 +347,23 @@ fn add(session: &Arc<Session>, word: &str, delivery: Delivery) {
 
 async fn prompt(session: &Arc<Session>, word: &str) {
     let mut turn = session.prompt(text(word)).await.unwrap();
-    let ends = async { while turn.next().await.is_some() {} };
-    let ended = tokio::time::timeout(Duration::from_secs(20), ends).await;
-    ended.expect("the turn ends");
+    while next(&mut turn).await.is_some() {}
+}
+
+/// The next event of `turn`, waited for within a limit.
+async fn next(turn: &mut super::TurnHandle) -> Option<ish_data_plane::events::CoreEvent> {
+    tokio::time::timeout(Duration::from_secs(20), turn.next())
+        .await
+        .expect("the turn goes on")
+}
+
+fn message(parts: Vec<ContentPart>) -> NewMessage {
+    NewMessage {
+        id: None,
+        parts,
+        delivery: Delivery::Queue,
+        origin: None,
+    }
 }
 
 fn waiting(session: &Session) -> Vec<String> {
@@ -325,6 +388,25 @@ async fn a_turn_that_fails_keeps_what_it_did_up_to_its_last_safe_point() {
     prompt(&session, "again").await;
     let last = model.histories().pop().unwrap();
     assert!(last.contains("\"id\":\"2\"") && last.contains("again"));
+}
+
+/// The prompt of a turn that fails, even at its first request, is not taken back.
+#[tokio::test]
+async fn the_prompt_of_a_failed_turn_stays_in_the_history() {
+    let model = Script::play(vec![down(), says("both")]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    prompt(&session, "the first").await;
+    let end = world.events(&session).pop().unwrap();
+    assert_eq!(end.payload["stop_reason"], "error");
+    assert_eq!(shape(&session.history()), ["user:the first"]);
+    session.close().await;
+    let loaded = world.host.load_session(session.id(), None).await.unwrap();
+    prompt(&loaded.session, "the second").await;
+    let asked = model.histories().pop().unwrap();
+    assert!(asked.contains("the first") && asked.contains("the second"));
+    let expected = ["user:the first", "user:the second", "assistant"];
+    assert_eq!(shape(&loaded.session.history()), expected);
 }
 
 #[tokio::test]
@@ -366,19 +448,25 @@ async fn a_steer_whose_delivery_is_not_stored_is_not_given_and_waits() {
         )
         .unwrap();
     });
-    let (waits, path) = (session.clone(), world.path.clone());
-    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
-    let found = seen.clone();
-    model.during(1, move || {
-        *found.lock() = waiting(&waits);
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute_batch("DROP TRIGGER full").unwrap();
-    });
     prompt(&session, "go").await;
-    assert_eq!(*seen.lock(), ["left"]);
-    assert!(!model.histories()[1].contains("left"));
-    // It was given at the answer, the next point.
-    assert!(model.histories()[2].contains("left"));
+    assert_eq!(model.histories().len(), 1, "the model got it, or went on");
+    // Its delivery is an event, and a session whose store refuses one ends.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !session.is_closed() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .expect("the session closes");
+    session.close().await;
+    let conn = rusqlite::Connection::open(&world.path).unwrap();
+    conn.execute_batch("DROP TRIGGER full").unwrap();
+    let loaded = world.host.load_session(session.id(), None).await.unwrap();
+    assert_eq!(waiting(&loaded.session), ["left"]);
+    loaded.session.resume_queue().await.unwrap();
+    world.quiet(&loaded.session, 2).await;
+    let given = shape(&loaded.session.history());
+    assert_eq!(given.iter().filter(|m| *m == "user:left").count(), 1);
 }
 
 #[tokio::test]
@@ -510,7 +598,7 @@ async fn a_queued_message_runs_after_the_turn_and_no_prompt_gets_in_between() {
     });
     let second = model.hold(1);
     let mut turn = session.prompt(text("first")).await.unwrap();
-    while let Some(event) = turn.next().await {
+    while let Some(event) = next(&mut turn).await {
         if event.kind == "turn_end" {
             // The slot passed on as the end was recorded.
             assert!(session.prompt(text("between")).await.is_err());
@@ -751,7 +839,12 @@ async fn a_steer_without_a_running_turn_starts_one_unless_the_queue_is_held() {
     session.state.lock().queue.resume();
     let id = {
         let mut state = session.state.lock();
-        let id = state.queue.add(text("x"), Delivery::Queue).unwrap().id;
+        let id = state
+            .queue
+            .add(text("x"), Delivery::Queue)
+            .unwrap()
+            .id
+            .clone();
         state.queue.hold(HoldReason::Cancelled);
         id
     };
@@ -929,7 +1022,7 @@ async fn permission_requests_are_in_the_one_registry_and_a_question_takes_no_opt
     session.state.lock().options.interactive = true;
     let mut turn = session.prompt(text("go")).await.unwrap();
     let request = loop {
-        let event = turn.next().await.unwrap();
+        let event = next(&mut turn).await.unwrap();
         if event.kind == "permission_requested" {
             break event.payload_str("request_id").unwrap().to_string();
         }
@@ -949,9 +1042,10 @@ async fn permission_requests_are_in_the_one_registry_and_a_question_takes_no_opt
     let wrong = session.answer_permission(&plan_id, "allow_once");
     assert!(wrong.unwrap_err().message.contains("no permission"));
     session.answer_permission(&request, "allow_once").unwrap();
-    while turn.next().await.is_some() {}
+    while next(&mut turn).await.is_some() {}
     session.close().await;
-    assert_eq!(waiter.wait(None).await, Settled::Closed);
+    let settled = tokio::time::timeout(Duration::from_secs(20), waiter.wait(None)).await;
+    assert_eq!(settled.expect("the close settles it"), Settled::Closed);
 }
 
 // ----- 9: secrets -----
@@ -979,14 +1073,21 @@ async fn the_stored_conversation_and_queue_hold_no_secret() {
         .await
         .unwrap();
     let parts = text(&format!("use {SECRET}"));
-    let sent = session.send_message(parts, Delivery::Queue).await.unwrap();
+    let sent = session.send_message(message(parts)).await.unwrap();
     let parts = text(&format!("use {SECRET} now"));
     session
-        .edit_message(&sent.id, parts, Some(&sent.content_hash))
+        .edit_message(
+            &sent.id,
+            Edit {
+                parts: Some(parts),
+                seen: Some(sent.content_hash.clone()),
+                ..Edit::default()
+            },
+        )
         .await
         .unwrap();
     fail.notify_one();
-    while turn.next().await.is_some() {}
+    while next(&mut turn).await.is_some() {}
     let conn = rusqlite::Connection::open(&world.path).unwrap();
     let read = |sql: &str| -> String {
         let mut rows = conn.prepare(sql).unwrap();
@@ -1160,3 +1261,53 @@ async fn a_client_that_may_not_run_unconfined_neither_turns_the_sandbox_off_nor_
     assert_eq!(refused.unwrap_err().code.as_str(), "forbidden");
     session.answer_permission(&id, "allow_once").unwrap();
 }
+
+/// A prompt whose caller goes away while its image is prepared.
+#[test]
+fn a_prompt_nobody_waits_for_any_more_lets_go_of_the_turn() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let model = Script::play(vec![]);
+        let world = World::new(&model, RunnerConfig::default());
+        let session = world.session().await;
+        // The one thread that prepares images is busy from the moment the prompt has the turn.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (wait, handle) = (Mutex::new(Some(wait)), tokio::runtime::Handle::current());
+        let (held, mut preparing) = tokio::sync::mpsc::unbounded_channel();
+        *session.control_hook.lock() = Some(Arc::new(move |point: &str| {
+            let wait = (point == "preparing").then(|| wait.lock().take()).flatten();
+            if let Some(wait) = wait {
+                handle.spawn_blocking(move || wait.recv());
+                held.send(()).unwrap();
+            }
+        }));
+        let image = ContentPart::Image {
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==".into(),
+            mime_type: "image/png".into(),
+            uri: None,
+        };
+        let prompted = session.clone();
+        let caller = tokio::spawn(async move { prompted.prompt(vec![image]).await.map(drop) });
+        tokio::time::timeout(Duration::from_secs(20), preparing.recv())
+            .await
+            .expect("the prompt has the turn");
+        assert!(session.turn_running());
+        add(&session, "behind", Delivery::Queue);
+        caller.abort();
+        assert!(caller.await.unwrap_err().is_cancelled());
+        go.send(()).unwrap();
+        world.quiet(&session, 1).await;
+        prompt(&session, "again").await;
+        assert_eq!(prompts(&world.events(&session)), ["behind", "again"]);
+    });
+}
+
+#[path = "asking_tests.rs"]
+mod asking;
+#[path = "queue_ops_tests.rs"]
+mod queue_ops;

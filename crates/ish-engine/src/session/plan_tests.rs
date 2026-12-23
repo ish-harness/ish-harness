@@ -1,8 +1,9 @@
 //! What the modes refuse, in the session's own run and in every run nested in it.
 
-use super::pause::{Ask, PauseObserver, PauseRequest, Pauses, Settled, StartMode, MAX_PLAN_BYTES};
-use super::plan::Limits;
-use super::plan::{PlanHost, PlanStatus, PresentPlanTool, StoredPlan};
+use super::pause::{
+    Answer, Ask, PauseObserver, PauseRequest, Pauses, PlanDecision, Settled, MAX_PLAN_BYTES,
+};
+use super::plan::{self, Limits, PlanHost, PresentPlanTool};
 use super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
 use super::{Session, SessionOptions};
 use crate::access::{within, ToolAccess};
@@ -10,6 +11,7 @@ use crate::models::ModelBackend;
 use crate::types::ModelResponse;
 use crate::{CoreRunner, RunnerConfig};
 use async_trait::async_trait;
+use ish_data_plane::events::{PlanReason, PlanState, SessionPlan};
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -221,7 +223,7 @@ struct Desk {
     fails_to_start: AtomicBool,
     pauses: OnceLock<Arc<Pauses>>,
     /// Every state of the plan as it was stored, with the mode's limits at that moment.
-    kept: Mutex<Vec<(StoredPlan, Limits)>>,
+    kept: Mutex<Vec<(SessionPlan, Limits)>>,
     asked: Mutex<Vec<String>>,
     opened: tokio::sync::Notify,
     limit: Option<Duration>,
@@ -252,13 +254,29 @@ impl Desk {
         Arc::new(PresentPlanTool::new(
             self.pauses.get().unwrap().clone(),
             self.clone(),
-            self.limit,
+            Arc::new({
+                let limit = self.limit;
+                move || limit
+            }),
         ))
     }
 
-    fn statuses(&self) -> Vec<(u64, PlanStatus)> {
+    fn states(&self) -> Vec<(u64, PlanState)> {
         let kept = self.kept.lock();
-        kept.iter().map(|(p, _)| (p.revision, p.status)).collect()
+        kept.iter().map(|(p, _)| (p.revision, p.state)).collect()
+    }
+
+    /// Why nobody decided on the last plan.
+    fn undecided(&self) -> Option<PlanReason> {
+        let kept = self.kept.lock();
+        let (plan, _) = kept.last()?;
+        assert_eq!(plan.state, PlanState::Undecided);
+        plan.reason
+    }
+
+    fn keep(&self, plan: SessionPlan) {
+        let limits = *self.limits.lock();
+        self.kept.lock().push((plan, limits));
     }
 }
 
@@ -270,15 +288,31 @@ impl PauseObserver for User {
             panic!("not a plan");
         };
         self.0.asked.lock().push(ask.text.clone());
+        self.0.keep(plan::presented(request, ask));
         let mut answers = self.0.answers.lock();
         if !answers.is_empty() {
-            let pauses = self.0.pauses.get().unwrap();
-            pauses.answer(&request.id, &answers.remove(0)).unwrap();
+            let (pauses, answer) = (self.0.pauses.get().unwrap().clone(), answers.remove(0));
+            let id = request.id.clone();
+            std::thread::spawn(move || pauses.answer(&id, &answer));
         }
         self.0.opened.notify_one();
         true
     }
-    fn settled(&self, _request: &PauseRequest, _how: &Settled) {}
+    fn settled(&self, _request: &PauseRequest, how: &Settled) -> bool {
+        if let Settled::Answered(Answer::Plan(PlanDecision::Approved { .. })) = how {
+            if self.0.fails_to_start.load(Ordering::SeqCst) {
+                return false;
+            }
+            *self.0.limits.lock() = Limits::None;
+        }
+        let mut plan = self.0.last_plan().unwrap();
+        plan::decided(&mut plan, how);
+        self.0.keep(plan);
+        true
+    }
+    fn mask(&self, text: &str) -> String {
+        text.replace("swordfish", "[hidden]")
+    }
 }
 
 impl PlanHost for Desk {
@@ -288,20 +322,8 @@ impl PlanHost for Desk {
     fn can_ask(&self) -> bool {
         self.present.load(Ordering::SeqCst)
     }
-    fn last_plan(&self) -> Option<StoredPlan> {
+    fn last_plan(&self) -> Option<SessionPlan> {
         self.kept.lock().last().map(|(plan, _)| plan.clone())
-    }
-    fn keep_plan(&self, plan: &StoredPlan) -> bool {
-        let limits = *self.limits.lock();
-        self.kept.lock().push((plan.clone(), limits));
-        true
-    }
-    fn start(&self, _mode: StartMode) -> Result<(), String> {
-        if self.fails_to_start.load(Ordering::SeqCst) {
-            return Err("the store refused the mode".into());
-        }
-        *self.limits.lock() = Limits::None;
-        Ok(())
     }
 }
 
@@ -351,8 +373,8 @@ async fn an_approved_plan_is_carried_out_in_the_same_turn_and_nothing_changes_be
         assert_eq!(planned(&desk, &model, CancellationToken::new()).await, 1);
         assert_eq!(*desk.asked.lock(), ["1. write"]);
         assert_eq!(
-            desk.statuses(),
-            [(1, PlanStatus::Presented), (1, PlanStatus::Approved)]
+            desk.states(),
+            [(1, PlanState::Presented), (1, PlanState::Approved)]
         );
         let kept = desk.kept.lock();
         let (approved, limits) = &kept[1];
@@ -366,7 +388,7 @@ async fn an_approved_plan_is_carried_out_in_the_same_turn_and_nothing_changes_be
 }
 
 #[tokio::test]
-async fn changes_and_a_rejection_keep_the_session_in_plan_mode() {
+async fn changes_keep_the_session_in_plan_mode_and_a_rejection_ends_the_turn_there() {
     let desk = Desk::new(vec![
         json!({"decision": "changes_requested", "text": "tests first"}),
         json!({"decision": "rejected", "text": "never mind"}),
@@ -379,20 +401,20 @@ async fn changes_and_a_rejection_keep_the_session_in_plan_mode() {
     ]);
     assert_eq!(planned(&desk, &model, CancellationToken::new()).await, 0);
     assert_eq!(
-        desk.statuses(),
+        desk.states(),
         [
-            (1, PlanStatus::Presented),
-            (1, PlanStatus::ChangesRequested),
-            (2, PlanStatus::Presented),
-            (2, PlanStatus::Rejected)
+            (1, PlanState::Presented),
+            (1, PlanState::ChangesRequested),
+            (2, PlanState::Presented),
+            (2, PlanState::Rejected)
         ]
     );
     let kept = desk.kept.lock();
-    assert!(kept.iter().all(|(plan, _)| plan.id == kept[0].0.id));
-    assert_eq!(kept[3].0.text.as_deref(), Some("never mind"));
+    assert_ne!(kept[2].0.request_id, kept[0].0.request_id);
+    assert!(kept.iter().all(|(_, limits)| *limits == Limits::Plan));
     let seen = model.seen.lock();
     assert!(seen[1].history.contains("tests first"));
-    assert!(seen[3].history.contains("never mind"));
+    assert_eq!(seen.len(), 3, "nothing is asked of the model after it");
     assert!(seen.iter().all(|request| request.tools == ["present_plan"]));
 }
 
@@ -402,11 +424,13 @@ async fn an_approval_whose_mode_change_fails_starts_nothing() {
     desk.fails_to_start.store(true, Ordering::SeqCst);
     let model = ScriptModel::new(vec![present("p", "1. write"), write("w")]);
     assert_eq!(planned(&desk, &model, CancellationToken::new()).await, 0);
-    assert_eq!(desk.statuses()[1].1, PlanStatus::Withdrawn);
+    // Not stored: no approval, and the mode is what it was.
+    assert_eq!(desk.states(), [(1, PlanState::Presented)]);
+    assert_eq!(*desk.limits.lock(), Limits::Plan);
 }
 
 #[tokio::test]
-async fn a_cancel_while_the_plan_waits_withdraws_it() {
+async fn a_cancel_while_the_plan_waits_leaves_it_undecided() {
     let desk = Desk::new(vec![]);
     let model = ScriptModel::new(vec![present("p", "1. write"), write("w")]);
     let cancel = CancellationToken::new();
@@ -415,10 +439,7 @@ async fn a_cancel_while_the_plan_waits_withdraws_it() {
         cancel.cancel();
     });
     assert_eq!(ran, 0);
-    assert_eq!(
-        desk.statuses(),
-        [(1, PlanStatus::Presented), (1, PlanStatus::Withdrawn)]
-    );
+    assert_eq!(desk.undecided(), Some(PlanReason::Cancelled));
     assert!(desk.pauses.get().unwrap().pending().is_empty());
 }
 
@@ -470,13 +491,13 @@ async fn a_plan_presented_beside_other_calls_is_not_put_to_the_user() {
 }
 
 #[tokio::test]
-async fn a_plan_nobody_decides_on_in_time_is_withdrawn() {
+async fn a_plan_nobody_decides_on_in_time_is_undecided() {
     let desk = Desk::with_limit(vec![], Some(Duration::from_millis(20)));
     let model = ScriptModel::new(vec![present("p", "1. write"), write("w")]);
     let planned = planned(&desk, &model, CancellationToken::new());
     let planned = tokio::time::timeout(Duration::from_secs(20), planned).await;
     assert_eq!(planned.expect("the limit holds"), 0);
-    assert_eq!(desk.statuses()[1].1, PlanStatus::Withdrawn);
+    assert_eq!(desk.undecided(), Some(PlanReason::TimedOut));
     assert!(model.seen.lock()[1].history.contains("No answer within "));
 }
 
@@ -496,24 +517,30 @@ async fn a_subagent_does_not_present_a_plan() {
     assert_eq!(*desk.limits.lock(), Limits::Plan);
 }
 
-#[test]
-fn a_stored_plan_survives_a_restart_and_one_that_waited_is_withdrawn() {
-    let plan = StoredPlan {
-        id: "p".into(),
-        revision: 2,
-        plan: "1. write".into(),
-        status: PlanStatus::Presented,
-        mode: None,
-        text: None,
+#[tokio::test]
+async fn a_plan_is_not_declined_and_one_a_close_takes_back_was_interrupted() {
+    let desk = Desk::new(vec![]);
+    let model = ScriptModel::new(vec![present("p", "1. write")]);
+    let settle = async {
+        desk.opened.notified().await;
+        let pauses = desk.pauses.get().unwrap();
+        let id = pauses.pending()[0].id.clone();
+        assert!(pauses.decline(&id).is_err());
+        assert_eq!(pauses.pending().len(), 1, "it still waits");
+        pauses.withdraw_all(super::pause::Withdrawal::Closed);
     };
-    let stored = serde_json::to_string(&plan).unwrap();
-    let read: StoredPlan = serde_json::from_str(&stored).unwrap();
-    assert_eq!(read, plan);
-    assert_eq!(read.recovered().status, PlanStatus::Withdrawn);
-    let approved = StoredPlan {
-        status: PlanStatus::Approved,
-        mode: Some(StartMode::Ask),
-        ..plan
-    };
-    assert_eq!(approved.clone().recovered(), approved);
+    let (ran, ()) = tokio::join!(planned(&desk, &model, CancellationToken::new()), settle);
+    assert_eq!(ran, 0);
+    assert_eq!(desk.undecided(), Some(PlanReason::Interrupted));
+}
+
+#[tokio::test]
+async fn a_plan_and_what_the_user_writes_about_it_hold_no_secret() {
+    let changes = json!({"decision": "changes_requested", "text": "not with swordfish"});
+    let desk = Desk::new(vec![changes]);
+    let model = ScriptModel::new(vec![present("p", "1. log in with swordfish")]);
+    planned(&desk, &model, CancellationToken::new()).await;
+    assert_eq!(desk.kept.lock()[0].0.text, "1. log in with [hidden]");
+    let seen = &model.seen.lock()[1].history;
+    assert!(seen.contains("not with [hidden]"), "{seen}");
 }

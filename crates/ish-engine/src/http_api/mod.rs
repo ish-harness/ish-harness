@@ -10,11 +10,11 @@
 //! [`guard_request`] is the browser guard a listener runs on each request head before reading the
 //! body (Host on a loopback bind, Origin, and a JSON `Content-Type` on a body).
 
-use crate::session::{AddressGuard, ClientOrigin, LoadOptions, Session, SessionHost, SessionState};
-use crate::sse::SseStream;
-use ish_data_plane::events::{
-    kind, ContentPart, CoreEvent, McpServerSpec, SessionOptions, SettingsChange, UiError,
+use crate::session::{
+    AddressGuard, ClientOrigin, LoadOptions, RequestNotice, Session, SessionHost, SessionState,
 };
+use crate::sse::SseStream;
+use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, SettingsChange, UiError};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -53,6 +53,9 @@ pub struct ApiRequest {
     /// Header names lowercased.
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// Who asks, in the words of the server that took the request in: a message it sends keeps
+    /// that, and its turn is built for it ([`crate::session::TurnBuild::origin`]).
+    pub origin: Option<serde_json::Value>,
 }
 
 impl ApiRequest {
@@ -218,16 +221,14 @@ impl Drop for Reservation {
     }
 }
 
-/// Told of each `permission_requested` event of the turns the clients of a server start.
-pub type PermissionNotice = Arc<dyn Fn(CoreEvent) + Send + Sync>;
-
 #[derive(Clone)]
 pub struct SessionApi {
     host: SessionHost,
     policy: ApiPolicy,
     limits: ClientLimits,
     owned: Arc<Owned>,
-    permission_notice: Option<PermissionNotice>,
+    /// Told of every request for the user of the sessions its clients use.
+    request_notice: Option<Arc<RequestNotice>>,
     /// In place of [`ish_data_plane::net::public_addresses`] (tests: no name is resolved).
     public_addresses: Option<AddressGuard>,
 }
@@ -515,16 +516,17 @@ fn route_segments(rest: &str) -> Result<Option<Vec<String>>, UiError> {
 
 /// Whether `request` has one of these methods and paths (`/api/sessions/{id}/<name>`).
 fn is_one_of(request: &ApiRequest, routes: &[(&str, &str)]) -> bool {
-    let Some(rest) = request.path.strip_prefix("/api/sessions") else {
-        return false;
-    };
-    let Ok(Some(segments)) = route_segments(rest) else {
-        return false;
-    };
-    match segments.as_slice() {
+    match session_segments(request).as_slice() {
         [_, name] => routes.contains(&(request.method.as_str(), name)),
         _ => false,
     }
+}
+
+/// The path segments of a session route, decoded as routing decodes them; none for another path.
+fn session_segments(request: &ApiRequest) -> Vec<String> {
+    let rest = request.path.strip_prefix("/api/sessions");
+    let segments = rest.and_then(|rest| route_segments(rest).ok().flatten());
+    segments.unwrap_or_default()
 }
 
 impl SessionApi {
@@ -536,14 +538,15 @@ impl SessionApi {
             policy,
             limits,
             owned: Arc::default(),
-            permission_notice: None,
+            request_notice: None,
             public_addresses: None,
         }
     }
 
-    /// The same API, telling `notice` of every tool call that waits for a permission.
-    pub fn with_permission_notice(mut self, notice: PermissionNotice) -> Self {
-        self.permission_notice = Some(notice);
+    /// The same API, telling `notice` of every permission, question and plan that waits for the
+    /// user in a session a client of this server made, loaded or named in a request.
+    pub fn with_request_notice(mut self, notice: Arc<RequestNotice>) -> Self {
+        self.request_notice = Some(notice);
         self
     }
 
@@ -699,8 +702,16 @@ impl SessionApi {
         }
     }
 
+    /// The server's notice hears of the session's requests from now on.
+    fn follow(&self, session: &Session) {
+        if let Some(notice) = &self.request_notice {
+            session.tell_requests_to(notice);
+        }
+    }
+
     /// Record a session this server made live; it holds the slot of `reservation` from now on.
     fn adopt(&self, reservation: &Arc<Reservation>, session: &Arc<Session>) {
+        self.follow(session);
         let closed = {
             let mut state = self.owned.state.lock();
             if !state.closed {
@@ -778,7 +789,12 @@ impl SessionApi {
         if !rest.is_empty() && !rest.starts_with('/') {
             return ApiReply::NotMine;
         }
-        match self.route(&request, rest).await {
+        let routed = self.route(&request, rest);
+        let routed = match request.origin.clone() {
+            Some(origin) => crate::session::with_origin(origin, routed).await,
+            None => routed.await,
+        };
+        match routed {
             Ok(reply) => reply,
             Err(error) => error_reply(error),
         }
@@ -791,9 +807,13 @@ impl SessionApi {
         is_one_of(request, &[("GET", "events"), ("POST", "prompt")])
     }
 
-    /// Whether `request` queues a message (`POST …/queue`), decided the same way.
-    pub fn enqueues(&self, request: &ApiRequest) -> bool {
-        is_one_of(request, &[("POST", "queue")])
+    /// Whether `request` carries a message for a session, which may hold images (`POST …/prompt`,
+    /// `POST …/queue`, `PATCH …/queue/{message_id}`), decided the same way.
+    pub fn carries_message(&self, request: &ApiRequest) -> bool {
+        let segments = session_segments(request);
+        let changed = matches!(segments.as_slice(), [_, queue, _] if queue == "queue");
+        is_one_of(request, &[("POST", "prompt"), ("POST", "queue")])
+            || (request.method == "PATCH" && changed)
     }
 
     async fn route(&self, request: &ApiRequest, rest: &str) -> Result<ApiReply, UiError> {
@@ -805,6 +825,7 @@ impl SessionApi {
         // a request that names a live session is client activity (idle expiry)
         if let Some(Ok(session)) = parts.first().map(|id| self.host.session(id)) {
             session.touch();
+            self.follow(&session);
         }
         match (parts.as_slice(), method) {
             ([], "POST") => self.create(request).await,
@@ -909,19 +930,6 @@ impl SessionApi {
             (None, None) => return Err(bad("send 'text' or 'parts'")),
         };
         let turn = session.prompt(parts).await?;
-        if let Some(notice) = self.permission_notice.clone() {
-            // A cursor of its own, for as long as the turn: the client may leave its stream.
-            let mut events = session.events(Some(turn.before_start()));
-            tokio::spawn(async move {
-                while let Some(event) = events.next().await {
-                    match event.kind.as_str() {
-                        kind::PERMISSION_REQUESTED => notice(event),
-                        kind::TURN_END => return,
-                        _ => {}
-                    }
-                }
-            });
-        }
         Ok(ApiReply::Sse(SseStream::from_turn(turn)))
     }
 

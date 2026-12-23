@@ -1408,7 +1408,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
         limits,
     );
     if let Some(notice) = &notice {
-        api = api.with_permission_notice(notice.sender());
+        api = api.with_request_notice(notice.sender());
     }
     let server = super::run_on_shared_ffi_runtime_no_enter(async move {
         crate::session_http::start(api, server_options).await

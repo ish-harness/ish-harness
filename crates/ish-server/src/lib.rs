@@ -78,6 +78,23 @@ pub struct AuthIdentity {
     pub role: UserRole,
 }
 
+impl AuthIdentity {
+    /// What a session keeps with a message of this caller: what the server's rules for its turn
+    /// ask for. (Not the key: the rules hold for whoever has the role.)
+    pub(crate) fn origin(&self) -> Value {
+        json!({"tenant": self.tenant, "role": self.role})
+    }
+
+    /// The caller [`Self::origin`] was made from, as far as the rules ask for it.
+    pub(crate) fn from_origin(origin: &Value) -> Option<Self> {
+        Some(Self {
+            key_prefix: String::new(),
+            tenant: origin["tenant"].as_str()?.to_string(),
+            role: serde_json::from_value(origin["role"].clone()).ok()?,
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct RateLimiter {
     pub requests: HashMap<String, Vec<f64>>,
