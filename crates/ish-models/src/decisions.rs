@@ -300,10 +300,13 @@ impl DecisionsClient {
                 other => Err(format!("Unsupported Decisions API provider '{other}'")),
             }
         };
-        // one deadline for the whole call: attempts, the waits between them and the reply
+        // One deadline for the whole call: attempts, the waits between them and the reply. The requests carry none of their
+        // own: one of the same length would end the call with another error now and then.
         match tokio::time::timeout(deadline, call).await {
-            Ok(result) => result,
-            Err(_) => Err(format!(
+            // A limit inside the call (connecting, the response headers, silence) can be as long as the deadline: when
+            // both run out together, the deadline is what ended the call.
+            Ok(result) if result.is_ok() || start.elapsed() < deadline => result,
+            _ => Err(format!(
                 "Decisions API request failed: model.decide exceeded its deadline of {:.1} s",
                 deadline.as_secs_f64()
             )),
@@ -1078,8 +1081,7 @@ impl DecisionsClient {
             .map_err(String::clone)?
             .post(url)
             .headers(headers)
-            .body(body)
-            .timeout(self.deadline());
+            .body(body);
 
         let attempts = self.retry_attempts.min(MAX_DECIDE_RETRY_ATTEMPTS);
         let response = send_with_retries(request, attempts, &self.transport)

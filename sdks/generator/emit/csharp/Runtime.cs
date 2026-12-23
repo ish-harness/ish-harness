@@ -233,8 +233,7 @@ public sealed class Cancellation
     public bool Wait(double? timeout = null)
     {
         var limit = TimeSpan.FromMilliseconds(Runtime.WaitMilliseconds(timeout));
-        if (!IsCancelled()) _signal.Wait(limit);
-        return IsCancelled();
+        return IsCancelled() || _signal.Wait(limit) || IsCancelled(); // a cancel once read stays: the call may end meanwhile
     }
 
     /// <summary>Runs `callback` when cancelled (at once when it already is); returns the action that unregisters it.</summary>
@@ -297,6 +296,15 @@ internal static class Codec
 {
     internal static readonly JsonSerializerOptions Options = Create();
 
+    /// <summary>runtime.json json_codec.max_depth.</summary>
+    private const int JsonCodecMaxDepth = %%max_depth%%;
+
+    /// <summary>Writing is limited in depth, so a value that refers to itself is encode_failed; reading is not limited. The writer counts the
+    /// containers; the serializer counts the value inside the last one too, so its own limit is one more.</summary>
+    private static readonly JsonSerializerOptions Writing = new(Options) { MaxDepth = JsonCodecMaxDepth + 1 };
+
+    private static readonly JsonWriterOptions WriterLimit = new() { Encoder = Writing.Encoder, MaxDepth = JsonCodecMaxDepth };
+
     private static JsonSerializerOptions Create()
     {
         var options = new JsonSerializerOptions
@@ -356,7 +364,7 @@ internal static class Codec
     private static void OmitUnsetOfOwnRecords(JsonTypeInfo info)
     {
         if (!IsOwnRecord(info)) return;
-        foreach (var property in info.Properties)
+        foreach (var property in info.Properties.Where(property => !NullSent(property))) // a required any-JSON member is always sent, null as JSON null
         {
             property.ShouldSerialize = (_, value) => value is not null;
         }
@@ -441,12 +449,19 @@ internal static class Codec
     {
         try
         {
-            return NonFinite.Aggregate(JsonSerializer.Serialize(value, value.GetType(), Options), (text, row) => text.Replace(row.Mark, row.Token, StringComparison.Ordinal));
+            return NonFinite.Aggregate(Written(value), (text, row) => text.Replace(row.Mark, row.Token, StringComparison.Ordinal));
         }
         catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
             return HostErrors.Raise<string>("encode_failed", error);
         }
+    }
+
+    private static string Written(object value)
+    {
+        var buffer = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, WriterLimit)) JsonSerializer.Serialize(writer, value, value.GetType(), Writing);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     /// <summary>The marker texts every SDK shares, and what each is written as: a non-finite number held in an untyped value (a JsonElement cannot hold

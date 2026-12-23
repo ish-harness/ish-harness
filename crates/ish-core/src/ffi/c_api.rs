@@ -705,16 +705,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
         let data = serde_json::to_value(outcome).map_err(|error| error.to_string())?;
         pending_approval_outcome(data, raise_pending, "node_id")
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while running workflow graph".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_workflow_graph_run",
+        "running workflow graph",
+        result,
+    )
 }
 
 /// Adapts the graph step handler to the ordered-sequence handler: Rust passes the opaque
@@ -840,16 +835,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(
         }
         pending_approval_outcome(data, raise_pending, "step_name")
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while running workflow sequence".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_workflow_sequence_run",
+        "running workflow sequence",
+        result,
+    )
 }
 
 /// `raise_on_pending_approval` of a workflow sequence or graph run request (default false).
@@ -1054,16 +1044,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         })??;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while running workflow callback step".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_workflow_callback_step_run",
+        "running workflow callback step",
+        result,
+    )
 }
 
 /// The idempotency key of a side effect: stable for one intent and step, so a retry of the same step carries the
@@ -1300,16 +1285,11 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         serde_json::from_str(&output)
             .map_err(|error| format!("Invalid side-effect result: {error}"))
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok": true, "data": data}),
-        Ok(Err(error)) => error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while running transactional side effect".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_transactional_side_effect_run",
+        "running transactional side effect",
+        result,
+    )
 }
 
 impl Drop for CStorageConnector {
@@ -1508,15 +1488,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry(
-                    "ish_ffi_persistence_open_connector",
-                    &mut options,
-                )?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_persistence_open_connector", text)?
         };
         if options
             .get("workflow_adapter")
@@ -1574,16 +1546,11 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             .insert(id.clone(), logger);
         Ok(json!({"handle": id, "warnings": []}))
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while registering storage connector".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_persistence_open_connector",
+        "registering storage connector",
+        result,
+    )
 }
 
 /// Allocate a cancellation token that can be shared between threads. The returned pointer is an
@@ -1828,12 +1795,33 @@ unsafe fn named_streams(payload_ptr: *const c_char) -> super::stream::NamedStrea
     super::stream::NamedStreams::in_payload(&CStr::from_ptr(payload_ptr).to_string_lossy())
 }
 
+/// The answer of the entry point `entry`, whose data the response trace holds under that name (its response schema is in
+/// host-callbacks.json). `doing` is what a panic interrupted.
+fn entry_answer(
+    entry: &str,
+    doing: &str,
+    result: std::thread::Result<Result<Value, String>>,
+) -> *mut c_char {
+    let envelope = match result {
+        Ok(Ok(data)) => {
+            super::trace_abi_data(entry, &data);
+            super::success_envelope(data)
+        }
+        Ok(Err(error)) => error_envelope(error),
+        Err(_) => error_envelope(format!("Rust core panicked while {doing}")),
+    };
+    CString::new(envelope.to_string())
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
+        .into_raw()
+}
+
 fn response_envelope(response: Result<Value, String>) -> *mut c_char {
     let envelope = match response {
         Ok(mut data) => {
             // Both callers answer an agent run.
             super::unset_members::omit("agent.run", &mut data);
-            json!({"ok": true, "data": data})
+            super::trace_abi_data("agent.run", &data);
+            super::success_envelope(data)
         }
         Err(error) => error_envelope(error),
     };
@@ -1961,6 +1949,7 @@ unsafe fn agent_run_response(
                             callback,
                             release,
                             user_data: context,
+                            _keep: None,
                         }))
                             as Arc<dyn crate::permissions::DataPlaneAccessControl>
                     })
@@ -3218,28 +3207,18 @@ unsafe fn open_fleet_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry("ish_ffi_async_jobs_open_fleet", &mut options)?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_async_jobs_open_fleet", text)?
         };
         if !options.is_object() {
             return Err("options_json must be a JSON object".into());
         }
         super::async_fleet::open_fleet(super::global_registry(), &options, host, on_close)
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while opening an async fleet".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_async_jobs_open_fleet",
+        "opening an async fleet",
+        result,
+    )
 }
 
 /// Registers a host callback that a Rust handle keeps, as a storage connector or an async fleet
@@ -3325,6 +3304,56 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
     serving(options_json, notify, user_data, out)
 }
 
+/// Opens the host functions of one agent (its tools, workflows, host subagents and handlers) for the
+/// sessions it starts, loads or serves. options_json is {"handlers"?: integer}: the handler bits of
+/// ish_ffi_agent_run_completion_v2 (the callback kinds the agent has besides its tools). The
+/// response data is {"handle"}: name it as `agent_host` in session.start, session.load,
+/// session.serve_acp or session.serve_http, then close it with handle.close. Every request of a
+/// turn of those sessions goes to notify(id, name, arguments_json), with the names, arguments and
+/// results of an agent run in completion mode, from Rust threads and several at once, and is
+/// completed with ish_ffi_callback_complete or ish_ffi_callback_fail. The functions outlive the
+/// call: once the handle is closed and the last session or server using it is gone, Rust sends the
+/// reserved notice "__ish_agent_host_closed" (id 0) exactly once and never calls notify again; when
+/// an error is returned nothing is retained and that notice is not sent. A nonzero
+/// callback_timeout_ms fails a request that is not completed in time (0: no limit). The contract is
+/// published in crates/ish-core/schemas/host-callbacks.json (entry_points.ish_ffi_agent_host_open_completion).
+///
+/// # Safety
+/// A non-null `options_json` must reference valid NUL-terminated UTF-8. `notify` and `user_data`
+/// must stay valid and thread-safe until the "__ish_agent_host_closed" notice.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_agent_host_open_completion(
+    options_json: *const c_char,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    callback_timeout_ms: u32,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let options = if options_json.is_null() {
+            json!({})
+        } else {
+            let text = CStr::from_ptr(options_json)
+                .to_str()
+                .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
+            super::extra_members::parse_entry_request("ish_ffi_agent_host_open_completion", text)?
+        };
+        let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
+        super::agent_host::open(&options, notify, user_data as usize, callback_timeout_ms)
+    }));
+    let envelope = match result {
+        Ok(Ok(data)) => json!({"ok":true,"data":data}),
+        Ok(Err(error)) => super::error_envelope(error),
+        Err(_) => super::error_envelope(
+            "Rust core panicked while opening the functions of an agent".to_string(),
+        ),
+    };
+    let out = CString::new(envelope.to_string())
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
+        .into_raw();
+    serving(options_json, notify, user_data, out)
+}
+
 /// Parse the host-callback options, check that the owner keeps that handler, build the host with
 /// `host` and register it; the response envelope. Nothing is built (so no close runs) on an error.
 unsafe fn open_host_callback_envelope(
@@ -3338,12 +3367,7 @@ unsafe fn open_host_callback_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry("ish_ffi_host_callback_open", &mut options)?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_host_callback_open", text)?
         };
         let field = |name: &str| {
             options
@@ -3365,16 +3389,11 @@ unsafe fn open_host_callback_envelope(
         super::host_ops::keep_host_callback(registry, &owner, &handler, kept);
         Ok(json!({"owner": owner, "handler": handler}))
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while registering a host callback".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_host_callback_open",
+        "registering a host callback",
+        result,
+    )
 }
 
 /// The synchronous handlers of an agent HTTP server (`ish_ffi_http_server_open`).
@@ -3502,28 +3521,14 @@ unsafe fn open_http_server_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry("ish_ffi_http_server_open", &mut options)?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_http_server_open", text)?
         };
         let callbacks = callbacks()?;
         super::http_listener::open(&options, callbacks.clone()).inspect_err(|_| {
             super::http_listener::Callbacks::forget_close(&callbacks);
         })
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while opening an HTTP server".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer("ish_ffi_http_server_open", "opening an HTTP server", result)
 }
 
 /// Run an operation that plans in Rust, calls named host handlers, and
@@ -3600,7 +3605,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
         Ok(data)
     }));
     let envelope = match result {
-        Ok(Ok(data)) => json!({"ok": true, "data": data}),
+        Ok(Ok(data)) => super::success_envelope(data),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => super::error_envelope(
             "Rust core panicked while running a host-handler operation".to_string(),
@@ -3773,7 +3778,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             .into_raw();
     }
     let envelope = match result {
-        Ok(Ok(data)) => json!({"ok": true, "data": data}),
+        Ok(Ok(data)) => super::success_envelope(data),
         Ok(Err(error)) => error_envelope(error),
         Err(_) => super::error_envelope(
             "Rust core panicked while running a host-handler operation".to_string(),
@@ -3811,33 +3816,9 @@ unsafe fn ffi_agent_completion_v2(
     let Some(notify) = notify else {
         return refused_run(payload_ptr, "completion callback is required".into());
     };
-    let known = completion_mode::HANDLER_POLICY_DECISION
-        | completion_mode::HANDLER_LIFECYCLE
-        | completion_mode::HANDLER_MODEL
-        | completion_mode::HANDLER_TOOL_STAGES
-        | completion_mode::HANDLER_DRAFT_MODEL
-        | completion_mode::HANDLER_EVENT
-        | completion_mode::HANDLER_ASYNC_MODEL;
-    if handlers & !known != 0 {
-        return refused_run(
-            payload_ptr,
-            format!("unknown completion handler bits in {handlers:#x}"),
-        );
-    }
-    if handlers & completion_mode::HANDLER_MODEL != 0
-        && handlers & completion_mode::HANDLER_ASYNC_MODEL != 0
-    {
-        return refused_run(
-            payload_ptr,
-            super::invalid_argument(
-                "model_handler and async_model_handler were both given: an agent takes one model handler",
-            ),
-        );
-    }
-    let handlers = if handlers & completion_mode::HANDLER_ASYNC_MODEL != 0 {
-        handlers & !completion_mode::HANDLER_ASYNC_MODEL | completion_mode::HANDLER_MODEL
-    } else {
-        handlers
+    let handlers = match completion_mode::handler_kinds(handlers) {
+        Ok(handlers) => handlers,
+        Err(error) => return refused_run(payload_ptr, error),
     };
     if !payload_ptr.is_null() {
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
@@ -4204,7 +4185,10 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector_completion(
 /// Why nothing that would call the host is started once it was quiesced.
 fn running_host() -> Result<(), String> {
     if super::completion::hosts_quiesced() {
-        return Err("the host runtime is shutting down (ish_ffi_host_quiesce)".to_owned());
+        return Err(super::coded_error(
+            "interrupted",
+            "the host runtime is shutting down (ish_ffi_host_quiesce)",
+        ));
     }
     Ok(())
 }
@@ -4355,6 +4339,37 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
     callback_timeout_ms: u32,
     handlers: u32,
 ) -> i32 {
+    // The thread that makes a blocking call waits for it, and its event loop with it.
+    let event_loop = match handlers & super::completion::SPAWN_BLOCKING_CALL {
+        0 => 0,
+        _ => super::loops::current(),
+    };
+    spawn_completion(
+        entry,
+        payload_json,
+        on_event,
+        notify,
+        user_data,
+        token_id,
+        callback_timeout_ms,
+        handlers,
+        event_loop,
+    )
+}
+
+/// `ish_ffi_spawn_completion` of a call that blocks the event loop `event_loop` (0: none).
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn spawn_completion(
+    entry: *const c_char,
+    payload_json: *const c_char,
+    on_event: Option<IshStreamEventCallback>,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    token_id: u64,
+    callback_timeout_ms: u32,
+    handlers: u32,
+    event_loop: u64,
+) -> i32 {
     super::pin::pin_library();
     catch_unwind(AssertUnwindSafe(|| {
         let (Some(notify), false, false) = (notify, entry.is_null(), payload_json.is_null()) else {
@@ -4396,16 +4411,18 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
         // A blocking pull of the run's stream waits on this call's handlers (`uses`).
         let named = super::handles::handles_named(&request);
         drop(request);
-        super::uses::record(&named, "");
         let host = (notify as usize, user_data as usize);
-        let streams = named
-            .into_iter()
-            .filter(|id| id.starts_with("agent_stream_"));
-        super::uses::serves(host, streams.collect());
+        super::uses::spawned(host, named);
+        // Last before the thread: from here on `quiesce_hosts` ends the call.
+        let Some(number) = super::completion::begin_call(notify, user_data as usize) else {
+            super::uses::served(host);
+            return super::completion::SPAWN_HOSTS_QUIESCED;
+        };
         let spawned = std::thread::Builder::new()
             .name("ish-spawned-call".into())
             .stack_size(8 << 20)
             .spawn(move || {
+                super::loops::set_current(event_loop);
                 let call = call;
                 let pins = pins;
                 let bound = blocking.then(|| {
@@ -4421,39 +4438,15 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
                 // The call's pins drop before the host hears it is done: a handle the host
                 // releases right after the done notice closes at once.
                 drop(pins);
-                let done = CString::new("__ish_done").expect("static name");
-                // Through the pump a routed session's notices queue in, after the ones the call
-                // itself queued there (`__ish_cancel`), never past them.
-                let text = CStr::from_ptr(response).to_string_lossy();
-                if !super::pump::routed(call.notify, call.user_data, 0, "__ish_done", &text) {
-                    super::completion::notify_host(|| {
-                        (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void)
-                    });
-                }
+                super::completion::end_call(number, CStr::from_ptr(response));
                 super::uses::served((call.notify as usize, call.user_data));
                 ish_ffi_free(response);
             });
-        if spawned.is_ok() {
+        // A call the quiesce already ended answers 0: its host heard `__ish_done`.
+        if spawned.is_ok() || !super::completion::drop_call(number) {
             0
         } else {
             4
-        }
-    }))
-    .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
-}
-
-unsafe fn complete_with(
-    id: u64,
-    text: *const c_char,
-    outcome: fn(String) -> Result<String, String>,
-) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        if text.is_null() {
-            return super::completion::COMPLETION_INVALID_ARGUMENT;
-        }
-        match CStr::from_ptr(text).to_str() {
-            Ok(text) => super::completion::finish(id, outcome(text.to_owned())),
-            Err(_) => super::completion::COMPLETION_INVALID_ARGUMENT,
         }
     }))
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
@@ -4468,7 +4461,16 @@ unsafe fn complete_with(
 /// `result_json` must be null or a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_callback_complete(id: u64, result_json: *const c_char) -> i32 {
-    complete_with(id, result_json, Ok)
+    catch_unwind(AssertUnwindSafe(|| {
+        if result_json.is_null() {
+            return super::completion::COMPLETION_INVALID_ARGUMENT;
+        }
+        match CStr::from_ptr(result_json).to_str() {
+            Ok(text) => super::completion::complete(id, text.to_owned()),
+            Err(_) => super::completion::COMPLETION_INVALID_ARGUMENT,
+        }
+    }))
+    .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
 /// Fail a pending completion-mode callback: `error_text` is the handler's failure report, as the
@@ -4513,11 +4515,38 @@ pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
+/// Tells Rust which event loop the calling thread runs, until it is told another: `event_loop` is a
+/// nonzero number of the host's choice for the loop, 0 for none (a thread runs none until it says so). A
+/// blocking operation made on the thread (`ish_ffi_call`, `ish_ffi_pump_spawn` and an
+/// `ish_ffi_spawn_completion` with bit 31 of `handlers`) blocks that loop until it ends. A host that serves
+/// a request on that loop (`ish_ffi_callback_on_loop`) then gets the request refused, instead of a
+/// hang, when the operation waits for something that needs the answer.
+#[no_mangle]
+pub extern "C" fn ish_ffi_thread_loop(event_loop: u64) {
+    super::loops::set_current(event_loop);
+}
+
+/// Tells Rust that the host serves the pending completion-mode callback `id` on the event loop
+/// `event_loop` (a number given to `ish_ffi_thread_loop`; 0: on no loop, which also ends an earlier
+/// placement). While a blocking operation made on that loop's thread waits for something it cannot get before
+/// the callback is answered (by the handles the operation names and what they use), Rust fails the
+/// callback as `ish_ffi_callback_reject_async` does and sends its `__ish_cancel` notice. It does not
+/// matter which came first, and an operation that can end without the answer refuses nothing. The host
+/// calls it before it starts its function on the loop. Same return codes as `ish_ffi_callback_complete` (3 never
+/// occurs); 2 also when the callback was refused now: the host then does not start the function.
+#[no_mangle]
+pub extern "C" fn ish_ffi_callback_on_loop(id: u64, event_loop: u64) -> i32 {
+    catch_unwind(|| super::loops::place(id, event_loop))
+        .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
+}
+
 /// Stops Rust calling into the host, for a host runtime that is shutting down (an interpreter that is
 /// exiting while a run, a stream or a retained session is still alive): waits for every `notify` call
-/// running now and makes none after it returns, in the whole process and for good. A request Rust
-/// would send from then on fails as cancelled and a notice (`__ish_done` and the closed notices
-/// included) is dropped, so the host must not wait for one. Every other entry point stays callable.
+/// running now and makes none after it returns, in the whole process and for good. Its last calls are
+/// made before it returns, on this thread: each spawned call that is still open gets its `__ish_done`
+/// notice, with the error `spawn_failed` (status 6) as a call spawned later gets it. A request Rust
+/// would send from then on fails as cancelled and a closed notice is dropped, so the host must not
+/// wait for one. Every other entry point stays callable.
 #[no_mangle]
 pub extern "C" fn ish_ffi_host_quiesce() {
     let _ = catch_unwind(super::completion::quiesce_hosts);
@@ -5831,6 +5860,7 @@ mod c_policy_callback_tests {
             callback: lifecycle_callback,
             release: lifecycle_result_free,
             user_data: &data as *const _ as usize,
+            _keep: None,
         };
         let mut context = crate::interceptors::LifecycleContext::new(
             "trace-ffi",
@@ -5892,6 +5922,7 @@ mod c_policy_callback_tests {
             callback: json_decision_callback,
             release: json_decision_release,
             user_data: &data as *const _ as usize,
+            _keep: None,
         });
         assert!(policy.check_access("agent", "vault", "export", 4).unwrap());
         assert_eq!(
@@ -7117,6 +7148,14 @@ mod c_fleet_and_server_tests {
 
     unsafe extern "C" fn no_close(_user_data: *mut c_void) {}
 
+    unsafe extern "C" fn no_notice(
+        _id: u64,
+        _name: *const c_char,
+        _arguments: *const c_char,
+        _user_data: *mut c_void,
+    ) {
+    }
+
     /// The exported functions of the C header that take a request (`payload_json`, `request_json`, `options_json`) are
     /// found in `ish.h`, not listed by hand: each must reach, through the functions its body calls, a function that
     /// folds `extra` (a call into `extra_members`). A new `ish_ffi_*` variant that parses its own request without the
@@ -7343,6 +7382,13 @@ mod c_fleet_and_server_tests {
                         Some(no_close),
                         none,
                     )
+                }),
+            ),
+            (
+                "ish_ffi_agent_host_open_completion",
+                "ish_ffi_agent_host_open_completion",
+                Box::new(|| unsafe {
+                    ish_ffi_agent_host_open_completion(empty.as_ptr(), Some(no_notice), none, 0)
                 }),
             ),
             // The wrapper entry folds the payload as the operation it names.
@@ -7893,5 +7939,87 @@ mod c_storage_and_run_host_tests {
             "the host heard no __ish_cancel"
         );
         host.close();
+    }
+
+    /// A storage request with a number no 64-bit float can hold: Rust's own code and message, and the connector is not asked.
+    #[test]
+    fn a_storage_request_no_float_can_hold_is_decode_failed() {
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        unsafe extern "C" fn asked(id: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+            if id != 0 {
+                ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let host = Box::new(crate::ffi::completion::CompletionHost {
+            notify: asked,
+            user_data: 0,
+            token: None,
+            timeout: None,
+            closed: tokio_util::sync::CancellationToken::new(),
+            inflight: Default::default(),
+            answers_failures: false,
+        });
+        let connector = super::CStorageConnector {
+            callback: crate::ffi::completion::storage_trampoline,
+            release_result: crate::ffi::completion::json_result_release,
+            on_close: crate::ffi::completion::storage_close,
+            user_data: Box::into_raw(host) as usize,
+            scan_mode: false,
+        };
+        let error = connector
+            .put("c", "k", serde_json::from_str(r#"{"n": 1e400}"#).unwrap())
+            .unwrap_err();
+        let envelope = crate::ffi::error_envelope(error);
+        assert_eq!(envelope["code"], "decode_failed", "{envelope}");
+        assert_eq!(
+            envelope["error"], "a JSON value does not have the expected type",
+            "{envelope}"
+        );
+        drop(connector);
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// The options of every retained open refuse a number no 64-bit float can hold, as every operation's request does.
+    #[test]
+    fn the_options_of_a_retained_open_refuse_a_number_no_float_can_hold() {
+        unsafe extern "C" fn notify(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {}
+        let user = std::ptr::null_mut();
+        for (options, code) in [
+            (c"{\"capacity\": 1e400}", "invalid_argument"),
+            (c"{\"capacity\"", "invalid_argument"),
+        ] {
+            let options = options.as_ptr();
+            for opened in unsafe {
+                [
+                    super::ish_ffi_persistence_open_connector_completion(
+                        options,
+                        Some(notify),
+                        user,
+                        0,
+                    ),
+                    super::ish_ffi_async_jobs_open_fleet_completion(options, Some(notify), user, 0),
+                    super::ish_ffi_host_callback_open_completion(options, Some(notify), user, 0),
+                    super::ish_ffi_http_server_open_completion(options, Some(notify), user, 0),
+                ]
+            } {
+                let text = unsafe { CStr::from_ptr(opened) }
+                    .to_string_lossy()
+                    .into_owned();
+                unsafe { super::ish_ffi_free(opened) };
+                let envelope: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(envelope["code"], code, "{envelope}");
+                assert!(
+                    envelope["error"]
+                        .as_str()
+                        .unwrap()
+                        .contains(if text.contains("too large") {
+                            crate::ffi::OUT_OF_RANGE_NUMBER
+                        } else {
+                            "Invalid JSON payload: "
+                        }),
+                    "{envelope}"
+                );
+            }
+        }
     }
 }

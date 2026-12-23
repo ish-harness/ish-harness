@@ -136,10 +136,11 @@ impl Cancellation {
     /// beyond the longest delay a host timer accepts waits that long.
     pub fn wait(&self, timeout: Option<f64>) -> Result<bool, Error> {
         let limit = std::time::Duration::from_millis(wait_milliseconds(timeout)?);
-        if !self.is_cancelled() {
-            let state = held(&self.inner.state);
-            drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
+        if self.is_cancelled() {
+            return Ok(true); // read once: the call may end meanwhile
         }
+        let state = held(&self.inner.state);
+        drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
         Ok(self.is_cancelled())
     }
 
@@ -237,7 +238,6 @@ pub(crate) mod serde_vec_f64 {
     }
 }
 
-/// A plain member left out of the JSON when it is empty or zero: the checks `skip_serializing_if` names.
 /// A secret member as debug text shows it (api.json `secret`, runtime.json debug_text): its names, never a value.
 pub(crate) struct Redacted<'a, T>(pub &'a T);
 
@@ -249,7 +249,7 @@ impl<T: Serialize> std::fmt::Debug for Redacted<'_, T> {
 
 fn redacted(value: &Json) -> Json {
     match value {
-        Json::Object(members) => members.keys().map(|key| (key.clone(), Json::from("<redacted>"))).collect::<serde_json::Map<_, _>>().into(),
+        Json::Object(members) => members.keys().map(|key| (key.clone(), Json::from("%%REDACTED%%"))).collect::<serde_json::Map<_, _>>().into(),
         Json::Array(items) => items.iter().map(redacted_item).collect::<Vec<_>>().into(),
         _ => redacted_scalar(value),
     }
@@ -259,18 +259,19 @@ fn redacted_scalar(value: &Json) -> Json {
     match value {
         Json::Null => Json::Null,
         Json::String(text) if text.is_empty() => value.clone(),
-        _ => Json::from("<redacted>"),
+        _ => Json::from("%%REDACTED%%"),
     }
 }
 
 fn redacted_item(item: &Json) -> Json {
-    // the only objects in a secret list are name-value pairs: the name is shown
+    // a name-value pair shows its name; any other object (a provider entry) shows its keys
     match item {
-        Json::Object(pair) => serde_json::json!({"name": pair.get("name"), "value": "<redacted>"}),
+        Json::Object(pair) if pair.contains_key("value") => serde_json::json!({"name": pair.get("name"), "value": "%%REDACTED%%"}),
         _ => redacted(item),
     }
 }
 
+/// A plain member left out of the JSON when it is empty or zero: the checks `skip_serializing_if` names.
 pub(crate) fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -327,7 +328,9 @@ pub(crate) mod serde_opt_vec_f64 {
 }
 
 pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> {
-    let mut text = serde_json::to_string(value).map_err(encode_failed)?;
+    let mut written = Vec::new();
+    write_bounded(value, &mut written)?;
+    let mut text = String::from_utf8(written).map_err(encode_failed)?;
     for (mark, token) in NON_FINITE {
         if text.contains(mark) {
             text = text.replace(mark, token);
@@ -513,7 +516,50 @@ pub(crate) fn handle_in(response: &Json) -> Result<String, Error> {
 }
 
 pub(crate) fn encode_value<T: Serialize + ?Sized>(value: &T) -> Result<Json, Error> {
+    write_bounded(value, std::io::sink())?; // to_value itself follows a value as deep as it goes
     serde_json::to_value(value).map_err(encode_failed)
+}
+
+fn write_bounded<T: Serialize + ?Sized>(value: &T, writer: impl std::io::Write) -> Result<(), Error> {
+    serde::Serializer::serialize_some(&mut serde_json::Serializer::with_formatter(writer, BoundedText::default()), value).map_err(encode_failed)
+}
+
+/// The containers a value may nest (runtime.json json_codec.max_depth).
+const MAX_DEPTH: usize = %%MAX_DEPTH%%;
+
+/// Writes compact JSON and stops at the first container past `MAX_DEPTH` (`encode_failed`), so no value is followed deeper than that.
+#[derive(Default)]
+struct BoundedText(usize);
+
+impl BoundedText {
+    fn open<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> std::io::Result<()> {
+        self.0 += 1;
+        (self.0 <= MAX_DEPTH).then_some(()).ok_or(std::io::ErrorKind::InvalidData)?;
+        writer.write_all(bracket)
+    }
+
+    fn close<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> std::io::Result<()> {
+        self.0 -= 1;
+        writer.write_all(bracket)
+    }
+}
+
+impl serde_json::ser::Formatter for BoundedText {
+    fn begin_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.open(writer, b"[")
+    }
+
+    fn end_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.close(writer, b"]")
+    }
+
+    fn begin_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.open(writer, b"{")
+    }
+
+    fn end_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.close(writer, b"}")
+    }
 }
 
 pub(crate) fn decode<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
@@ -677,9 +723,104 @@ pub(crate) async fn cancellable<T: Send + 'static>(cancel: Option<&Cancellation>
     result
 }
 
-pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+fn unfinished(cause: Option<crate::errors::Cause>) -> Error {
     let state = serde_json::Map::from_iter([("subject".to_string(), Json::from("blocking task")), ("state".to_string(), Json::from("failed"))]);
-    tokio::task::spawn_blocking(work).await.map_err(|e| host_error("state_unexpected", Some(state), Some(Box::new(e)))).and_then(|result| result)
+    host_error("state_unexpected", Some(state), cause)
+}
+
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| unfinished(Some(Box::new(e)))).and_then(|result| result)
+}
+
+/// The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what the
+/// core needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).
+pub(crate) struct Pulls {
+    operation: &'static str,
+    after: tokio::sync::Mutex<Option<u64>>,
+}
+
+/// The core's answer to a pull, its event not decoded yet.
+#[derive(Deserialize)]
+struct Pulled {
+    event: Option<Json>,
+    sequence: Option<u64>,
+}
+
+/// The turn of a pull, with the last event handed out.
+type Turn<'a> = tokio::sync::MutexGuard<'a, Option<u64>>;
+
+impl Pulls {
+    pub(crate) fn new(operation: &'static str) -> Arc<Pulls> {
+        Arc::new(Pulls { operation, after: tokio::sync::Mutex::new(None) })
+    }
+
+    /// The turn of a pull; none when its cancellation fires first (the core then refuses the pull).
+    async fn turn(&self, cancel: Option<&Cancellation>) -> Option<Turn<'_>> {
+        let (fire, fired) = tokio::sync::oneshot::channel::<()>();
+        let unlink = cancel.map(|cancel| cancel.on_cancel(move || {
+            let _ = fire.send(());
+        }));
+        let fired = async {
+            // Without a cancellation nothing fires.
+            if fired.await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
+        // `select` polls the turn first.
+        let turn = match futures::future::select(Box::pin(self.after.lock()), Box::pin(fired)).await {
+            futures::future::Either::Left((turn, _)) => Some(turn),
+            futures::future::Either::Right(_) => None,
+        };
+        unlink.into_iter().for_each(|unlink| unlink());
+        turn
+    }
+
+    fn request(id: &str, turn: &Option<Turn<'_>>) -> Json {
+        serde_json::json!({"stream": id, "after": turn.as_ref().and_then(|after| **after)})
+    }
+
+    /// The event of an answer; none at the end. It is handed out even when it cannot be decoded: its error is raised once, and the next pull
+    /// goes on behind it.
+    fn event<T: DeserializeOwned>(turn: Option<Turn<'_>>, answer: Json) -> Result<Option<T>, Error> {
+        let Pulled { event, sequence } = decode(answer)?;
+        turn.into_iter().for_each(|mut after| *after = sequence);
+        event.map(decode).transpose()
+    }
+
+    pub(crate) fn next<T: DeserializeOwned>(&self, id: &str, cancel: Option<&Cancellation>) -> Result<Option<T>, Error> {
+        let turn = settled(self.turn(cancel));
+        let request = Pulls::request(id, &turn);
+        let answer = match cancel {
+            None => native_call(self.operation, &encode(&request)?),
+            cancel => call_cancellable(self.operation, request, cancel, false),
+        };
+        Pulls::event(turn, answer?)
+    }
+
+    pub(crate) async fn next_async<T: DeserializeOwned>(&self, id: String, cancel: Option<Cancellation>) -> Result<Option<T>, Error> {
+        let turn = self.turn(cancel.as_ref()).await;
+        let (operation, request) = (self.operation, Pulls::request(&id, &turn));
+        let answer = cancellable(cancel.as_ref(), move |cancel| call_cancellable(operation, request, cancel, true)).await?;
+        Pulls::event(turn, answer)
+    }
+}
+
+/// Waits for a future on this thread, inside a runtime or outside one.
+fn settled<F: Future>(future: F) -> F::Output {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut std::task::Context::from_waker(&waker)) {
+            return output;
+        }
+        std::thread::park();
+    }
 }
 
 /// The Rust core's own error for a state the host found (client closed, handler not registered, ...).
@@ -1050,12 +1191,12 @@ impl Held {
         }
     }
 
-    /// Closes the handle at once. Idempotent; later uses fail with Rust's `handle_closed` error.
     #[allow(dead_code)] // read by the classes whose description names a member of the close answer
     pub(crate) fn close_answer(&self) -> Json {
         held(&self.answer).clone()
     }
 
+    /// Closes the handle at once. Idempotent; later uses fail with Rust's `handle_closed` error.
     pub(crate) fn close(&self) -> Result<(), Error> {
         // The lock is released before the native call: a close may wait for handlers that use this same object (they find it closed).
         let state = std::mem::replace(&mut *held(&self.state), HeldState::Closed);
@@ -1068,6 +1209,16 @@ impl Held {
             HeldState::Closed => Ok(()),
         }
     }
+}
+
+/// The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close.
+/// When only the close fails, `discard` closes what the work made: nobody gets it.
+pub(crate) fn closing<T>(handle: &Held, work: impl FnOnce() -> Result<T, Error>, discard: impl FnOnce(&T)) -> Result<T, Error> {
+    let result = work();
+    let closed = handle.close();
+    let made = result?;
+    closed.inspect_err(|_| discard(&made))?;
+    Ok(made)
 }
 
 impl Drop for Held {

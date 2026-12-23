@@ -116,30 +116,6 @@ async fn read_only_mode_mounts_only_read_and_search_and_changes_nothing() {
     }
 }
 
-#[test]
-fn host_and_mcp_tools_are_mounted_only_when_declared_read_only() {
-    use ish_caps::{declares_read_only, read_only_foreign_tools};
-    assert!(declares_read_only(&json!({"read_only": true})));
-    assert!(!declares_read_only(&json!({"read_only": false})));
-    assert!(declares_read_only(
-        &json!({"annotations": {"readOnlyHint": true}})
-    ));
-    assert!(!declares_read_only(&json!({"annotations": {}})));
-    let dir = tempfile::tempdir().unwrap();
-    let sb = sandbox(&dir);
-    let mixed = sb
-        .coding_tools(&ToolSelection {
-            grep: true,
-            ..Default::default()
-        })
-        .tools;
-    // `bash`, `edit` and `write` declare themselves mutating: all three are left out.
-    let kept = read_only_foreign_tools(mixed);
-    let kept_names: Vec<&str> = kept.tools.iter().map(|t| t.name()).collect();
-    assert_eq!(kept_names, ["read", "grep"]);
-    assert_eq!(kept.warnings.len(), 3);
-}
-
 #[tokio::test]
 async fn paths_follow_the_isolated_setting() {
     let dir = tempfile::tempdir().unwrap();
@@ -1139,4 +1115,141 @@ mod output_records {
         let read = out(&tools, "read", json!({"path": "a.txt"})).await;
         assert!(read.raw_output_path.is_none() && read.raw_bytes == 0);
     }
+}
+
+/// A workspace with a folder `sub`, the same file names in both.
+fn workspace_with_sub() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("sub/deep")).unwrap();
+    std::fs::write(dir.path().join("a.txt"), "in root\n").unwrap();
+    std::fs::write(dir.path().join("sub/a.txt"), "in sub\n").unwrap();
+    std::fs::write(dir.path().join("sub/deep/b.txt"), "in deep\n").unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn every_tool_works_in_the_working_folder_and_the_root_stays_the_boundary() {
+    let dir = workspace_with_sub();
+    let own = sandbox(&dir);
+    let sb = own.clone().with_working_dir("sub").unwrap();
+    let tools = coding(&sb);
+    let run = |name: &str, arguments: Value| {
+        let tool = tool(&tools, name);
+        async move { tool.call(arguments).await }
+    };
+    assert!(run("read", json!({"path": "a.txt"}))
+        .await
+        .unwrap()
+        .contains("in sub"));
+    assert!(run("read", json!({"path": "../a.txt"}))
+        .await
+        .unwrap()
+        .contains("in root"));
+    run("write", json!({"path": "new.txt", "content": "x"}))
+        .await
+        .unwrap();
+    assert!(dir.path().join("sub/new.txt").is_file() && !dir.path().join("new.txt").exists());
+    run(
+        "edit",
+        json!({"path": "a.txt", "edits": [{"old_string": "in sub", "new_string": "edited"}]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "in root\n"
+    );
+    // What a search names is a path the next call can use.
+    let found = run("glob", json!({"pattern": "**/*.txt"})).await.unwrap();
+    let mut found: Vec<&str> = found.lines().collect();
+    found.sort_unstable();
+    assert_eq!(found, ["a.txt", "deep/b.txt", "new.txt"]);
+    let hits = run("grep", json!({"pattern": "in"})).await.unwrap();
+    assert!(
+        hits.starts_with("deep/b.txt") && !hits.contains("in root"),
+        "{hits}"
+    );
+    let listed = run("ls", json!({})).await.unwrap();
+    assert!(
+        listed.contains("deep") && !listed.contains("sub"),
+        "{listed}"
+    );
+    let above = run("glob", json!({"pattern": "*.txt", "path": ".."}))
+        .await
+        .unwrap();
+    let above = std::path::Path::new(above.trim());
+    assert!(above.is_absolute(), "{above:?}");
+    assert_eq!(std::fs::read_to_string(above).unwrap(), "in root\n");
+    for name in ["read", "ls", "glob", "grep"] {
+        let refused = run(name, json!({"path": "../..", "pattern": "*"})).await;
+        assert!(refused.is_err(), "{name}: {refused:?}");
+    }
+}
+
+#[tokio::test]
+async fn bash_starts_in_the_working_folder_and_its_cwd_is_relative_to_it() {
+    let dir = workspace_with_sub();
+    let own = sandbox(&dir);
+    let sb = own.clone().with_working_dir("sub").unwrap();
+    let bash = tool(&coding(&sb), "bash");
+    let shown = bash.call(json!({"command": "cat a.txt"})).await.unwrap();
+    assert_eq!(shown.trim(), "in sub");
+    let shown = bash
+        .call(json!({"command": "cat b.txt", "cwd": "deep"}))
+        .await
+        .unwrap();
+    assert_eq!(shown.trim(), "in deep");
+    let refused = bash.call(json!({"command": "pwd", "cwd": "../.."})).await;
+    assert!(refused.is_err(), "{refused:?}");
+    let run = sb
+        .execute_process_async(
+            "cat a.txt".into(),
+            std::time::Duration::from_secs(20),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(run.stdout, "in sub");
+}
+
+/// Makes `link` lead to the folder `target`: a symbolic link, or on Windows a junction, which any user may create.
+fn link_to_folder(target: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "mklink /J failed: {made:?}");
+    }
+}
+
+#[test]
+fn a_working_folder_that_is_missing_a_file_or_outside_is_refused() {
+    let dir = workspace_with_sub();
+    let outside = tempfile::tempdir().unwrap();
+    let sb = sandbox(&dir);
+    let far = outside.path().to_string_lossy().into_owned();
+    link_to_folder(outside.path(), &dir.path().join("out"));
+    link_to_folder(&dir.path().join("sub"), &dir.path().join("in"));
+    let through = sb.clone().with_working_dir("in").unwrap();
+    assert_eq!(through.working_dir(), sb.root_dir.join("sub"));
+    for cwd in ["missing", "a.txt", "..", "sub/../..", &far, "out"] {
+        let error = sb.clone().with_working_dir(cwd).unwrap_err();
+        assert!(error.contains(cwd), "{error}");
+    }
+    let sub = dir.path().join("sub").to_string_lossy().into_owned();
+    for cwd in ["sub", "./sub/deep/..", &sub] {
+        let set = sb.clone().with_working_dir(cwd).unwrap();
+        assert_eq!(set.working_dir(), sb.root_dir.join("sub"));
+    }
+    // A list of allowed folders: any of them may hold it.
+    let roots = [dir.path(), outside.path()];
+    assert!(ish_caps::os_sandbox::working_dir_in(&roots, &far).is_ok());
+    assert!(ish_caps::os_sandbox::working_dir_in(&roots[..1], &far).is_err());
+    assert!(ish_caps::os_sandbox::working_dir_in(&[], &far).is_err());
 }

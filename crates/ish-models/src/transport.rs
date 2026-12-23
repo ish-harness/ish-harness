@@ -754,6 +754,7 @@ pub(crate) fn redirect_refusal(response: &Response) -> Option<ModelError> {
             response.url().as_str(),
             location,
         ),
+        retry_after_seconds: None,
     })
 }
 

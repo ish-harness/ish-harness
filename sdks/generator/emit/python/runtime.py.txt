@@ -9,14 +9,19 @@ from __future__ import annotations
 import asyncio
 import atexit
 import base64
+import collections
+import concurrent.futures
+import contextlib
 import ctypes
 import dataclasses
 import functools
 import inspect
+import itertools
 import json
 import threading
 import types
 import typing
+from collections import deque
 from typing import Any, Callable, cast
 
 from . import _native, _ops
@@ -57,17 +62,43 @@ def _struct_wire(obj: Any) -> dict[str, Any]:
     wire: dict[str, Any] = {}
     wire.update(_extra_members(obj, plan))  # disjoint: struct-keys
     wire.update(getattr(obj, "_kept", {}))  # disjoint: struct-keys
-    nulls = getattr(obj, "_nulls", ())
+    nulls = (*getattr(obj, "_nulls", ()), *getattr(obj, "_null_sent", ()))
     wire.update({key: getattr(obj, attr) for attr, key, _hint, _read in plan.fields if getattr(obj, attr) is not None or attr in nulls})  # disjoint: struct-keys
     return wire
 
 
 def encode(value: Any) -> str:
-    """Compact JSON text of a request, response or handler result; NaN and the infinities are written as bare tokens so Rust refuses them."""
+    """Compact JSON text of a request, response or handler result; NaN and the infinities are written as bare tokens so Rust refuses them. A
+    value nested deeper than `_ops.MAX_DEPTH` containers is encode_failed, whether the encoder wrote it or ended in its RecursionError."""
     try:
-        return json.dumps(value, separators=(",", ":"), default=_default)
-    except (TypeError, ValueError) as error:
+        text = json.dumps(value, separators=(",", ":"), default=_default)
+        refused = text.count("[") + text.count("{") > _ops.MAX_DEPTH and _too_deep(text)
+    except (TypeError, ValueError, RecursionError) as error:
         raise _host_error("encode_failed", cause=error) from error
+    if refused:
+        raise _host_error("encode_failed")
+    return text
+
+
+_NESTING = bytes.maketrans(b"{}", b"[]")
+_NO_BRACKET = bytes(range(256)).translate(None, b"[]{}")
+_STEPS = {ord("["): 1, ord("]"): -1}
+
+
+def _outside_strings(text: str) -> typing.Iterator[str]:
+    """The parts of JSON text between its strings: a bracket inside a string is text."""
+    position = 0
+    while (quote := text.find('"', position)) != -1:
+        yield text[position:quote]
+        _, position = json.decoder.scanstring(text, quote + 1)
+    yield text[position:]
+
+
+def _too_deep(text: str) -> bool:
+    """Whether the containers of JSON text nest deeper than `_ops.MAX_DEPTH`. `encode` asks for a text with more brackets than that, as any long
+    conversation has: C code finds the strings and the brackets, and only the brackets are counted here."""
+    brackets = "".join(_outside_strings(text)).encode().translate(_NESTING, _NO_BRACKET)
+    return any(map(_ops.MAX_DEPTH.__lt__, itertools.accumulate(map(_STEPS.__getitem__, brackets))))
 
 
 def _reject_non_finite(_token: str) -> Any:
@@ -435,9 +466,29 @@ def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str,
     return answer["details"]
 
 
+def blocking_library() -> Any:
+    """The library for a blocking operation: Rust is told the event loop this thread runs, if any, which is held until the operation ends.
+    Rust refuses an async function that needs that loop when the operation cannot end without it."""
+    library = native_library()
+    library.ish_ffi_thread_loop(_loop_token(_running_loop()))
+    return library
+
+
+def _running_loop() -> asyncio.AbstractEventLoop | None:
+    """The event loop this thread runs, or None."""
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+
+
+def _loop_token(loop: asyncio.AbstractEventLoop | None) -> int:
+    return 0 if loop is None else id(loop)
+
+
 def native_call(operation: str, payload: str, session: Session | None = None) -> Any:
     """One operation: the data of its answer or its typed error."""
-    library = native_library()
+    library = blocking_library()
     return open_envelope(_take(library, library.ish_ffi_call(_c_text(operation), _c_text(payload))), session)
 
 
@@ -490,9 +541,18 @@ def failure_report(error: BaseException) -> str:
 
 
 @functools.cache  # a constant of the loaded library
-def _interrupt_check() -> float:
-    """The seconds between two looks for an interrupt."""
-    return native_union_answer("InterruptCheck", None)["milliseconds"] / 1000
+def interrupt_check() -> float:
+    """How often a wait wakes to look again, in seconds."""
+    return float(native_union_answer("InterruptCheck", None)["milliseconds"]) / 1000
+
+
+def until(arrived: threading.Event) -> None:
+    """Waits for the event in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits: CPython raises KeyboardInterrupt
+    only between waits, and on Windows a lock wait does not end for it. Rust says how often the wait wakes
+    (`ish_ffi_union_variant("InterruptCheck", ..)`); it is not a timeout, the wait goes on until the event."""
+    check = interrupt_check()
+    while not arrived.wait(check):
+        continue
 
 
 class Envelope:
@@ -507,12 +567,8 @@ class Envelope:
         self._arrived.set()
 
     def wait(self) -> str:
-        """Waits for the envelope in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits: CPython raises
-        KeyboardInterrupt only between waits, and on Windows a lock wait does not end for it. Rust says how often the wait wakes
-        (`ish_ffi_union_variant("InterruptCheck", ..)`); it is not a timeout, the wait goes on until the call ends. An interrupt that ends
-        the wait loses nothing: the envelope stays here for the next wait."""
-        while not self._arrived.wait(_interrupt_check()):
-            continue
+        """Waits for the envelope (`until`). An interrupt that ends the wait loses nothing: the envelope stays here for the next wait."""
+        until(self._arrived)
         return self._text
 
 
@@ -608,17 +664,38 @@ class Session:
         return self.settle(rid, route(name, parse(args), cancel, rid), cancel)
 
     def settle(self, rid: int, result: Any, cancel: Cancellation) -> Any:
-        if not inspect.isawaitable(result):
-            return result
-        if self.loop is not None:
-            return self.in_loop(result, cancel)
-        if self.allow_async:
-            return asyncio.run(_await(result))
-        return self.reject(rid, result)
+        return self.settle_awaitable(rid, result) if inspect.isawaitable(result) else result
 
-    def in_loop(self, awaitable: Any, cancel: Cancellation) -> Any:
-        """Runs an async handler on the call's loop to its own end: a cancel notice fires its Cancellation, it never stops the handler."""
-        return asyncio.run_coroutine_threadsafe(_await(awaitable), cast(asyncio.AbstractEventLoop, self.loop)).result()
+    def settle_awaitable(self, rid: int, awaitable: Any) -> Any:
+        """On the loop of the session while it runs, else to completion on this worker; a blocking call has neither."""
+        loop = _running(self.loop)
+        if loop is not None:
+            return self.in_loop(rid, awaitable, loop)
+        return asyncio.run(_await(awaitable)) if self.allow_async or self.loop is not None else self.reject(rid, awaitable)
+
+    def in_loop(self, rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop) -> Any:
+        """Runs an async handler on the loop to its own end: a cancel notice fires its Cancellation, it never stops the handler. A loop that
+        stops would never end it: the handler then runs here when the loop has not started it, and fails otherwise."""
+        claim = threading.Lock()  # taken once: by the loop when it starts the handler, or here when the loop will not
+        placed = _placed(rid, awaitable, loop)
+        future = asyncio.run_coroutine_threadsafe(_claimed(rid, placed, claim, loop), loop)
+        ended = _ends_on_loop(future, loop)
+        unstarted = claim.acquire(blocking=False)
+        if ended:
+            return self.loop_ended(future, awaitable, unstarted)
+        future.cancel()
+        return self.loop_stopped(rid, awaitable, unstarted)
+
+    def loop_ended(self, future: concurrent.futures.Future[Any], awaitable: Any, unstarted: bool) -> Any:
+        if unstarted:  # the loop cancelled it, or its request was over, before its first step
+            _close_awaitable(awaitable)
+        return future.result()
+
+    def loop_stopped(self, rid: int, awaitable: Any, unstarted: bool) -> Any:
+        if unstarted:
+            return asyncio.run(_await(_placed(rid, awaitable, None)))
+        error = require("event_loop", "stopped")
+        raise error
 
     def reject(self, rid: int, awaitable: Any) -> Any:
         _close_awaitable(awaitable)
@@ -642,10 +719,36 @@ class Session:
         self.retain()
         self.parent = 0 if cancel is None else cancel._token
         blocking = _ops.BLOCKING_CALL_MASK if self.loop is None else 0
-        status = native_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask | blocking)
+        status = blocking_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask | blocking)
         if status != 0:
             self.release()
             raise _host_error("spawn_failed", {"status": status})
+
+
+def _running(loop: asyncio.AbstractEventLoop | None) -> asyncio.AbstractEventLoop | None:
+    return loop if loop is not None and loop.is_running() else None
+
+
+def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None) -> Any:
+    """The awaitable, about to be served on the loop (None: on this worker). Rust is told, and answers whether the request still waits for it: one that
+    is over, or that Rust refuses because a blocking operation holds the loop, is not started."""
+    if native_library().ish_ffi_callback_on_loop(rid, _loop_token(loop)) == 0:
+        return awaitable
+    _close_awaitable(awaitable)
+    raise _Settled
+
+
+async def _claimed(rid: int, awaitable: Any, claim: threading.Lock, loop: asyncio.AbstractEventLoop) -> Any:
+    """The awaitable, run by the loop unless the worker that waits for it gave the loop up first or its request was refused meanwhile."""
+    return await _placed(rid, awaitable, loop) if claim.acquire(blocking=False) else None
+
+
+def _ends_on_loop(future: concurrent.futures.Future[Any], loop: asyncio.AbstractEventLoop) -> bool:
+    """Waits for the handler the loop runs, in short timed waits: False when the loop stopped before it ended."""
+    while not concurrent.futures.wait((future,), interrupt_check()).done:
+        if not loop.is_running():
+            return False
+    return True
 
 
 _NOTICES = {"__ish_cancel": Session.abandon, "__ish_done": Session.finish}
@@ -670,8 +773,8 @@ ctypes.pythonapi.Py_DecRef.argtypes = [ctypes.py_object]
 
 
 def _quiesce() -> None:
-    """At interpreter exit Rust stops calling into Python (`ish_ffi_host_quiesce`): a run, a stream or a retained session that is still alive
-    then ends without its notice. A Rust thread that asked for the interpreter while it finalizes would be killed inside Rust, which
+    """At interpreter exit Rust stops calling into Python (`ish_ffi_host_quiesce`); a run that is still alive ends with an
+    error first, for whoever waits for it. A Rust thread that asked for the interpreter while it finalizes would be killed inside Rust, which
     aborts the process."""
     library = loaded()
     if library is not None:
@@ -690,24 +793,32 @@ def linked(cancellation: Cancellation | None) -> tuple[Cancellation, Callable[[]
 def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation | None, timeout_ms: int = 0, mask: int = 0) -> Any:
     """Runs a completion entry point to its end under a token of its own; its data or its typed error. An interrupt of the wait (Ctrl-C)
     cancels the call, waits for its end (a further interrupt does not stop that wait, so the call is never left running) and is raised
-    again."""
+    again. An interrupt that lands outside the wait (as the call starts, between two waits) cancels the call and is raised at once."""
     stop, unlink = linked(cancel)
+    envelope = None
     try:
         session.spawn(entry, payload, stop, timeout_ms, mask)
         try:
             envelope = session.done.wait()
         except BaseException:
-            stop.cancel()
-            while True:
-                try:
-                    session.done.wait()
-                    break
-                except BaseException:
-                    continue
+            end_interrupted(session, stop)
             raise
     finally:
+        if envelope is None:
+            stop.cancel()  # a call that ended already ignores it
         unlink()
     return open_envelope(envelope, session)
+
+
+def end_interrupted(session: Session, stop: Cancellation) -> None:
+    """Cancels an interrupted call and waits for its end."""
+    while True:
+        try:
+            stop.cancel()  # in the loop: a further interrupt can arrive while this one cancels
+            session.done.wait()
+            break
+        except BaseException:
+            continue
 
 
 def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 0) -> Any:
@@ -743,9 +854,9 @@ def run_call(entry: str, request: Any, fallback: Route | None, routes: dict[str,
     return run_entry(entry, encode(request), Session(routes, fallback, loop), cancel, 0, mask)
 
 
-def open_call(entry: str, request: Any, fallback: Route | None, routes: dict[str, Route], closed: tuple[str, ...]) -> tuple[Any, Session]:
-    """Opens a retained session (async handlers of a retained session run to completion on their worker)."""
-    session = Session(routes, fallback, None, closed, True)
+def open_call(entry: str, request: Any, fallback: Route | None, routes: dict[str, Route], closed: tuple[str, ...], loop: asyncio.AbstractEventLoop | None = None) -> tuple[Any, Session]:
+    """Opens a retained session: its async handlers run on `loop` when one is given, or else to completion on their worker."""
+    session = Session(routes, fallback, loop, closed, True)
     return open_retained(entry, encode(request), session), session
 
 
@@ -754,19 +865,112 @@ async def in_thread(function: Callable[..., Any], *args: Any) -> Any:
     return await asyncio.to_thread(function, *args)
 
 
+def _in_thread(loop: asyncio.AbstractEventLoop, work: Callable[[], Any]) -> tuple[asyncio.Future[Any], asyncio.Task[None]]:
+    """Runs `work` through `asyncio.to_thread` (in the caller's context); the future of its outcome and the task, which the caller holds.
+    The end of `asyncio.run` cancels every task, never this future: work that started always gives its outcome, and work the cancel
+    kept from starting (`claim` says which of the two came first) ends the future at once."""
+    ended, claim = loop.create_future(), threading.Lock()
+
+    def run() -> None:
+        if claim.acquire(blocking=False):
+            try:
+                loop.call_soon_threadsafe(ended.set_result, work())
+            except BaseException as error:
+                loop.call_soon_threadsafe(ended.set_exception, error)
+
+    def never_ran(task: asyncio.Task[None]) -> None:
+        if claim.acquire(blocking=False):
+            ended.cancel() if task.cancelled() else ended.set_exception(cast(BaseException, task.exception()))
+
+    task = asyncio.ensure_future(asyncio.to_thread(run))
+    task.add_done_callback(never_ran)
+    return ended, task
+
+
+async def _until_done(ended: asyncio.Future[Any]) -> None:
+    """Waits for the end of a cancelled call; a further cancel does not stop the wait."""
+    while not ended.done():
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait([ended])
+
+
 async def offload(cancellation: Cancellation | None, function: Callable[..., Any], *args: Any) -> Any:
     """Runs a blocking call (its last arguments: the cancellation token and the running loop) in a worker thread; cancelling the task cancels
-    Rust's call through a token of the call's own, never the caller's Cancellation."""
+    Rust's call through a token of the call's own, never the caller's Cancellation, and waits for its end (a further cancel does not stop
+    that wait, as in `run_entry`)."""
     stop, unlink = linked(cancellation)
-    task = asyncio.ensure_future(asyncio.to_thread(function, *args, stop, asyncio.get_running_loop()))
+    loop = asyncio.get_running_loop()
+    ended, _task = _in_thread(loop, functools.partial(function, *args, stop, loop))
     try:
-        return await asyncio.shield(task)
+        return await asyncio.shield(ended)
     except asyncio.CancelledError:
         stop.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        await _until_done(ended)
+        ended.cancelled() or ended.exception()  # read: the outcome of a call nobody waits for is no unhandled error
         raise
     finally:
         unlink()
+
+
+class Pulls:
+    """The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what Rust
+    needs to answer the event behind it (and the same event again after a pull whose answer reached nobody)."""
+
+    def __init__(self, operation: str, stream: HandleCell) -> None:
+        self._operation, self._stream = operation, stream
+        self._after: int | None = None
+        self._lock, self._busy, self._waiting = threading.Lock(), False, deque[concurrent.futures.Future[None]]()
+
+    def _enter(self, cancellation: Cancellation | None) -> concurrent.futures.Future[None]:
+        """A pull's turn: done when the pulls made before it are over, or when its cancellation fires (Rust then refuses the pull)."""
+        turn: concurrent.futures.Future[None] = concurrent.futures.Future()
+        turn.add_done_callback(lambda _turn, unlink=_noop if cancellation is None else cancellation.on_cancel(turn.cancel): unlink())
+        with self._lock:
+            self._waiting.append(turn)
+            self._busy or self._grant()
+        return turn
+
+    def _grant(self) -> None:
+        """Gives the turn to the first pull that still waits for it."""
+        self._busy = False
+        while self._waiting and not self._busy:
+            turn = self._waiting.popleft()
+            if turn.set_running_or_notify_cancel():
+                self._busy = True
+                turn.set_result(None)
+
+    def _leave(self, turn: concurrent.futures.Future[None]) -> None:
+        if not turn.cancel():  # a pull given up while it waited had no turn to pass on
+            with self._lock:
+                self._grant()
+
+    def _asked(self) -> dict[str, Any]:
+        return {"stream": self._stream.id(), "after": self._after}
+
+    def _event(self, hint: Any, answer: Any) -> Any:
+        """The event of an answer. It is handed out even when it cannot be decoded: its error is raised once, and the next pull goes on behind it."""
+        self._after = answer.get("sequence")
+        return decode(hint, answer).event
+
+    def next(self, hint: Any, cancellation: Cancellation | None) -> Any:
+        self._stream.id()
+        turn = self._enter(cancellation)
+        try:
+            granted = threading.Event()
+            turn.add_done_callback(lambda _turn: granted.set())
+            until(granted)
+            return self._event(hint, run_operation(self._operation, self._asked(), cancellation, None))
+        finally:
+            self._leave(turn)
+
+    async def next_async(self, hint: Any, cancellation: Cancellation | None) -> Any:
+        self._stream.id()
+        turn = self._enter(cancellation)
+        try:
+            await asyncio.wait([asyncio.wrap_future(turn)])
+            return self._event(hint, await offload(cancellation, run_operation, self._operation, self._asked()))
+        finally:
+            self._leave(turn)
 
 
 def settle_sync(result: Any) -> Any:

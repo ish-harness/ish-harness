@@ -370,6 +370,7 @@ mod tests {
             .load_session_for_client(
                 &id,
                 None,
+                None,
                 origin(move |_| {
                     admitted.store(true, std::sync::atomic::Ordering::SeqCst);
                     Box::pin(async { Ok(()) })
@@ -414,7 +415,7 @@ mod tests {
         });
         let loading = tokio::spawn({
             let (here, id) = (here.clone(), id.clone());
-            async move { here.load_session_for_client(&id, None, origin).await }
+            async move { here.load_session_for_client(&id, None, None, origin).await }
         });
         is_waiting.await.unwrap();
         let other = there.load_session(&id, None).await;
@@ -440,7 +441,7 @@ mod tests {
         let refusing =
             origin(|_| Box::pin(async { Err(UiError::invalid_request("not for this client")) }));
         let error = here
-            .load_session_for_client(&id, None, refusing)
+            .load_session_for_client(&id, None, None, refusing)
             .await
             .err()
             .expect("refused");

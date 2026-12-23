@@ -26,6 +26,20 @@ def test_empty_allowlist_differs_from_an_absent_one():
     assert same("agent.run", {"subagents": [{**child, "tools": []}]}, {"subagents": [{**child, "tools": []}]})
 
 
+def test_null_message_content_is_content_left_out_and_nothing_else_is():
+    calls = {"role": "assistant", "tool_calls": [{"id": "c", "name": "read", "arguments": {}}]}
+    assert same("agent.run", {"history": [{**calls, "content": None}]}, {"history": [calls]})
+    assert not same("agent.run", {"history": [{**calls, "content": []}]}, {"history": [calls]})
+    assert not same("agent.run", {"history": [{**calls, "name": None}]}, {"history": [calls]})
+
+
+def test_the_times_of_a_run_are_its_own_and_its_tokens_are_compared():
+    def run(**own):
+        return {"run": {"content": "a", "duration_ms": 1.5, "total_tokens": 5, "model_usages": [{"latency_ms": 2.5}], **own}}
+    assert same("trace.trajectory", run(), run(duration_ms=9.5, model_usages=[{"latency_ms": 7.5}]))
+    assert not same("trace.trajectory", run(), run(total_tokens=6))
+
+
 def test_any_json_values_keep_nulls_and_empty_containers():
     base = {"model_config": {"a": None, "b": [], "c": {}, "d": [None, {}]}}
     assert same("agent.run", base, {"model_config": {"d": [None, {}], "c": {}, "b": [], "a": None}})

@@ -2,7 +2,7 @@
   "abi_version": "6.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 499,
+  "covered_operation_count": 502,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -727,7 +727,9 @@
             "type": "string",
             "minLength": 1
           },
-          "payload": {}
+          "payload": {
+            "x-ish-secret": true
+          }
         },
         "additionalProperties": false
       },
@@ -778,10 +780,12 @@
               "null"
             ],
             "description": "Base agent.run request (the runner's configuration); absent = {}",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "model_config": {
-            "description": "The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model"
+            "description": "The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model",
+            "x-ish-secret": true
           },
           "host_model_provider": {
             "type": "boolean",
@@ -794,7 +798,8 @@
               "null"
             ],
             "description": "Options of a host model provider (used only when the host serves the model)",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "model_timeout_override": {
             "description": "Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds"
@@ -884,7 +889,8 @@
               "string",
               "null"
             ],
-            "description": "Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)"
+            "description": "Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)",
+            "x-ish-secret": true
           },
           "has_policy_engine": {
             "type": "boolean",
@@ -909,7 +915,8 @@
           "request": {
             "type": "object",
             "description": "The agent.run request (null fields dropped except system_prompt)",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "host_model": {
             "type": "boolean",
@@ -944,7 +951,8 @@
           "options": {
             "type": "object",
             "description": "Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...).",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -998,7 +1006,8 @@
             "type": "object",
             "description": "The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "planner": {
             "type": [
@@ -1007,7 +1016,8 @@
             ],
             "description": "Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only.",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "host": {
             "type": [
@@ -1222,7 +1232,8 @@
             "type": "object",
             "description": "The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "host_subagent_names": {
             "type": "array",
@@ -1390,7 +1401,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -1525,6 +1536,13 @@
             "additionalProperties": false,
             "title": "RunSpent",
             "description": "What the paused run had used of its budgets; pass it unchanged as the resumed run's `spent`. Absent when the snapshot does not say."
+          },
+          "data_handles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `$DATA:` references of a snapshot that waits for a job or an event."
           }
         },
         "additionalProperties": false,
@@ -1661,7 +1679,8 @@
                 "type": "null"
               }
             ],
-            "description": "The full model configuration. Refused beside model."
+            "description": "The full model configuration. Refused beside model.",
+            "x-ish-secret": true
           },
           "reasoning_effort": {
             "type": [
@@ -1699,7 +1718,7 @@
           },
           "preset": {
             "type": "string",
-            "description": "Shared agent configuration preset: `coding` (lean tool set and short prompt) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default."
+            "description": "`coding` (the coding prompt, the workspace's AGENTS.md, CLAUDE.md and .agents/AGENTS.md, the tools bash, read, edit and write on the agent's sandbox or the current folder, no turn cap) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default. Any other name is refused."
           },
           "sovereign": {
             "type": "boolean",
@@ -1716,12 +1735,13 @@
               {
                 "$ref": "#/$defs/ModelConfig"
               }
-            ]
+            ],
+            "x-ish-secret": true
           },
           "speculative_gate": {
             "type": "string",
             "default": "read_only",
-            "description": "Speculative tool execution gate. Only read_only tools without approval requirements are eligible."
+            "description": "Speculative tool execution gate. Only tools declared read-only (`read_only: true` and not `mutates: true`) that need no approval are eligible."
           },
           "subagents": {
             "type": "array",
@@ -1744,7 +1764,8 @@
                 "model": {
                   "type": "object",
                   "description": "Optional child provider/model configuration; omitted children inherit the parent model.",
-                  "x-ish-type": "json"
+                  "x-ish-type": "json",
+                  "x-ish-secret": true
                 },
                 "tools": {
                   "type": "array",
@@ -1777,12 +1798,14 @@
                   "items": {
                     "type": "object",
                     "x-ish-type": "json"
-                  }
+                  },
+                  "x-ish-secret": true
                 }
               },
               "additionalProperties": false,
               "title": "SubagentDefinition"
-            }
+            },
+            "x-ish-secret": true
           },
           "max_depth": {
             "type": "integer",
@@ -1818,7 +1841,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -2096,7 +2119,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "expected_artifacts": {
             "type": "array",
@@ -2379,21 +2403,21 @@
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `planner` tool."
+                "description": "The `update_plan` tool."
               },
               "subagents": {
                 "type": [
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `subagents` tool."
+                "description": "The `task` tool with a read-only explorer and verifier; needs a sandbox."
               },
               "skills": {
                 "type": [
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `skills` tool."
+                "description": "The skills in the workspace's .agents/skills, .ish/skills and skills folders."
               },
               "grep": {
                 "type": [
@@ -2414,7 +2438,7 @@
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `context` tool."
+                "description": "The shared context tools."
               }
             },
             "additionalProperties": false,
@@ -2424,6 +2448,15 @@
             "type": "boolean",
             "default": false,
             "description": "After the model's first final answer, ask once to check every stated requirement before finishing."
+          },
+          "max_tool_result_chars": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "default": 12000,
+            "description": "Most characters of a result of the caller's own functions the model gets. Of a longer one it gets a third of the limit from the start and the rest from the end; the text is kept whole and the model reads the rest of it with `ish_read_context_archive`. 0: no limit. A tool's own `max_result_chars` comes first. ish's own tools and the tools of MCP servers keep their own limits."
           },
           "skill_catalog_handle": {
             "type": [
@@ -2680,7 +2713,8 @@
               "type": "string",
               "minLength": 1
             },
-            "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends."
+            "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
+            "x-ish-secret": true
           },
           "skill_paths": {
             "type": [
@@ -2850,7 +2884,7 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
               },
               "retry_backoff_max": {
                 "type": [
@@ -2886,7 +2920,8 @@
                 "type": "string"
               },
               "api_key": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "temperature": {
                 "type": "number"
@@ -2935,14 +2970,16 @@
                   "null"
                 ],
                 "x-ish-type": "json",
-                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
+                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+                "x-ish-secret": true
               },
               "extra_body": {
                 "type": [
                   "object",
                   "null"
                 ],
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "x-ish-secret": true
               },
               "stream_options_include_usage": {
                 "type": [
@@ -3034,7 +3071,7 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                      "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
                     },
                     "retry_backoff_max": {
                       "type": [
@@ -3070,7 +3107,8 @@
                       "type": "string"
                     },
                     "api_key": {
-                      "type": "string"
+                      "type": "string",
+                      "x-ish-secret": true
                     },
                     "temperature": {
                       "type": "number"
@@ -3103,7 +3141,8 @@
                   },
                   "additionalProperties": true,
                   "title": "ModelProvider"
-                }
+                },
+                "x-ish-secret": true
               },
               "max_output_tokens": {
                 "type": [
@@ -3208,11 +3247,19 @@
               },
               "read_only": {
                 "type": "boolean",
-                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out. Nor does a cancelled run drop the call of a tool that says neither: it waits up to 10 seconds and keeps the result."
               },
               "return_direct": {
                 "type": "boolean",
                 "default": false
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Most characters of this tool's result the model gets, 0 for no limit; omitted keeps the agent's `max_tool_result_chars`. Applies to a tool the host runs."
               },
               "parallel_safe": {
                 "type": "boolean",
@@ -3410,7 +3457,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -3904,6 +3951,7 @@
       "internal": true
     },
     "agent.stream.advance": {
+      "cancellable": true,
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH agent.stream.advance request payload",
@@ -3913,9 +3961,17 @@
             "type": "string",
             "minLength": 1
           },
+          "after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The `sequence` of the last event the caller handed out; null (or absent) when it handed out none. Rust answers the event behind it. The last event answered is kept: a pull that does not name it is answered with it again, so a pull whose answer reached nobody loses nothing. An event before that one is refused with invalid_argument."
+          },
           "demanded": {
             "type": "boolean",
-            "description": "Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.",
+            "description": "Take one unit of the demand requested with agent.stream.demand with the event (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding; an event answered again and the end take none. Default false.",
             "default": false
           }
         },
@@ -3923,7 +3979,7 @@
           "stream"
         ],
         "additionalProperties": false,
-        "description": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed)."
+        "description": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the run and the stream go on."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3972,6 +4028,14 @@
               }
             },
             "additionalProperties": false
+          },
+          "sequence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The number of the event in this stream, from 1: the `after` of the next pull. At the end it is the `after` this pull named; null when no event was answered yet."
           },
           "pending": {
             "type": "integer",
@@ -4146,7 +4210,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -5281,7 +5345,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -5311,7 +5376,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "status": {
             "enum": [
@@ -5368,7 +5434,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -5575,7 +5641,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -5815,7 +5881,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "snapshot_id": {
             "type": "string"
@@ -5839,7 +5906,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -6124,7 +6191,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "approved": {
             "type": "boolean",
@@ -6146,7 +6214,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -6389,7 +6457,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "finished": {
             "type": "boolean",
@@ -6471,7 +6540,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -6686,7 +6755,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "finished": {
             "type": "boolean",
@@ -6718,7 +6788,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "outcome": {
             "type": "string",
@@ -6745,7 +6816,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -7065,7 +7136,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -7310,9 +7381,11 @@
       "required_order": []
     },
     "async_fleet.drain": {
+      "cancellable": true,
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH async_fleet.drain request payload",
+        "description": "Wait until no job of the fleet runs, or until the timeout. Cancelling the call ends only the wait: the call fails with stream_cancelled and the jobs go on, so a later drain waits for them again.",
         "type": "object",
         "properties": {
           "handle": {
@@ -8097,6 +8170,12 @@
               "return_direct": {
                 "type": "boolean"
               },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "parallel_safe": {
                 "type": "boolean"
               },
@@ -8336,6 +8415,12 @@
               },
               "return_direct": {
                 "type": "boolean"
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -8674,7 +8759,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -8946,7 +9032,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "result": {
             "type": "string"
@@ -9242,7 +9329,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "error": {
             "type": "string"
@@ -10000,7 +10088,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -10052,7 +10141,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "lease_seconds": {
             "type": "number",
@@ -10363,7 +10453,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "message": {
             "type": "string"
@@ -10721,6 +10812,12 @@
               "return_direct": {
                 "type": "boolean"
               },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "parallel_safe": {
                 "type": "boolean"
               },
@@ -11006,7 +11103,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -11167,14 +11264,11 @@
               "type": "string"
             },
             "content": {
-              "type": [
-                "array",
-                "null"
-              ],
+              "type": "array",
               "items": {
                 "$ref": "#/$defs/ContentPart"
               },
-              "description": "The message's parts; null for an assistant message that only calls tools."
+              "description": "The message's parts; empty for an assistant message that only calls tools."
             },
             "name": {
               "type": [
@@ -11218,7 +11312,8 @@
             }
           },
           "required": [
-            "role"
+            "role",
+            "content"
           ],
           "additionalProperties": false,
           "title": "ChatMessage"
@@ -13081,7 +13176,8 @@
           },
           "admin_api_key": {
             "type": "string",
-            "description": "Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key."
+            "description": "Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.",
+            "x-ish-secret": true
           },
           "cors_origin": {
             "type": "string",
@@ -13117,7 +13213,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY."
+            "description": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.",
+            "x-ish-secret": true
           }
         },
         "description": "Start the ish-server control plane (HTTP/SSE API, SQLite control state, audit chain) on Rust-owned threads in this process. Fails with code invalid_argument for a bad option or missing admin key, and with code feature_disabled when ish-core was built without the server feature.",
@@ -13161,7 +13258,8 @@
           "admin_api_key": {
             "type": "string",
             "minLength": 32,
-            "description": "The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key."
+            "description": "The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.",
+            "x-ish-secret": true
           },
           "warnings": {
             "type": "array",
@@ -14513,7 +14611,8 @@
         "properties": {
           "default_mode": {
             "type": "string",
-            "default": "allow"
+            "default": "allow",
+            "description": "allow or deny; blank also means allow."
           },
           "rules": {
             "type": "array",
@@ -14537,7 +14636,8 @@
                 },
                 "mode": {
                   "type": "string",
-                  "default": "allow"
+                  "default": "allow",
+                  "description": "allow or deny."
                 }
               },
               "additionalProperties": false,
@@ -15712,7 +15812,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -20461,6 +20561,12 @@
               "return_direct": {
                 "type": "boolean"
               },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "parallel_safe": {
                 "type": "boolean"
               },
@@ -20800,7 +20906,8 @@
             "default": 1024
           },
           "grammar": {
-            "type": "string"
+            "type": "string",
+            "description": "How topic patterns are read: fnmatch or mqtt."
           },
           "diagnostic_capacity": {
             "type": "integer",
@@ -20865,7 +20972,8 @@
           },
           "lease_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -20965,7 +21073,8 @@
                 "title": "MailboxMessage"
               },
               "lease_token": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "lease_until": {
                 "type": "number"
@@ -21610,7 +21719,7 @@
         "properties": {
           "message_class": {
             "type": "string",
-            "description": "Mailbox message class; unknown values use best_effort_telemetry, matching BoundedMailbox."
+            "description": "Mailbox message class: best_effort_telemetry (default), ordinary_notifications, workflow_state_transitions or durable_mailbox_messages."
           },
           "status": {
             "type": "string",
@@ -22463,7 +22572,7 @@
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH host.options.validate request payload",
-        "description": "The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
+        "description": "The host reports the option names it was given for a host primitive or a model configuration; Rust decides: a name it does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
         "type": "object",
         "required": [
           "kind",
@@ -22477,9 +22586,10 @@
               "subagent_definition",
               "host_subagent",
               "workflow",
-              "subagent"
+              "subagent",
+              "model_config"
             ],
-            "description": "The primitive the options are for.",
+            "description": "What the options are for: a host primitive, or a model configuration.",
             "title": "HostOptionKind"
           },
           "options": {
@@ -23217,6 +23327,12 @@
               "return_direct": {
                 "type": "boolean"
               },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "parallel_safe": {
                 "type": "boolean"
               },
@@ -23764,6 +23880,12 @@
               "return_direct": {
                 "type": "boolean"
               },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "parallel_safe": {
                 "type": "boolean"
               },
@@ -23946,7 +24068,8 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "headers": {
             "type": [
@@ -23955,7 +24078,8 @@
             ],
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -24040,7 +24164,8 @@
             ],
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -24176,6 +24301,12 @@
               },
               "return_direct": {
                 "type": "boolean"
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -24814,7 +24945,8 @@
             "items": {
               "type": "object",
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -24886,7 +25018,7 @@
                     "null"
                   ],
                   "exclusiveMinimum": 0,
-                  "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                  "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
                 },
                 "retry_backoff_max": {
                   "type": [
@@ -24956,7 +25088,8 @@
               },
               "additionalProperties": true,
               "title": "ModelProvider"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -24978,8 +25111,8 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "TCP connect timeout in seconds; omitted/null keeps the Rust default (15).",
-            "default": 15
+            "description": "TCP connect timeout in seconds, at most 60; omitted/null keeps the Rust default (30).",
+            "default": 30
           },
           "headers_timeout": {
             "type": [
@@ -24987,7 +25120,8 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "Seconds to wait for a provider's response headers; omitted/null keeps the Rust default (300)."
+            "description": "Seconds to wait for a provider's response headers, at most 600; omitted/null keeps the Rust default (300).",
+            "default": 300
           },
           "idle_timeout": {
             "type": [
@@ -24995,7 +25129,8 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "Longest silence, in seconds, between two chunks of a streamed provider reply before the call fails as a broken stream; omitted/null keeps the Rust default (1800)."
+            "description": "Longest silence, in seconds, between two chunks of the reply; a set value is at most 600. The default (omitted/null) is 1800, which the call's own `timeout`, a shorter time, always ends first.",
+            "default": 1800
           },
           "preserve_thinking": {
             "type": [
@@ -25017,8 +25152,8 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "First retry delay in seconds; omitted/null keeps the Rust default (0.5).",
-            "default": 0.5
+            "description": "First retry delay in seconds, doubled per attempt, at most 60; omitted/null keeps the Rust default (1).",
+            "default": 1
           },
           "retry_backoff_max": {
             "type": [
@@ -25026,7 +25161,7 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "Longest retry delay in seconds; omitted/null keeps the Rust default (60).",
+            "description": "Longest retry delay in seconds, at most 300; omitted/null keeps the Rust default (60).",
             "default": 60
           },
           "provider": {
@@ -25048,7 +25183,8 @@
               "string",
               "null"
             ],
-            "default": ""
+            "default": "",
+            "x-ish-secret": true
           },
           "text": {
             "type": "string"
@@ -25102,7 +25238,7 @@
               "number",
               "null"
             ],
-            "description": "Seconds; clamped to 0.1..86400.",
+            "description": "Seconds the whole call may take: every attempt, the waits between them and reading the reply. At least 0.1 (a smaller one counts as that), at most 600 (a larger one is refused); omitted/null keeps the Rust default (60).",
             "default": 60
           },
           "retry_attempts": {
@@ -25111,7 +25247,7 @@
               "null"
             ],
             "minimum": 0,
-            "description": "Clamped to 10.",
+            "description": "Retries after the first attempt; more than 10 counts as 10. Omitted/null keeps the Rust default (3).",
             "default": 3
           },
           "max_tokens": {
@@ -25141,7 +25277,8 @@
               "null"
             ],
             "description": "Header name to string value. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -25259,7 +25396,8 @@
           "model_config": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The full model configuration exactly as agent.run reads it (provider, name, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). Refused beside model."
+            "description": "The full model configuration exactly as agent.run reads it (provider, name, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). Refused beside model.",
+            "x-ish-secret": true
           },
           "prompt": {
             "type": "string",
@@ -25281,7 +25419,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -25579,7 +25717,7 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+            "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
           },
           "retry_backoff_max": {
             "type": [
@@ -25617,7 +25755,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "max_output_tokens": {
             "type": [
@@ -25718,7 +25857,8 @@
               "string",
               "null"
             ],
-            "description": "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here."
+            "description": "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.",
+            "x-ish-secret": true
           },
           "connect_timeout": {
             "type": [
@@ -25771,7 +25911,7 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+            "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
           },
           "retry_backoff_max": {
             "type": [
@@ -25935,7 +26075,7 @@
           "mode": {
             "type": "string",
             "default": "digest",
-            "description": "Trace export-data mode (e.g. digest, full) controlling attribute projection."
+            "description": "How much of a payload the attributes carry: digest, full or none."
           },
           "trace_id": {
             "type": "string",
@@ -26132,10 +26272,12 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "trace_export_data": {
-            "type": "string"
+            "type": "string",
+            "description": "How much of a payload is exported: digest, full or none."
           },
           "export_to_memory": {
             "type": "boolean",
@@ -26149,19 +26291,22 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "generic, langfuse, langtrace or phoenix."
           },
           "api_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "secret_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "genai": {
             "type": "boolean",
@@ -26203,7 +26348,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "service_name": {
             "type": "string",
@@ -26366,7 +26512,8 @@
           },
           "mode": {
             "type": "string",
-            "default": "digest"
+            "default": "digest",
+            "description": "How much of a payload the attributes carry: digest, full or none."
           },
           "context": {
             "type": "object",
@@ -26444,7 +26591,8 @@
           "value": {},
           "mode": {
             "type": "string",
-            "default": "digest"
+            "default": "digest",
+            "description": "How much of a payload the attributes carry: digest, full or none."
           }
         },
         "additionalProperties": true
@@ -26474,7 +26622,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "generic, langfuse, langtrace or phoenix."
           },
           "endpoint": {
             "type": [
@@ -26486,19 +26635,22 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "api_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "secret_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "langfuse_host": {
             "type": [
@@ -26525,7 +26677,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -26726,7 +26879,7 @@
           "default_mode": {
             "type": "string",
             "default": "allow",
-            "description": "Blank also means allow"
+            "description": "allow or deny; blank also means allow."
           },
           "rules": {
             "type": "array",
@@ -26864,7 +27017,7 @@
               "tiered",
               "disk_sync"
             ],
-            "description": "Unknown strings fall back to disk_sync",
+            "description": "How writes reach the disk. Another name is refused.",
             "title": "WalMode"
           },
           "overflow_policy": {
@@ -26875,7 +27028,7 @@
               "block"
             ],
             "default": "reject",
-            "description": "Unknown strings fall back to Reject",
+            "description": "What a full queue does with a new write. Another name is refused.",
             "title": "WalOverflowPolicy"
           },
           "capacity": {
@@ -26915,7 +27068,7 @@
               "tiered",
               "disk_sync"
             ],
-            "description": "Unknown strings fall back to disk_sync",
+            "description": "How writes reach the disk. Another name is refused.",
             "title": "WalMode"
           },
           "db_path": {
@@ -27080,7 +27233,7 @@
               "tiered",
               "disk_sync"
             ],
-            "description": "Unknown strings fall back to disk_sync",
+            "description": "How writes reach the disk. Another name is refused.",
             "title": "WalMode"
           }
         },
@@ -27542,7 +27695,7 @@
               "failed",
               "manual_reconciliation_required"
             ],
-            "description": "Unknown strings map to manual_reconciliation_required",
+            "description": "The new status of the intent.",
             "title": "SideEffectStatus"
           },
           "result": {
@@ -27638,7 +27791,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -27830,7 +27983,7 @@
               "tiered",
               "disk_sync"
             ],
-            "description": "Unknown strings fall back to disk_sync",
+            "description": "How writes reach the disk. Another name is refused.",
             "title": "WalMode"
           },
           "overflow_policy": {
@@ -27841,7 +27994,7 @@
               "block"
             ],
             "default": "reject",
-            "description": "Unknown strings fall back to Reject",
+            "description": "What a full queue does with a new write. Another name is refused.",
             "title": "WalOverflowPolicy"
           },
           "capacity": {
@@ -27882,7 +28035,7 @@
               "tiered",
               "disk_sync"
             ],
-            "description": "Unknown strings fall back to disk_sync",
+            "description": "How writes reach the disk. Another name is refused.",
             "title": "WalMode"
           },
           "db_path": {
@@ -28303,7 +28456,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "expected_revision": {
             "type": "integer",
@@ -28354,7 +28508,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "status": {
             "type": "string",
@@ -28644,7 +28799,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "payload": {
             "description": "The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type."
@@ -29773,6 +29929,12 @@
               "return_direct": {
                 "type": "boolean"
               },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "parallel_safe": {
                 "type": "boolean"
               },
@@ -29963,6 +30125,12 @@
               },
               "return_direct": {
                 "type": "boolean"
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -30277,7 +30445,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -30319,7 +30488,8 @@
               "null"
             ],
             "description": "Model configuration to hash; secret fields are removed first.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "execution_fingerprint": {
             "type": [
@@ -30564,7 +30734,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -30739,7 +30909,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -30903,7 +31073,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -31071,7 +31241,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -32110,21 +32280,21 @@
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `planner` tool."
+                "description": "The `update_plan` tool."
               },
               "subagents": {
                 "type": [
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `subagents` tool."
+                "description": "The `task` tool with a read-only explorer and verifier; needs a sandbox."
               },
               "skills": {
                 "type": [
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `skills` tool."
+                "description": "The skills in the workspace's .agents/skills, .ish/skills and skills folders."
               },
               "grep": {
                 "type": [
@@ -32145,7 +32315,7 @@
                   "boolean",
                   "null"
                 ],
-                "description": "The built-in `context` tool."
+                "description": "The shared context tools."
               }
             },
             "additionalProperties": false,
@@ -32166,6 +32336,13 @@
             "items": {
               "$ref": "#/$defs/OperationToolDescriptor"
             }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The toggled tools read-only mode leaves out, one sentence each; absent when there are none."
           }
         },
         "additionalProperties": false,
@@ -32227,6 +32404,12 @@
               },
               "return_direct": {
                 "type": "boolean"
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -32335,7 +32518,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "stdin": {
             "type": "string",
@@ -33151,7 +33335,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "session_id": {
             "type": "string",
@@ -33313,7 +33498,8 @@
             "type": "string"
           },
           "secret": {
-            "type": "string"
+            "type": "string",
+            "x-ish-secret": true
           },
           "provenance": {
             "type": "string",
@@ -33354,7 +33540,8 @@
             "type": "string"
           },
           "secret": {
-            "type": "string"
+            "type": "string",
+            "x-ish-secret": true
           },
           "provenance": {
             "type": "string",
@@ -33447,7 +33634,8 @@
         "type": "object",
         "properties": {
           "secret": {
-            "type": "string"
+            "type": "string",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -33835,7 +34023,7 @@
             ],
             "minimum": 1,
             "maximum": 4096,
-            "description": "How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged."
+            "description": "How many approval webhooks (server.notify_webhook, the agent HTTP server's, and the permission webhooks of session.serve_http) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged."
           }
         },
         "additionalProperties": false
@@ -33907,7 +34095,8 @@
         "properties": {
           "url": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "host": {
             "type": "string"
@@ -34432,7 +34621,8 @@
               "string",
               "null"
             ],
-            "description": "Empty string is the same as omitted."
+            "description": "Empty string is the same as omitted.",
+            "x-ish-secret": true
           },
           "webhook_timeout_seconds": {
             "type": [
@@ -34510,7 +34700,8 @@
               "string",
               "null"
             ],
-            "description": "Null when absent or empty."
+            "description": "Null when absent or empty.",
+            "x-ish-secret": true
           },
           "handler_timeout_ms": {
             "type": "integer",
@@ -34542,11 +34733,13 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "authorization": {
             "type": "string",
-            "default": ""
+            "default": "",
+            "x-ish-secret": true
           },
           "content_length": {
             "type": "integer",
@@ -35057,6 +35250,12 @@
               },
               "return_direct": {
                 "type": "boolean"
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -35927,7 +36126,8 @@
           "definition": {
             "type": "object",
             "description": "A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -35944,7 +36144,8 @@
           "definition": {
             "type": "object",
             "description": "The normalized definition (an agent.run subagents item).",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -36565,11 +36766,19 @@
               },
               "read_only": {
                 "type": "boolean",
-                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates)."
+                "description": "Absent: the opposite of `mutates` when that is set, otherwise true (a tool is read-only unless it says it mutates). A session takes only what the tool says itself: in mode `ask` it asks before a tool that says neither, and `readonly` leaves that tool out. Nor does a cancelled run drop the call of a tool that says neither: it waits up to 10 seconds and keeps the result."
               },
               "return_direct": {
                 "type": "boolean",
                 "default": false
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Most characters of this tool's result the model gets, 0 for no limit; omitted keeps the agent's `max_tool_result_chars`. Applies to a tool the host runs."
               },
               "parallel_safe": {
                 "type": "boolean",
@@ -36718,6 +36927,12 @@
               },
               "return_direct": {
                 "type": "boolean"
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -37472,7 +37687,8 @@
           "headers": {
             "type": "object",
             "description": "Header-shaped context: traceparent and optional tracestate; other keys are rejected.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -37667,6 +37883,12 @@
               },
               "return_direct": {
                 "type": "boolean"
+              },
+              "max_result_chars": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "parallel_safe": {
                 "type": "boolean"
@@ -38257,12 +38479,14 @@
             "minLength": 1
           },
           "input": {
-            "description": "Step input merged into the operation payload (object)"
+            "description": "Step input merged into the operation payload (object)",
+            "x-ish-secret": true
           },
           "base_payload": {
             "type": "object",
             "description": "Fixed payload entries overriding input",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "step_name": {
             "type": "string",
@@ -38673,7 +38897,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "temperature": {
             "type": [
@@ -38772,14 +38997,16 @@
               "null"
             ],
             "x-ish-type": "json",
-            "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
+            "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+            "x-ish-secret": true
           },
           "extra_body": {
             "type": [
               "object",
               "null"
             ],
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "connect_timeout": {
             "type": [
@@ -38825,7 +39052,7 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+            "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
           },
           "retry_backoff_max": {
             "type": [
@@ -38908,7 +39135,7 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
               },
               "retry_backoff_max": {
                 "type": [
@@ -38944,7 +39171,8 @@
                 "type": "string"
               },
               "api_key": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "temperature": {
                 "type": "number"
@@ -38993,14 +39221,16 @@
                   "null"
                 ],
                 "x-ish-type": "json",
-                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
+                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+                "x-ish-secret": true
               },
               "extra_body": {
                 "type": [
                   "object",
                   "null"
                 ],
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "x-ish-secret": true
               },
               "stream_options_include_usage": {
                 "type": [
@@ -39092,7 +39322,7 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5)."
+                      "description": "First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (1)."
                     },
                     "retry_backoff_max": {
                       "type": [
@@ -39128,7 +39358,8 @@
                       "type": "string"
                     },
                     "api_key": {
-                      "type": "string"
+                      "type": "string",
+                      "x-ish-secret": true
                     },
                     "temperature": {
                       "type": "number"
@@ -39161,7 +39392,8 @@
                   },
                   "additionalProperties": true,
                   "title": "ModelProvider"
-                }
+                },
+                "x-ish-secret": true
               },
               "max_output_tokens": {
                 "type": [
@@ -39411,7 +39643,7 @@
                   "items": {
                     "$ref": "#/$defs/ContentPart"
                   },
-                  "description": "The message's parts; null for an assistant message that only calls tools."
+                  "description": "The message's parts; null or left out only for an assistant message that calls tools."
                 },
                 "name": {
                   "type": [
@@ -40477,7 +40709,8 @@
           "url": {
             "type": "string",
             "minLength": 1,
-            "description": "The server URL: starts a streamable HTTP transport. Exactly one of command and url."
+            "description": "The server URL: starts a streamable HTTP transport. Exactly one of command and url.",
+            "x-ish-secret": true
           },
           "cwd": {
             "type": [
@@ -40494,7 +40727,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Environment of a stdio server (stdio only)."
+            "description": "Environment of a stdio server (stdio only).",
+            "x-ish-secret": true
           },
           "headers": {
             "type": [
@@ -40504,7 +40738,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "HTTP headers (HTTP only)."
+            "description": "HTTP headers (HTTP only).",
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -40750,7 +40985,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "service_name": {
             "type": "string"
@@ -40925,7 +41161,7 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table or tool_result; Rust rejects any other rule."
+            "description": "What the value is for: present, callable, string, object, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table or tool_result; Rust rejects any other rule."
           },
           "kind": {
             "type": "string",
@@ -40934,7 +41170,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules."
+            "description": "The argument or registered primitive the message names; required by the present, callable, string, object, runner_primitive and tool_result rules."
           },
           "matches": {
             "type": "boolean",
@@ -40985,7 +41221,8 @@
                 "null"
               ],
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -41001,7 +41238,8 @@
           "request": {
             "type": "object",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -41063,7 +41301,7 @@
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH host.state.require request payload",
-        "description": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). Any other subject/state pair, or a missing name where the text names one, is refused.",
+        "description": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). stopped: event_loop ('the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is refused.",
         "type": "object",
         "required": [
           "subject",
@@ -41083,7 +41321,8 @@
               "workflow_step_store",
               "subagent",
               "host_persistence",
-              "storage_connector"
+              "storage_connector",
+              "event_loop"
             ],
             "description": "What the host found in that state.",
             "title": "HostSubject"
@@ -41095,9 +41334,10 @@
               "missing",
               "not_registered",
               "not_implemented",
-              "unknown"
+              "unknown",
+              "stopped"
             ],
-            "description": "The state: closed, missing, not_registered, not_implemented or unknown.",
+            "description": "The state: closed, missing, not_registered, not_implemented, unknown or stopped.",
             "title": "HostState"
           },
           "name": {
@@ -41121,7 +41361,8 @@
         "handle_closed",
         "stream_not_open",
         "host_callback_not_registered",
-        "invalid_argument"
+        "invalid_argument",
+        "host_callback_failed"
       ],
       "internal": true
     },
@@ -42639,7 +42880,12 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "options": {
             "type": "object",
@@ -42652,11 +42898,15 @@
                   "readonly"
                 ],
                 "title": "SessionMode",
-                "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing."
+                "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing. A tool of the app counts as one that changes nothing only when it is declared read_only, and one with requires_approval is asked for in every mode."
+              },
+              "interactive": {
+                "type": "boolean",
+                "description": "Whether somebody answers the session's permission requests (absent: yes). With false a call that needs permission is refused with a result that tells the model so, and never waited for. Kept with the stored session."
               },
               "cwd": {
                 "type": "string",
-                "description": "The working directory the session's tools resolve relative paths against."
+                "description": "The folder the session's file tools resolve relative paths against and bash starts in; a relative one starts at the root of the agent's sandbox. It must exist and lie in the root of every sandbox of the agent (invalid_argument)."
               },
               "mcp_servers": {
                 "type": "array",
@@ -42706,18 +42956,21 @@
                             "type": "string"
                           },
                           "value": {
-                            "type": "string"
+                            "type": "string",
+                            "x-ish-secret": true
                           }
                         },
                         "additionalProperties": false,
                         "title": "NameValue",
                         "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                       },
-                      "description": "Environment variables of the started program (stdio)."
+                      "description": "Environment variables of the started program (stdio).",
+                      "x-ish-secret": true
                     },
                     "url": {
                       "type": "string",
-                      "description": "The server's URL (http)."
+                      "description": "The server's URL (http).",
+                      "x-ish-secret": true
                     },
                     "headers": {
                       "type": "array",
@@ -42732,14 +42985,16 @@
                             "type": "string"
                           },
                           "value": {
-                            "type": "string"
+                            "type": "string",
+                            "x-ish-secret": true
                           }
                         },
                         "additionalProperties": false,
                         "title": "NameValue",
                         "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                       },
-                      "description": "HTTP headers sent to the server (http)."
+                      "description": "HTTP headers sent to the server (http).",
+                      "x-ish-secret": true
                     },
                     "timeout": {
                       "type": "number",
@@ -42757,7 +43012,7 @@
             },
             "additionalProperties": false,
             "title": "AgentSessionOptions",
-            "description": "The options of a new session; every member left out takes Rust's default (mode auto, no working directory, no MCP server)."
+            "description": "The options of a new session; every member left out takes Rust's default (mode auto, interactive, no working directory, no MCP server)."
           }
         },
         "required": [
@@ -42806,12 +43061,21 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "session_id": {
             "type": "string",
             "minLength": 1,
             "description": "The id of a stored session."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "The folder the session works in from now on, checked as the cwd of start_session: a relative one starts at the root of the agent's sandbox, and it must exist and lie in the root of every sandbox of the agent (invalid_argument). It is saved with the session. Absent: the folder the session saved; the load is refused with invalid_argument when that one is gone."
           },
           "mcp_servers": {
             "type": "array",
@@ -42861,18 +43125,21 @@
                         "type": "string"
                       },
                       "value": {
-                        "type": "string"
+                        "type": "string",
+                        "x-ish-secret": true
                       }
                     },
                     "additionalProperties": false,
                     "title": "NameValue",
                     "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                   },
-                  "description": "Environment variables of the started program (stdio)."
+                  "description": "Environment variables of the started program (stdio).",
+                  "x-ish-secret": true
                 },
                 "url": {
                   "type": "string",
-                  "description": "The server's URL (http)."
+                  "description": "The server's URL (http).",
+                  "x-ish-secret": true
                 },
                 "headers": {
                   "type": "array",
@@ -42887,14 +43154,16 @@
                         "type": "string"
                       },
                       "value": {
-                        "type": "string"
+                        "type": "string",
+                        "x-ish-secret": true
                       }
                     },
                     "additionalProperties": false,
                     "title": "NameValue",
                     "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                   },
-                  "description": "HTTP headers sent to the server (http)."
+                  "description": "HTTP headers sent to the server (http).",
+                  "x-ish-secret": true
                 },
                 "timeout": {
                   "type": "number",
@@ -42916,7 +43185,7 @@
           "session_id"
         ],
         "additionalProperties": false,
-        "description": "Load a stored session of this agent's store and continue its event log. A session that is live is returned as it is: it is then open under several handles and closes when the last of them is closed or released. A session closed or deleted for all (DELETE on its HTTP server, a server that closes or expires it) answers invalid_request to the handles that still have it; it can be loaded again. This load is the host's own and is not held to the allow_* options of session.serve_http: it starts the stored MCP servers and uses the stored cwd, whoever chose them."
+        "description": "Load a stored session of this agent's store and continue its event log. A session that is live is returned as it is, moved to cwd and with mcp_servers replaced when they are given: it is then open under several handles and closes when the last of them is closed or released. A session closed or deleted for all (DELETE on its HTTP server, a server that closes or expires it) answers invalid_request to the handles that still have it; it can be loaded again. This load is the host's own and is not held to the allow_* options of session.serve_http: it starts the stored MCP servers and uses the stored cwd, whoever chose them, unless it gives its own."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -43159,6 +43428,7 @@
       "required_order": []
     },
     "session.events.advance": {
+      "cancellable": true,
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH session.events.advance request payload",
@@ -43168,13 +43438,21 @@
             "type": "string",
             "minLength": 1,
             "description": "The session event stream handle."
+          },
+          "after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The `sequence` of the last event the caller handed out; null (or absent) when it handed out none. Rust answers the event behind it. The last event answered is kept: a pull that does not name it is answered with it again, so a pull whose answer reached nobody loses nothing. An event before that one is refused with invalid_argument."
           }
         },
         "required": [
           "stream"
         ],
         "additionalProperties": false,
-        "description": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed)."
+        "description": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the stream goes on."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -43257,6 +43535,14 @@
             "additionalProperties": false,
             "title": "CoreEvent",
             "description": "One event of a session, as stored, replayed and streamed: the same record over ACP, SSE and the SDK streams."
+          },
+          "sequence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The sequence of the event in the session's log: the `after` of the next pull. At the end it is the `after` this pull named; null when no event was answered yet."
           }
         },
         "additionalProperties": false
@@ -43755,7 +44041,12 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "auth_env_names": {
             "type": "array",
@@ -43791,7 +44082,12 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition, as the SDK sends it to agent.options.validate (the agent's own members). Rust composes it into the agent the session runs; a definition that carries host functions (tools, workflows, subagents or handlers) is refused with invalid_request."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. Rust keeps them while the session or server uses them."
           },
           "options": {
             "$ref": "#/$defs/session_http_server_options",
@@ -43802,7 +44098,7 @@
           "agent"
         ],
         "additionalProperties": false,
-        "description": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers and allow_session_cwd apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+        "description": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
         "$defs": {
           "session_http_server_options": {
             "title": "session_http_server_options",
@@ -43830,7 +44126,8 @@
                   "string",
                   "null"
                 ],
-                "description": "Bearer token every request must carry; null: no authentication (loopback only)."
+                "description": "Bearer token every request must carry; null: no authentication (loopback only).",
+                "x-ish-secret": true
               },
               "max_body_bytes": {
                 "type": [
@@ -43898,7 +44195,44 @@
                   "boolean",
                   "null"
                 ],
-                "description": "Clients may set a session's cwd; default false: refused with 403 and the error code invalid_request (details.field, details.option)."
+                "description": "Clients may set a session's cwd when they create or load it; default false: refused with 403 and the error code invalid_request (details.field, details.option)."
+              },
+              "public_base_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Base URL of the resume_url in webhooks; empty is the same as null: the server's own address."
+              },
+              "webhook_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "URL Rust posts each permission_requested event of a client's turn to, secrets masked, with event, session_id and resume_url (POST {\"option_id\"} there to answer); empty is the same as null. A URL that is not http(s) or is at a non-public address is refused with invalid_argument."
+              },
+              "webhook_timeout_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Timeout of one webhook request; default 5, held to 0.1 to 30."
+              },
+              "webhook_max_redirects": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 5,
+                "description": "Redirects a webhook may follow (each target checked again); default and maximum 5, 0 follows none."
+              },
+              "allow_private_webhooks": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Test only: let the webhook reach loopback and private addresses."
               }
             },
             "additionalProperties": false
@@ -43986,7 +44320,538 @@
         "additionalProperties": false
       },
       "required_order": []
+    },
+    "agent.configuration": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.configuration request payload",
+        "description": "What the agent's runs will use, with every default filled in. No request is sent and no program is started.",
+        "type": "object",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "x-ish-secret": true,
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The agent definition, as the SDK sends it to session.start."
+          },
+          "agent_host": {
+            "type": "string",
+            "description": "The agent's own functions, opened with ish_ffi_agent_host_open_completion. None is called; an agent whose model is a function shows no model."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.configuration response data",
+        "description": "The resolved configuration of an agent.",
+        "type": "object",
+        "required": [
+          "name",
+          "preset",
+          "system_prompt",
+          "tools",
+          "read_only",
+          "isolated",
+          "shell",
+          "output_cap",
+          "max_tool_result_chars",
+          "max_turns",
+          "max_depth",
+          "compaction",
+          "compaction_ceiling",
+          "context_window_tokens",
+          "context_max_output_tokens",
+          "kept_images",
+          "finish_gate",
+          "enable_circuit_breaker",
+          "circuit_breaker_threshold",
+          "max_cost_usd",
+          "max_total_tokens",
+          "on_budget_exceeded",
+          "max_unfolded_calls",
+          "structured_output_retries",
+          "models"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "preset": {
+            "type": "string",
+            "description": "generic (no preset), coding or nano."
+          },
+          "system_prompt": {
+            "type": "string",
+            "description": "The system prompt of a run."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The tools the model sees, in order. Those of the agent's MCP servers are not listed: no server is started."
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "The agent's sandbox is read-only."
+          },
+          "isolated": {
+            "type": "boolean",
+            "description": "The agent's sandbox is isolated."
+          },
+          "shell": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "default_timeout_seconds",
+              "environment",
+              "noninteractive",
+              "stdin",
+              "git_fallback_identity"
+            ],
+            "properties": {
+              "default_timeout_seconds": {
+                "type": "number"
+              },
+              "environment": {
+                "type": "string",
+                "description": "allowlist, or inherit_minus_credentials when isolated."
+              },
+              "noninteractive": {
+                "type": "boolean"
+              },
+              "stdin": {
+                "type": "string"
+              },
+              "git_fallback_identity": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "title": "ShellSettings",
+            "description": "The shell of the bash tool; null when the agent has none."
+          },
+          "output_cap": {
+            "type": "object",
+            "required": [
+              "inline_max_chars",
+              "head_chars",
+              "tail_chars",
+              "read_max_lines",
+              "read_max_bytes"
+            ],
+            "properties": {
+              "inline_max_chars": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "head_chars": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tail_chars": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read_max_lines": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read_max_bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "title": "OutputCap",
+            "description": "How much of a tool's output the model sees at once."
+          },
+          "max_tool_result_chars": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Most characters of one tool result the model sees; 0: no limit."
+          },
+          "max_turns": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "null: no cap."
+          },
+          "max_depth": {
+            "type": "integer",
+            "description": "Levels of subagents."
+          },
+          "compaction": {
+            "type": "boolean"
+          },
+          "compaction_ceiling": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "context_window_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The agent's own setting; null: the model's."
+          },
+          "context_max_output_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Tokens kept free for a reply; null: the model's limit."
+          },
+          "kept_images": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Images a compaction keeps."
+          },
+          "finish_gate": {
+            "type": "boolean"
+          },
+          "enable_circuit_breaker": {
+            "type": "boolean"
+          },
+          "circuit_breaker_threshold": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_cost_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "max_total_tokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "on_budget_exceeded": {
+            "type": "string"
+          },
+          "max_unfolded_calls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "structured_output_retries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "provider",
+                "name",
+                "base_url",
+                "temperature",
+                "reasoning_effort",
+                "reasoning_display",
+                "preserve_thinking",
+                "parallel_tool_calls",
+                "store",
+                "anthropic_prompt_caching",
+                "context_window_tokens",
+                "max_output_tokens",
+                "image_limits",
+                "retries",
+                "timeouts",
+                "sse_max_line_bytes"
+              ],
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The model's name."
+                },
+                "base_url": {
+                  "type": "string",
+                  "description": "The endpoint, without user information, query or fragment."
+                },
+                "temperature": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "null: none is sent."
+                },
+                "reasoning_effort": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "null: none is sent."
+                },
+                "reasoning_display": {
+                  "type": "string",
+                  "description": "Whether reasoning comes back as readable summaries: summarized or omitted."
+                },
+                "preserve_thinking": {
+                  "type": "boolean"
+                },
+                "parallel_tool_calls": {
+                  "type": "boolean",
+                  "description": "The model may ask for several tools in one reply."
+                },
+                "store": {
+                  "type": "boolean"
+                },
+                "anthropic_prompt_caching": {
+                  "type": "boolean"
+                },
+                "context_window_tokens": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "null: not known."
+                },
+                "max_output_tokens": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "null: not known, and none is sent."
+                },
+                "image_limits": {
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "max_edge_px",
+                    "max_bytes",
+                    "max_images_per_request",
+                    "accepted_formats"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "Image input is on."
+                    },
+                    "max_edge_px": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "max_bytes": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "max_images_per_request": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "description": "null: the provider documents no limit."
+                    },
+                    "accepted_formats": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Formats sent as they are; another is converted."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "ImageSettings",
+                  "description": "Image input, and what an image is scaled and converted to fit."
+                },
+                "retries": {
+                  "type": "object",
+                  "required": [
+                    "attempts",
+                    "backoff_base",
+                    "backoff_max",
+                    "jitter_fraction"
+                  ],
+                  "properties": {
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Retries after the first attempt."
+                    },
+                    "backoff_base": {
+                      "type": "number",
+                      "description": "The first delay in seconds, doubled with each retry."
+                    },
+                    "backoff_max": {
+                      "type": "number",
+                      "description": "The longest delay in seconds."
+                    },
+                    "jitter_fraction": {
+                      "type": "number",
+                      "description": "Each delay gets up to this fraction added."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "AttemptSettings",
+                  "description": "Retries of a failed model call."
+                },
+                "timeouts": {
+                  "type": "object",
+                  "required": [
+                    "connect",
+                    "headers",
+                    "idle",
+                    "total"
+                  ],
+                  "properties": {
+                    "connect": {
+                      "type": "number"
+                    },
+                    "headers": {
+                      "type": "number",
+                      "description": "For the response's headers."
+                    },
+                    "idle": {
+                      "type": "number",
+                      "description": "Between two chunks of a streamed reply."
+                    },
+                    "total": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "For the whole call with its retries; null: no limit."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "TimeoutSettings",
+                  "description": "The waits of a model call, in seconds."
+                },
+                "sse_max_line_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false,
+              "title": "ModelSettings",
+              "description": "The settings of one provider model, every default filled in."
+            },
+            "description": "The model, or the members of a cascade in the order they are tried. Empty for a host's own model."
+          }
+        },
+        "additionalProperties": false
+      },
+      "required_order": [
+        "agent"
+      ]
+    },
+    "session.trajectory": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.trajectory request payload",
+        "description": "The session's stored events so far as a trajectory: one step per prompt and per model reply, with its tool calls, results and subagents.",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The session handle."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Also write the trajectory to this file, replacing it as a whole. Folders are created."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH session.trajectory response data",
+        "type": "object",
+        "required": [
+          "trajectory"
+        ],
+        "properties": {
+          "trajectory": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The trajectory, an ATIF-v1.7 document (Agent Trajectory Interchange Format)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "required_order": []
+    },
+    "trace.trajectory": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH trace.trajectory request payload",
+        "description": "A finished run as a trajectory, built from its result: tool results as the model saw them, no times, and a compaction's summary in place of the turns it removed.",
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "object",
+            "x-ish-type": "AgentRunResponse",
+            "description": "The result of a run."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model's name, for a result that does not name it."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Also write the trajectory to this file, replacing it as a whole. Folders are created."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH trace.trajectory response data",
+        "type": "object",
+        "required": [
+          "trajectory"
+        ],
+        "properties": {
+          "trajectory": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The trajectory, an ATIF-v1.7 document (Agent Trajectory Interchange Format)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "required_order": [
+        "run"
+      ]
     }
   },
-  "extra_members": "Every request object whose schema does not set additionalProperties false accepts an `extra` object, at any depth. Rust writes each key of `extra` beside the object's known members before the request is checked and drops `extra`; a key that is already a member is refused with invalid_argument naming it. SDKs send `extra` as given."
+  "extra_members": "Every request object whose schema does not set additionalProperties false accepts an `extra` object, at any depth. Rust writes each key of `extra` beside the object's known members before the request is checked and drops `extra`; a key that is already a member is refused with invalid_argument naming it. SDKs send `extra` as given.",
+  "json_depth": {
+    "description": "How deep the lists and objects of one JSON text may nest, the outermost one included. `read`: Rust refuses a deeper request with invalid_argument, and a deeper answer of a host function is no JSON to it. `written`: an SDK refuses to write a deeper text with encode_failed, so a value that holds itself ends there; it is above `read`, so an SDK refuses none that Rust would take.",
+    "read": 127,
+    "written": 200
+  }
 }

@@ -52,7 +52,7 @@ def header_functions(header_text: str, names) -> dict:
 
 def retained_entries(d: dict) -> dict[str, str]:
     """{ish.h completion entry: Go method} of every object the runtime keeps a host session for."""
-    entries = [c["creator"]["completion_entry"] for c in d["classes"].values() if (c.get("creator") or {}).get("kind") == "entry"] + [d["runtime"]["connector"]["entry"]]
+    entries = [c["creator"]["completion_entry"] for c in d["classes"].values() if (c.get("creator") or {}).get("kind") == "entry"] + [d["runtime"]["connector"]["entry"], d["runtime"]["agent"]["sessions"]["entry"]]
     return {e: pascal_words(e.removeprefix("ish_ffi_").removesuffix("_completion")) for e in entries}
 
 

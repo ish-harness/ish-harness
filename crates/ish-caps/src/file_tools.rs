@@ -5,7 +5,7 @@
 use crate::os_sandbox::{LocalSandbox, ProcessLimits};
 use crate::output_cap::{cap_view_with_reader, inline_view};
 use crate::shell::{
-    fallback_git_identity, resolve_shell, shell_environment, ShellCallRequest,
+    fallback_git_identity, find_shell, shell_environment, ShellCallRequest,
     DEFAULT_BASH_TIMEOUT_SECONDS,
 };
 use std::collections::BTreeMap;
@@ -172,11 +172,6 @@ impl LocalSandbox {
     pub(crate) fn read_path(&self, path: &str) -> Result<PathBuf, String> {
         self.tool_path(path)
             .or_else(|refusal| self.output_folder_path(path).ok_or(refusal))
-    }
-
-    /// Whether `path` (absolute) lies inside the workspace.
-    fn inside_workspace(&self, path: &Path) -> bool {
-        ish_data_plane::paths::strip_canonical_prefix(path, &self.root_dir).is_some()
     }
 
     /// `resolved` relative to the workspace when the file tools must stay inside it: not
@@ -827,7 +822,7 @@ impl LocalSandbox {
                 }
                 resolved
             }
-            None => self.root_dir.clone(),
+            None => self.working_dir().to_path_buf(),
         };
         let host: BTreeMap<String, String> = crate::shell::process_environment();
         let mut env = shell_environment(
@@ -838,17 +833,20 @@ impl LocalSandbox {
         );
         // Asked off this task: `git` may take seconds to answer.
         let ask = (env.clone(), cwd_path.clone());
-        let identity = tokio::task::spawn_blocking(move || fallback_git_identity(&ask.0, &ask.1))
-            .await
-            .unwrap_or_default();
+        let (shell, identity) = tokio::task::spawn_blocking(move || {
+            find_shell().map(|shell| (shell, fallback_git_identity(&ask.0, &ask.1)))
+        })
+        .await
+        .map_err(|e| format!("could not look for the shell: {e}"))??;
         env.extend(identity);
+        crate::shell::add_shell_tools(&mut env, &shell.to_string_lossy());
         let call_id = short_id();
         let folder = self.output_folder()?;
         let output_path = folder.join(format!("bash-{call_id}.out"));
         let background_log_path = folder.join("jobs").join(format!("bash-{call_id}.log"));
         let request = ShellCallRequest {
             call_id,
-            shell: resolve_shell(),
+            shell,
             command: command.to_string(),
             cwd: cwd_path,
             env: env.into_iter().collect(),
@@ -971,23 +969,20 @@ impl LocalSandbox {
         self.command_defaults.limits()
     }
 
-    /// Search tools over a folder that may lie outside the workspace (isolated only): a sandbox
-    /// rooted there answers; its results are prefixed with the folder.
+    /// The sandbox a search tool runs in: rooted at the working folder when `path` lies there,
+    /// else at the folder `path` names (elsewhere in the workspace, or outside it when isolated),
+    /// and then the results are prefixed with that folder.
     pub(crate) fn search_root(
         &self,
         path: &str,
     ) -> Result<(LocalSandbox, String, Option<PathBuf>), String> {
         let resolved = self.read_path(if path.trim().is_empty() { "." } else { path })?;
-        if self.inside_workspace(&resolved) {
-            let relative = ish_data_plane::paths::strip_canonical_prefix(&resolved, &self.root_dir)
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let relative = if relative.is_empty() {
-                ".".to_string()
-            } else {
-                relative
-            };
-            return Ok((self.clone(), relative, None));
+        let working = self.working_dir();
+        if let Some(relative) = ish_data_plane::paths::strip_canonical_prefix(&resolved, working) {
+            let relative = Some(relative.to_string_lossy().into_owned())
+                .filter(|relative| !relative.is_empty())
+                .unwrap_or_else(|| ".".to_string());
+            return Ok((self.rooted_at(working.to_path_buf()), relative, None));
         }
         let (dir, name) = if resolved.is_dir() {
             (resolved.clone(), ".".to_string())
@@ -1002,9 +997,8 @@ impl LocalSandbox {
                 .unwrap_or_default();
             (parent, name)
         };
-        let mut scoped = self.clone();
-        scoped.root_dir = ish_data_plane::paths::canonicalize(&dir).unwrap_or(dir.clone());
-        Ok((scoped, name, Some(dir)))
+        let root = ish_data_plane::paths::canonicalize(&dir).unwrap_or(dir.clone());
+        Ok((self.rooted_at(root), name, Some(dir)))
     }
 }
 

@@ -690,6 +690,17 @@ fn settings_record_matches_the_request_and_cites_file_and_line() {
         request.body["temperature"].as_f64()
     );
     assert_eq!(get("network")["value"]["telemetry"], false);
+    assert_eq!(get("retries")["value"]["attempts"], 5);
+    assert_eq!(
+        get("timeouts")["value"],
+        json!({"connect": 30.0, "headers": 300.0, "idle": 1800.0, "total": null})
+    );
+    assert_eq!(get("preserve_thinking")["value"], false);
+    assert_eq!(
+        get("parallel_tool_calls")["value"],
+        request.body["parallel_tool_calls"]
+    );
+    assert_eq!(get("image_limits")["value"]["max_edge_px"], 2048);
     assert_eq!(get("trajectory")["value"]["format"], "ATIF-v1.7");
 
     // Every entry names its place as file:line, and that line of this tree holds the entry's marker.
@@ -711,6 +722,8 @@ fn settings_record_matches_the_request_and_cites_file_and_line() {
             "trajectory" => "SCHEMA_VERSION",
             "system_prompt_source" => "CODING_SYSTEM_PROMPT",
             "preset_tools" => "CODING_TOOLS",
+            "retries" => "RETRY_ATTEMPTS",
+            "timeouts" => "TIMEOUT_SECONDS",
             other => other,
         };
         assert!(line_text.contains(known), "{name} -> {source}: {line_text}");
@@ -959,4 +972,191 @@ fn a_closed_stdout_does_not_crash_a_finished_run() {
         serde_json::from_str(&std::fs::read_to_string(dir.path("logs/result.json")).unwrap())
             .unwrap();
     assert_eq!(result["exit_status"], 0);
+}
+
+/// An isolated run keeps the services it started: one that the task launched goes on working after `ish` has ended.
+#[cfg(unix)]
+#[test]
+fn a_service_started_in_an_isolated_run_outlives_the_run() {
+    let dir = Scratch::new("isolated-service");
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    let log = dir.path("ws/beats");
+    let pid_file = dir.path("ws/pid");
+    /// Ends the service whatever the test finds.
+    struct Service(std::path::PathBuf);
+    impl Drop for Service {
+        fn drop(&mut self) {
+            if let Ok(pid) = std::fs::read_to_string(&self.0) {
+                let _ = std::process::Command::new("kill")
+                    .args(["-KILL", pid.trim()])
+                    .status();
+            }
+        }
+    }
+    let _service = Service(pid_file.clone());
+    let service = "while :; do echo beat >> beats; sleep 0.1; done";
+    let stub = Stub::start(vec![
+        Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": format!("({service}) >/dev/null 2>&1 & echo $! > pid")}),
+        },
+        Reply::Text("the service is up".into()),
+    ]);
+    let mut args = base_args(&stub, &dir);
+    let logs = dir.path("logs").to_string_lossy().into_owned();
+    let trajectory = dir.path("t.json").to_string_lossy().into_owned();
+    args.extend(
+        [
+            "--isolated=force",
+            "--output-format",
+            "json",
+            "--log-dir",
+            &logs,
+            "--trajectory",
+            &trajectory,
+        ]
+        .map(String::from),
+    );
+    let output = ish(&dir.0).args(args).output().unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let result: Value = serde_json::from_str(text(&output.stdout).trim()).unwrap();
+    let jobs = result["background_jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["state"], "running", "{}", jobs[0]);
+    // The run is over: `output()` waited for the process. The service goes on writing.
+    let size = || std::fs::metadata(&log).map(|m| m.len()).unwrap_or(0);
+    let mut at_the_end = size();
+    for more in 1..=5 {
+        let before = at_the_end;
+        wait_until(&format!("the service wrote again ({more} of 5)"), || {
+            at_the_end = size();
+            at_the_end > before
+        });
+    }
+    let pid = std::fs::read_to_string(&pid_file).unwrap();
+    let alive = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .status()
+        .unwrap();
+    assert!(alive.success(), "the service (pid {}) is gone", pid.trim());
+}
+
+/// A run that starts a service and ends: the service still answers, and the trajectory is complete. A second run, killed
+/// while the command of its second step is running, leaves a trajectory that parses and holds the first step.
+#[cfg(unix)]
+#[test]
+fn a_service_answers_after_its_run_and_the_trajectories_of_finished_and_killed_runs_parse() {
+    use std::io::Read;
+    let dir = Scratch::new("service-trajectory");
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    let pids = [dir.path("ws/service-pid"), dir.path("ws/step-pid")];
+    /// Ends what the runs started, whatever the test finds.
+    struct Started([std::path::PathBuf; 2]);
+    impl Drop for Started {
+        fn drop(&mut self) {
+            for file in &self.0 {
+                if let Ok(pid) = std::fs::read_to_string(file) {
+                    let _ = std::process::Command::new("kill")
+                        .args(["-KILL", pid.trim()])
+                        .status();
+                }
+            }
+        }
+    }
+    let _started = Started(pids.clone());
+    let flags = |trajectory: &std::path::Path| {
+        [
+            "--isolated=force".to_string(),
+            "--output-format".into(),
+            "json".into(),
+            "--log-dir".into(),
+            dir.path("logs").to_string_lossy().into_owned(),
+            "--trajectory".into(),
+            trajectory.to_string_lossy().into_owned(),
+        ]
+    };
+    let read = |path: &std::path::Path| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    };
+
+    std::fs::write(
+        dir.path("ws/service.py"),
+        "import os, socket\n\
+         listener = socket.create_server(('127.0.0.1', 0))\n\
+         open('service-pid', 'w').write(str(os.getpid()))\n\
+         open('port.new', 'w').write(str(listener.getsockname()[1]))\n\
+         os.rename('port.new', 'port')\n\
+         while True:\n    \
+             client, _ = listener.accept()\n    \
+             client.sendall(b'still here')\n    \
+             client.close()\n",
+    )
+    .unwrap();
+    let stub = Stub::start(vec![
+        Reply::Tool {
+            name: "bash".into(),
+            args: json!({
+                "command": "python3 service.py >service.log 2>&1 & while [ ! -e port ]; do sleep 0.05; done; echo up"
+            }),
+        },
+        Reply::Text("the service is up".into()),
+    ]);
+    let finished = dir.path("finished.json");
+    let mut args = base_args(&stub, &dir);
+    args.extend(flags(&finished));
+    let output = ish(&dir.0).args(args).output().unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+
+    // The run is over: `output()` waited for the process.
+    let port: u16 = std::fs::read_to_string(dir.path("ws/port"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut answer = String::new();
+    std::net::TcpStream::connect(("127.0.0.1", port))
+        .expect("the service still listens")
+        .read_to_string(&mut answer)
+        .unwrap();
+    assert_eq!(answer, "still here");
+
+    let doc = read(&finished);
+    let steps = doc["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3, "{doc}");
+    assert_eq!(steps[0]["source"], "user");
+    assert_eq!(steps[1]["tool_calls"][0]["function_name"], "bash");
+    let result = steps[1]["observation"]["results"][0]["content"].to_string();
+    assert!(result.contains("up"), "{result}");
+    assert_eq!(steps[2]["message"], "the service is up");
+    assert_eq!(doc["final_metrics"]["total_steps"], 3, "{doc}");
+
+    // The second run finishes one step and is killed in the next.
+    let stub = Stub::start(
+        [
+            "echo first step",
+            "echo $$ > step-pid.new; mv step-pid.new step-pid; exec sleep 600",
+        ]
+        .map(|command| Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": command}),
+        })
+        .into(),
+    );
+    let killed = dir.path("killed.json");
+    let mut args = base_args(&stub, &dir);
+    args.extend(flags(&killed));
+    let mut run = Ended(ish(&dir.0).args(args).spawn().unwrap());
+    wait_until("the step's command runs", || pids[1].exists());
+    run.0.kill().unwrap();
+    run.0.wait().unwrap();
+    let doc = read(&killed);
+    assert_eq!(doc["schema_version"], "ATIF-v1.7");
+    let steps = doc["steps"].as_array().unwrap();
+    assert_eq!(steps[0]["source"], "user", "{doc}");
+    assert!(
+        steps[0]["message"].to_string().contains("do the task"),
+        "{doc}"
+    );
+    assert_eq!(steps[1]["tool_calls"][0]["function_name"], "bash", "{doc}");
+    let result = steps[1]["observation"]["results"][0]["content"].to_string();
+    assert!(result.contains("first step"), "{doc}");
 }

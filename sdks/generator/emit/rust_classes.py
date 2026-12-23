@@ -377,14 +377,13 @@ class ClassesMixin:
             fixed.append(f"{json.dumps(call['handle_field'])}: self.handle_id()?")
         for key, value in (call.get("fixed") or {}).items():
             fixed.append(f"{json.dumps(key)}: {json.dumps(value)}")
-        if call["kind"] == "self_request" and call.get("members_key") and c["name"] == "Agent":
-            # the agent's own members, exactly what `validate` sends, under the request member the description names
-            fixed.append(f"{json.dumps(call['members_key'])}: self.own_request()?")
+        if self.sends_agent(c, m):
+            # as in every SDK: the composed agent and the handle of its functions set under their keys, the request's own fields beside them
+            return ("        let (agent, host) = self.session_parts()?;\n"
+                    f"        payload[{json.dumps(call['members_key'])}] = agent;\n"
+                    f"        payload[{json.dumps(call['host_key'])}] = Json::String(host.id()?);\n"), "payload"
         if not rows and not fixed:
             return "", "payload"
-        if self.sets_own_members(c, m):
-            # as in every SDK: the agent's members (one layering, as `validate`) set under their key, the request's own fields beside them
-            return "".join(f"        payload[{entry.split(': ', 1)[0]}] = {self.fixed_value(entry)};\n" for entry in fixed), "payload"
         pre = f"        let fixed = serde_json::json!({{{', '.join(fixed)}}});\n"
         if rows:
             # the class's carried members lay over the request as they are (the description's `carried`): Rust's layering lets the later layer win
@@ -392,17 +391,10 @@ class ClassesMixin:
         return pre, "crate::runtime::layered(payload, Json::Null, fixed)?"
 
     @staticmethod
-    def sets_own_members(c: dict, m: dict) -> bool:
-        """An agent method that sends the agent's own members under `members_key` and carries no member of its own: the payload is
-        the request with those members set, built without a second layering."""
-        call = m["call"]
-        return call["kind"] == "self_request" and bool(call.get("members_key")) and c["name"] == "Agent" and not m.get("carried")
-
-    @staticmethod
-    def fixed_value(entry: str) -> str:
-        """The value of one `"key": value` entry of the fixed layer, as a JSON value expression."""
-        value = entry.split(": ", 1)[1]
-        return value if value.startswith("self.") else f"serde_json::json!({value})"
+    def sends_agent(c: dict, m: dict) -> bool:
+        """An agent method that starts, loads or serves sessions: the payload is the request with the composed agent under `members_key`
+        and the handle of its functions under `host_key`, built without a second layering."""
+        return c["name"] == "Agent" and bool(m["call"].get("host_key"))
 
     def method_rs(self, c: dict, m: dict) -> str:
         kind = m["call"]["kind"]
@@ -485,6 +477,8 @@ class ClassesMixin:
             return pre, f"crate::runtime::run_handlers({json.dumps(call['op'])}, payload, \"registered_handlers\", names, routes, {cancel})?"
         if kind == "operation" and any(p.get("stored") for p in m["params"]):
             return "", self.keep_node(c, m, sigs, layered)
+        if self.sends_agent(c, m):
+            return "", f"crate::runtime::native_call({json.dumps(call['op'])}, &encode(&{layered})?)?"
         if kind in ("operation", "self_request"):
             if cancellable:
                 return "", f"crate::runtime::call_cancellable({json.dumps(call['op'])}, {layered}, cancel, allow_async)?"
@@ -575,7 +569,7 @@ class ClassesMixin:
         extra = [f"{o}: Option<{FUNCTIONS[next(x['signature'] for x in host_opts if ident(x['name']) == o)]['handler']}>" for o in opt_names]
         run_params = ", ".join([p for p in [owned_decl] if p] + ([f"request: {req_ty}"] if request else []) + extra + (["cancel: Option<&Cancellation>", "allow_async: bool"] if cancellable else []))
         wired = request and any(f.get("handle") and f.get("render") != "filled" for f in self.T[request]["fields"])
-        need_mut = bool(puts) or call["kind"] in ("callback", "graph_run") or any(p.get("request_member") for p in params) or self.sets_own_members(c, m)
+        need_mut = bool(puts) or call["kind"] in ("callback", "graph_run") or any(p.get("request_member") for p in params) or self.sends_agent(c, m)
         mut = "mut " if need_mut else ""
         start = (f"        let {mut}payload = request.wire()?;\n" if wired else f"        let {mut}payload = encode_value(&request)?;\n") if request else f"        let {mut}payload = Json::Object(serde_json::Map::new());\n"
         # a required object member of the request that the call is given as a positional parameter: the request's own member is that object.
@@ -589,8 +583,12 @@ class ClassesMixin:
                     held.append(f"        request.{ident(field['name'])} = {sig['name']}.clone();\n")
         if held:
             start = "        let mut request = request;\n" + "".join(held) + start
-        run = (f"    fn {name}_run({recv}{run_params}) -> Result<{rt}, Error> {{\n{start}{puts}{pre}{before}"
-               f"        let response: {resp} = decode({answer})?;\n        {extract}\n    }}\n\n")
+        end = f"        let response: {resp} = decode({answer})?;\n        {extract}\n"
+        if self.sends_agent(c, m):
+            # the answer becomes its class before the handle is closed: when only the close fails, that object is closed too
+            discard = "|_| ()" if rt == "()" or m["result"]["kind"] == "whole" else "|made| drop(made.close())"
+            end = f"        crate::runtime::closing(&host, || {{\n{end}        }}, {discard})\n"
+        run = f"    fn {name}_run({recv}{run_params}) -> Result<{rt}, Error> {{\n{start}{puts}{pre}{before}{end}    }}\n\n"
         take = "".join(f"        let {o} = request.{o}.clone();\n" for o in opt_names)
         cancel_get = "        let cancel = request.cancellation.clone();\n" if (cancellable and has_cancel) else ("        let cancel: Option<Cancellation> = None;\n" if cancellable else "")
         call_args = ", ".join([x for x in [args] if x] + (["request"] if request else []) + opt_names + (["cancel.as_ref()", "false"] if cancellable else []))

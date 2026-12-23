@@ -162,10 +162,23 @@ def member_values(fields: list[dict[str, Any]], read: Any) -> dict[str, Any]:
     return {field["name"]: read(field["name"]) for field in fields}
 
 
+def own_request(agent: Any) -> dict[str, Any]:
+    """The agent's own members as Rust's request for them: one layer, no per-run option and no prompt (`agent.request.layer`)."""
+    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent)]}))["request"]
+
+
+def own_values(agent: Any, fields: list[dict[str, Any]]) -> dict[str, Any]:
+    return member_values(fields, lambda name: getattr(agent, name))
+
+
 def compose_agent(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Route], int]:
-    """Rust's composed request and the table of host functions it names: the members and overrides layered by Rust, then composed from the facts of both layers' host members."""
-    values = [member_values(fields, lambda name: getattr(agent, name)), member_values(fields, overrides.get)]
-    composed = native_call(_ops.AGENT_REQUEST_COMPOSE, encode({"request": layered_request(agent, prompt, overrides), "host": {"layers": host_layers(values, fields)}}))
+    """The composition of one run: the members and overrides layered by Rust, with the facts of both layers' host members."""
+    return compose_request(layered_request(agent, prompt, overrides), [own_values(agent, fields), member_values(fields, overrides.get)], fields)
+
+
+def compose_request(request: dict[str, Any], values: list[dict[str, Any]], fields: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Route], int]:
+    """Rust's composed request, the table of host functions it names and the mask of the callback kinds given, from the host members of each layer."""
+    composed = native_call(_ops.AGENT_REQUEST_COMPOSE, encode({"request": request, "host": {"layers": host_layers(values, fields)}}))
     chosen = chosen_values(composed, values)
     members = {field["name"]: chosen.get(field["name"]) for field in fields}  # a member no layer carries is unset
     routes = primitive_routes(fields, composed, values, members)
@@ -210,21 +223,59 @@ def stream_agent(agent: Any, prompt: str, overrides: Mapping[str, object], cance
 
 def validate_agent(agent: Any, fields: list[dict[str, Any]]) -> None:
     """Rust's early check of the agent's own members (`agent.options.validate`)."""
-    merged = native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent)]}))["request"]
-    native_call(_ops.AGENT_OPTIONS_VALIDATE, encode({"options": merged}))
+    native_call(_ops.AGENT_OPTIONS_VALIDATE, encode({"options": own_request(agent)}))
 
 
-def agent_operation(agent: Any, operation: str, key: str, rows: list[tuple[str, Any]], nested: dict[str, list[tuple[str, Any]]], response: Any,
-                    options: Mapping[str, object], allowed: tuple[str, ...]) -> Any:
-    """An operation on the agent's own members that Rust answers (`session.start`, ...): the agent wire as `agent.options.validate` gets it
-    under `key`, the parameters and options set under their wire keys (options under their wire parent)."""
+def open_agent_host(entry: str, closed: str, routes: dict[str, Route], mask: int, loop: Any) -> str:
+    """Opens the agent's functions for the sessions of one call and answers their handle; the routes are kept until Rust's closed notice."""
+    data, _session = open_call(entry, {"handlers": mask}, None, routes, (closed,), loop)
+    return created_handle(data)
+
+
+def with_handle(handle: str, action: Callable[[], Any]) -> Any:
+    """The result of `action`; the handle is closed once it returned or failed, and its own error wins over an error of the close.
+    When only the close fails, the object `action` made (if it makes one) is closed too: nobody gets it."""
+    try:
+        result = action()
+    except BaseException:
+        with contextlib.suppress(Exception):
+            close_handle(handle)
+        raise
+    try:
+        close_handle(handle)
+    except BaseException:
+        with contextlib.suppress(Exception):  # an operation that only acknowledges answers no object
+            result.close()
+        raise
+    return result
+
+
+def agent_operation(agent: Any, operation: str, key: str, host_key: str, host: tuple[str, str], fields: list[dict[str, Any]], rows: list[tuple[str, Any]],
+                    nested: dict[str, list[tuple[str, Any]]], response: Any, options: Mapping[str, object], allowed: tuple[str, ...], take: Callable[[Any], Any], loop: Any = None) -> Any:
+    """An operation that starts, loads or serves the agent's sessions (`session.start`, ...): the agent composed as a run composes it under `key`,
+    the handle of its functions under `host_key` (`host`: the entry point that opens them and its closed notice), the parameters and options
+    under their wire keys. The sessions keep the functions; the handle is closed when the operation ends, after `take` made the
+    answer the object the caller gets."""
     reject_unknown(options, allowed)
-    request = {key: native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent)]}))["request"], **request_rows(rows)}
+    composed, routes, mask = compose_request(own_request(agent), [own_values(agent, fields)], fields)
+    request = {key: composed, **agent_rows(rows, nested)}
+    request[host_key] = open_agent_host(*host, routes, mask, loop)
+    return with_handle(request[host_key], lambda: take(decode(response, native_call(operation, encode(request_of(operation, request))))))
+
+
+async def agent_operation_async(*args: Any) -> Any:
+    """The async version of `agent_operation`: on a worker thread, the agent's functions served on the running loop."""
+    return await in_thread(agent_operation, *args, asyncio.get_running_loop())
+
+
+def agent_rows(rows: list[tuple[str, Any]], nested: dict[str, list[tuple[str, Any]]]) -> dict[str, Any]:
+    """The parameters and options that are set, an option with a wire parent inside that object."""
+    request = request_rows(rows)
     for parent, parent_rows in nested.items():
         members = request_rows(parent_rows)
         if members:
             request[parent] = members
-    return decode(response, native_call(operation, encode(request_of(operation, request))))
+    return request
 
 
 def run_on(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]], stop: Cancellation, loop: Any) -> Any:

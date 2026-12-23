@@ -23,6 +23,9 @@ constructor parameter, checked by the signature gates) in Go, TypeScript, C#, Ja
 no default) and option parameters (`T? x = null`) of every public method. Go, Java, Rust, TypeScript and Python take a method's options as
 the request type, which the type scan covers.
 
+The read-only members of a class (`properties`, `close_properties`, `shadowed_properties`: what Rust answered when the object was opened or
+closed) must exist in every SDK: a described one that an emitter leaves out fails here.
+
 Scanned: the generated type sources of the six SDKs (sdks/typescript/src/types.ts, sdks/python/src/ish/types.py,
 sdks/go/ish/types/types.go, sdks/csharp/ish/Types.g.cs, sdks/java/.../types/*.java, crates/ish-harness/src/types.rs). Class and value
 members (classes[X].members) are not scanned here.
@@ -321,7 +324,7 @@ def csharp_methods(api: dict) -> tuple[Counter, list]:
     cs = all_text("csharp")
     sigs: dict[tuple[str, str], str] = {}
     for m in re.finditer(r"public (?:sealed |static |abstract )*(?:partial )?(?:class|record) (\w+)[^\n]*\n\{(.*?)^\}", cs, re.S | re.M):
-        for sm in re.finditer(r"^    public (?:static )?(?:async )?[^\n(]+? (\w+)\(([^)\n]*)\)\s*$", m.group(2), re.M):
+        for sm in re.finditer(r"^    public (?:static )?(?:async )?[^\n(]+? (\w+)\(([^)\n]*)\)\s*(?:=> [^\n]+)?$", m.group(2), re.M):
             sigs.setdefault((m.group(1), sm.group(1)), sm.group(2))
     c: Counter = Counter()
     bad = []
@@ -463,7 +466,7 @@ def _go(src: str) -> dict:
 def _cs(src: str) -> dict:
     res: dict = {}
     for m in re.finditer(r"public (?:sealed |static )*(?:partial )?(?:class|record) (\w+)[^\n]*\n\{(.*?)^\}", src, re.S | re.M):
-        for fm in re.finditer(r"^    public (?:static )?(?:async )?(?:([^\n(=]+?) )?(\w+)\(([^\n]*)\)\s*$", m.group(2), re.M):
+        for fm in re.finditer(r"^    public (?:static )?(?:async )?(?:([^\n(=]+?) )?(\w+)\(([^\n]*?)\)\s*(?:=> [^\n]+)?$", m.group(2), re.M):
             RETS.setdefault(("csharp", m.group(1), snake(fm.group(2))), (fm.group(1) or "").strip())
             names = []
             for part in split_params(fm.group(3)):
@@ -600,6 +603,30 @@ def result_form(sdk: str, ret: str, response: str | None) -> str:
     if response and re.search(r"\b" + re.escape(response) + r"\b", ret):
         return "whole"
     return "other"
+
+
+def csharp_read_only(src: str) -> set[tuple[str, str]]:
+    """The C# members written as an expression-bodied property (`public string? Path => ...`), which have no parameter list."""
+    return {(m.group(1), snake(name)) for m in re.finditer(r"public (?:sealed )?(?:partial )?class (\w+)[^\n]*\n\{(.*?)^\}", src, re.S | re.M)
+            for name in re.findall(r"^    public [^\n(=]+? (\w+) => ", m.group(2), re.M)}
+
+
+def check_read_only(api: dict, sigs: dict[str, dict] | None = None, csharp: set | None = None) -> dict[str, list[tuple]]:
+    """Every read-only member api.json describes on a public class is a member of that class in all six SDKs. A shadowed one (named like a
+    member the caller sets) is read as `Get<Name>` in Go and `get<Name>` in Java, and is a property in C#."""
+    sigs = scan_signatures() if sigs is None else sigs
+    csharp = csharp_read_only(all_text("csharp")) if csharp is None else csharp
+    out: dict[str, list[tuple]] = {s: [] for s in SDKS}
+    for sdk in SDKS:
+        have = {(cname, norm(name)) for cname, name in [*sigs[sdk], *(csharp if sdk == "csharp" else ())]}
+        for cname, cls in api["classes"].items():
+            if cls["internal"]:
+                continue
+            for kind in ("properties", "close_properties", "shadowed_properties"):
+                prefix = "get_" if kind == "shadowed_properties" and sdk in ("go", "java") else ""
+                out[sdk] += [(cname, p["name"], "a read-only member", "not rendered") for p in cls.get(kind, [])
+                             if (cname, norm(prefix + p["name"])) not in have]
+    return out
 
 
 def check_result_forms(api: dict) -> dict[str, list[tuple]]:
@@ -756,6 +783,8 @@ def main(argv: list[str]) -> int:
                 findings[sdk].append((f"class {cname}", name, want, got))
         class_counts[sdk] = c
     for sdk, bad in check_positional(api).items():
+        findings[sdk] += bad
+    for sdk, bad in check_read_only(api).items():
         findings[sdk] += bad
     one = check_one_render(api)
     for sdk in SDKS:

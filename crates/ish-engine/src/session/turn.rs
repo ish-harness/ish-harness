@@ -1,7 +1,7 @@
 //! One turn of a session: build the agent, run the loop with the session's cancellation token,
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
-use super::gate::{is_read_only, GatedTool};
+use super::gate::GatedTool;
 use super::{InFlightCall, Session, TurnBuild};
 use crate::types::{ChatMessage, MessagePart, StreamEvent};
 use crate::CoreRunner;
@@ -32,6 +32,10 @@ pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> boo
 pub struct SessionScope(Arc<Session>);
 
 impl SessionScope {
+    pub(super) fn session(&self) -> &Arc<Session> {
+        &self.0
+    }
+
     pub async fn run<F: std::future::Future>(&self, future: F) -> F::Output {
         let owner = Some(self.0.id.clone());
         CURRENT_SESSION
@@ -197,6 +201,55 @@ fn read_small(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// The change a finished edit made to `path`: `None` when the file cannot be shown or is as it was.
+fn edit_diff(cwd: Option<&str>, path: &str, old_text: &Option<String>) -> Option<Value> {
+    let new_text = read_small(&resolve(cwd, path))?;
+    (old_text.as_ref() != Some(&new_text))
+        .then(|| json!({"path": path, "old_text": old_text, "new_text": new_text}))
+}
+
+/// The edits one subagent run has in progress: the text of each file before its call, by call id, so
+/// the call's end shows the change as an edit of the session's own does.
+#[derive(Default)]
+pub(crate) struct ChildEdits(std::collections::HashMap<String, (String, Option<String>)>);
+
+impl ChildEdits {
+    /// Notes the start of an edit, and gives its end the `diff`. Nothing outside a session turn.
+    pub(crate) fn note(&mut self, event: &mut StreamEvent) {
+        let (start, end) = (
+            event.event_type == "tool_start",
+            event.event_type == "tool_end",
+        );
+        let text = |key: &str| event.data.get(key).and_then(Value::as_str);
+        let Some(id) = text("id").filter(|_| start || end) else {
+            return;
+        };
+        let Ok(cwd) = CURRENT_SESSION.try_with(|session| session.cwd()) else {
+            return;
+        };
+        if start {
+            if text("name").map(ToolKind::of_tool) != Some(ToolKind::Edit) {
+                return;
+            }
+            let locations = tool_locations(event.data.get("arguments").unwrap_or(&Value::Null));
+            if let Some(path) = locations.first().and_then(|l| l["path"].as_str()) {
+                let old_text = read_small(&resolve(cwd.as_deref(), path));
+                self.0.insert(id.to_string(), (path.to_string(), old_text));
+            }
+            return;
+        }
+        let edit = self.0.remove(id);
+        let completed = event.data.get("failed").and_then(Value::as_bool) != Some(true)
+            && matches!(text("status"), None | Some("completed"));
+        if let Some(diff) = edit
+            .filter(|_| completed)
+            .and_then(|(path, old_text)| edit_diff(cwd.as_deref(), &path, &old_text))
+        {
+            event.data["diff"] = diff;
+        }
+    }
+}
+
 impl Session {
     pub(crate) fn forward_child_event(&self, parent_tool_call_id: &str, event: StreamEvent) {
         let child_sequence = event.sequence;
@@ -349,21 +402,17 @@ impl Session {
                     payload.insert("signal".into(), json!(signal));
                 }
                 let mut out = Vec::new();
-                if let Some(call) = &call {
-                    if status == "completed" && call.kind == ToolKind::Edit {
-                        if let Some(path) = &call.path {
-                            let cwd = self.cwd();
-                            let new_text = read_small(&resolve(cwd.as_deref(), path));
-                            if let Some(new_text) = new_text {
-                                if call.old_text.as_deref() != Some(new_text.as_str()) {
-                                    payload.insert(
-                                        "diff".into(),
-                                        json!({"path": path, "old_text": call.old_text, "new_text": new_text}),
-                                    );
-                                }
-                            }
-                        }
-                    }
+                let diff = match &call {
+                    Some(call) if status == "completed" && call.kind == ToolKind::Edit => call
+                        .path
+                        .as_ref()
+                        .and_then(|path| edit_diff(self.cwd().as_deref(), path, &call.old_text)),
+                    Some(_) => None,
+                    // a subagent's: its run found the change ([`ChildEdits`])
+                    None => data.get("diff").cloned(),
+                };
+                if let Some(diff) = diff {
+                    payload.insert("diff".into(), diff);
                 }
                 out.push((kind::TOOL_END.to_string(), Value::Object(payload)));
                 if name == "update_plan" && status == "completed" {
@@ -442,8 +491,10 @@ impl Session {
             agent: agent_options.as_ref(),
             client: self.client_backend(),
             closing: self.closing.clone(),
+            cancel: cancel.clone(),
         };
-        let agent = match self.host.factory.build_turn(&build) {
+        let factory = self.factory();
+        let agent = match factory.build_turn(&build) {
             Ok(agent) => agent,
             Err(error) => {
                 let mut failure = json!(error);
@@ -465,7 +516,7 @@ impl Session {
         // MCP tools get names that are unique and short enough for every provider
         let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
         tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
-        let delegation = if self.host.factory.wraps_client_tools() {
+        let delegation = if factory.wraps_client_tools() {
             self.client_backend()
                 .map(|client| super::delegate::Delegation {
                     client,
@@ -478,13 +529,8 @@ impl Session {
         let gated: Vec<Arc<dyn ToolBackend>> = tools
             .into_iter()
             .map(|inner| {
-                let read_only = is_read_only(&*inner);
-                Arc::new(GatedTool {
-                    inner,
-                    session: self.clone(),
-                    read_only,
-                    delegation: delegation.clone(),
-                }) as Arc<dyn ToolBackend>
+                Arc::new(GatedTool::new(inner, self.clone(), delegation.clone()))
+                    as Arc<dyn ToolBackend>
             })
             .collect();
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
@@ -515,7 +561,12 @@ impl Session {
         // the current attempt's chunks of the call in progress.
         let mut attempts = crate::turn_loop::ChunkAttempts::default();
         let mut call_start = 0usize;
+        let host = agent.host;
+        let told = host.clone();
         let mut on_event = move |event: StreamEvent| {
+            if let Some(host) = &told {
+                host.event(&event);
+            }
             let event = attempts.number(event);
             match event.event_type.as_str() {
                 "stream_retry" => sink_partial.lock().truncate(call_start),
@@ -552,6 +603,23 @@ impl Session {
             )
             .await;
         let text = partial.lock().clone();
+        // What the turn still asked of the host is over before its end is logged.
+        if let Some(host) = &host {
+            host.finish();
+        }
+        if let Some(failure) = host.as_ref().and_then(|host| host.failure()) {
+            self.end_open_calls("failed");
+            self.emit(kind::ERROR, failure.clone());
+            self.end_turn(
+                &turn_id,
+                StopReason::Error,
+                Some(failure),
+                None,
+                text,
+                false,
+            );
+            return;
+        }
         match outcome {
             Ok(result) => {
                 let mut json = serde_json::to_value(&result).unwrap_or(Value::Null);
@@ -586,7 +654,10 @@ impl Session {
                         crate::CoreRunnerError::ContextOverflow(_) => StopReason::ContextOverflow,
                         _ => StopReason::Error,
                     };
-                    let failure = error.event_payload();
+                    let mut failure = error.event_payload();
+                    if let Some(host) = &host {
+                        failure = host.error_payload(failure);
+                    }
                     self.emit(kind::ERROR, failure.clone());
                     self.end_turn(&turn_id, reason, Some(failure), None, text, false);
                 }
@@ -779,6 +850,7 @@ mod attempt_tests {
                 tools: vec![],
                 config: RunnerConfig::default(),
                 system_prompt: None,
+                host: None,
             })
         }
     }

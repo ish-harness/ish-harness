@@ -4,7 +4,7 @@
 //! reasoning, whether the window overflowed) is read here, so a change in the
 //! model layer's request/response types touches this file only.
 
-use crate::compaction::{Summarizer, SummaryCall, SummaryFailure, SummaryReply, SummaryRole};
+use crate::compaction::{Summarizer, SummaryCall, SummaryFailure, SummaryReply};
 use crate::models::{
     AttemptUsage, CallKind, FinishReason, MalformedToolCall, ModelBackend, ModelCallOptions,
     ModelError, ModelEvent, ModelReply, PromptCount, ResolvedLimits,
@@ -189,9 +189,10 @@ impl OpenCall {
 /// Summary calls through the run's own model.
 pub struct ModelSummarizer {
     pub model: Arc<dyn ModelBackend>,
-    /// The tools of the run's requests: the call that reuses the conversation's own prefix sends
-    /// them too, because its history holds tool calls (some providers refuse those without tool
-    /// definitions) and because they are the start of the cached prefix.
+    /// The tools of the run's requests: every summary call sends them too, because they and the
+    /// system prompt are the start of the prefix the provider has cached, and because the call
+    /// that reuses the conversation holds tool calls (some providers refuse those without tool
+    /// definitions).
     pub tools: Vec<serde_json::Value>,
     /// The calls that have not ended, by number.
     open: Mutex<OpenCalls>,
@@ -239,10 +240,6 @@ impl Summarizer for ModelSummarizer {
             Ok(()),
             "a summary request must never carry a history a provider refuses"
         );
-        let tools = match call.role {
-            SummaryRole::Single => self.tools.as_slice(),
-            SummaryRole::Chunk { .. } | SummaryRole::Join => &[],
-        };
         let number = {
             let mut open = self.open.lock();
             open.next += 1;
@@ -257,7 +254,7 @@ impl Summarizer for ModelSummarizer {
         };
         let result = self
             .model
-            .call(&call.messages, tools, None, &options, &mut note)
+            .call(&call.messages, &self.tools, None, &options, &mut note)
             .await;
         self.open.lock().calls.remove(&number);
         match result {
@@ -295,6 +292,7 @@ impl Summarizer for ModelSummarizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compaction::SummaryRole;
 
     #[test]
     fn the_model_layers_verdict_is_what_the_loop_reads() {
@@ -316,7 +314,8 @@ mod tests {
         assert_eq!(
             classify_failure(&ModelError::ProviderResponse {
                 status: Some(400),
-                message: "context length".into()
+                message: "context length".into(),
+                retry_after_seconds: None,
             }),
             FailureKind::Other
         );
@@ -388,6 +387,48 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(body["max_tokens"], 2_768);
+    }
+
+    #[tokio::test]
+    async fn every_summary_call_sends_the_system_prompt_and_tools_of_the_run() {
+        for role in [
+            SummaryRole::Single,
+            SummaryRole::Chunk { n: 1, of: 2 },
+            SummaryRole::Join,
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let model = crate::models::ProviderModel::new(
+                "anthropic".into(),
+                "claude-x".into(),
+                format!("http://{}/v1", listener.local_addr().unwrap()),
+                "test-key".into(),
+                None,
+            );
+            let mut summarizer = ModelSummarizer::new(Arc::new(model));
+            summarizer.tools = vec![serde_json::json!({"type": "function", "function": {
+                "name": "read", "description": "d", "parameters": {"type": "object", "properties": {}}
+            }})];
+            let call = SummaryCall {
+                role,
+                messages: vec![
+                    crate::types::ChatMessage::system("the system prompt"),
+                    crate::types::ChatMessage::user("summarise"),
+                ],
+                text_budget: 512,
+                thinking_budget: 0,
+                limit: 512,
+                window: Some(32_768),
+                prompt_tokens: 100,
+            };
+            let (_, body) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::join!(summarizer.summarize(call), one_request(listener))
+            })
+            .await
+            .unwrap();
+            let body = body.to_string();
+            assert!(body.contains("the system prompt"), "{role:?}: {body}");
+            assert!(body.contains("\"name\":\"read\""), "{role:?}: {body}");
+        }
     }
 
     #[test]

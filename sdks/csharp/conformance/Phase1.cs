@@ -82,6 +82,20 @@ internal static partial class Runner
                 ("abi", Host.Invoke("abi.schema", Js.Obj()))));
         }
 
+        if (c.Kind == "session_functions")
+        {
+            var results = SessionCases.Results(c.TestCase);
+            throw new Return(Js.Obj(
+                ("content", null),
+                ("stream_summary", null),
+                ("error", false),
+                ("events", Js.Arr()),
+                ("tool_arguments", Js.Arr()),
+                ("tool_calls", 0),
+                ("session_functions_results", results),
+                ("abi", Host.Invoke("abi.schema", Js.Obj()))));
+        }
+
         if (c.Kind == "http_server_host_decisions")
         {
             // Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable

@@ -141,6 +141,19 @@ class CallsMixin:
         return {"Routes.java": routes}
 
     # ---- the agent stream ----
+    def pulls_java(self, evt: str, request: str, op: str) -> str:
+        """The queue of a stream's pulls and the four forms of `next` over it, the same in every stream class."""
+        doc_ = "Takes the next event; empty at the end (`" + op + "`)."
+        ignored = ", ".join(f"`{f['key']}`" for f in self.T[request]["fields"] if f["key"])
+        cancel = f"Cancelling the call (`cancellation`) ends only the wait. The stream fills the other members ({ignored}): what is given there is ignored."
+        later = ("Cancelling the future (`cancel`, `orTimeout`) cancels the call, and the next pull takes the event, so none is lost. A stage derived from it (`thenApply(...).orTimeout(...)`) does "
+                 "not reach the pull: that one goes on and owns its event.")
+        ty = f"Optional<{evt}>"
+        return (f"  /** {doc_} */\n  public {ty} next() {{\n    return next(null);\n  }}\n\n"
+                f"  /** {doc_} {cancel} */\n  public {ty} next({request} options) {{\n    return pulls.next(options == null ? null : options.getCancellation());\n  }}\n\n"
+                f"  /** The async counterpart of `next`: the asynchronous iteration. {later} */\n  public CompletableFuture<{ty}> nextAsync() {{\n    return nextAsync(null);\n  }}\n\n"
+                f"  /** The async counterpart of `next`. {cancel} {later} */\n  public CompletableFuture<{ty}> nextAsync({request} options) {{\n    return pulls.nextAsync(options == null ? null : options.getCancellation());\n  }}\n\n")
+
     def pull_stream_java(self, c: dict) -> str:
         """A pull-only stream class of the description (`kind` stream with a `next` method): iteration over the events of one advance operation and `close`; it has no result."""
         n = c["name"]
@@ -152,14 +165,11 @@ class CallsMixin:
         return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.stream.Stream;\n\n"
                 + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class {n} implements Iterable<{evt}>, AutoCloseable {{\n"
-                "  private final HandleCell stream;\n\n"
-                f"  private {n}(HandleCell stream) {{\n    this.stream = stream;\n  }}\n\n"
+                f"  private final HandleCell stream;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
+                f"  private {n}(HandleCell stream) {{\n    this.stream = stream;\n    this.pulls = new PullQueue<>({lit(op)}, stream, data -> Wire.field(data, {lit(nxt['result']['field'])}).map(node -> {decode_event}));\n  }}\n\n"
                 f"  /** The class over a handle Rust already made (the answer of the call that returns it). */\n  static {n} attach(String handle) {{\n    return new {n}(HandleCell.of(handle, {lit(n)}, \"stream\"));\n  }}\n\n"
-                f"  /** Takes the next event; empty at the end (`{op}`). */\n  public Optional<{evt}> next() {{\n"
-                f"    ObjectNode body = Wire.object();\n    body.put({lit(field)}, stream.id());\n    JsonNode data = Ish.call({lit(op)}, body);\n"
-                f"    return Wire.field(data, {lit(nxt['result']['field'])}).map(node -> {decode_event});\n  }}\n\n"
-                f"  /** The async counterpart of `next`: the asynchronous iteration. */\n  public CompletableFuture<Optional<{evt}>> nextAsync() {{\n    return Ish.async(this::next);\n  }}\n\n"
-                "  /** Stops the stream and releases it (`handle.close`). Idempotent. */\n  @Override\n  public void close() {\n    stream.close();\n  }\n\n"
+                + self.pulls_java(evt, nxt["request"], op)
+                + "  /** Stops the stream and releases it (`handle.close`). Idempotent. */\n  @Override\n  public void close() {\n    stream.close();\n  }\n\n"
                 "  /** A pull failed: the local handle is released and the pull's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
                 f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
@@ -176,16 +186,12 @@ class CallsMixin:
         return (head() + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.stream.Stream;\n\n"
                 + javadoc("One Rust pull stream of an agent run: synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`), `result` and `close`. The run starts with the first pull; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
-                "  private final HandleCell stream;\n  private final Session session;\n\n"
-                "  AgentStream(HandleCell stream, Session session) {\n    this.stream = stream;\n    this.session = session;\n  }\n\n"
+                f"  private final HandleCell stream;\n  private final Session session;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
+                f"  AgentStream(HandleCell stream, Session session) {{\n    this.stream = stream;\n    this.session = session;\n    this.pulls = new PullQueue<>(\"agent.stream.advance\", stream, data -> Wire.field(data, \"event\").map(node -> {decode_event}));\n  }}\n\n"
                 "  /** The stream of a session turn: Rust runs it already, so this is the pull side only (no routes serve host functions). */\n  static AgentStream attach(String handle) {\n    return new AgentStream(HandleCell.of(handle, \"AgentStream\", \"stream\"), null);\n  }\n\n"
                 "  private ObjectNode request() {\n    ObjectNode body = Wire.object();\n    body.put(\"stream\", stream.id());\n    return body;\n  }\n\n"
-                f"  /** Takes the next event; empty at the end (`agent.stream.advance`). */\n  public Optional<{evt}> next() {{\n"
-                "    try {\n      JsonNode data = Ish.call(\"agent.stream.advance\", request());\n"
-                f"      return Wire.field(data, \"event\").map(node -> {decode_event});\n"
-                "    } catch (IshError error) {\n      // A session turn has no host requests (no session): its error has no host cause.\n      Optional.ofNullable(session).ifPresent(calls -> calls.withCause(error));\n      throw error;\n    }\n  }\n\n"
-                f"  /** The async counterpart of `next`: the asynchronous iteration. */\n  public CompletableFuture<Optional<{evt}>> nextAsync() {{\n    return Ish.async(this::next);\n  }}\n\n"
-                f"  /** Adds `n` to the outstanding demand (`agent.stream.demand`). */\n  public {demand} demand(long n) {{\n    ObjectNode body = request();\n    body.put(\"n\", n);\n    return {self.dec_call({'k': 'type', 'name': demand}, demand_call)};\n  }}\n\n"
+                + self.pulls_java(evt, self.d["operations"]["agent.stream.advance"]["request"], "agent.stream.advance")
+                + f"  /** Adds `n` to the outstanding demand (`agent.stream.demand`). */\n  public {demand} demand(long n) {{\n    ObjectNode body = request();\n    body.put(\"n\", n);\n    return {self.dec_call({'k': 'type', 'name': demand}, demand_call)};\n  }}\n\n"
                 f"  /** The async counterpart of `demand`. */\n  public CompletableFuture<{demand}> demandAsync(long n) {{\n    return Ish.async(() -> demand(n));\n  }}\n\n"
                 "  /** Waits for the run and returns its response; Rust refuses it (`stream_not_finished`) before the stream ended (`agent.stream.result`). */\n  public AgentRunResponse result() {\n"
                 "    try {\n      JsonNode data = Ish.call(\"agent.stream.result\", request());\n"
@@ -269,7 +275,7 @@ class CallsMixin:
                 "    int mask = 0;\n    for (JsonNode chosen : chosenMembers) {\n      Member member = byName.get(chosen.path(\"member\").asText());\n"
                 "      if (member.list()) {\n        continue;\n      }\n"
                 "      routes.put(member.callback(), member.routes().apply(layers.get(chosen.path(\"layer\").asInt())).get(0));\n      mask |= member.mask();\n    }\n    return mask;\n  }\n\n"
-                "  /** Asks Rust to compose the request (`agent.request.compose`) from what both layers carry (the agent's own, then the run's own), and serves the members Rust chose. */\n"
+                "  /** Asks Rust to compose the request (`agent.request.compose`) from what the layers carry (the agent's own, then for a run the run's own), and serves the members Rust chose. */\n"
                 "  static Composed compose(JsonNode request, List<Host> layers) {\n"
                 "    ObjectNode payload = Wire.object();\n    payload.set(\"request\", request);\n    ArrayNode described = payload.putObject(\"host\").putArray(\"layers\");\n"
                 "    layers.forEach(layer -> {\n      ArrayNode carried = described.addObject().putArray(\"members\");\n"
@@ -291,6 +297,7 @@ class CallsMixin:
         run_given = ", ".join(f"given.{getter(ident(x['name']))}()" for x in members)
         prompt_key = call.get("prompt_key") or "user_prompt"
         entry = call["entry"]
+        sessions = self.d["runtime"]["agent"]["sessions"]
         out = []
         if name == "run":
             out.append(
@@ -300,6 +307,13 @@ class CallsMixin:
                 f"    AgentRunRequest given = Wire.orNew(options, AgentRunRequest::new);\n"
                 f"    JsonNode request = Ish.layer(wire(), {self.encode_call({'k': 'type', 'name': 'AgentRunRequest'}, 'given')}, fixed);\n"
                 f"    return Agents.compose(request, List.of(new Agents.Host({own}), new Agents.Host({run_given})));\n  }}\n\n"
+                "  /** The agent composed as for a run, without a prompt or run options. */\n  private Agents.Composed composeOwn() {\n"
+                f"    return Agents.compose(Ish.layer(wire()), List.of(new Agents.Host({own})));\n  }}\n\n"
+                f"  /** Opens the functions of the composed agent (`{sessions['entry']}`) for the sessions of one call, which closes the handle; the session holds the routes until Rust's closed notice. */\n"
+                "  private static HandleCell openHost(Agents.Composed composed) {\n    ObjectNode opening = Wire.object();\n    opening.put(\"handlers\", composed.mask());\n"
+                f"    Session session = new Session(composed.routes(), null, true, List.of({lit(sessions['closed_notice'])}));\n"
+                f"    JsonNode opened = Calls.open({lit(sessions['entry'])}, opening, session);\n"
+                "    return HandleCell.of(Wire.handleOf(Wire.get(opened, \"handle\", Wire::asString)), \"Agent\");\n  }\n\n"
                 f"  private AgentRunResponse runWith(String prompt, AgentRunRequest options, Cancellation cancel, boolean allowAsync) {{\n"
                 "    Agents.Composed composed = compose(prompt, options);\n    Session session = new Session(composed.routes(), null, allowAsync, List.of());\n"
                 f"    return {self.dec_call({'k': 'type', 'name': 'AgentRunResponse'}, f'Calls.run({lit(entry)}, composed.request(), session, cancel, composed.mask())')};\n  }}\n\n"

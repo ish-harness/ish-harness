@@ -15,8 +15,8 @@ hold the SDK code they write. Counting only the files the generator does not wri
 
   templates   the source files under ``sdks/generator/emit/<sdk>/`` (the runtime, the loader, the build scripts), counted in
               their own language;
-  emitters    the emitter modules of the SDK (``emit/<sdk>*.py``) and, under ``shared``, the emitter modules that write for
-              more than one SDK, counted as Python.
+  emitters    the emitter modules of the SDK (``emit/<sdk>*.py``), under ``shared`` the emitter modules that write for more than
+              one SDK, and under ``tests`` every module that writes tests (``emit/*_tests.py``), counted as Python.
 
 It is a ratchet: a count above the recorded number fails, and ``--update`` only ever lowers a number. A template or an emitter
 that grows needs the number raised by hand in ``sdk_size_budget.json``, in the same reviewed change.
@@ -42,7 +42,7 @@ EMIT = ROOT / "sdks/generator/emit"
 
 UNIT = "non-blank non-comment, non-documentation lines of hand-written SDK source"
 HAND_WRITTEN_NOTE = ("The text the SDKs are generated from, counted under sdks/generator/emit: `templates` are the source files of "
-                     "emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs). A ratchet: "
+                     "emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs, `tests`: every *_tests.py). A ratchet: "
                      "--update only lowers a number; a higher count needs the number raised here in a reviewed change.")
 NOTE = ("Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue "
         "lines (glue.json, as check_glue.py counts them).")
@@ -86,16 +86,16 @@ def template_language(sdk: str, path: Path) -> "str | None":
 def hand_written_emit(emit: Path = EMIT) -> dict[str, dict[str, int]]:
     """{"templates": {sdk: lines}, "emitters": {sdk or "shared": lines}}: the counted hand-written lines under sdks/generator/emit.
     Every file there is counted once: a source file in emit/<sdk>/ as a template of that SDK, a module emit/<sdk>*.py as an emitter of
-    that SDK, any other module as a shared emitter. Nothing is left out by name."""
+    that SDK, a module *_tests.py under `tests` whatever SDK it writes for, any other module as a shared emitter. Nothing is left out by name."""
     templates = {sdk: 0 for sdk in (*KERNELS, "rust")}
-    emitters = {**{sdk: 0 for sdk in templates}, "shared": 0}
+    emitters = {**{sdk: 0 for sdk in templates}, "shared": 0, "tests": 0}
     for sdk in templates:
         for path in sorted((emit / sdk).rglob("*")) if (emit / sdk).is_dir() else []:
             language = template_language(sdk, path) if path.is_file() else None
             if language is not None:
                 templates[sdk] += len(counted(path.read_text(encoding="utf-8"), language))
     for path in sorted(emit.glob("*.py")):
-        owner = next((sdk for sdk in templates if path.name.startswith(sdk)), "shared")
+        owner = "tests" if path.name.endswith("_tests.py") else next((sdk for sdk in templates if path.name.startswith(sdk)), "shared")
         emitters[owner] += len(counted(path.read_text(encoding="utf-8"), "python"))
     return {"templates": templates, "emitters": emitters}
 
@@ -136,7 +136,8 @@ def main(argv: list[str]) -> int:
                   for sdk in current}
         ratchet = lowered(emit, document.get("hand_written", {}))
         BUDGET.write_text(json.dumps({"schema_version": 3, "unit": UNIT, "budget": merged, "note": NOTE, "hand_written": ratchet,
-                                      "hand_written_note": HAND_WRITTEN_NOTE}, indent=2) + "\n")
+                                      "hand_written_note": HAND_WRITTEN_NOTE,
+                                      **{key: document[key] for key in ("hand_written_raised",) if key in document}}, indent=2) + "\n")
         print(f"Wrote {BUDGET.name}: {merged}; hand-written under sdks/generator/emit: {ratchet}")
         return 0
     failures = ratchet_failures(emit, document.get("hand_written", {}))

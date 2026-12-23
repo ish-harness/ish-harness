@@ -122,6 +122,19 @@ public final class CaseSetup {
           "abi", Host.invoke("abi.schema", obj()));
     }
 
+    if (kind.equals("session_functions")) {
+      JsonNode results = SessionFunctions.results(testCase);
+      return obj(
+          "content", null,
+          "stream_summary", null,
+          "error", false,
+          "events", arr(),
+          "tool_arguments", arr(),
+          "tool_calls", 0,
+          "session_functions_results", results,
+          "abi", Host.invoke("abi.schema", obj()));
+    }
+
     if (kind.equals("http_server_host_decisions")) {
       // Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable
       // error codes. The socket facts are the http_server_socket case.

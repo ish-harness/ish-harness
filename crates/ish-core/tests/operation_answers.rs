@@ -195,8 +195,20 @@ fn a_run_answers_and_its_stream_gives_the_event_it_is_at() {
     let taken = data("agent.stream.advance", json!({"stream": stream}));
     let event = data("agent.stream.event", json!({"stream": stream}));
     assert_eq!(event["event"]["data"], "hello", "{event}");
-    assert_eq!(event, taken);
-    while data("agent.stream.advance", json!({"stream": stream}))["event"].is_object() {}
+    assert_eq!(event["event"], taken["event"]);
+    assert_eq!(taken["sequence"], taken["event"]["sequence"]);
+    // A pull that does not name the last event is answered with it again.
+    let mut after = taken["sequence"].clone();
+    loop {
+        let page = data(
+            "agent.stream.advance",
+            json!({"stream": stream, "after": after}),
+        );
+        if !page["event"].is_object() {
+            break;
+        }
+        after = page["sequence"].clone();
+    }
     data("agent.stream.close", json!({"stream": stream}));
     run.join().unwrap();
 }

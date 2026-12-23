@@ -56,6 +56,42 @@ pub(crate) fn positive_f64(args: &Value, field: &str) -> Result<Option<f64>, Str
     }
 }
 
+/// A named choice: the caller's text when it is one of `accepted`, or `None` when the field is
+/// absent or null. Any other value is refused with the accepted names, never replaced by a default.
+pub(crate) fn choice<'a>(
+    args: &'a Value,
+    field: &str,
+    accepted: &[&str],
+) -> Result<Option<&'a str>, String> {
+    let Some(value) = present(args, field) else {
+        return Ok(None);
+    };
+    match value.as_str() {
+        Some(text) if accepted.contains(&text) => Ok(Some(text)),
+        _ => Err(invalid_argument(format!(
+            "{field} must be one of {}, not {value}",
+            accepted.join(", ")
+        ))),
+    }
+}
+
+/// [`choice`] for a field that takes any letter case and where blank text means unset; the answer
+/// is lower case.
+pub(crate) fn choice_any_case(
+    args: &Value,
+    field: &str,
+    accepted: &[&str],
+) -> Result<Option<String>, String> {
+    let lowered = match present(args, field) {
+        Some(Value::String(text)) if text.trim().is_empty() => return Ok(None),
+        Some(Value::String(text)) => Value::String(text.to_lowercase()),
+        Some(other) => other.clone(),
+        None => return Ok(None),
+    };
+    let lowered = serde_json::json!({ field: lowered });
+    Ok(choice(&lowered, field, accepted)?.map(str::to_owned))
+}
+
 /// A SQLite `synchronous` pragma value (`OFF`, `NORMAL`, `FULL` or `EXTRA`, any case), or `None`
 /// when the field is absent or null.
 pub(crate) fn sqlite_synchronous(

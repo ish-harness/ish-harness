@@ -21,7 +21,7 @@ CORE = [
     "ish_ffi_free", "ish_ffi_call", "ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_reject_async",
     "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release",
     "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
-    "ish_ffi_spawn_completion",
+    "ish_ffi_spawn_completion", "ish_ffi_host_quiesce",
 ]
 SCALARS = {"uint64_t": "ulong", "uint32_t": "uint", "int32_t": "int", "int": "int", "void": "void", "size_t": "nuint"}
 
@@ -110,7 +110,7 @@ def wrapper(name: str, ret: str, ps: list, callbacks: dict) -> str:
 
 def native_cs(description: dict, header_text: str) -> str:
     callbacks, functions = parse_header(header_text)
-    entries = [c["creator"]["completion_entry"] for c in description["classes"].values() if c["creator"]["kind"] == "entry"] + [description["runtime"]["connector"]["entry"]]
+    entries = [c["creator"]["completion_entry"] for c in description["classes"].values() if c["creator"]["kind"] == "entry"] + [description["runtime"]["connector"]["entry"], description["runtime"]["agent"]["sessions"]["entry"]]
     used = CORE + entries
     for name in used:
         if name not in functions:
@@ -235,6 +235,7 @@ internal static unsafe class Library
             Bind(handle);
             CheckAbi();
             Volatile.Write(ref _ready, 1);
+            AppDomain.CurrentDomain.ProcessExit += Quiesce;
         }}
         catch
         {{
@@ -243,6 +244,9 @@ internal static unsafe class Library
             throw;
         }}
     }}
+
+    /// <summary>At process exit Rust stops calling into .NET; a run that is still alive ends with an error first, for whoever waits for it.</summary>
+    private static void Quiesce(object? sender, EventArgs exit) => HostQuiesce();
 
     private static void CheckAbi()
     {{

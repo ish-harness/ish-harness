@@ -6,6 +6,7 @@ use crate::types::{ChatMessage, ModelResponse, ToolCall};
 use async_trait::async_trait;
 use futures::FutureExt;
 use ish_data_plane::events::StopReason;
+use ish_data_plane::tool_backend::ResultLimit;
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;
 use std::sync::atomic::AtomicU64;
@@ -99,6 +100,119 @@ impl ModelBackend for ScriptModel {
 }
 
 /// A tool that returns a fixed string; `read_only` decides how modes treat it.
+/// A [`FixedTool`] as an app's own function.
+struct AppTool(Arc<FixedTool>);
+
+#[async_trait]
+impl ToolBackend for AppTool {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn description(&self) -> &str {
+        self.0.description()
+    }
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.0.call(arguments).await
+    }
+    fn schema_json(&self) -> Option<Value> {
+        self.0.schema_json()
+    }
+    fn host_function(&self) -> Option<bool> {
+        Some(self.0.read_only)
+    }
+}
+
+/// A decision about the built-in `bash` says nothing of an app's function named `bash`, and the other
+/// way round; a fork has the tools and the decisions of its source.
+#[tokio::test]
+async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name() {
+    let one_call = || {
+        ScriptModel::new(vec![
+            response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
+            response(Some("ok"), vec![]),
+            response(None, vec![call("c2", "bash", json!({"command": "a"}))]),
+            response(Some("ok"), vec![]),
+        ])
+    };
+    async fn requests(session: &Arc<Session>) -> usize {
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        let mut requests = 0;
+        while let Some(event) = turn.next().await {
+            if event.kind == "permission_requested" {
+                requests += 1;
+                let id = event.payload_str("request_id").unwrap();
+                session.answer_permission(id, "allow_always").unwrap();
+            }
+        }
+        requests
+    }
+    let bash = FixedTool::new("bash", false, "ran");
+    let tools: [Arc<dyn ToolBackend>; 2] = [bash.clone(), Arc::new(AppTool(bash.clone()))];
+    for (own, other) in [(0, "app:bash"), (1, "bash")] {
+        let (host, _) = host_with(TestFactory::new(one_call(), vec![tools[own].clone()]));
+        let session = host
+            .start_session(SessionOptions {
+                mode: Some("ask".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        session
+            .state
+            .lock()
+            .always
+            .insert(other.into(), "allow".into());
+        assert_eq!(requests(&session).await, 1, "{other} is another tool");
+        assert_eq!(session.always_decisions().len(), 2);
+
+        let fork = host.fork_session(session.id()).unwrap();
+        let fork = host.load_session(&fork, None).await.unwrap().session;
+        let before = bash.calls.load(Ordering::SeqCst);
+        assert_eq!(requests(&fork).await, 0, "the decision came with the fork");
+        assert_eq!(bash.calls.load(Ordering::SeqCst), before + 1);
+    }
+}
+
+/// No tool but the app's function `bash` has the key its decisions are kept under: not an operation
+/// tool of any name, and not a tool of an MCP server of any name.
+#[tokio::test]
+async fn no_other_tool_has_the_key_of_an_apps_function() {
+    let app = gate::host_function_key("bash");
+    let names = ["bash", "app:bash", "tool:app:bash", "mcp:app:bash"];
+    let mut keys: Vec<_> = names
+        .iter()
+        .map(|name| mcp::always_key(&[], name, false).unwrap())
+        .collect();
+    assert!(!keys.contains(&app), "{keys:?}");
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), names.len(), "each name has a key of its own");
+
+    // The session asks about an operation tool of that very name although the app's `bash` is allowed.
+    let tool = FixedTool::new("app:bash", false, "ran");
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "app:bash", json!({}))]),
+        response(Some("ok"), vec![]),
+    ]);
+    let (host, _) = host_with(TestFactory::new(model, vec![tool.clone()]));
+    let options = SessionOptions {
+        mode: Some("ask".into()),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    session.state.lock().always.insert(app, "allow".into());
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut asked = 0;
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            asked += 1;
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "reject_once").unwrap();
+        }
+    }
+    assert_eq!((asked, tool.calls.load(Ordering::SeqCst)), (1, 0));
+}
+
 pub(crate) struct FixedTool {
     name: &'static str,
     read_only: bool,
@@ -253,6 +367,7 @@ impl SessionFactory for TestFactory {
             tools: self.tools.clone(),
             config,
             system_prompt: Some("test agent".into()),
+            host: None,
         })
     }
 }
@@ -979,6 +1094,7 @@ async fn errors_keep_the_session() {
                 tools: vec![],
                 config: RunnerConfig::default(),
                 system_prompt: None,
+                host: None,
             })
         }
     }
@@ -1699,6 +1815,60 @@ impl ToolBackend for RawOutputTool {
         out.raw_output_path = Some(self.path.clone());
         Ok(out)
     }
+}
+
+/// A tool whose every answer a wrapper has to pass on differs from the trait's default.
+struct Telling;
+
+#[async_trait]
+impl ToolBackend for Telling {
+    fn name(&self) -> &str {
+        "telling"
+    }
+    fn description(&self) -> &str {
+        "d"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        Ok("told".into())
+    }
+    fn read_only(&self) -> bool {
+        true
+    }
+    fn declared_read_only(&self) -> bool {
+        false
+    }
+    fn own_tool(&self) -> bool {
+        true
+    }
+    fn named_by_ish(&self) -> bool {
+        false
+    }
+    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
+        Some(Arc::new(Telling))
+    }
+    fn result_limit(&self) -> ResultLimit {
+        ResultLimit::Chars(7)
+    }
+}
+
+/// What `tool` says of itself beside its name, text and schema.
+fn told(tool: &dyn ToolBackend) -> (bool, bool, bool, bool, Option<String>, ResultLimit) {
+    (
+        tool.read_only(),
+        tool.declared_read_only(),
+        tool.own_tool(),
+        tool.named_by_ish(),
+        tool.output_reader().map(|reader| reader.name().to_string()),
+        tool.result_limit(),
+    )
+}
+
+#[tokio::test]
+async fn a_gated_tool_says_of_itself_what_its_tool_does() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let gated = super::gate::GatedTool::new(Arc::new(Telling), session, None);
+    assert_eq!(told(&gated), told(&Telling));
 }
 
 #[tokio::test]

@@ -43,6 +43,38 @@ internal static partial class Core
         return Runtime.OpenEnvelope(await Runtime.RunEntryAsync(call.Entry, call.Payload, session, link.Cancellation, call.Mask).ConfigureAwait(false), session);
     }
 
+    /// <summary>Runs `call`, then closes the handle opened for it, whether it returned or failed: its own error wins over an error of the close.
+    /// When only the close fails, the object the call made is disposed: nobody gets it.</summary>
+    internal static T Closing<T>(HandleCell opened, Func<T> call)
+    {
+        T answer;
+        try
+        {
+            answer = call();
+        }
+        catch
+        {
+            try
+            {
+                opened.Close();
+            }
+            catch
+            {
+            }
+            throw;
+        }
+        try
+        {
+            opened.Close();
+        }
+        catch
+        {
+            (answer as IDisposable)?.Dispose();
+            throw;
+        }
+        return answer;
+    }
+
     private sealed record LayerReply
     {
         [JsonPropertyName("request")]
@@ -98,21 +130,105 @@ internal static partial class Core
 /// <summary>A secret member as debug text shows it (runtime.json debug_text): names, never values.</summary>
 internal static class Redacted
 {
-    internal static string Text(object? value) => Show(JsonSerializer.SerializeToElement(value));
+    private const string Placeholder = %%placeholder%%;
+
+    /// <summary>A value that cannot be shown member by member (no JSON form: NaN, a cycle, too deep) is the placeholder; debug text never throws.</summary>
+    internal static string Text(object? value)
+    {
+        try
+        {
+            // a NaN or an infinity has a written form here, so a value holding one still shows its names
+            return value is IEnumerable<global::Ish.Harness.Types.NameValue> pairs
+                ? $"[{string.Join(", ", pairs.Select(pair => $"{{name = {pair?.Name}, value = {Placeholder}}}"))}]"
+                : Show(JsonSerializer.SerializeToElement(value, Shown));
+        }
+        catch (Exception)
+        {
+            return Placeholder;
+        }
+    }
+
+    private static readonly JsonSerializerOptions Shown = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     private static string Show(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.Object => Names(value),
-        JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(Item))}]",
+        JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(Show))}]",
         _ => Scalar(value.ToString()),
     };
 
-    private static string Scalar(string text) => text.Length == 0 ? text : "<redacted>";
+    private static string Scalar(string text) => text.Length == 0 ? text : Placeholder;
 
-    // the only objects in a secret list are name-value pairs: the name is shown
-    private static string Item(JsonElement item) => item.ValueKind == JsonValueKind.Object ? $"{{name = {Named(item)}, value = <redacted>}}" : Show(item);
+    private static string Names(JsonElement value) => $"{{{string.Join(", ", value.EnumerateObject().Select(member => $"{member.Name} = {Placeholder}"))}}}";
+}
 
-    private static string Named(JsonElement pair) => pair.TryGetProperty("name", out var name) ? name.ToString() : "";
+/// <summary>The turn of one pull: over when `Mine` completes, which is never before the pulls made before it are over.</summary>
+internal sealed record Turn(Task Before, TaskCompletionSource Mine)
+{
+    /// <summary>Waits for the pulls made before this one, or for its cancellation (Rust then refuses the pull).</summary>
+    internal void Wait(Cancellation? cancellation)
+    {
+        var fired = new TaskCompletionSource();
+        var unlink = cancellation?.OnCancel(() => fired.TrySetResult());
+        Task.WaitAny(Before, fired.Task);
+        unlink?.Invoke();
+    }
 
-    private static string Names(JsonElement value) => $"{{{string.Join(", ", value.EnumerateObject().Select(member => $"{member.Name} = <redacted>"))}}}";
+    internal void Leave() => Before.ContinueWith(_ => Mine.TrySetResult(), TaskContinuationOptions.ExecuteSynchronously);
+}
+
+/// <summary>The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what
+/// Rust needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).</summary>
+internal sealed class Pulls(string operation, HandleCell stream)
+{
+    private readonly object _lock = new();
+    private Task _last = Task.CompletedTask;
+    private long? _after;
+
+    /// <summary>The event handed out last. Any thread may pull, and one that was cancelled does not wait for the pulls before it.</summary>
+    private long? After
+    {
+        get { lock (_lock) { return _after; } }
+        set { lock (_lock) { _after = value; } }
+    }
+
+    internal Turn Enter()
+    {
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_lock)
+        {
+            var turn = new Turn(_last, mine);
+            _last = mine.Task;
+            return turn;
+        }
+    }
+
+    /// <summary>The event behind the last one handed out; null at the end. It is handed out even when it cannot be decoded: its error is raised
+    /// once, and the next pull goes on behind it.</summary>
+    internal T? Take<T>(Turn turn, Cancellation? cancellation) where T : class
+    {
+        try
+        {
+            turn.Wait(cancellation);
+            var answer = Core.Call<JsonElement>(operation, new Dictionary<string, object?> { ["stream"] = stream.OpenStream(), ["after"] = After }, cancellation);
+            After = Member(answer, "sequence")?.GetInt64();
+            var item = Member(answer, "event");
+            return item is null ? null : Codec.Decode<T>(item.Value);
+        }
+        finally
+        {
+            turn.Leave();
+        }
+    }
+
+    private static JsonElement? Member(JsonElement answer, string name) =>
+        answer.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+
+    /// <summary>Runs a pull on a worker, under a cancellation that also follows the host task token.</summary>
+    internal async Task<T?> TakeAsync<T>(Func<Turn, Cancellation?, T?> pull, Cancellation? cancellation, CancellationToken cancellationToken) where T : class
+    {
+        using var link = new TaskLink(cancellation, cancellationToken);
+        var turn = Enter();
+        return await Task.Run(() => pull(turn, link.Cancellation)).ConfigureAwait(false);
+    }
 }

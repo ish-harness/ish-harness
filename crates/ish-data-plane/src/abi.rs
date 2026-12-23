@@ -118,13 +118,15 @@ pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
 /// derive the string-taking forms from it; validation ignores it) and the `x-ish-name: <Type>` annotation of an operation payload (the name SDK
 /// generators give the payload type; validation ignores it) and the `x-ish-type: json` annotation of a member whose SDK type is the
 /// untyped JSON value although validation still requires its schema type (the arguments of a tool call are an object to Rust and one
-/// type, plain JSON, in every SDK; validation ignores the annotation) and its two siblings: `x-ish-type: json_object` (a JSON object
+/// type, plain JSON, in every SDK; validation ignores the annotation) and its three siblings: `x-ish-type: <Type>` (an object SDKs
+/// type as that published type), `x-ish-type: json_object` (a JSON object
 /// in every SDK, for the arguments of a tool call) and `x-ish-type: bytes` (a string of standard base64 that every SDK types as its
 /// byte type; it needs `type: string` and `contentEncoding: base64`, and an instance must decode) and the `x-ish-handle: <kind>`
 /// annotation (the string member holds a handle of that kind; SDK generators type it as the object), `x-ish-host: true` (a member the
 /// host keeps and never sends) and `x-ish-per-run: true` (a member of one run, not of the agent definition) and `x-ish-empty-is-a-value: true` (an
-/// empty list is a value that differs from an absent member, so every SDK keeps the two apart); validation ignores the
-/// last four. Host-supplied schemas (MCP tools,
+/// empty list is a value that differs from an absent member, so every SDK keeps the two apart) and `x-ish-secret: true` (the member
+/// holds or may hold a credential: the debug text of every SDK shows its names and never its values); validation ignores the
+/// last five. Host-supplied schemas (MCP tools,
 /// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
 pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
@@ -181,6 +183,7 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "x-ish-host",
     "x-ish-per-run",
     "x-ish-empty-is-a-value",
+    "x-ish-secret",
 ];
 
 /// Validate schema structure and supported keywords without checking an
@@ -326,6 +329,14 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
                 ));
             }
         }
+        // The name of a published type: the generators check that it exists.
+        Some(Some(name)) if name.starts_with(|c: char| c.is_ascii_uppercase()) => {
+            if !allows_type("object") {
+                errors.push(format!(
+                    "{path}: 'x-ish-type: {name}' needs type object"
+                ));
+            }
+        }
         Some(Some("bytes")) => {
             if !allows_type("string")
                 || object.get("contentEncoding").and_then(Value::as_str) != Some("base64")
@@ -336,7 +347,7 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
             }
         }
         Some(_) => errors.push(format!(
-            "{path}: 'x-ish-type' must be \"json\", \"json_object\" or \"bytes\""
+            "{path}: 'x-ish-type' must be \"json\", \"json_object\", \"bytes\" or the name of a type"
         )),
     }
     if object
@@ -345,7 +356,12 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
     {
         errors.push(format!("{path}: 'x-ish-handle' must be a handle kind name"));
     }
-    for flag in ["x-ish-host", "x-ish-per-run", "x-ish-empty-is-a-value"] {
+    for flag in [
+        "x-ish-host",
+        "x-ish-per-run",
+        "x-ish-empty-is-a-value",
+        "x-ish-secret",
+    ] {
         if object
             .get(flag)
             .is_some_and(|value| *value != Value::Bool(true))
@@ -821,18 +837,22 @@ mod catalog_tests {
             serde_json::json!({"type": "array", "contentEncoding": "base64", "x-ish-type": "bytes"}),
             serde_json::json!({"type": "string", "x-ish-type": "binary"}),
             serde_json::json!({"type": "string", "x-ish-type": "json_object"}),
+            serde_json::json!({"type": "string", "x-ish-type": "AgentRunResponse"}),
             serde_json::json!({"type": "string", "x-ish-handle": ""}),
             serde_json::json!({"type": "null", "x-ish-host": false}),
             serde_json::json!({"type": "boolean", "x-ish-per-run": 1}),
+            serde_json::json!({"type": "string", "x-ish-secret": "yes"}),
         ] {
             assert!(!validate_catalog_schema(&broken).is_empty(), "{broken}");
         }
         for fine in [
             serde_json::json!({"type": ["string", "null"], "contentEncoding": "base64", "x-ish-type": "bytes"}),
             serde_json::json!({"type": "object", "x-ish-type": "json_object"}),
+            serde_json::json!({"type": "object", "x-ish-type": "AgentRunResponse"}),
             serde_json::json!({"type": "string", "x-ish-handle": "context"}),
             serde_json::json!({"type": "null", "x-ish-host": true}),
             serde_json::json!({"type": "string", "x-ish-per-run": true}),
+            serde_json::json!({"type": "string", "x-ish-secret": true}),
         ] {
             assert!(validate_catalog_schema(&fine).is_empty(), "{fine}");
         }

@@ -13,6 +13,7 @@ agent's resume claim and reconciliation, a stream with a host policy, SSE frames
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import os
@@ -27,13 +28,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 import ish
-from ish import (Agent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, ObjectTable, Persistence,
+from ish import (Agent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, ObjectTable, Persistence,
                  Sandbox, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
 from ish import _kernel, errors, values
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
 from ish.types import ToolInvocation
 
 import python_host as host
+from python_public_surface import public_surface
 from python_host import AgentHandlers, HostTool, StreamHandler, ToolHandler, client, invoke, tool_handler
 
 _CATALOGUE_PATH = Path(__file__).resolve().parents[3] / "crates" / "ish-core" / "schemas" / "error-codes.json"
@@ -1694,6 +1696,135 @@ def _simple_mailbox_path(test_case: dict) -> dict:
     }
 
 
+def _substitute(value, root, mock):
+    """`$workspace`, `$mock` and `$mcp_server` (the command line of the fixture server) in every string of the value."""
+    if isinstance(value, dict):
+        return {key: _substitute(item, root, mock) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_substitute(item, root, mock) for item in value]
+    if isinstance(value, str):
+        return value.replace("$workspace", root).replace("$mock", mock).replace("$mcp_server", os.environ["ISH_CONFORMANCE_MCP_SERVER_LINE"])
+    return value
+
+
+def _member(value, path, wire):
+    """`path` is dotted; a step that is a number is an index. A missing member is null."""
+    value = wire(value)
+    if path == "*":  # the whole answer
+        return value
+    for step in path.split("."):
+        if isinstance(value, list):
+            value = value[int(step)] if int(step) < len(value) else None
+        else:
+            value = value.get(step) if isinstance(value, dict) else None
+    return value
+
+
+def _tool_function(tool):
+    """The function of a tool entry. It answers `result`; with `answers` the argument of that name. `after` maps such an
+    argument to the one whose call has to end first, so the calls end only when they run together, in the order it gives."""
+    if "answers" not in tool:
+        return lambda _arguments, *_rest: tool["result"]
+    after = tool.get("after") or {}
+    ended = {name: threading.Event() for name in after.values()}
+
+    def answer(arguments, *_rest):
+        name = arguments[tool["answers"]]
+        together = name not in after or ended[after[name]].wait(30)
+        if name in ended:
+            ended[name].set()
+        return name if together else f"{name} ran alone"
+
+    return answer
+
+
+def _session_trajectory(agent, prompts, path, wire):
+    """A session of the agent with these prompts, and its trajectory, written to `path` too. The steps are compared without
+    their times; `timed` tells that every step had one."""
+    session = agent.start_session()
+    try:
+        contents = []
+        for prompt in prompts:
+            stream = session.prompt(prompt)
+            for _event in stream:
+                pass
+            contents.append(stream.result().content)
+            stream.close()
+        answer = wire(session.trajectory(path=str(path)))
+        written = json.loads(path.read_text(encoding="utf-8")) == answer
+        same_session = answer["session_id"] == session.id()
+    finally:
+        session.close()
+    timed = all([isinstance(step.pop("timestamp", None), str) for step in answer["steps"]])
+    return {"contents": contents, "trajectory": answer, "written": written, "same_session": same_session, "timed": timed}
+
+
+def public_runs(test_case, storage, mock, wire):
+    results = {}
+    for entry in test_case["runs"]:
+        # A fresh workspace a run: `files` as text, `binary_files` as base64.
+        root = Path(storage) / entry["key"]
+        root.mkdir(parents=True, exist_ok=True)
+        for name, text in (entry.get("files") or {}).items():
+            (root / name).write_text(text, encoding="utf-8", newline="\n")
+        for name, data in (entry.get("binary_files") or {}).items():
+            (root / name).write_bytes(base64.b64decode(data))
+        members = _substitute(entry["agent"], str(root), mock)
+        members["tools"] = [
+            Tool(tool["name"], tool["description"], tool["parameters"], _tool_function(tool),
+                 **{key: tool[key] for key in ("read_only", "mutates", "max_result_chars") if key in tool})
+            for tool in members.get("tools") or []
+        ] or None
+        clients = [McpClient(**client) for client in members.get("mcp_clients") or []]
+        members["mcp_clients"] = clients or None
+        sandbox = None
+        if "sandbox" in entry:
+            sandbox = Sandbox(**_substitute(entry["sandbox"], str(root), mock))
+            members["sandbox"] = sandbox
+        agent = Agent(**{key: value for key, value in members.items() if value is not None})
+        call = entry.get("call", "run")
+        try:
+            if call == "configuration":
+                answer = agent.configuration()
+            elif call == "stream":
+                # `events`: the event types to keep, each as its type and the keys of its data in order of name.
+                kept, stream = [], agent.stream(entry["prompt"], **entry.get("options") or {})
+                for event in stream:
+                    if event.event_type in entry["events"]:
+                        kept.append({"event_type": event.event_type, "data_keys": sorted(wire(event.data))})
+                answer = {"events": kept, "result": wire(stream.result())}
+                stream.close()
+            elif call == "trajectory":
+                # The run's trajectory, written to the workspace too: the written file holds the same document.
+                answer = Trace.trajectory(agent.run(entry["prompt"]), model=members["model_config"]["name"], path=str(root / "trajectory.json"))
+                written = json.loads((root / "trajectory.json").read_text(encoding="utf-8"))
+                answer = {"trajectory": wire(answer), "written": written == wire(answer)}
+            elif call == "session_trajectory":
+                answer = _session_trajectory(agent, entry["prompts"], root / "out" / "trajectory.json", wire)
+            elif call == "run_async":  # the functions of a blocking run are called one at a time, those of this one together
+                answer = asyncio.run(agent.run_async(entry["prompt"], **entry.get("options") or {}))
+            else:
+                answer = agent.run(entry["prompt"], **entry.get("options") or {})
+            found = {path: _member(answer, path, wire) for path in entry["fields"]}
+        except IshError as error:
+            # `error_fields`: the members of the error's details to compare.
+            found = {"code": error.code, **{name: _member(error.details, name, wire) for name in entry.get("error_fields") or []}}
+        finally:
+            for client in clients:
+                client.close()
+            if sandbox is not None:
+                sandbox.close()
+        if "file" in entry:  # the file of the workspace to report after the run; null when it is not there
+            path = root / entry["file"]
+            found["file"] = path.read_text(encoding="utf-8") if path.exists() else None
+        results[entry["key"]] = found
+    return results
+
+
+def _simple_public_runs(test_case: dict) -> dict:
+    return public_runs(test_case, _simple_storage(test_case), os.environ["ISH_CONFORMANCE_MOCK_URL"], host.wire)
+
+
 def _simple_store_warnings(test_case: dict) -> dict:
     """`store_warnings`: the codes `warnings()` answers on each class that opens a store file, for a file ish made private and
     for one it could not (a link, whose target ish leaves as it is)."""
@@ -2275,7 +2406,9 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "facade_required_positional": _simple_facade_required_positional,
     "facade_bare_result": _simple_facade_bare_result,
     "mailbox_path": _simple_mailbox_path,
+    "public_runs": _simple_public_runs,
     "store_warnings": _simple_store_warnings,
+    "public_surface": public_surface,
     "side_effect_idempotency": _simple_side_effect_idempotency,
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,

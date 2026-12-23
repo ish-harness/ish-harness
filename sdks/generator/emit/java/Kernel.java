@@ -398,6 +398,7 @@ public final class Kernel {
     String found = locate(System.getenv(ENV));
     try {
       loaded = ready(Native.open(found));
+      loaded.quiesceAtExit();
     } catch (LinkageError | IllegalArgumentException | IllegalCallerException error) {
       // the system loader refused the file, or the JVM refuses this code native access (IllegalCallerException)
       throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(found)), error);

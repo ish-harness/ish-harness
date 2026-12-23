@@ -130,6 +130,33 @@ async fn retry_after_seconds_and_http_date_are_honoured() {
     assert_eq!(clock.recorded(), vec![10.0]);
 }
 
+/// The wait a provider asked for is a value of the error, with and without billed attempts and also when the
+/// call has a deadline it does not fit in; an error of a call that was not ended by it has none.
+#[tokio::test]
+async fn a_retry_after_that_ends_the_call_is_a_member_of_the_error() {
+    let asked = |timeout: Option<f64>, asked: &'static str| async move {
+        let server = StubServer::start(vec![
+            Reply::text(429, "slow").with_header("retry-after", asked)
+        ])
+        .await;
+        let mut m = model("openai_chat", "gpt-4.1", &server);
+        if let Some(seconds) = timeout {
+            m = m.with_timeout_seconds(seconds);
+        }
+        let m = with_clock(m, &FakeClock::new(0.0));
+        let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
+        assert_eq!(server.request_count(), 1);
+        error.retry_after_seconds()
+    };
+    assert_eq!(asked(None, "120.5").await, Some(120.5));
+    assert_eq!(asked(Some(5.0), "30").await, Some(30.0));
+
+    let server = StubServer::start(vec![Reply::text(401, "denied")]).await;
+    let m = model("openai_chat", "gpt-4.1", &server);
+    let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
+    assert_eq!(error.retry_after_seconds(), None);
+}
+
 #[tokio::test]
 async fn a_real_time_retry_after_of_2_seconds_waits_about_2_seconds() {
     let server = StubServer::start(vec![
@@ -187,6 +214,64 @@ async fn a_configured_deadline_ends_the_call_with_one_error_and_no_retry() {
         }
         assert!(retries(&events).is_empty(), "round {round}");
         assert_eq!(server.request_count(), 1, "round {round}");
+    }
+}
+
+/// The deadline also names the error when a limit of the last attempt is exactly as long: while connecting, while waiting
+/// for the headers and while reading the reply.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_deadline_of_a_call_wins_over_every_limit_of_the_same_length() {
+    // Accepts connections and never says a word: a TLS handshake there stays part of connecting.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let connecting = format!("https://{}/v1", silent.local_addr().unwrap());
+    let late = || chat_stop("late").with_delay_headers(Duration::from_secs(5));
+    let stalled = || {
+        Reply::sse_slow(vec![
+            (b": waiting\n\n".to_vec(), Duration::ZERO),
+            (b"data: [DONE]\n\n".to_vec(), Duration::from_secs(5)),
+        ])
+    };
+    const CALLS: usize = 60;
+    for (limit, reply) in [
+        ("connect_timeout", None),
+        ("headers_timeout", Some(&late as &dyn Fn() -> Reply)),
+        ("idle_timeout", Some(&stalled)),
+    ] {
+        let replies = (0..CALLS).filter_map(|_| reply.map(|reply| reply()));
+        let server = StubServer::start(replies.collect()).await;
+        let mut transport = ish_models::TransportOptions::default();
+        let mut m = model("openai_chat", "gpt-4.1", &server);
+        match limit {
+            "connect_timeout" => {
+                m = ish_models::ProviderModel::new(
+                    "openai_chat".into(),
+                    "gpt-4.1".into(),
+                    connecting.clone(),
+                    "test-key".into(),
+                    None,
+                );
+                transport.connect_timeout = Some(0.3);
+            }
+            "headers_timeout" => transport.headers_timeout = Some(0.3),
+            _ => transport.idle_timeout = Some(0.3),
+        }
+        let m = m
+            .with_transport_options(transport)
+            .with_retry_attempts(0)
+            .with_timeout_seconds(0.3);
+        let messages = [user("hi")];
+        let options = opts();
+        let calls = (0..CALLS).map(|_| run(&m, &messages, &[], &options));
+        for (result, events) in futures::future::join_all(calls).await {
+            match result {
+                Err(ModelError::RequestTransport(text)) => assert_eq!(
+                    text, "request exceeded the configured deadline of 0.3 s",
+                    "{limit}"
+                ),
+                other => panic!("{limit}: {other:?}"),
+            }
+            assert!(retries(&events).is_empty());
+        }
     }
 }
 
@@ -790,6 +875,7 @@ async fn a_providers_rejection_of_a_set_value_is_surfaced_as_its_error_without_a
         Err(ModelError::ProviderResponse {
             status: Some(400),
             message,
+            ..
         }) => assert!(message.contains("temperature")),
         other => panic!("{other:?}"),
     }

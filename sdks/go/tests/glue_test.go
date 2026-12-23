@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -207,6 +208,75 @@ func TestCancellingOneFleetJobWakesOnlyItsOwnHandlerWhichKeepsRunningAndAnswers(
 	}
 	if job, err := fleet.Get(b); err != nil || job == nil || job.Status != "completed" || job.Result == nil || *job.Result != "stopped b" {
 		t.Fatalf("job b: %+v %v", job, err)
+	}
+}
+
+// A cancelled drain leaves the jobs running. The core says when it runs the drain: it writes each operation it starts to the file
+// ISH_ABI_TRACE_FILE names, which it reads once per process, so the test runs in a child process.
+func TestACancelledDrainLeavesTheJobsRunning(t *testing.T) {
+	command := exec.Command(os.Args[0], "-test.run=^TestCancelledDrainChild$", "-test.v")
+	command.Env = append(os.Environ(), "ISH_TEST_DRAIN_CHILD=1", "ISH_ABI_TRACE_FILE="+filepath.Join(t.TempDir(), "abi.txt"))
+	output, err := command.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "--- PASS: TestCancelledDrainChild") {
+		t.Fatalf("the child: %v\n%s", err, output)
+	}
+}
+
+// drainStarted is whether the core has started a fleet drain in this process.
+func drainStarted() bool {
+	trace, _ := os.ReadFile(os.Getenv("ISH_ABI_TRACE_FILE"))
+	return strings.Contains(string(trace), "async_fleet.drain\t")
+}
+
+// TestCancelledDrainChild is the child's part of TestACancelledDrainLeavesTheJobsRunning: the call ends with stream_cancelled while the job's handler still works, and the job ends as if
+// nobody had waited.
+func TestCancelledDrainChild(t *testing.T) {
+	if os.Getenv("ISH_TEST_DRAIN_CHILD") == "" {
+		t.Skip("run by TestACancelledDrainLeavesTheJobsRunning")
+	}
+	load(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	worker := ish.Subagent{Name: "worker", Description: "Waits.", Function: func(map[string]any, *ish.Cancellation) (any, error) {
+		close(started)
+		<-release
+		return "finished", nil
+	}}
+	fleet, err := ish.NewFleet([]ish.Subagent{worker}, ish.FleetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fleet.Close()
+	let := sync.OnceFunc(func() { close(release) })
+	defer let()
+	launched, err := fleet.Launch("worker", "go")
+	if err != nil || launched.Job == nil {
+		t.Fatalf("launch: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the job never started")
+	}
+	cancellation := ish.NewCancellation()
+	drain := fleet.DrainWithAsync(types.AsyncFleetDrainRequest{TimeoutSeconds: new(60.0), Cancellation: cancellation})
+	for deadline := time.Now().Add(20 * time.Second); !drainStarted(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the drain never started")
+		}
+	}
+	cancellation.Cancel()
+	if _, err := drain.Wait(); err == nil || codeOf(t, err) != "stream_cancelled" {
+		t.Fatalf("a cancelled drain = %v", err)
+	}
+	if job, err := fleet.Get(launched.Job.JobID); err != nil || job == nil || job.Status != "running" {
+		t.Fatalf("the job after the cancelled drain: %+v, %v", job, err)
+	}
+	let()
+	if drained, err := fleet.DrainWith(types.AsyncFleetDrainRequest{TimeoutSeconds: new(60.0)}); err != nil || !drained.Idle {
+		t.Fatalf("the second drain: %+v, %v", drained, err)
+	}
+	if job, err := fleet.Get(launched.Job.JobID); err != nil || job == nil || job.Status != "completed" || job.Result == nil || *job.Result != "finished" {
+		t.Fatalf("the job: %+v, %v", job, err)
 	}
 }
 

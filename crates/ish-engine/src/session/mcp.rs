@@ -37,7 +37,7 @@ pub struct McpConnection {
 /// transport, command and arguments or URL) and the tool's own name, so the decision is about
 /// that tool of that server: a different server that comes to offer a tool under the same name
 /// (after `session/load` with another server list) does not inherit it. For any other tool it is
-/// the tool's name. `None` for an MCP tool's name (`mcp__...`) that no connection offers in a
+/// the tool's name ([`named_tool_key`](super::gate::named_tool_key)). `None` for an MCP tool's name (`mcp__...`) that no connection offers in a
 /// session that has MCP servers (`has_servers`), as while the server list is being replaced: no
 /// decision about it is looked up or kept. The key is saved with the session, so it names a URL
 /// as that is saved ([`mcp_url_cut`](ish_data_plane::events::mcp_url_cut)).
@@ -67,7 +67,10 @@ pub fn always_key(
                 ])
             ))
         })
-        .or_else(|| (!has_servers || !offered.starts_with("mcp__")).then(|| offered.to_string()))
+        .or_else(|| {
+            (!has_servers || !offered.starts_with("mcp__"))
+                .then(|| super::gate::named_tool_key(offered))
+        })
 }
 
 impl McpConnection {
@@ -632,7 +635,8 @@ pub struct ListedTool {
     /// The tool's `inputSchema` when it is a JSON object, else an empty object schema (a model
     /// provider refuses a schema that is not an object).
     pub schema: Value,
-    /// The server's `readOnlyHint` annotation.
+    /// Whether the server's annotations declare the tool read-only: `readOnlyHint: true` and not also
+    /// `destructiveHint: true`.
     pub read_only: bool,
 }
 
@@ -662,16 +666,22 @@ pub fn listed_tool(item: &Value) -> Option<ListedTool> {
         .filter(|schema| schema.is_object())
         .cloned()
         .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-    let read_only = item
-        .pointer("/annotations/readOnlyHint")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
     Some(ListedTool {
         name,
         description,
         schema,
-        read_only,
+        read_only: listed_read_only(item),
     })
+}
+
+/// Whether the annotations of one `tools/list` entry declare its tool read-only: `readOnlyHint` and
+/// `destructiveHint` as the `read_only` and `mutates` of a descriptor, for the one rule about those
+/// ([`declared_read_only`](ish_data_plane::tool_backend::declared_read_only)).
+pub fn listed_read_only(item: &Value) -> bool {
+    let hint = |name: &str| item.pointer(&format!("/annotations/{name}"));
+    ish_data_plane::tool_backend::declared_read_only(&json!({
+        "read_only": hint("readOnlyHint"), "mutates": hint("destructiveHint"),
+    }))
 }
 
 /// FNV-1a, 64-bit: a hash that is the same in every process and release.
@@ -1065,6 +1075,22 @@ for line in sys.stdin:
         assert_eq!(cut.description.chars().count(), MAX_TOOL_DESCRIPTION);
         assert!(cut.description.ends_with('…'));
         assert!(cut.read_only);
+        // A server that says both that a tool only reads and that it destroys has not declared it read-only.
+        for (annotations, read_only) in [
+            (
+                json!({"readOnlyHint": true, "destructiveHint": false}),
+                true,
+            ),
+            (json!({"readOnlyHint": true, "destructiveHint": null}), true),
+            (
+                json!({"readOnlyHint": true, "destructiveHint": true}),
+                false,
+            ),
+            (json!({"destructiveHint": false}), false),
+        ] {
+            let item = json!({"name": "t", "annotations": annotations});
+            assert_eq!(listed_tool(&item).unwrap().read_only, read_only, "{item}");
+        }
     }
 
     fn context() -> ToolCallContext<'static> {

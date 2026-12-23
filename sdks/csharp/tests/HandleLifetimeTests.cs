@@ -187,6 +187,28 @@ public static class HandleLifetimeTests
     }
 
     [Test]
+    public static void AReleasedRunClaimLetsTheRunIdBePreparedAgain()
+    {
+        using var persistence = new Persistence();
+        EvalRun Prepare() => Evaluation.PrepareRun(new[] { new EvalCase { Id = "a", Input = "x" } }, persistence: persistence, runId: "run-1");
+        using var abandoned = Prepare();
+        var refused = false;
+        try
+        {
+            Prepare().Dispose();
+        }
+        catch (IshException)
+        {
+            refused = true;
+        }
+        Check.That(refused, "a claimed run is not prepared a second time");
+        var released = Evaluation.ReleaseRunClaim("run-1", persistence: persistence);
+        Check.That(released.Released && released.RunId == "run-1", "the claim is released");
+        Check.That(!Evaluation.ReleaseRunClaim("run-1", persistence: persistence).Released, "nothing is claimed any more");
+        Prepare().Dispose();
+    }
+
+    [Test]
     public static void ClosingAContextASessionUsesTakesEffectAtOnce()
     {
         var context = new Context();

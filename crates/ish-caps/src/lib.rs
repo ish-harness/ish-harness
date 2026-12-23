@@ -14,9 +14,7 @@ pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 
-pub use coding_tools::{
-    coding_tool_catalog, declares_read_only, read_only_foreign_tools, MountedTools, ToolSelection,
-};
+pub use coding_tools::{coding_tool_catalog, MountedTools, ToolSelection};
 pub use file_tools::{EditSpec, ToolOutputRecord};
 pub use os_sandbox::*;
 #[cfg(any(test, ish_test_hooks))]

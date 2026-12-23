@@ -125,7 +125,8 @@ class Emitter(ClassesMixin):
         used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.d["classes"] and not self.d["classes"][w]["internal"]})
         runtime = [w for w in ("Cancellation", "JsonObject", "ModelChunks") if re.search(rf"(?<![\w.]){w}\b", code)]
         return ((f'import type {{ {", ".join(used)} }} from "./classes.js";\n' if used else "")
-                + (f'import type {{ {", ".join(runtime)} }} from "./runtime.js";\n' if runtime else "") + "\n")
+                + (f'import type {{ {", ".join(runtime)} }} from "./runtime.js";\n' if runtime else "")
+                + ('import { checkMembers, hideSecrets } from "./runtime.js";\n' if "checkMembers(" in body else "") + "\n")
 
     def enum_ts(self, t: dict) -> str:
         n = t["name"]
@@ -152,8 +153,11 @@ class Emitter(ClassesMixin):
         lines.append("}\n\n")
         if t.get("string_shorthand"):
             n, member = t["name"], t["string_shorthand"]
-            lines.append(f"export class {n} {{\n  /** The value naming only its `{member}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                         f"  static fromName(value: string): {n} {{\n    return {{ {member}: value }};\n  }}\n}}\n\n")
+            secret = [f.get("key") or f["name"] for f in t["fields"] if f.get("secret")]
+            lines.append(f"export class {n} {{\n  /** The value of the members given. Rust refuses a value that is no object of members, and a member it does not know (`extra` holds one). */\n"
+                         f"  constructor(members?: {n}) {{\n    checkMembers({lit(n)}, {lit(snake_words(n))}, members);\n    return Object.create(new.target.prototype, Object.getOwnPropertyDescriptors(Object(members)));\n  }}\n\n"
+                         f"  /** The value naming only its `{member}` (the schema's string shorthand): Rust resolves the rest. */\n"
+                         f"  static fromName(value: string): {n} {{\n    return new {n}({{ {member}: value }});\n  }}\n}}\nhideSecrets({n}, {json.dumps(secret)});\n\n")
         return "".join(lines)
 
     # ---- errors ----
@@ -460,7 +464,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
     runtime = (HERE / "typescript" / "runtime.ts").read_text(encoding="utf-8")
     close_op = description["handle_kinds"]["persistence"]["close"]
-    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@RELEASE_OP@@", description["runtime"]["finalizers"]["operation"]).replace("@@REQUIRE_OP@@", "host.state.require").replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"]))
+    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@RELEASE_OP@@", description["runtime"]["finalizers"]["operation"]).replace("@@REQUIRE_OP@@", "host.state.require").replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"])).replace("@@MAX_DEPTH@@", str(description["runtime"]["json_codec"]["max_depth"])).replace("@@REDACTED@@", description["runtime"]["debug_text"]["placeholder"])
     return {
         "src/native.ts": native_ts(description, header_text),
         "src/runtime.ts": BANNER + runtime,

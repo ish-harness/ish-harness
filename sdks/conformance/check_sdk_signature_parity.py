@@ -15,7 +15,8 @@ Findings are grouped by rule (the decided API shape, numbered as in the 0.1.6 pl
   overload        a member declared more than once (overloads, aliases and shims are not allowed)
   async-form      a call without its blocking or its async form, or a name/result that disagrees about being async
   construction    an eager handle's constructor: the required members, then one options value (`<Type>Options`: TypeScript, Go, Rust, Java; Python
-                  `**options` and C# optional parameters declare none), no `with<Member>` on the handle; a Java value class's construction by getters
+                  `**options` and C# optional parameters declare none), no `with<Member>` on the handle; a Java value class's construction by getters;
+                  the TypeScript class of a value type with a string shorthand: `constructor(members?: <Type>)`
   request-shape   (1) a described method that does not take its required members positionally in required_order, then one options value
   implicit-client (3) a process-global/implicit client, an optional `client`, a module function that wraps an operation
   enum-shape      (4) an enum that is not an open string-backed value type, or whose values differ
@@ -230,6 +231,10 @@ EAGER = {key(n): c for n, c in DESCRIPTION["classes"].items()
 EAGER_OPTIONS = {key(options_name(n)): key(n) for n, c in DESCRIPTION["classes"].items() if key(n) in EAGER and any(not m.get("positional") for m in c.get("members", []))}
 
 
+# The value types a text stands for too (api.json `string_shorthand`): classes with `fromName` in every SDK.
+SHORTHAND = {key(_n): _n for _n, _t in DESCRIPTION["types"].items() if _t.get("string_shorthand")}
+
+
 def excused(sdk: str, tkey: str, mk: tuple) -> bool:
     """True when `sdk` legitimately has no declared member `mk` on type `tkey`, by a rule of the approved design and api.json:
     - the cancellation of a call is a host member passed beside the options, not a key of the request value (host-ergonomics table);
@@ -332,6 +337,8 @@ def check_members(models: dict, f: Findings) -> None:
                 continue  # an options type holds its members as fields; how it is built (Rust's `new`, Java's `with<Member>`) is construction
             if mk == ("ctor", False, "new") and tkey in EAGER:
                 continue  # the constructor of an eager handle is compared by `check_construction`, which knows each SDK's form
+            if mk == ("ctor", False, "new") and tkey in SHORTHAND and {s for s, t in per.items() if mk in t.members} <= {"typescript", "rust"}:
+                continue  # `check_shorthand_values` holds TypeScript to its one form; Rust's `new` is the entry of its builder
             if construction_form(tkey, mk, keys):
                 continue  # how a value is built (builder, With form, literal) is the `construction` rule's, not a member of the described API
             have = {s: t.members[mk] for s, t in per.items() if mk in t.members}
@@ -406,7 +413,7 @@ def required_members(method: dict) -> list[str]:
 def carried_keys(method: dict) -> set[str]:
     """The request members the class carries for the method (api.json `carried`, contract section 24)."""
     # a call that sends the agent definition itself (`call.members_key`, Agent.start_session) carries that member: the agent is the class
-    return {key(c["key"]) for c in method.get("carried", [])} | ({key(method["call"]["members_key"])} if method.get("call", {}).get("members_key") else set())
+    return {key(c["key"]) for c in method.get("carried", [])} | {key(name) for name in method.get("supplied", [])} | ({key(method["call"]["members_key"])} if method.get("call", {}).get("members_key") else set())
 
 
 def replaced_keys(method: dict) -> set[str]:
@@ -633,7 +640,8 @@ def check_streams(models: dict, f: Findings) -> None:
                            and not pulls_instead(sdk, t, ("method", False, r))]
                 if missing:
                     f.add("stream-api", t.name, f"{sdk}: lacks {', '.join(missing)}", [sdk])
-                extra = sorted(members - set(STREAM_REQUIRED) - {"exit", "aexit", "enter", "aenter", "new"} - STREAM_MEMBERS)
+                with_forms = {f"{name}with" for name in STREAM_MEMBERS} if sdk in WITH_FORM else set()
+                extra = sorted(members - set(STREAM_REQUIRED) - {"exit", "aexit", "enter", "aenter", "new"} - STREAM_MEMBERS - with_forms)
                 if extra:
                     f.add("stream-api", t.name, f"{sdk}: extra members {', '.join(extra)}", [sdk])
 
@@ -795,6 +803,21 @@ def check_construction(models: dict, f: Findings, python_options: dict | None = 
                 f.add("construction", feature, f"member {k} is taken as different types ({described})", [s for g in groups[1:] for s in g])
 
 
+def check_shorthand_values(models: dict, f: Findings) -> None:
+    """A value type a text stands for too is a class in TypeScript, where every other value type is an object literal: its constructor takes that literal,
+    `constructor(members?: <Type>)`, as Python's and C#'s take the members by name. The type must have it (without one JavaScript ignores the members given),
+    in this one form."""
+    model = models.get("typescript")
+    for tkey, name in SHORTHAND.items():
+        t = model.types.get(tkey) if model else None
+        if t is None:
+            continue  # a missing type is a `type` finding
+        ctor = t.members.get(("ctor", False, "new"))
+        taken = [[(p[0], p[1], bool(p[2])) for p in sig.params] for sig in ctor.sigs] if ctor else []
+        if taken != [[("members", tkey, True)]]:
+            f.add("construction", f"{name}.new (ctor)", f"typescript: a value type with a string shorthand has the one constructor (members?: {name}); has {taken}", ["typescript"])
+
+
 def check_errors(models: dict, f: Findings, locks: Path | None = None) -> None:
     catalogue = json.loads(ERROR_CODES.read_text(encoding="utf-8"))
     # the classes are the types of `codes` (Rust's) and of `host_codes` (the host-side failures the catalogue defines)
@@ -884,6 +907,7 @@ def run(locks: Path | None = None) -> Findings:
     check_types(models, f)
     check_members(models, f)
     check_construction(models, f, python_options)
+    check_shorthand_values(models, f)
     check_async_forms(models, f)
     check_request_shape(models, f)
     check_implicit_client(models, f)

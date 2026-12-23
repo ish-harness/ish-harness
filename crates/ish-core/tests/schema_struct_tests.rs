@@ -4,6 +4,9 @@
 //! values against the sub-schemas of `operation-schemas.json` and `error-codes.json`: every serialised key is a schema
 //! property, every `required` key is serialised, an `additionalProperties: false` object has no extra key, and the
 //! JSON types, enums, constants and minimums agree. A fully populated value must also serialise every schema property.
+//!
+//! The tests of this file check the central types by hand. `types` checks every other one and fails for a serialised Rust
+//! type or a named schema type nobody accounted for; `details` does the same for the `details` object of every error.
 
 use ish_caps::jobs::{JobInfo, JobState, Tracking};
 use ish_data_plane::types::{
@@ -12,6 +15,13 @@ use ish_data_plane::types::{
 };
 use ish_engine::presets::ToolToggles;
 use serde_json::{json, Value};
+
+#[path = "schema_struct/details.rs"]
+mod details;
+#[path = "schema_struct/sources.rs"]
+mod sources;
+#[path = "schema_struct/types.rs"]
+mod types;
 
 fn load(name: &str) -> Value {
     let path = format!("{}/schemas/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -73,6 +83,16 @@ fn compare(
         }
         return;
     }
+    if let Some(branches) = schema.get("anyOf").and_then(Value::as_array) {
+        if !branches.iter().any(|branch| {
+            let mut found = Vec::new();
+            compare(value, branch, root, path, exhaustive, &mut found);
+            found.is_empty()
+        }) {
+            errors.push(format!("{path}: no anyOf branch matches {value}"));
+        }
+        return;
+    }
     if let Some(constant) = schema.get("const") {
         if constant != value {
             errors.push(format!("{path}: {value} is not the constant {constant}"));
@@ -114,6 +134,21 @@ fn compare(
     match value {
         Value::Object(members) => {
             let properties = schema.get("properties").and_then(Value::as_object);
+            // A map: every member is of the one schema.
+            if let (None, Some(sub @ Value::Object(_))) =
+                (properties, schema.get("additionalProperties"))
+            {
+                for (key, member) in members {
+                    compare(
+                        member,
+                        sub,
+                        root,
+                        &format!("{path}.{key}"),
+                        exhaustive,
+                        errors,
+                    );
+                }
+            }
             if let Some(properties) = properties {
                 for (key, member) in members {
                     match properties.get(key) {

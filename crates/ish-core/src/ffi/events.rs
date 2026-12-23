@@ -58,9 +58,7 @@ pub(super) fn dispatch(
 
     Some((|| match op {
         "events.create" => {
-            let grammar = args
-                .get("grammar")
-                .and_then(Value::as_str)
+            let grammar = super::overrides::choice_any_case(args, "grammar", &["fnmatch", "mqtt"])?
                 .unwrap_or_default();
             let id = next_handle("events");
             let capacity = match args.get("diagnostic_capacity") {
@@ -464,6 +462,7 @@ pub(super) fn dispatch(
                 .unwrap_or("");
             check_subscription_bus(args, reg, subscription)?;
             let removed = reg.event_subscriptions.remove(subscription);
+            super::uses::forget(subscription);
             let unsubscribed = if let Some((_, (bus_handle, subscriber_id, _))) = removed {
                 reg.event_buses
                     .get(&bus_handle)

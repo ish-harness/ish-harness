@@ -1059,6 +1059,30 @@
     },
     {
       "crate": "ish_engine",
+      "source": "atif.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session.|trace."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "configuration.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "settings.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
       "source": "stuck.rs",
       "link": {
         "kind": "operation_group",

@@ -1,0 +1,117 @@
+"""The `public_surface` cases: each `probe` calls one part of the public surface; cases.json says what each observes."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from ish import Agent, Cancellation, Evaluation, Fleet, Persistence, Tool, types
+from ish.errors import IshError, ModelFailureError
+
+
+def _refused_with_a_wait(_case: dict) -> dict:
+    model = {"provider": "openai_chat", "name": "gpt-4.1", "base_url": f"{os.environ['ISH_CONFORMANCE_MOCK_URL']}/refusing", "api_key": "conformance-test-key",
+             "retry_attempts": 1}
+    try:
+        Agent(model_config=model).run("x")
+    except ModelFailureError as error:
+        return {"code": error.code, "retry_after_seconds": error.details.retry_after_seconds}
+    return {"code": None}
+
+
+def _fleet_store_warnings(case: dict) -> dict:
+    folder = Path(case.get("storage_path") or os.environ["ISH_CONFORMANCE_STORAGE_DIR"])
+
+    def codes(name: str) -> list[str]:
+        with Fleet([], db_path=str(folder / name)) as fleet:
+            return [warning.code for warning in fleet.warnings() or []]
+
+    return {"private": codes("private.db"), "linked": codes("fleet.db")}
+
+
+def _run_claim(_case: dict) -> dict:
+    with Persistence() as persistence:
+
+        def prepare() -> Any:
+            return Evaluation.prepare_run([{"id": "a", "input": "x"}], persistence=persistence, run_id="run-1")
+
+        abandoned = prepare()
+        try:
+            prepare().close()
+            claimed = False
+        except IshError:
+            claimed = True
+        released = Evaluation.release_run_claim("run-1", persistence=persistence)
+        again = Evaluation.release_run_claim("run-1", persistence=persistence)
+        prepare().close()
+        abandoned.close()
+        return {"claimed": claimed, "released": released.released, "run_id": released.run_id, "released_again": again.released, "prepared_again": True}
+
+
+def _pulls(_case: dict) -> dict:
+    gate = threading.Event()
+
+    def model(_request: Any, chunks: Any) -> types.ModelResponse:
+        chunks.send("a")
+        gate.wait(30)
+        for text in "bcd":
+            chunks.send(text)
+        return types.ModelResponse(content="abcd")
+
+    async def main() -> dict:
+        with Agent(model_handler=model).stream("x") as stream:
+            while (await stream.next_async()).event_type != "token":
+                pass
+            stop = Cancellation()
+            waiting = asyncio.ensure_future(stream.next_async(cancellation=stop))
+            await asyncio.sleep(0)
+            stop.cancel()
+            try:
+                cancelled = (await waiting).data
+            except IshError as error:
+                cancelled = error.code
+            at_once = asyncio.gather(stream.next_async(), stream.next_async())
+            gate.set()
+            events = [*await at_once, await stream.next_async()]
+            while await stream.next_async() is not None:
+                pass
+            return {"cancelled": cancelled, "texts": [event.data for event in events], "content": stream.result().content}
+
+    return asyncio.run(main())
+
+
+def _configuration_calls_nothing(_case: dict) -> dict:
+    called: list[str] = []
+
+    def model(request: Any, _chunks: Any) -> types.ModelResponse:
+        called.append("model")
+        if request.messages[-1]["role"] == "tool":
+            return types.ModelResponse(content="done")
+        return types.ModelResponse(tool_calls=[types.ToolCall(id="call_1", name="lookup_order", arguments={"order": "A1"})])
+
+    def look_up(arguments: Any, _cancellation: Any) -> str:
+        called.append(f"lookup_order {arguments['order']}")
+        return "shipped"
+
+    agent = Agent(model_handler=model, tools=[Tool("lookup_order", "Look up an order by its number.", "order: string", look_up)])
+    configuration = agent.configuration()
+    before_the_run = list(called)
+    agent.run("Find order A1.")
+    return {"tools": configuration.tools, "models": configuration.models, "called": before_the_run, "called_by_a_run": called}
+
+
+PROBES: dict[str, Callable[[dict], dict]] = {
+    "refused_with_a_wait": _refused_with_a_wait,
+    "fleet_store_warnings": _fleet_store_warnings,
+    "run_claim": _run_claim,
+    "pulls": _pulls,
+    "configuration_calls_nothing": _configuration_calls_nothing,
+}
+
+
+def public_surface(case: dict) -> dict:
+    return PROBES[case["probe"]](case)

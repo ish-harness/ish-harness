@@ -126,7 +126,7 @@ struct ChosenPrimitive {
 }
 
 /// Adds the route of each tool and workflow Rust named, under its name, and returns the host subagents Rust named by name.
-fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts; 2], routes: &mut HashMap<String, Route>) -> BTreeMap<String, ToolHandler> {
+fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts], routes: &mut HashMap<String, Route>) -> BTreeMap<String, ToolHandler> {
     let mut hosted: BTreeMap<String, ToolHandler> = BTreeMap::new();
     for item in chosen {
         if let Some(handler) = primitive_handler(&layers[item.layer], &item.member, item.index) {
@@ -141,7 +141,7 @@ fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts; 2], routes: &
 }
 
 /// Adds the route of each function or hook member Rust chose under its callback name, and returns the handler mask of those members.
-fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts; 2], routes: &mut HashMap<String, Route>) -> u32 {
+fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts], routes: &mut HashMap<String, Route>) -> u32 {
     let mut mask = 0;
     for item in chosen {
         if let Some((bit, callback, route)) = member_route(&layers[item.layer], &item.member) {
@@ -152,8 +152,8 @@ fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts; 2], routes: &mut Ha
     mask
 }
 
-/// Reports the host members of both layers to `agent.request.compose` and builds the table of handlers of the members Rust chose.
-fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, Route>, u32), Error> {
+/// Reports the host members of each layer to `agent.request.compose` and builds the table of handlers of the members Rust chose.
+fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Route>, u32), Error> {
     let described = layers.iter().map(layer_facts).collect::<Result<Vec<_>, _>>()?;
     let composed: Json = native_call("agent.request.compose", &encode(&serde_json::json!({"request": request, "host": {"layers": described}}))?)?;
     let mut routes: HashMap<String, Route> = HashMap::new();
@@ -169,6 +169,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
         c = self.d["classes"]["Agent"]
         run = self.d["runtime"]["agent"]["run"]
         stream = self.d["runtime"]["agent"]["stream"]
+        sessions = self.d["runtime"]["agent"]["sessions"]
         validate = next((m for m in c["methods"] if m["name"] == "validate"), None)
         prompt_key = next(m["params"][0]["key"] for m in c["methods"] if m["name"] == "run")
         out = [self.value_struct(c), self.value_new(c), self.hosts_fn(c["members"]), self.members_wire_fn(c["members"])]
@@ -187,6 +188,15 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
     pub(crate) fn own_request(&self) -> Result<Json, Error> {{
         let layers = serde_json::json!({{"layers": [self.wire()?]}});
         Ok(native_call(crate::ops::AGENT_REQUEST_LAYER, &encode(&layers)?)?["request"].take())
+    }}
+
+    /// The agent composed as a run composes it, without per-run options and prompt, and the handle of its functions, which Rust keeps for the
+    /// sessions of the one call that names them until its closed notice.
+    fn session_parts(&self) -> Result<(Json, Held), Error> {{
+        let (composed, routes, mask) = compose(self.own_request()?, &[self.hosts()])?;
+        let session = Session::new(routes, None, true, vec![{json.dumps(sessions["closed_notice"])}.to_string()]);
+        let opened = open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?;
+        Ok((composed, Held::of_subject(handle_in(&opened)?, "handle")))
     }}
 
     pub(crate) fn run_impl(&self, prompt: Option<String>, request: AgentRunRequest, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentRunResponse, Error> {{
@@ -256,7 +266,7 @@ fn compose(request: Json, layers: &[Hosts; 2]) -> Result<(Json, HashMap<String, 
 
 ''')
         for m in c["methods"]:
-            if m["call"]["kind"] == "self_request" and m["call"]["op"].startswith("session."):
+            if m["call"]["kind"] == "self_request" and m["name"] != "validate":
                 out.append(self.method_rs(c, m))
         out.append("}\n\n")
         return "".join(out)
@@ -268,6 +278,7 @@ pub struct AgentStream {
     stream: Arc<Held>,
     _session: Arc<Session>,
     _done: Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>,
+    pulls: Arc<Pulls>,
     pending: Arc<Mutex<Option<Pending>>>,
     /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
     ended: Arc<std::sync::atomic::AtomicBool>,
@@ -282,11 +293,11 @@ impl std::fmt::Debug for AgentStream {
 impl AgentStream {
     /// The stream of a session turn over a handle Rust already started: the pull side only (no run is composed or started here).
     pub(crate) fn opened(handle: String) -> AgentStream {
-        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, false, Vec::new()), _done: Arc::new(Mutex::new(None)), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, false, Vec::new()), _done: Arc::new(Mutex::new(None)), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
     }
 
     pub(crate) fn start(stream: Held, session: Arc<Session>, receiver: std::sync::mpsc::Receiver<String>) -> AgentStream {
-        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
     }
 
     /// The native handle of the stream (the conformance runner closes it behind the stream's back).
@@ -294,29 +305,33 @@ impl AgentStream {
         self.stream.id()
     }
 
-    /// One pull of the stream `id` under its call (`agent.stream.advance`).
-    fn pull(id: &str, session: &Session) -> Result<Option<StreamEvent>, Error> {
-        let response = native_call("agent.stream.advance", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(session));
-        // The end of the stream (its last event or its error) releases what the call held.
-        let event = response.as_ref().ok().and_then(|response| response.get("event")).filter(|event| !event.is_null()).cloned();
-        if event.is_none() {
-            session.end();
-        }
-        response?;
-        event.map(decode).transpose()
-    }
-
     /// Takes the next event; None at the end (`agent.stream.advance`).
     #[allow(clippy::should_implement_trait)]
     pub fn next(&self) -> Result<Option<StreamEvent>, Error> {
-        AgentStream::pull(&self.stream.id()?, &self._session)
+        self.next_with(AgentStreamAdvanceRequest::new())
     }
 
-    /// The asynchronous variant of `next`. The pull in flight holds the stream's id and its call, never the stream's handle: a stream
-    /// dropped while it runs is released at once, and Rust ends the pull.
+    /// The asynchronous variant of `next`. The pull in flight holds the stream's id, never the stream's handle: a stream dropped while it runs
+    /// is released at once, and Rust ends the pull. Dropping this future (a timeout, `select!`) loses no event: the next pull takes it.
     pub async fn next_async(&self) -> Result<Option<StreamEvent>, Error> {
-        let (id, session) = (self.stream.id()?, Arc::clone(&self._session));
-        blocking(move || AgentStream::pull(&id, &session)).await
+        self.next_with_async(AgentStreamAdvanceRequest::new()).await
+    }
+
+    /// `next` with its options: cancelling the call (`cancellation`) ends only the wait.
+    /// The stream fills the other members (`stream`, `after`, `demanded`): what is given there is ignored.
+    pub fn next_with(&self, request: AgentStreamAdvanceRequest) -> Result<Option<StreamEvent>, Error> {
+        self.read(self.pulls.next(&self.stream.id()?, request.cancellation.as_ref()))
+    }
+
+    /// The asynchronous variant of `next_with`.
+    pub async fn next_with_async(&self, request: AgentStreamAdvanceRequest) -> Result<Option<StreamEvent>, Error> {
+        self.read(self.pulls.next_async(self.stream.id()?, request.cancellation).await)
+    }
+
+    /// An event as it is handed out: the end of the stream releases what the call held.
+    fn read(&self, pulled: Result<Option<StreamEvent>, Error>) -> Result<Option<StreamEvent>, Error> {
+        matches!(pulled, Ok(None)).then(|| self._session.end());
+        pulled
     }
 
     /// The run's response for the stream `id` (`agent.stream.result`).
@@ -338,7 +353,7 @@ impl AgentStream {
         blocking(move || AgentStream::outcome(&id, &session)).await
     }
 
-    /// Adds `n` to the stream's outstanding demand (`agent.stream.demand`); pulls with demanded true take one unit.
+    /// Adds `n` to the stream's outstanding demand (`agent.stream.demand`).
     pub fn demand(&self, n: i64) -> Result<AgentStreamDemandResponse, Error> {
         let id = self.stream.id()?;
         decode(native_call("agent.stream.demand", &encode(&serde_json::json!({"stream": id, "n": n}))?)?)
@@ -421,7 +436,14 @@ impl futures::Stream for AgentStream {
         if polled.is_ready() {
             *slot = None;
         }
-        polled
+        // a pull that outlived the stream's close delivers nothing: the loop ends
+        match polled {
+            std::task::Poll::Ready(Some(Ok(_))) if this.stream.open_id().is_none() => {
+                this.ended.store(true, std::sync::atomic::Ordering::SeqCst);
+                std::task::Poll::Ready(None)
+            }
+            polled => polled,
+        }
     }
 }
 
@@ -431,12 +453,14 @@ type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Result<
     def session_events_rs(self) -> str:
         c = self.d["classes"]["SessionEventStream"]
         advance = next(m for m in c["methods"] if m["name"] == "next")
-        op, field = advance["call"]["op"], advance["call"]["handle_field"]
+        op = advance["call"]["op"]
         item = self.rty(advance["result"]["type"])
+        ignored = ", ".join(f"`{f['key']}`" for f in self.T[advance["request"]]["fields"] if f["key"])
         return f'''
 {doc(c["doc"])}#[derive(Clone)]
 pub struct SessionEventStream {{
     stream: Arc<Held>,
+    pulls: Arc<Pulls>,
     pending: Arc<Mutex<Option<PendingEvent>>>,
     /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
     ended: Arc<std::sync::atomic::AtomicBool>,
@@ -451,7 +475,7 @@ impl std::fmt::Debug for SessionEventStream {{
 impl SessionEventStream {{
     /// The stream over a handle Rust already made (the answer of `AgentSession.events`).
     pub(crate) fn opened(handle: String) -> SessionEventStream {{
-        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }}
+        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pulls: Pulls::new({json.dumps(op)}), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }}
     }}
 
     /// The native handle of the stream.
@@ -459,23 +483,27 @@ impl SessionEventStream {{
         self.stream.id()
     }}
 
-    /// One pull of the stream `id` (`{op}`).
-    fn pull(id: &str) -> Result<Option<{item}>, Error> {{
-        let response = native_call({json.dumps(op)}, &encode(&serde_json::json!({{{json.dumps(field)}: id}}))?)?;
-        response.get("event").filter(|event| !event.is_null()).cloned().map(decode).transpose()
-    }}
-
     /// Takes the next event (`{op}`); None once the session is closed.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&self) -> Result<Option<{item}>, Error> {{
-        SessionEventStream::pull(&self.stream.id()?)
+        self.next_with({advance["request"]}::new())
     }}
 
-    /// The asynchronous variant of `next`. The pull in flight holds the stream's id, never the stream's handle: a stream dropped while
-    /// it runs is released at once, and Rust ends the pull.
+    /// The asynchronous variant of `next`. The pull in flight holds the stream's id, never the stream's handle: a stream dropped while it runs
+    /// is released at once, and Rust ends the pull. Dropping this future (a timeout, `select!`) loses no event: the next pull takes it.
     pub async fn next_async(&self) -> Result<Option<{item}>, Error> {{
-        let id = self.stream.id()?;
-        blocking(move || SessionEventStream::pull(&id)).await
+        self.next_with_async({advance["request"]}::new()).await
+    }}
+
+    /// `next` with its options: cancelling the call (`cancellation`) ends only the wait.
+    /// The stream fills the other members ({ignored}): what is given there is ignored.
+    pub fn next_with(&self, request: {advance["request"]}) -> Result<Option<{item}>, Error> {{
+        self.pulls.next(&self.stream.id()?, request.cancellation.as_ref())
+    }}
+
+    /// The asynchronous variant of `next_with`.
+    pub async fn next_with_async(&self, request: {advance["request"]}) -> Result<Option<{item}>, Error> {{
+        self.pulls.next_async(self.stream.id()?, request.cancellation).await
     }}
 
     /// Releases the stream (`handle.close`). Idempotent.
@@ -543,7 +571,14 @@ impl futures::Stream for SessionEventStream {{
         if polled.is_ready() {{
             *slot = None;
         }}
-        polled
+        // a pull that outlived the stream's close delivers nothing: the loop ends
+        match polled {{
+            std::task::Poll::Ready(Some(Ok(_))) if this.stream.open_id().is_none() => {{
+                this.ended.store(true, std::sync::atomic::Ordering::SeqCst);
+                std::task::Poll::Ready(None)
+            }}
+            polled => polled,
+        }}
     }}
 }}
 

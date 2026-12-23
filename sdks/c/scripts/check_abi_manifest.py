@@ -63,6 +63,8 @@ RUST_SCHEMA_KEYWORDS = {
     "x-ish-host",
     "x-ish-per-run",
     "x-ish-empty-is-a-value",
+    # Annotation: the member holds a credential, so no SDK's debug text shows its value.
+    "x-ish-secret",
 }
 
 

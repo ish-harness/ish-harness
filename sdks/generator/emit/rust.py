@@ -44,14 +44,14 @@ class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
                     f["name_wins"] = True
 
     def settle_agent_requests(self) -> None:
-        """The request of an agent method that sends the agent's own members (`members_key`): the SDK fills that member, and the method's
+        """The request of an agent method that sends the agent's own members (`members_key`) and the handle of its functions (`host_key`): the SDK fills both, and the method's
         options that the description nests under a request member (`wire_parent`) are set flat on the request."""
         for m in self.d["classes"]["Agent"]["methods"]:
             call, t = m["call"], self.T.get(m["request"] or "")
             if t is None or call["kind"] != "self_request" or not call.get("members_key"):
                 continue
             for f in t["fields"]:
-                if f["key"] == call["members_key"]:
+                if f["key"] in (call["members_key"], call.get("host_key")):
                     f["render"] = "filled"
             for o in m["options"]["members"]:
                 parent = o.get("wire_parent")
@@ -374,7 +374,8 @@ def _render_files(description: dict) -> dict[str, str]:
     runtime = (HERE / "rust" / "runtime.rs").read_text(encoding="utf-8")
     return {
         "lib.rs": e.lib_rs(),
-        "runtime.rs": BANNER + runtime.replace("%%BLOCKING_CALL_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"])),
+        "runtime.rs": BANNER + runtime.replace("%%REDACTED%%", description["runtime"]["debug_text"]["placeholder"]).replace("%%BLOCKING_CALL_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"]))
+        .replace("%%MAX_DEPTH%%", str(description["runtime"]["json_codec"]["max_depth"])),
         "ops.rs": e.ops_rs(),
         "operations.rs": e.operations_rs(),
         "errors.rs": e.error_rs(),
