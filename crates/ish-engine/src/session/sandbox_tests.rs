@@ -687,3 +687,26 @@ async fn an_http_client_sees_and_sets_the_sandbox_of_each_session() {
         check_as_told(&world, confinement, &body["sandbox"], mode);
     }
 }
+
+/// Going back hides the events since the checkpoint: a `sandbox_state` among them is said again, so that what a client
+/// shows of the session still says what confines its commands.
+#[tokio::test]
+async fn a_restore_that_hides_the_last_sandbox_state_says_it_again() {
+    let world = World::new();
+    let host = world.host(vec![world.touch("ws/in")], SandboxMode::Workspace);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_owned();
+    turn(&session).await;
+    session.set_config("sandbox", json!("off")).unwrap();
+    assert_eq!(announced(&host, &id).last().unwrap().mode, SandboxMode::Off);
+    let before = host.stored_events(&id, 0).unwrap().len();
+    let asked = serde_json::json!({"checkpoint_id": "cp-1", "restore": "conversation"});
+    let members = asked.as_object().unwrap().clone();
+    crate::session::call(&host, "session.restore_checkpoint", &id, members)
+        .await
+        .unwrap();
+    let events = host.stored_events(&id, 0).unwrap();
+    let after: Vec<&str> = events[before..].iter().map(|e| e.kind.as_str()).collect();
+    assert!(after.contains(&"sandbox_state"), "{after:?}");
+    assert_eq!(announced(&host, &id).last().unwrap(), &state(&host, &id));
+}

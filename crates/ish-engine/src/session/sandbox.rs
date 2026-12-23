@@ -299,8 +299,23 @@ impl Session {
         }
     }
 
-    /// Logs the state again: for whoever hides the last `sandbox_state` of the log (a restore).
-    #[cfg_attr(not(test), allow(dead_code))] // the restore calls it
+    /// A restore hides the events from `from` up to `end`: where the last `sandbox_state` is one of them, what holds
+    /// now is said again.
+    pub(super) fn say_sandbox_again_if_hidden(&self, from: u64, end: u64) {
+        let last = self
+            .host
+            .store
+            .last_sequence_of(self.id(), kind::SANDBOX_STATE);
+        if last
+            .ok()
+            .flatten()
+            .is_some_and(|at| (from..end).contains(&at))
+        {
+            self.say_sandbox_again();
+        }
+    }
+
+    /// Logs the state again, also where it is what the log says last.
     pub(crate) fn say_sandbox_again(&self) {
         *self.sandbox.announced.lock() = None;
         self.sandbox_look();
