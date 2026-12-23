@@ -116,6 +116,12 @@ class AssembleTest(Base):
         self.assertIn("`aarch64-apple-darwin`: signed with a Developer ID certificate and notarized", notes)
         self.assertIn("`x86_64-apple-darwin`: **not signed with a Developer ID and not notarized**", notes)
         self.assertIn("`x86_64-pc-windows-msvc`: **not signed**", notes)
+        # The file listing of the release says it too, and still names every file.
+        assets = (self.root / "out/assets.txt").read_text().splitlines()
+        self.assertEqual([line.partition("#")[0] for line in assets], sorted(p.name for p in out.iterdir()))
+        labels = {line.partition("#")[0]: line.partition("#")[2] for line in assets if "#" in line}
+        self.assertEqual(labels, {unsigned: f"{unsigned} (not signed)" for unsigned in (
+            "ish-0.2.1-x86_64-apple-darwin.tar.gz", "ish-0.2.1-x86_64-pc-windows-msvc.zip", "ish-0.2.1-aarch64-pc-windows-msvc.zip")})
 
     def test_a_missing_signing_result_stops(self):
         prepared, results = self.release()

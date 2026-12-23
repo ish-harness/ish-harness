@@ -102,7 +102,7 @@ main() {
     PART="$INSTALL_DIR/.ish.install.$$"
     cp "$BIN" "$PART"
     chmod 755 "$PART"
-    OUT=$("$PART" --version) || fail "the downloaded ish does not run"
+    OUT=$("$PART" --version </dev/null) || fail "the downloaded ish does not run"
     [ "${OUT##* }" = "$VERSION" ] || fail "the downloaded ish reports '$OUT', expected version $VERSION"
     mv -f "$PART" "$INSTALL_DIR/ish"
     PART=

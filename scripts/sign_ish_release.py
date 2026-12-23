@@ -20,7 +20,9 @@ nothing. It prints `signed=true|false` and `notarized=true|false`, also into $GI
 
 `assemble` takes the prepared release archives (`<prepared>/ish-*`) and, from `<signed>`, one `status-<target>.json` per
 macOS and Windows target (with the new archive and its sha256 beside it when that binary was signed), and writes
-`<out>/ish/` (the files to publish), `<out>/signing.json` and `<out>/notes.md` (the signing statement of the release notes).
+`<out>/ish/` (the files to publish), `<out>/signing.json`, `<out>/notes.md` (the signing statement of the release notes) and
+`<out>/assets.txt` (one published file a line, as `gh release create` takes it: `name`, or `name#label` where the label, which
+the release page shows in place of the name, says that the binary is not signed).
 It fails unless every target is present and every archive passes `package_ish_release.py check`.
 """
 
@@ -182,6 +184,15 @@ def statement(status: dict) -> str:
     return f"- `{target}`: **not signed**; Windows SmartScreen may warn before it runs."
 
 
+def asset(name: str, statuses: dict[str, dict]) -> str:
+    """The line of assets.txt for one published file."""
+    parsed = packager.parse_name(name)
+    status = statuses.get(parsed[1]) if parsed else None
+    if status is None or (status["signed"] and (status["notarized"] or packager.system_of(parsed[1]) != "macos")):
+        return name
+    return f"{name}#{name} ({'not notarized' if status['signed'] else 'not signed'})"
+
+
 def assemble(args) -> int:
     statuses = {}
     for path in sorted(args.signed.rglob("status-*.json")):
@@ -212,6 +223,8 @@ def assemble(args) -> int:
     notes = "## Signing of the `ish` binaries\n\n" + "\n".join(statement(status) for status in results)
     notes += "\n\nThe Linux binaries are not signed. Every archive has a `.sha256` file.\n"
     (args.out / "notes.md").write_text(notes)
+    by_target = {status["target"]: status for status in results}
+    (args.out / "assets.txt").write_text("".join(asset(path.name, by_target) + "\n" for path in sorted(out.iterdir())))
     print(notes)
     return 0
 

@@ -1,0 +1,108 @@
+name: ish binaries
+
+# Builds the macOS and Windows `ish` archives of a release and starts each on a runner of its own system. ci.yml calls it, so the
+# archives are artifacts of the CI run release-all.yml releases; the Linux archives come from ci.yml's ish-release-tarball job.
+# It has no secrets and signs nothing with a certificate: that is release-all.yml's sign-binaries job.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # The same value as in ci.yml, parity.yml and release-all.yml (scripts/test_ish_release_workflows.py).
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  build:
+    name: Build and start ish (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
+          - { platform: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
+          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { platform: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: '0'
+      PYTHONUTF8: '1'
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - name: Build, package and check the archive
+        run: |
+          set -euo pipefail
+          version="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")"
+          suffix=tar.gz; program=ish
+          if [[ "$TARGET" == *windows* ]]; then suffix=zip; program=ish.exe; fi
+          top="ish-${version}-${TARGET}"
+          {
+            echo "ISH_VERSION=$version"
+            echo "ARCHIVE=${top}.${suffix}"
+            echo "BINARY=dist/unpacked/${top}/${program}"
+          } >> "$GITHUB_ENV"
+          binary="$(python3 scripts/package_ish_release.py build --target "$TARGET")"
+          rm -rf dist/release dist/unpacked
+          python3 scripts/package_ish_release.py package --binary "$binary" --target "$TARGET" --version "$version" --out dist/release
+          python3 scripts/package_ish_release.py check "dist/release/${top}.${suffix}"
+          ls -l "$binary" dist/release
+      - name: The archive holds no library built for tests
+        run: python3 scripts/check_no_test_hooks.py dist/release
+      - name: Unpack the archive and start its binary (version, help, ACP initialize over stdio, one tool call)
+        run: |
+          set -euo pipefail
+          python3 scripts/package_ish_release.py unpack "dist/release/$ARCHIVE" dist/unpacked
+          python3 scripts/smoke_ish_binary.py "$BINARY" --version "$ISH_VERSION"
+      - name: The macOS binary has a valid ad-hoc signature
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          codesign --verify --strict --verbose=2 "$BINARY"
+          codesign -dv "$BINARY" 2>&1 | tee "$RUNNER_TEMP/signature.txt"
+          grep -q '^Signature=adhoc$' "$RUNNER_TEMP/signature.txt"
+      - name: Test the packager, the signing script and the install script on macOS
+        if: runner.os == 'macOS'
+        run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py
+      - name: The install script installs this archive (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/download/v$ISH_VERSION"
+          cp dist/release/* "$RUNNER_TEMP/download/v$ISH_VERSION/"
+          ISH_RELEASE_BASE="file://$RUNNER_TEMP/download" ISH_INSTALL_DIR="$RUNNER_TEMP/bin" sh scripts/install_ish.sh
+          cmp "$RUNNER_TEMP/bin/ish" "$BINARY"
+      - name: The install script says what to do on Windows
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          if sh scripts/install_ish.sh 2> "$RUNNER_TEMP/refusal.txt"; then echo "the script installed on Windows" >&2; exit 1; fi
+          cat "$RUNNER_TEMP/refusal.txt"
+          grep -q "ish-${ISH_VERSION}-x86_64-pc-windows-msvc.zip" "$RUNNER_TEMP/refusal.txt"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-tarball-${{ matrix.platform }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7

@@ -506,7 +506,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { platform: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
           - { platform: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
           - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
           - { platform: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
@@ -1151,8 +1151,14 @@ jobs:
               exit 1
             fi
           fi
+          # One `name` or `name#label` a line: the label is what the release page shows, and says "not signed" where that is so.
+          mapfile -t assets < dist/release/assets.txt
+          if [[ ${#assets[@]} -ne 12 ]]; then
+            echo "Expected twelve release files, assets.txt lists ${#assets[@]}: ${assets[*]}" >&2
+            exit 1
+          fi
           # --target creates the tag at the approved commit when it does not exist yet.
-          gh release create "$tag" dist/release/ish/* \
+          gh release create "$tag" "${assets[@]/#/dist/release/ish/}" \
             --notes-file dist/release/notes.md \
             --repo "$GITHUB_REPOSITORY" \
             --target "$SOURCE_SHA" \
