@@ -1421,15 +1421,12 @@ impl Session {
     pub(super) fn end_open_calls(&self, status: &str) {
         self.call_hooks.clear();
         let open: Vec<InFlightCall> = self.in_flight.lock().drain(..).collect();
-        let how = match status {
-            "failed" => "failed".to_string(),
-            other => format!("was {other}"),
-        };
+        let result = crate::history_shape::unfinished_call_result(status);
         for call in open {
             self.emit(kind::TOOL_END, {
                 let mut payload = json!({"id": call.id, "name": call.name, "status": status,
                            "kind": call.kind.as_str(), "locations": call.locations,
-                           "result": format!("the call {how} before it finished")});
+                           "result": result});
                 if let Some(terminal) = call.terminal_id {
                     payload["terminal_id"] = json!(terminal);
                 }

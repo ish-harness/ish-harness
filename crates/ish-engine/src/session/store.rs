@@ -272,7 +272,7 @@ impl SessionState {
         if later.is_empty() {
             return;
         }
-        self.answer_open_calls(super::INTERRUPTED_CALL);
+        self.answer_open_calls(&super::interrupted_call());
         let is_system = |message: Option<&Value>| message.is_some_and(|m| m["role"] == "system");
         let twice = is_system(self.history.first()) && is_system(later.first());
         let mut history = std::mem::take(&mut self.history);

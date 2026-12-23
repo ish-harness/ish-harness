@@ -1248,7 +1248,7 @@ impl SessionHost {
         state.queue.hold(queue::HoldReason::Reloaded);
         if !state.open_calls().is_empty() {
             let ended = self.inner.store.results_of_last_turn(id, false);
-            state.answer_open_calls_from(&ended.map_err(ui_store_error)?, INTERRUPTED_CALL);
+            state.answer_open_calls_from(&ended.map_err(ui_store_error)?, &interrupted_call());
         }
         if let Some(servers) = mcp_servers {
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
@@ -1574,8 +1574,9 @@ impl SessionHost {
 const DELETED: &str = "deleted";
 
 /// The result of a call whose process ended while it ran or waited, when none is stored.
-const INTERRUPTED_CALL: &str =
-    "The turn was interrupted before the result of this call was stored; it may have run.";
+fn interrupted_call() -> String {
+    crate::history_shape::unfinished_call_result("interrupted")
+}
 
 /// What the model reads for a call that needs an answer nobody can give.
 const NOT_INTERACTIVE: &str =
@@ -3054,7 +3055,7 @@ impl Session {
                 json!({"id": call.payload_str("id"), "name": call.payload_str("name"),
                        "status": "interrupted", "kind": call.payload.get("kind"),
                        "locations": call.payload.get("locations").cloned().unwrap_or(json!([])),
-                       "result": INTERRUPTED_CALL}),
+                       "result": interrupted_call()}),
                 call.parent_tool_call_id.clone(),
                 None,
             );
