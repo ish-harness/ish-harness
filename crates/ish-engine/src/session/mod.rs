@@ -2254,13 +2254,29 @@ impl Session {
         Ok(events)
     }
 
-    /// Tell `notice` of every request for the user from now on, however its turn began. Told once,
-    /// also when it is given more than once, and for as long as its owner keeps it.
+    /// Tell `notice` of the requests for the user that are open and of every later one, however its
+    /// turn began. Told of each once, also when it is given more than once, and for as long as its
+    /// owner keeps it.
     pub(crate) fn tell_requests_to(&self, notice: &Arc<RequestNotice>) {
-        let mut notices = self.request_notices.lock();
         let given = Arc::downgrade(notice);
-        notices.retain(|known| known.strong_count() > 0 && !known.ptr_eq(&given));
-        notices.push(given);
+        let known = |notices: &[std::sync::Weak<RequestNotice>]| {
+            notices.iter().any(|known| known.ptr_eq(&given))
+        };
+        if known(&self.request_notices.lock()) {
+            return;
+        }
+        // Under the log's lock, so no request is recorded between the look and the registration.
+        let _log = self.log.lock();
+        let mut notices = self.request_notices.lock();
+        if known(&notices) {
+            return;
+        }
+        notices.retain(|known| known.strong_count() > 0);
+        notices.push(given.clone());
+        drop(notices);
+        for request in self.open_turn().into_iter().flat_map(|turn| turn.1) {
+            notice(&request);
+        }
     }
 
     fn tell_requests(&self, events: &[CoreEvent]) {
@@ -3176,50 +3192,9 @@ impl Session {
     /// A session whose process ended mid-turn: end the turn, its in-flight calls and its open
     /// requests as `interrupted`, appended as ordinary events (in that order).
     fn apply_interrupted_rules(&self) {
-        // Only the last turn is read, and only when it has no end; of it only the requests and
-        // calls still open are kept, a page of the store at a time.
-        let store = &self.host.store;
-        let Ok(Some(open)) = store.last_sequence_of(&self.id, kind::TURN_START) else {
+        let Some((turn_id, pending, calls)) = self.open_turn() else {
             return;
         };
-        match store.last_sequence_of(&self.id, kind::TURN_END) {
-            Ok(Some(end)) if end > open => return,
-            Ok(_) => {}
-            Err(_) => return,
-        }
-        let mut turn_id = Value::Null;
-        let mut pending: Vec<CoreEvent> = Vec::new();
-        let mut calls: Vec<CoreEvent> = Vec::new();
-        let mut after = open - 1;
-        loop {
-            let Ok(page) = store.events_after(&self.id, after, STORED_PAGE) else {
-                return;
-            };
-            let Some(last) = page.last() else {
-                break;
-            };
-            after = last.sequence;
-            for event in page {
-                match event.kind.as_str() {
-                    kind::TURN_START => {
-                        turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
-                    }
-                    kind::PERMISSION_REQUESTED
-                    | kind::QUESTION_REQUESTED
-                    | kind::PLAN_PRESENTED => pending.push(event),
-                    kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
-                        let id = event.payload_str("request_id");
-                        pending.retain(|p| p.payload_str("request_id") != id);
-                    }
-                    kind::TOOL_START => calls.push(event),
-                    kind::TOOL_END => {
-                        let id = event.payload_str("id");
-                        calls.retain(|c| c.payload_str("id") != id);
-                    }
-                    _ => {}
-                }
-            }
-        }
         for request in &pending {
             let Some((kind, resolved)) = PauseRequest::interrupted(request) else {
                 continue;
@@ -3253,6 +3228,55 @@ impl Session {
             events.push((kind::TURN_END.to_string(), end));
             Ok(())
         });
+    }
+
+    /// The turn without an end in the log: its id, its open requests and its calls in flight.
+    fn open_turn(&self) -> Option<(Value, Vec<CoreEvent>, Vec<CoreEvent>)> {
+        // Only the last turn is read, and only when it has no end; of it only the requests and
+        // calls still open are kept, a page of the store at a time.
+        let store = &self.host.store;
+        let Ok(Some(open)) = store.last_sequence_of(&self.id, kind::TURN_START) else {
+            return None;
+        };
+        match store.last_sequence_of(&self.id, kind::TURN_END) {
+            Ok(Some(end)) if end > open => return None,
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+        let mut turn_id = Value::Null;
+        let mut pending: Vec<CoreEvent> = Vec::new();
+        let mut calls: Vec<CoreEvent> = Vec::new();
+        let mut after = open - 1;
+        loop {
+            let Ok(page) = store.events_after(&self.id, after, STORED_PAGE) else {
+                return None;
+            };
+            let Some(last) = page.last() else {
+                break;
+            };
+            after = last.sequence;
+            for event in page {
+                match event.kind.as_str() {
+                    kind::TURN_START => {
+                        turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
+                    }
+                    kind::PERMISSION_REQUESTED
+                    | kind::QUESTION_REQUESTED
+                    | kind::PLAN_PRESENTED => pending.push(event),
+                    kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
+                        let id = event.payload_str("request_id");
+                        pending.retain(|p| p.payload_str("request_id") != id);
+                    }
+                    kind::TOOL_START => calls.push(event),
+                    kind::TOOL_END => {
+                        let id = event.payload_str("id");
+                        calls.retain(|c| c.payload_str("id") != id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some((turn_id, pending, calls))
     }
 
     // ----- MCP -----
