@@ -6,6 +6,7 @@ mod dispatch;
 mod filled;
 mod host;
 mod leftovers;
+mod session_functions;
 mod simple;
 mod uerrors;
 mod usage_021;
@@ -2541,6 +2542,20 @@ fn run_case() -> Result<Value, InvokeError> {
             "tool_arguments": [],
             "tool_calls": 0,
             "http_socket_results": results,
+            "abi": invoke("abi.schema", json!({}))?,
+        }));
+    }
+
+    if kind == "session_functions" {
+        let results = session_functions::results(&test_case)?;
+        return Ok(json!({
+            "content": Value::Null,
+            "stream_summary": Value::Null,
+            "error": false,
+            "events": [],
+            "tool_arguments": [],
+            "tool_calls": 0,
+            "session_functions_results": results,
             "abi": invoke("abi.schema", json!({}))?,
         }));
     }
@@ -8024,6 +8039,16 @@ fn run_case() -> Result<Value, InvokeError> {
 }
 
 fn main() {
+    if std::env::var_os(session_functions::ACP_CHILD).is_some() {
+        // The child process of a `session_functions` case serves the case's agent and prints nothing itself.
+        let case =
+            serde_json::from_str(&env_str("ISH_CONFORMANCE_CASE_JSON")).expect("invalid case json");
+        if let Err(err) = session_functions::acp_child(&case) {
+            eprintln!("Rust conformance ACP server failed: {}", err.message);
+            std::process::exit(1);
+        }
+        return;
+    }
     let result = run_case();
     match result {
         Ok(out) => println!("{out}"),

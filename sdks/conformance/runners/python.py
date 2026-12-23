@@ -30,6 +30,7 @@ from python_host import *
 from python_agent_host import *
 from python_surfaces import *
 from python_probes import *
+from python_sessions import ACP_CHILD, acp_child, session_functions
 
 
 def run_case():
@@ -125,6 +126,18 @@ def run_case():
             "tool_arguments": [],
             "tool_calls": 0,
             "http_socket_results": results,
+            "abi": invoke("abi.schema", {}),
+        }
+
+    if kind == "session_functions":
+        return {
+            "content": None,
+            "stream_summary": None,
+            "error": False,
+            "events": [],
+            "tool_arguments": [],
+            "tool_calls": 0,
+            "session_functions_results": session_functions(test_case),
             "abi": invoke("abi.schema", {}),
         }
 
@@ -4054,6 +4067,9 @@ def run_case():
 
 
 def main():
+    if os.environ.get(ACP_CHILD):  # the child process of a `session_functions` case serves the case's agent and prints nothing itself
+        acp_child(json.loads(os.environ["ISH_CONFORMANCE_CASE_JSON"])["session"])
+        return
     try:
         out = run_case()
     except Exception as err:  # Rust: Err(err) -> the message on stderr, exit 1

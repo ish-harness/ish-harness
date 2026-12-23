@@ -1389,7 +1389,7 @@
             }
           }
         },
-          {
+        {
           "status": 400,
           "body": {
             "error": {
@@ -7860,8 +7860,20 @@
         "host_model_results": {
           "callback_calls": 2,
           "first_message_role": "user",
-          "first_message_content": [{"type": "text", "text": "Return the host callback result."}],
-          "second_request_tool_observations": [[{"type": "text", "text": "value:parity"}]],
+          "first_message_content": [
+            {
+              "type": "text",
+              "text": "Return the host callback result."
+            }
+          ],
+          "second_request_tool_observations": [
+            [
+              {
+                "type": "text",
+                "text": "value:parity"
+              }
+            ]
+          ],
           "tool_names": [
             "lookup"
           ],
@@ -12834,9 +12846,9 @@
           "operation": "server.json_body",
           "payload": {
             "data": {
-            "n": 1,
-            "text": "λ"
-          }
+              "n": 1,
+              "text": "λ"
+            }
           }
         },
         {
@@ -14052,10 +14064,30 @@
         "model_calls": 1,
         "workflow_results": {
           "compacted_contents": [
-            [{"type": "text", "text": "m0"}],
-            [{"type": "text", "text": "[Context Compaction: 3 messages archived as ff367ad20af458fbce443059eb0a6fe2088d9ef5b6a333673b564f272369260e. The caller retains the full archive and can restore it when needed.]"}],
-            [{"type": "text", "text": "m4"}],
-            [{"type": "text", "text": "m5"}]
+            [
+              {
+                "type": "text",
+                "text": "m0"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "[Context Compaction: 3 messages archived as ff367ad20af458fbce443059eb0a6fe2088d9ef5b6a333673b564f272369260e. The caller retains the full archive and can restore it when needed.]"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "m4"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "text": "m5"
+              }
+            ]
           ],
           "prompt": "Be brief.",
           "depth_check": {
@@ -15322,7 +15354,8 @@
           "prompt_text": "greet:ada",
           "request_pong": true,
           "agent_tool_names": [
-            "echo", "read_mcp_output"
+            "echo",
+            "read_mcp_output"
           ],
           "missing_transport_code": "invalid_argument",
           "both_transports_code": "invalid_argument",
@@ -15340,13 +15373,15 @@
         "model_calls": 1,
         "workflow_results": {
           "owned_tool_names": [
-            "echo", "read_mcp_output"
+            "echo",
+            "read_mcp_output"
           ],
           "owned_required": [
             "value"
           ],
           "borrowed_tool_names": [
-            "echo", "read_mcp_output"
+            "echo",
+            "read_mcp_output"
           ],
           "owner_usable_after_borrowed_close": true
         }
@@ -17741,7 +17776,21 @@
         }
       ],
       "expected": {
-        "request_temperatures": [null, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7],
+        "request_temperatures": [
+          null,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7,
+          0.7
+        ],
         "content": "ok",
         "model_calls": 13,
         "operation_sequence_results": {
@@ -28351,187 +28400,6 @@
       }
     },
     {
-      "id": "session_servers_listen_report_their_address_and_refuse_host_functions",
-      "kind": "basic",
-      "level": "sdk",
-      "items": [
-        "D",
-        "F.events",
-        "F.errors"
-      ],
-      "temperature": null,
-      "temporary_directory": true,
-      "description": "serve_http listens on loopback (port 0 picks a free port), reports its address and refuses a non-loopback host; serve_acp and serve_http refuse an agent that carries a host function with invalid_request, in every SDK; closing the server handle stops the listener.",
-      "operation_sequence": [
-        {
-          "key": "store",
-          "operation": "persistence.create",
-          "payload": {
-            "path": "$case:storage_path/sessions.db"
-          },
-          "record": false
-        },
-        {
-          "key": "http_non_loopback",
-          "operation": "session.serve_http",
-          "payload": {
-            "agent": {
-              "name": "conformance-session",
-              "instructions": "answer briefly",
-              "model_config": {
-                "provider": "openai_chat",
-                "name": "gpt-4.1",
-                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-                "api_key": "conformance-test-key"
-              },
-              "persistence_handle": "$ref:store.handle"
-            },
-            "options": {
-              "host": "0.0.0.0"
-            }
-          },
-          "expect_error": true
-        },
-        {
-          "key": "http",
-          "operation": "session.serve_http",
-          "payload": {
-            "agent": {
-              "name": "conformance-session",
-              "instructions": "answer briefly",
-              "model_config": {
-                "provider": "openai_chat",
-                "name": "gpt-4.1",
-                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-                "api_key": "conformance-test-key"
-              },
-              "persistence_handle": "$ref:store.handle"
-            },
-            "options": {
-              "port": 0,
-              "auth_token": "conformance"
-            }
-          },
-          "fields": [
-            "host"
-          ],
-          "record": false
-        },
-        {
-          "key": "http_address",
-          "operation": "session.http.address",
-          "payload": {
-            "handle": "$ref:http.handle"
-          },
-          "fields": [
-            "host"
-          ]
-        },
-        {
-          "key": "http_close",
-          "operation": "handle.close",
-          "payload": {
-            "handle": "$ref:http.handle"
-          },
-          "record": false
-        },
-        {
-          "key": "http_after_close",
-          "operation": "session.http.address",
-          "payload": {
-            "handle": "$ref:http.handle"
-          },
-          "expect_error": "closed or never opened"
-        },
-        {
-          "key": "acp_host_function",
-          "operation": "session.serve_acp",
-          "payload": {
-            "agent": {
-              "name": "conformance-session",
-              "instructions": "answer briefly",
-              "model_config": {
-                "provider": "openai_chat",
-                "name": "gpt-4.1",
-                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-                "api_key": "conformance-test-key"
-              },
-              "persistence_handle": "$ref:store.handle",
-              "tools": [
-                {
-                  "name": "host_tool",
-                  "description": "a host function",
-                  "parameters": {
-                    "type": "object",
-                    "properties": {}
-                  }
-                }
-              ]
-            }
-          },
-          "expect_error": true
-        },
-        {
-          "key": "http_host_function",
-          "operation": "session.serve_http",
-          "payload": {
-            "agent": {
-              "name": "conformance-session",
-              "instructions": "answer briefly",
-              "model_config": {
-                "provider": "openai_chat",
-                "name": "gpt-4.1",
-                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
-                "api_key": "conformance-test-key"
-              },
-              "persistence_handle": "$ref:store.handle",
-              "tools": [
-                {
-                  "name": "host_tool",
-                  "description": "a host function",
-                  "parameters": {
-                    "type": "object",
-                    "properties": {}
-                  }
-                }
-              ]
-            }
-          },
-          "expect_error": true
-        }
-      ],
-      "expected": {
-        "request_temperature": null,
-        "content": "ok",
-        "model_calls": 1,
-        "operation_sequence_results": {
-          "http_non_loopback": {
-            "error": "binding beyond loopback needs an auth_token",
-            "code": "invalid_request",
-            "error_type": "InvalidRequest"
-          },
-          "http_address": {
-            "host": "127.0.0.1"
-          },
-          "http_after_close": {
-            "error_contains": "closed or never opened",
-            "code": "invalid_argument",
-            "error_type": "InvalidArgument"
-          },
-          "acp_host_function": {
-            "error": "tool 'host_tool' is a host function: a session serves only tools that name a Rust operation",
-            "code": "invalid_request",
-            "error_type": "InvalidRequest"
-          },
-          "http_host_function": {
-            "error": "tool 'host_tool' is a host function: a session serves only tools that name a Rust operation",
-            "code": "invalid_request",
-            "error_type": "InvalidRequest"
-          }
-        }
-      }
-    },
-    {
       "id": "session_http_server_answers_503_over_its_connection_cap",
       "kind": "basic",
       "level": "sdk",
@@ -28857,7 +28725,7 @@
             "event.data.tool",
             "event.data.kind",
             "event.data.options.0.option_id",
-            "event.data.options.3.option_id"
+            "event.data.options.1.option_id"
           ]
         },
         {
@@ -29037,7 +28905,7 @@
             "event.data.tool": "write",
             "event.data.kind": "edit",
             "event.data.options.0.option_id": "allow_once",
-            "event.data.options.3.option_id": "reject_once"
+            "event.data.options.1.option_id": "reject_once"
           },
           "second_prompt": {
             "error": "a turn is already running in this session",
@@ -31921,7 +31789,7 @@
             "matches": []
           },
           "model_cut": {
-            "slice.content": "h\n[\u2026 1000 characters omitted; f"
+            "slice.content": "h\n[… 1000 characters omitted; f"
           }
         }
       }
@@ -33363,6 +33231,2148 @@
             "code": "session_not_found",
             "error_type": "SessionNotFound"
           }
+        }
+      }
+    },
+    {
+      "id": "session_servers_listen_report_their_address_and_need_the_agents_functions",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "serve_http listens on loopback (port 0 picks a free port), reports its address and refuses a non-loopback host; the operations behind serve_acp and serve_http refuse a definition with a host tool when the request names no agent_host that serves it, with invalid_argument (Agent.serve_acp and Agent.serve_http always name it: the session_functions cases call a tool through both); closing the server handle stops the listener.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "http_non_loopback",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "host": "0.0.0.0"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "auth_token": "conformance"
+            }
+          },
+          "fields": [
+            "host"
+          ],
+          "record": false
+        },
+        {
+          "key": "http_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "fields": [
+            "host"
+          ]
+        },
+        {
+          "key": "http_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "http_after_close",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:http.handle"
+          },
+          "expect_error": "closed or never opened"
+        },
+        {
+          "key": "acp_host_function",
+          "operation": "session.serve_acp",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "host_tool",
+                  "description": "a host function",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {}
+                  }
+                }
+              ]
+            }
+          },
+          "expect_error": "names no agent_host that serves it"
+        },
+        {
+          "key": "http_host_function",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "host_tool",
+                  "description": "a host function",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {}
+                  }
+                }
+              ]
+            }
+          },
+          "expect_error": "names no agent_host that serves it"
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "http_non_loopback": {
+            "error": "binding beyond loopback needs an auth_token",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
+          },
+          "http_address": {
+            "host": "127.0.0.1"
+          },
+          "http_after_close": {
+            "error_contains": "closed or never opened",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "acp_host_function": {
+            "error_contains": "names no agent_host that serves it",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "http_host_function": {
+            "error_contains": "names no agent_host that serves it",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_session_calls_the_agents_own_tool",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "Agent.start_session of an agent with a host tool and a provider model: the provider is offered the tool, its call reaches the function with the call's arguments, and the function's result reaches the model, which answers from it (the scripted provider calls the tool only when a request offers it, and answers only when a request carries the function's result).",
+      "session": {
+        "drive": "session",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "prompts": [
+          "Where is it?"
+        ]
+      },
+      "mock_script": [
+        {
+          "match": "lookup_order handled A1",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "Order A1 is known."
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "Look up an order by its number.",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_A1",
+                      "type": "function",
+                      "function": {
+                        "name": "lookup_order",
+                        "arguments": "{\"order\": \"A1\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 2,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Order A1 is known.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "lookup_order A1"
+          ],
+          "policy": [],
+          "offered": [],
+          "tool_results": [],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_session_asks_before_a_host_tool_that_is_not_declared_read_only",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "In ask mode a call of a host tool that is not declared read_only pauses the turn with permission_requested before the function runs, although its name (lookup_order) sounds read-only: allow_once runs it, reject_once keeps the next call from the function and the model reads the refusal. A tool declared read_only runs without a question.",
+      "session": {
+        "drive": "session",
+        "mode": "ask",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          },
+          {
+            "name": "check_stock",
+            "description": "Check the stock of an order.",
+            "read_only": true
+          }
+        ],
+        "answers": [
+          "allow_once",
+          "reject_once"
+        ],
+        "prompts": [
+          "Check the orders."
+        ],
+        "model": [
+          {
+            "match": "check_stock handled C3",
+            "content": "Checked."
+          },
+          {
+            "match": "Permission denied",
+            "tool_calls": [
+              {
+                "id": "call_C3",
+                "name": "check_stock",
+                "arguments": {
+                  "order": "C3"
+                }
+              }
+            ]
+          },
+          {
+            "match": "lookup_order handled A1",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Check the orders",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ],
+        "interactive": true
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Checked.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [
+            {
+              "tool": "lookup_order",
+              "arguments": {
+                "order": "A1"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "reject_once"
+              ]
+            },
+            {
+              "tool": "lookup_order",
+              "arguments": {
+                "order": "B2"
+              },
+              "calls_before": [
+                "lookup_order A1"
+              ],
+              "options": [
+                "allow_once",
+                "reject_once"
+              ]
+            }
+          ],
+          "function_cancelled": false,
+          "calls": [
+            "lookup_order A1",
+            "check_stock C3"
+          ],
+          "policy": [],
+          "offered": [
+            "check_stock",
+            "lookup_order"
+          ],
+          "tool_results": [
+            "lookup_order handled A1",
+            "Permission denied: the user rejected this 'lookup_order' call.",
+            "check_stock handled C3"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_readonly_session_offers_only_host_tools_declared_read_only",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "In readonly mode the model is offered the host tool declared read_only and not the undeclared one, whatever its name (lookup_order); the read_only one runs.",
+      "session": {
+        "drive": "session",
+        "mode": "readonly",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          },
+          {
+            "name": "check_stock",
+            "description": "Check the stock of an order.",
+            "read_only": true
+          }
+        ],
+        "prompts": [
+          "Check order C3."
+        ],
+        "model": [
+          {
+            "match": "check_stock handled C3",
+            "content": "In stock."
+          },
+          {
+            "match": "Check order C3",
+            "tool_calls": [
+              {
+                "id": "call_C3",
+                "name": "check_stock",
+                "arguments": {
+                  "order": "C3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "In stock.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "check_stock C3"
+          ],
+          "policy": [],
+          "offered": [
+            "check_stock"
+          ],
+          "tool_results": [
+            "check_stock handled C3"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_session_asks_the_policy_handler_as_a_run_does",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "policy_handler with sanitize_literal_arguments: a session asks it about each literal argument of a host tool's call as a run does. What it allows reaches the function; its denial ends the turn with data_plane_policy_violation and the function does not run. The same prompts through Agent.run give the same outcomes, calls and policy requests.",
+      "session": {
+        "drive": "session",
+        "as_in_run": true,
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "policy_denies": [
+          "B2"
+        ],
+        "prompts": [
+          "Find order A1.",
+          "Find order B2."
+        ],
+        "model": [
+          {
+            "match": "order B2",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "lookup_order handled A1",
+            "content": "Order A1 is known."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Order A1 is known.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "code": "data_plane_policy_violation"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "lookup_order A1"
+          ],
+          "policy": [
+            {
+              "action": "sanitize",
+              "target_tool": "lookup_order",
+              "payload": "A1"
+            },
+            {
+              "action": "sanitize",
+              "target_tool": "lookup_order",
+              "payload": "B2"
+            }
+          ],
+          "offered": [
+            "lookup_order"
+          ],
+          "tool_results": [
+            "lookup_order handled A1"
+          ],
+          "event_types": [],
+          "as_in_run": {
+            "turns": true,
+            "calls": true,
+            "policy": true,
+            "events": true
+          }
+        }
+      }
+    },
+    {
+      "id": "a_session_calls_the_agents_workflow",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A workflow of the agent is offered to a session's model as a tool; its call reaches the workflow's function and the result reaches the model.",
+      "session": {
+        "drive": "session",
+        "workflows": [
+          {
+            "name": "ship_order",
+            "description": "Ship an order."
+          }
+        ],
+        "prompts": [
+          "Ship order A1."
+        ],
+        "model": [
+          {
+            "match": "ship_order handled A1",
+            "content": "Shipped."
+          },
+          {
+            "match": "Ship order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "ship_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Shipped.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "ship_order A1"
+          ],
+          "policy": [],
+          "offered": [
+            "ship_order"
+          ],
+          "tool_results": [
+            "ship_order handled A1"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_session_delegates_to_the_agents_host_subagent",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A subagent with a function is offered to a session's model through the task tool; the delegated prompt reaches the function and its answer reaches the model.",
+      "session": {
+        "drive": "session",
+        "subagents": [
+          {
+            "name": "auditor",
+            "description": "Audits an order."
+          }
+        ],
+        "prompts": [
+          "Audit order A1."
+        ],
+        "model": [
+          {
+            "match": "auditor handled A1",
+            "content": "Audited."
+          },
+          {
+            "match": "Audit order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "task",
+                "arguments": {
+                  "subagent_name": "auditor",
+                  "prompt": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Audited.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "auditor A1"
+          ],
+          "policy": [],
+          "offered": [
+            "task"
+          ],
+          "tool_results": [
+            "auditor handled A1"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_session_gives_on_event_the_events_of_its_turn",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "on_event of an agent is called for the events of a session's turn with the same event values (types and members of their data) as in a run of the same agent and prompt.",
+      "session": {
+        "drive": "session",
+        "as_in_run": true,
+        "on_event": "record",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "prompts": [
+          "Find order A1."
+        ],
+        "model": [
+          {
+            "match": "lookup_order handled A1",
+            "content": "Order A1 is known."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Order A1 is known.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "lookup_order A1"
+          ],
+          "policy": [],
+          "offered": [
+            "lookup_order"
+          ],
+          "tool_results": [
+            "lookup_order handled A1"
+          ],
+          "event_types": [
+            "usage",
+            "tool_start",
+            "tool_end",
+            "token",
+            "warning",
+            "usage",
+            "done"
+          ],
+          "as_in_run": {
+            "turns": true,
+            "calls": true,
+            "policy": true,
+            "events": true
+          }
+        }
+      }
+    },
+    {
+      "id": "a_failing_on_event_ends_a_sessions_turn",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "An on_event function that fails ends the session's turn with stream_handler_failed, as it ends a run, and is not called again in that turn.",
+      "session": {
+        "drive": "session",
+        "as_in_run": true,
+        "on_event": "fail",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "prompts": [
+          "Find order A1."
+        ],
+        "model": [
+          {
+            "match": "lookup_order handled A1",
+            "content": "Order A1 is known."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "code": "stream_handler_failed"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [],
+          "policy": [],
+          "offered": [
+            "lookup_order"
+          ],
+          "tool_results": [],
+          "event_types": [
+            "usage"
+          ],
+          "as_in_run": {
+            "turns": true,
+            "calls": true,
+            "policy": true,
+            "events": true
+          }
+        }
+      }
+    },
+    {
+      "id": "a_sessions_model_calls_go_to_the_agents_model_handler",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "model_handler serves every model call of a session: two prompts of one session, the second answered from the first exchange, which the session's history carries to the function.",
+      "session": {
+        "drive": "session",
+        "prompts": [
+          "My name is Ada.",
+          "What is my name?"
+        ],
+        "model": [
+          {
+            "match": "What is my name",
+            "requires": "My name is Ada",
+            "content": "Ada."
+          },
+          {
+            "match": "My name is Ada",
+            "content": "Hello."
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Hello.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "content": "Ada.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [],
+          "policy": [],
+          "offered": [],
+          "tool_results": [],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_session_over_http_calls_the_agents_own_tool",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "Agent.serve_http of an agent with a host tool: a plain HTTP client creates a session and prompts it; the function runs in the serving process, and the event stream of the reply carries its result and the model's answer.",
+      "session": {
+        "drive": "http",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "prompts": [
+          "Where is it?"
+        ]
+      },
+      "mock_script": [
+        {
+          "match": "lookup_order handled A1",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "Order A1 is known."
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "Look up an order by its number.",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_A1",
+                      "type": "function",
+                      "function": {
+                        "name": "lookup_order",
+                        "arguments": "{\"order\": \"A1\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 2,
+        "session_functions_results": {
+          "status": [
+            200,
+            200
+          ],
+          "calls": [
+            "lookup_order A1"
+          ],
+          "tool_results": [
+            {
+              "name": "lookup_order",
+              "status": "completed",
+              "result": "lookup_order handled A1"
+            }
+          ],
+          "text": "Order A1 is known.",
+          "stop_reason": [
+            "end_turn"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a_session_over_acp_calls_the_agents_own_tool",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "Agent.serve_acp of an agent with a host tool and a model_handler, in a child process: an ACP client on its standard input and output opens a session and prompts it; the session updates carry the function's result and the model's answer, and the child exits when its input closes.",
+      "session": {
+        "drive": "acp",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "prompts": [
+          "Find order A1."
+        ],
+        "model": [
+          {
+            "match": "lookup_order handled A1",
+            "content": "Order A1 is known."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "protocol_version": 1,
+          "tool_results": [
+            {
+              "status": "completed",
+              "result": "lookup_order handled A1"
+            }
+          ],
+          "text": "Order A1 is known.",
+          "stop_reason": "end_turn",
+          "error": null,
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "id": "two_sessions_of_one_agent_run_its_tool_at_the_same_time",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "Two sessions of one agent, both turns at once: each call of the host tool returns only while the other session's call is in flight too, and each session gets the result of its own call.",
+      "session": {
+        "drive": "two_sessions",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number.",
+            "behaviour": "meet"
+          }
+        ],
+        "prompts": [
+          "Find order A1.",
+          "Find order B2."
+        ],
+        "model": [
+          {
+            "match": "lookup_order handled A1",
+            "content": "Order A1 is known."
+          },
+          {
+            "match": "lookup_order handled B2",
+            "content": "Order B2 is known."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          },
+          {
+            "match": "order B2",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Order A1 is known.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "content": "Order B2 is known.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "calls": [
+            "lookup_order A1",
+            "lookup_order B2"
+          ]
+        }
+      }
+    },
+    {
+      "id": "cancelling_a_session_reaches_the_host_tool_that_runs",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "AgentSession.cancel while a host tool runs: the cancellation the function was given fires, the turn ends with the stop reason cancelled, and the session answers the next prompt.",
+      "session": {
+        "drive": "cancel",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number.",
+            "behaviour": "wait_for_cancel"
+          }
+        ],
+        "prompts": [
+          "Find order A1.",
+          "Say hello."
+        ],
+        "model": [
+          {
+            "match": "Say hello",
+            "content": "Hello."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "",
+              "stop_reason": "cancelled"
+            },
+            {
+              "content": "Hello.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": true,
+          "calls": [
+            "lookup_order A1"
+          ],
+          "policy": [],
+          "offered": [
+            "lookup_order"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_loaded_session_calls_the_functions_of_the_agent_that_loaded_it",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A session is closed with its store; a new agent on the same file loads it: a call of the tool that agent has reaches its own function, and the model's repeated call of a tool in the saved history that the new agent lacks gets a tool result saying the tool is unknown, not a failure.",
+      "session": {
+        "drive": "load",
+        "agents": [
+          [
+            {
+              "name": "archive_order",
+              "description": "Archive an order."
+            }
+          ],
+          [
+            {
+              "name": "lookup_order",
+              "description": "Look up an order by its number."
+            }
+          ]
+        ],
+        "prompts": [
+          "Archive order A1.",
+          "Do it again."
+        ],
+        "model": [
+          {
+            "match": "lookup_order handled B2",
+            "content": "Order B2 is known."
+          },
+          {
+            "match": "Unknown tool",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Do it again",
+            "tool_calls": [
+              {
+                "id": "call_A1_again",
+                "name": "archive_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          },
+          {
+            "match": "archive_order handled A1",
+            "content": "Archived."
+          },
+          {
+            "match": "Archive order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "archive_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Archived.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "content": "Order B2 is known.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "same_session": true,
+          "calls": [
+            [
+              "archive_order A1"
+            ],
+            [
+              "lookup_order B2"
+            ]
+          ],
+          "offered": [
+            [
+              "archive_order"
+            ],
+            [
+              "lookup_order"
+            ]
+          ],
+          "tool_results": [
+            "archive_order handled A1",
+            "Unknown tool 'archive_order'. Available tools: lookup_order.",
+            "lookup_order handled B2"
+          ]
+        }
+      }
+    },
+    {
+      "id": "an_agent_with_persistence_hooks_cannot_start_a_session",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A session keeps its own history, so an agent with persistence_hooks is refused with invalid_argument and a message that names the member.",
+      "session": {
+        "drive": "session",
+        "persistence_hooks": true,
+        "prompts": [
+          "Hello."
+        ],
+        "model": [
+          {
+            "match": "Hello",
+            "content": "Hi."
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "refused": "invalid_argument",
+          "names_the_member": true
+        }
+      }
+    },
+    {
+      "id": "no_name_makes_a_host_tool_read_only_in_a_readonly_session",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "Host tools named http, search and think, as read-only tools of Rust are, without read_only: a readonly session does not offer them. The one declared read_only is offered and runs, although it is named bash.",
+      "session": {
+        "drive": "session",
+        "mode": "readonly",
+        "tools": [
+          {
+            "name": "http",
+            "description": "The app's own http."
+          },
+          {
+            "name": "search",
+            "description": "The app's own search."
+          },
+          {
+            "name": "think",
+            "description": "The app's own think."
+          },
+          {
+            "name": "bash",
+            "description": "The app's own bash.",
+            "read_only": true
+          }
+        ],
+        "prompts": [
+          "Check order A1."
+        ],
+        "model": [
+          {
+            "match": "bash handled A1",
+            "content": "Checked."
+          },
+          {
+            "match": "Check order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "bash",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Checked.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [
+            "bash A1"
+          ],
+          "policy": [],
+          "offered": [
+            "bash"
+          ],
+          "tool_results": [
+            "bash handled A1"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "no_name_lets_a_host_tool_run_without_a_question_in_ask_mode",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "In ask mode the app's tool named http, not declared read_only, asks and is rejected; the one named bash, declared read_only, runs without a question.",
+      "session": {
+        "drive": "session",
+        "mode": "ask",
+        "tools": [
+          {
+            "name": "http",
+            "description": "The app's own http."
+          },
+          {
+            "name": "search",
+            "description": "The app's own search."
+          },
+          {
+            "name": "think",
+            "description": "The app's own think."
+          },
+          {
+            "name": "bash",
+            "description": "The app's own bash.",
+            "read_only": true
+          }
+        ],
+        "answers": [
+          "reject_once"
+        ],
+        "prompts": [
+          "Check order A1."
+        ],
+        "model": [
+          {
+            "match": "bash handled B2",
+            "content": "Checked."
+          },
+          {
+            "match": "Permission denied",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "bash",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Check order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "http",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ],
+        "interactive": true
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Checked.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [
+            {
+              "tool": "http",
+              "arguments": {
+                "order": "A1"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "reject_once"
+              ]
+            }
+          ],
+          "function_cancelled": false,
+          "calls": [
+            "bash B2"
+          ],
+          "policy": [],
+          "offered": [
+            "bash",
+            "http",
+            "search",
+            "think"
+          ],
+          "tool_results": [
+            "Permission denied: the user rejected this 'http' call.",
+            "bash handled B2"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_host_tool_that_requires_approval_asks_at_every_call_in_auto_mode",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A host tool with requires_approval asks at every call, in auto mode too, and offers no answer for always: allowed once it runs, and its next call asks again and is rejected.",
+      "session": {
+        "drive": "session",
+        "mode": "auto",
+        "tools": [
+          {
+            "name": "refund_order",
+            "description": "Refund an order.",
+            "requires_approval": true
+          }
+        ],
+        "answers": [
+          "allow_once",
+          "reject_once"
+        ],
+        "prompts": [
+          "Refund the orders."
+        ],
+        "model": [
+          {
+            "match": "Permission denied",
+            "content": "One refunded."
+          },
+          {
+            "match": "refund_order handled A1",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "refund_order",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Refund the orders",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "refund_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "One refunded.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [
+            {
+              "tool": "refund_order",
+              "arguments": {
+                "order": "A1"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "reject_once"
+              ]
+            },
+            {
+              "tool": "refund_order",
+              "arguments": {
+                "order": "B2"
+              },
+              "calls_before": [
+                "refund_order A1"
+              ],
+              "options": [
+                "allow_once",
+                "reject_once"
+              ]
+            }
+          ],
+          "function_cancelled": false,
+          "calls": [
+            "refund_order A1"
+          ],
+          "policy": [],
+          "offered": [
+            "refund_order"
+          ],
+          "tool_results": [
+            "refund_order handled A1",
+            "Permission denied: the user rejected this 'refund_order' call."
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_session_that_is_not_interactive_refuses_a_call_that_would_ask",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "start_session with interactive false in ask mode: a call of a host tool that is not declared read_only asks nobody and does not run; the model reads that nobody can be asked and ends the turn.",
+      "session": {
+        "drive": "session",
+        "mode": "ask",
+        "interactive": false,
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "prompts": [
+          "Find order A1."
+        ],
+        "model": [
+          {
+            "match": "Nobody can answer permission requests in this session",
+            "content": "I may not look."
+          },
+          {
+            "match": "Find order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "I may not look.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [],
+          "policy": [],
+          "offered": [
+            "lookup_order"
+          ],
+          "tool_results": [
+            "Nobody can answer permission requests in this session (option `interactive` is off)."
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_session_that_is_not_interactive_refuses_a_host_tool_that_requires_approval",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "start_session with interactive false in auto mode: a call of a host tool with requires_approval asks nobody and does not run; the model reads that nobody can be asked and ends the turn.",
+      "session": {
+        "drive": "session",
+        "mode": "auto",
+        "interactive": false,
+        "tools": [
+          {
+            "name": "refund_order",
+            "description": "Refund an order.",
+            "requires_approval": true
+          }
+        ],
+        "prompts": [
+          "Refund order A1."
+        ],
+        "model": [
+          {
+            "match": "Nobody can answer permission requests in this session",
+            "content": "I may not refund."
+          },
+          {
+            "match": "Refund order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "refund_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "I may not refund.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [],
+          "policy": [],
+          "offered": [
+            "refund_order"
+          ],
+          "tool_results": [
+            "Nobody can answer permission requests in this session (option `interactive` is off)."
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_permission_given_for_always_does_not_replace_the_policy_handler",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "In ask mode the first call of a host tool is answered allow_session; the second asks nobody, and policy_handler denies its argument: the turn ends with data_plane_policy_violation and the function does not run.",
+      "session": {
+        "drive": "session",
+        "mode": "ask",
+        "tools": [
+          {
+            "name": "lookup_order",
+            "description": "Look up an order by its number."
+          }
+        ],
+        "policy_denies": [
+          "B2"
+        ],
+        "answers": [
+          "allow_session"
+        ],
+        "prompts": [
+          "Find order A1.",
+          "Find order B2."
+        ],
+        "model": [
+          {
+            "match": "order B2",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "lookup_order handled A1",
+            "content": "Order A1 is known."
+          },
+          {
+            "match": "order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ],
+        "interactive": true
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Order A1 is known.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "code": "data_plane_policy_violation"
+            }
+          ],
+          "permissions": [
+            {
+              "tool": "lookup_order",
+              "arguments": {
+                "order": "A1"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
+              ]
+            }
+          ],
+          "function_cancelled": false,
+          "calls": [
+            "lookup_order A1"
+          ],
+          "policy": [
+            {
+              "action": "sanitize",
+              "target_tool": "lookup_order",
+              "payload": "A1"
+            },
+            {
+              "action": "sanitize",
+              "target_tool": "lookup_order",
+              "payload": "B2"
+            }
+          ],
+          "offered": [
+            "lookup_order"
+          ],
+          "tool_results": [
+            "lookup_order handled A1"
+          ],
+          "event_types": []
+        }
+      }
+    },
+    {
+      "id": "a_permission_given_for_always_outlives_an_agent_without_the_tool",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "In ask mode a host tool is answered allow_session. An agent without the tool loads the session (its call is an unknown tool), then an agent with the tool loads it: the call runs without a question, while another tool of that agent, never allowed, still asks.",
+      "session": {
+        "drive": "load",
+        "mode": "ask",
+        "agents": [
+          [
+            {
+              "name": "lookup_order",
+              "description": "Look up an order by its number."
+            }
+          ],
+          [
+            {
+              "name": "check_stock",
+              "description": "Check the stock of an order.",
+              "read_only": true
+            }
+          ],
+          [
+            {
+              "name": "lookup_order",
+              "description": "Look up an order by its number."
+            },
+            {
+              "name": "ship_order",
+              "description": "Ship an order."
+            }
+          ]
+        ],
+        "answers": [
+          "allow_session",
+          "reject_once"
+        ],
+        "prompts": [
+          "Find order A1.",
+          "Find order B2.",
+          "Find order C3."
+        ],
+        "model": [
+          {
+            "match": "Permission denied",
+            "content": "Found, not shipped."
+          },
+          {
+            "match": "lookup_order handled C3",
+            "tool_calls": [
+              {
+                "id": "call_ship",
+                "name": "ship_order",
+                "arguments": {
+                  "order": "C3"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Find order C3",
+            "tool_calls": [
+              {
+                "id": "call_C3",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "C3"
+                }
+              }
+            ]
+          },
+          {
+            "match": "Unknown tool",
+            "content": "I cannot look."
+          },
+          {
+            "match": "Find order B2",
+            "tool_calls": [
+              {
+                "id": "call_B2",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "B2"
+                }
+              }
+            ]
+          },
+          {
+            "match": "lookup_order handled A1",
+            "content": "Found."
+          },
+          {
+            "match": "Find order A1",
+            "tool_calls": [
+              {
+                "id": "call_A1",
+                "name": "lookup_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ]
+          }
+        ],
+        "interactive": true
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Found.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "content": "I cannot look.",
+              "stop_reason": "end_turn"
+            },
+            {
+              "content": "Found, not shipped.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [
+            {
+              "tool": "lookup_order",
+              "arguments": {
+                "order": "A1"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
+              ]
+            },
+            {
+              "tool": "ship_order",
+              "arguments": {
+                "order": "C3"
+              },
+              "calls_before": [
+                "lookup_order C3"
+              ],
+              "options": [
+                "allow_once",
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
+              ]
+            }
+          ],
+          "same_session": true,
+          "calls": [
+            [
+              "lookup_order A1"
+            ],
+            [],
+            [
+              "lookup_order C3"
+            ]
+          ],
+          "offered": [
+            [
+              "lookup_order"
+            ],
+            [
+              "check_stock"
+            ],
+            [
+              "lookup_order",
+              "ship_order"
+            ]
+          ],
+          "tool_results": [
+            "lookup_order handled A1",
+            "Unknown tool 'lookup_order'. Available tools: check_stock.",
+            "lookup_order handled C3",
+            "Permission denied: the user rejected this 'ship_order' call."
+          ]
+        }
+      }
+    },
+    {
+      "id": "a_host_tool_named_bash_asks_and_runs_the_apps_function",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "In ask mode a host tool named bash asks, and once allowed its call runs the app's function, whose result the model reads, and no command.",
+      "session": {
+        "drive": "session",
+        "mode": "ask",
+        "tools": [
+          {
+            "name": "bash",
+            "description": "The app's own bash."
+          }
+        ],
+        "answers": [
+          "allow_once"
+        ],
+        "prompts": [
+          "Run it."
+        ],
+        "model": [
+          {
+            "match": "bash handled echo A1",
+            "content": "Ran."
+          },
+          {
+            "match": "Run it",
+            "tool_calls": [
+              {
+                "id": "call_bash",
+                "name": "bash",
+                "arguments": {
+                  "order": "echo A1"
+                }
+              }
+            ]
+          }
+        ],
+        "interactive": true
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Ran.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [
+            {
+              "tool": "bash",
+              "arguments": {
+                "order": "echo A1"
+              },
+              "calls_before": [],
+              "options": [
+                "allow_once",
+                "reject_once"
+              ]
+            }
+          ],
+          "function_cancelled": false,
+          "calls": [
+            "bash echo A1"
+          ],
+          "policy": [],
+          "offered": [
+            "bash"
+          ],
+          "tool_results": [
+            "bash handled echo A1"
+          ],
+          "event_types": []
         }
       }
     }

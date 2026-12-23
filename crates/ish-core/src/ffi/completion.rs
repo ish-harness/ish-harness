@@ -1844,6 +1844,7 @@ mod tests {
             .collect();
         closed.sort_unstable();
         let mut sent = vec![
+            AGENT_HOST_CLOSED_NOTICE,
             FLEET_CLOSED_NOTICE,
             HOST_CALLBACK_CLOSED_NOTICE,
             STORAGE_CLOSED_NOTICE,

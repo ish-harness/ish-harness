@@ -1570,6 +1570,7 @@ def run_one(sdk, case):
             "total_cost_usd": output.get("total_cost_usd", 0.0),
             "state": output.get("state"),
             "durable_state_results": output.get("durable_state_results"),
+            "session_functions_results": output.get("session_functions_results"),
             "context_result_publication": output.get("context_result_publication"),
             "document_results": output.get("document_results"),
             "sandbox_web_results": output.get("sandbox_web_results"),
@@ -1919,7 +1920,7 @@ def run_one(sdk, case):
         # These public-surface probes must match their complete expected result.
         for key in ("agent_run_options_results", "agent_run_host_overrides_results", "fleet_registered_order_results", "fleet_drains_to_completed_results", "wasi_module_bytes_results",
                     "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results",
-                    "durable_state_results", "storage_connector_results"):
+                    "durable_state_results", "storage_connector_results", "session_functions_results"):
             check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",

@@ -63,6 +63,11 @@ public static class Program
         JsonNode? output;
         try
         {
+            if (Environment.GetEnvironmentVariable(SessionCases.AcpChild) is not null)
+            {
+                SessionCases.ServeAcp(); // the child process of a session_functions case serves the case's agent and prints nothing itself
+                return 0;
+            }
             output = Runner.RunCase();
         }
         catch (InvokeError err)

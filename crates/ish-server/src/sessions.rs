@@ -336,6 +336,10 @@ impl ToolBackend for MockTool {
     fn description(&self) -> &str {
         "Scripted tool of the mock provider"
     }
+    /// It stands in for the tool of ish that has its name.
+    fn own_tool(&self) -> bool {
+        true
+    }
     async fn call(&self, _arguments: Value) -> Result<String, String> {
         if !self.spec.delay.is_zero() {
             tokio::time::sleep(self.spec.delay).await;

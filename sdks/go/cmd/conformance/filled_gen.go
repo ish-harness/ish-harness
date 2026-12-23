@@ -9,6 +9,7 @@ var _ *types.AgentRunResponse
 // filledTypes maps the name of every type Rust answers with that has a member the SDK fills to a new value of it.
 var filledTypes = map[string]func() any{
 	"A2aCreateResponse":                  func() any { return new(types.A2aCreateResponse) },
+	"AgentHostOpenCompletionResponse":    func() any { return new(types.AgentHostOpenCompletionResponse) },
 	"AgentsMdCreateResponse":             func() any { return new(types.AgentsMdCreateResponse) },
 	"AguiStreamCreateResponse":           func() any { return new(types.AguiStreamCreateResponse) },
 	"ApprovalResumeSessionBeginResponse": func() any { return new(types.ApprovalResumeSessionBeginResponse) },

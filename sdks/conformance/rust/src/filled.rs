@@ -26,6 +26,11 @@ pub fn filled_forms(
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;
             forms(&value)
         }
+        "AgentHostOpenCompletionResponse" => {
+            let value: ish_harness::types::AgentHostOpenCompletionResponse =
+                serde_json::from_value(sample).map_err(|error| error.to_string())?;
+            forms(&value)
+        }
         "AgentsMdCreateResponse" => {
             let value: ish_harness::types::AgentsMdCreateResponse =
                 serde_json::from_value(sample).map_err(|error| error.to_string())?;

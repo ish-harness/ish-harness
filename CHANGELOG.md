@@ -22,7 +22,7 @@ Handles are built when they are constructed, with one construction rule per lang
 ### Sessions and agents
 
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
-- An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out. `persistence_hooks` is refused with `invalid_argument`.
+- An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session started with `interactive` false refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
 - A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}` over HTTP). ish deletes none on its own, so the storage grows until then.
 - Over ACP a free-text option of an agent, such as `model`, is a select that also takes any other text.

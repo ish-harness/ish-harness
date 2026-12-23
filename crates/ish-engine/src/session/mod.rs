@@ -34,8 +34,8 @@ use crate::RunnerConfig;
 use async_trait::async_trait;
 use futures::FutureExt as _;
 use ish_data_plane::events::{
-    kind, permission_options, ConfigOption, ContentPart, CoreEvent, HistoryView, JobInfo,
-    McpServerSpec, Mode, SessionOptions, UiError, UiErrorCode,
+    kind, ConfigOption, ContentPart, CoreEvent, HistoryView, JobInfo, McpServerSpec, Mode,
+    SessionOptions, UiError, UiErrorCode,
 };
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
@@ -669,6 +669,7 @@ impl SessionHost {
         let mut state = SessionState {
             mode: mode.as_str().into(),
             cwd: options.cwd.clone(),
+            unattended: options.settings.interactive == Some(false),
             agent: options.agent.clone(),
             mcp_servers: options.mcp_servers.clone(),
             agent_name: Some(self.factory.agent_info().0),
@@ -1180,6 +1181,8 @@ impl SessionHost {
 struct PendingPermission {
     tx: oneshot::Sender<String>,
     tool_call_id: String,
+    /// The options the request offered.
+    options: Value,
 }
 
 struct ActiveTurn {
@@ -1835,23 +1838,22 @@ impl Session {
     /// Answer a permission request with one of its options. An unknown option keeps the request
     /// pending (`unknown_permission_option`).
     pub fn answer_permission(&self, request_id: &str, option_id: &str) -> Result<(), UiError> {
-        let valid = permission_options()
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|o| o["option_id"] == option_id);
         let mut pending = self.pending.lock();
-        if !pending.contains_key(request_id) {
+        let Some(options) = pending
+            .get(request_id)
+            .map(|request| request.options.clone())
+        else {
             return Err(UiError::invalid_request(format!(
                 "no pending permission request '{request_id}'"
             )));
-        }
-        if !valid {
+        };
+        let mut offered = options.as_array().into_iter().flatten();
+        if !offered.any(|o| o["option_id"] == option_id) {
             return Err(UiError::new(
                 UiErrorCode::UnknownPermissionOption,
                 format!("unknown permission option '{option_id}'"),
             )
-            .with_details(json!({"request_id": request_id, "options": permission_options()})));
+            .with_details(json!({"request_id": request_id, "options": options})));
         }
         let request = pending.remove(request_id).expect("checked");
         drop(pending);
@@ -2207,6 +2209,33 @@ impl Session {
         outcome
     }
 
+    /// The key an "always" decision about `tool` is kept under: an MCP tool's server and own name,
+    /// not the offered name; a host function's own, so that a decision about a built-in tool never
+    /// covers a function of the same name.
+    async fn decision_key(&self, tool: &str, rule: gate::GateRule) -> Option<String> {
+        if rule.host_function {
+            return Some(gate::host_function_key(tool));
+        }
+        let has_servers = !self.state.lock().mcp_servers.is_empty();
+        mcp::always_key(&self.mcp.lock().await, tool, has_servers)
+    }
+
+    /// A call that needs permission in a session nobody answers for (`interactive` was false) is
+    /// refused: it would wait for ever.
+    fn refuse_unattended(&self, rule: gate::GateRule) -> Result<(), String> {
+        if self.state.lock().unattended {
+            let why = if rule.always_ask {
+                "it needs an approval"
+            } else {
+                "no rule allows it"
+            };
+            return Err(format!(
+                "Refused: {why}, and nobody can be asked in this session."
+            ));
+        }
+        Ok(())
+    }
+
     async fn gate_call_inner(
         &self,
         tool: &str,
@@ -2222,13 +2251,13 @@ impl Session {
         if !rule.always_ask && (mode != Mode::Ask || rule.read_only) {
             return Ok(());
         }
-        // an MCP tool's decision is kept by its server and its own name, not the offered name
-        let has_servers = !self.state.lock().mcp_servers.is_empty();
-        let always_key = mcp::always_key(&self.mcp.lock().await, tool, has_servers);
+        let always_key = self.decision_key(tool, rule).await;
         let decision = always_key
             .as_ref()
             .and_then(|key| self.state.lock().always.get(key).cloned());
         match decision.as_deref() {
+            // what requires approval is asked for whatever a stored decision allows
+            Some("allow") if rule.always_ask => {}
             Some("allow") => return Ok(()),
             Some(_) => {
                 return Err(format!(
@@ -2237,6 +2266,8 @@ impl Session {
             }
             None => {}
         }
+        self.refuse_unattended(rule)?;
+        let options = rule.options();
         let request_id = uuid::Uuid::new_v4().to_string();
         let tool_call_id = {
             let mut calls = self.in_flight.lock();
@@ -2274,6 +2305,7 @@ impl Session {
             PendingPermission {
                 tx,
                 tool_call_id: tool_call_id.clone(),
+                options: options.clone(),
             },
         );
         self.emit(
@@ -2286,7 +2318,7 @@ impl Session {
                 "title": turn::tool_title(tool, arguments),
                 "arguments": arguments,
                 "locations": locations,
-                "options": permission_options(),
+                "options": options,
             }),
         );
         let option = match rx.await {

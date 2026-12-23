@@ -99,6 +99,79 @@ impl ModelBackend for ScriptModel {
 }
 
 /// A tool that returns a fixed string; `read_only` decides how modes treat it.
+/// A [`FixedTool`] as an app's own function.
+struct AppTool(Arc<FixedTool>);
+
+#[async_trait]
+impl ToolBackend for AppTool {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn description(&self) -> &str {
+        self.0.description()
+    }
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.0.call(arguments).await
+    }
+    fn schema_json(&self) -> Option<Value> {
+        self.0.schema_json()
+    }
+    fn host_function(&self) -> Option<bool> {
+        Some(self.0.read_only)
+    }
+}
+
+/// A decision about the built-in `bash` says nothing of an app's function named `bash`, and the other
+/// way round; a fork has the tools and the decisions of its source.
+#[tokio::test]
+async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name() {
+    let one_call = || {
+        ScriptModel::new(vec![
+            response(None, vec![call("c1", "bash", json!({"command": "a"}))]),
+            response(Some("ok"), vec![]),
+            response(None, vec![call("c2", "bash", json!({"command": "a"}))]),
+            response(Some("ok"), vec![]),
+        ])
+    };
+    async fn requests(session: &Arc<Session>) -> usize {
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        let mut requests = 0;
+        while let Some(event) = turn.next().await {
+            if event.kind == "permission_requested" {
+                requests += 1;
+                let id = event.payload_str("request_id").unwrap();
+                session.answer_permission(id, "allow_always").unwrap();
+            }
+        }
+        requests
+    }
+    let bash = FixedTool::new("bash", false, "ran");
+    let tools: [Arc<dyn ToolBackend>; 2] = [bash.clone(), Arc::new(AppTool(bash.clone()))];
+    for (own, other) in [(0, "app:bash"), (1, "bash")] {
+        let (host, _) = host_with(TestFactory::new(one_call(), vec![tools[own].clone()]));
+        let session = host
+            .start_session(SessionOptions {
+                mode: Some("ask".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        session
+            .state
+            .lock()
+            .always
+            .insert(other.into(), "allow".into());
+        assert_eq!(requests(&session).await, 1, "{other} is another tool");
+        assert_eq!(session.always_decisions().len(), 2);
+
+        let fork = host.fork_session(session.id()).unwrap();
+        let fork = host.load_session(&fork, None).await.unwrap().session;
+        let before = bash.calls.load(Ordering::SeqCst);
+        assert_eq!(requests(&fork).await, 0, "the decision came with the fork");
+        assert_eq!(bash.calls.load(Ordering::SeqCst), before + 1);
+    }
+}
+
 pub(crate) struct FixedTool {
     name: &'static str,
     read_only: bool,

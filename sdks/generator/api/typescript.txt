@@ -481,6 +481,7 @@ index.types: AbiVersion.major: number | bigint
 index.types: AbiVersion.minor: number | bigint
 index.types: ActionResult.content: string
 index.types: ActionResult.id: string
+index.types: AgentHostOpenCompletionRequest.handlers?: number | bigint
 index.types: AgentHostRunnerPrepareRequest.artifact_barrier?: boolean
 index.types: AgentHostRunnerPrepareRequest.config?: unknown
 index.types: AgentHostRunnerPrepareRequest.config_text?: string
@@ -4591,6 +4592,8 @@ index.types: export interface AbiValidateRequest
 index.types: export interface AbiValidation
 index.types: export interface AbiVersion
 index.types: export interface ActionResult
+index.types: export interface AgentHostOpenCompletionRequest
+index.types: export interface AgentHostOpenCompletionResponse
 index.types: export interface AgentHostRunnerPrepareRequest
 index.types: export interface AgentHostRunnerPrepareResponse
 index.types: export interface AgentOptionsValidateRequest

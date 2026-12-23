@@ -755,7 +755,7 @@ impl SessionApi {
         let options = match body.get("options") {
             None | Some(Value::Null) => SessionOptions::default(),
             Some(Value::Object(map)) => {
-                const MEMBERS: [&str; 4] = ["mode", "cwd", "mcp_servers", "agent"];
+                const MEMBERS: [&str; 5] = ["mode", "interactive", "cwd", "mcp_servers", "agent"];
                 if let Some(unknown) = map.keys().find(|key| !MEMBERS.contains(&key.as_str())) {
                     return Err(bad(format!("unknown session option '{unknown}'")));
                 }

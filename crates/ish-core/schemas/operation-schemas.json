@@ -42552,7 +42552,7 @@
                   "plan"
                 ],
                 "title": "SessionMode",
-                "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything."
+                "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything. A tool of the app counts as one that changes nothing only when it is declared read_only, and one with requires_approval is asked for in every mode."
               },
               "cwd": {
                 "type": "string",
@@ -43356,7 +43356,7 @@
               "plan"
             ],
             "title": "SessionMode",
-            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything."
+            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything. A tool of the app counts as one that changes nothing only when it is declared read_only, and one with requires_approval is asked for in every mode."
           }
         },
         "required": [
@@ -43380,7 +43380,7 @@
               "plan"
             ],
             "title": "SessionMode",
-            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything."
+            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything. A tool of the app counts as one that changes nothing only when it is declared read_only, and one with requires_approval is asked for in every mode."
           }
         },
         "required": [
@@ -46481,7 +46481,7 @@
               "plan"
             ],
             "title": "SessionMode",
-            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything."
+            "description": "auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything. A tool of the app counts as one that changes nothing only when it is declared read_only, and one with requires_approval is asked for in every mode."
           },
           "config": {
             "type": "array",
