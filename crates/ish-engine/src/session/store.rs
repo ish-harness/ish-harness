@@ -13,6 +13,10 @@
 //! which the previous owner's writes are refused and its session closes. A store shared between
 //! machines or between containers is not supported for one session.
 
+mod folders;
+#[cfg(test)]
+pub(crate) use folders::MAX_ANSWERS;
+
 use crate::types::ChatMessage;
 use ish_data_plane::events::{
     kind, rfc3339, CoreEvent, JobInfo, McpServerSpec, Rule, RuleEffect, RuleKind, RuleScope,

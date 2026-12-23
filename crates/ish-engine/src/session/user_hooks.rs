@@ -11,7 +11,8 @@
 //!
 //! `ISH_PROJECT_DIR` is the project's folder for a project's hook, and the session's working folder for the user's.
 //!
-//! A project's hook starts in place where the sandbox keeps commands from writing its files. Elsewhere it starts from
+//! A hook that names files of the workspace starts in place where the sandbox keeps commands from writing them.
+//! Elsewhere it starts from
 //! a private copy of the files its command names, as they were checked, so that no command can change them in between:
 //! what such a script looks for beside itself (`dirname "$0"`, an import) is not there, and the report says so.
 //!
@@ -23,7 +24,9 @@
 //! names are read when the session begins and compared before each start. Once one of them changed, came or went
 //! (`git pull` is enough), the hook does not start and says so, and before a tool call it blocks the call unless
 //! `"on_failure": "continue"` is set. That lasts until the old content is back or a new session begins, which takes the
-//! file as it is then.
+//! file as it is then. Only files that the command names as words of their own are compared. A shell line, a module or
+//! script named by a tool (`python -m`, `npm run`), a folder, and what the program loads are not; keep such hooks
+//! outside the workspace.
 //!
 //! A hook ends with its process group. A process that left the group (`setsid`, a daemon) goes on after it.
 
@@ -34,35 +37,13 @@ use ish_caps::hook_command::{
     HookRun,
 };
 use ish_caps::workspace::FolderSet;
+pub use ish_data_plane::events::HookEvent;
 use ish_data_plane::paths::canonicalize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-/// When a hook runs. In JSON: `session_start`, `before_prompt`, `before_tool`, `after_tool`, `turn_end`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HookEvent {
-    SessionStart,
-    BeforePrompt,
-    BeforeTool,
-    AfterTool,
-    TurnEnd,
-}
-
-impl HookEvent {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SessionStart => "session_start",
-            Self::BeforePrompt => "before_prompt",
-            Self::BeforeTool => "before_tool",
-            Self::AfterTool => "after_tool",
-            Self::TurnEnd => "turn_end",
-        }
-    }
-}
 
 /// A hook as a settings file states it. It runs only once `resolve` has let it through.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +87,15 @@ pub(crate) const UNPROTECTED: &str =
 /// So a change of it would not be seen.
 pub(crate) const UNREADABLE: &str =
     "the file in the workspace that it starts could not be read when the session began, or is too large to be checked";
+
+/// The hook is new, not the file: what was there when the session began is not known.
+pub(crate) const ADDED: &str =
+    "it was added to your settings during this session and names a file of the workspace: \
+    it takes effect in a new session";
+/// What to do about a file of the workspace that is not what the session began with.
+pub(crate) const NEW_SESSION: &str =
+    ". What your settings start from a file of the workspace does not start once the \
+    file changed: start a new session to use it as it is now, or put the old content back.";
 
 /// A hook that may run: from the user's file, or from a project the user trusts with this very content. Only
 /// `resolve` makes one.
@@ -177,7 +167,7 @@ pub struct HookTool<'a> {
 #[derive(Clone, Copy, Debug)]
 pub enum HookInput<'a> {
     SessionStart,
-    BeforePrompt {
+    PromptSubmit {
         prompt: &'a str,
     },
     BeforeTool {
@@ -207,7 +197,7 @@ impl HookInput<'_> {
     pub fn event(&self) -> HookEvent {
         match self {
             Self::SessionStart => HookEvent::SessionStart,
-            Self::BeforePrompt { .. } => HookEvent::BeforePrompt,
+            Self::PromptSubmit { .. } => HookEvent::PromptSubmit,
             Self::BeforeTool { .. } => HookEvent::BeforeTool,
             Self::AfterTool { .. } => HookEvent::AfterTool,
             Self::TurnEnd { .. } => HookEvent::TurnEnd,
@@ -229,7 +219,7 @@ impl HookInput<'_> {
         }
         match self {
             Self::SessionStart | Self::BeforeTool { .. } => {}
-            Self::BeforePrompt { prompt } => {
+            Self::PromptSubmit { prompt } => {
                 let (text, cut) = start_of(prompt, MAX_INPUT_TEXT_BYTES);
                 into["prompt"] = json!(text);
                 into["prompt_truncated"] = json!(cut);
@@ -524,16 +514,19 @@ impl HookRunner {
         if let HookStart::Never(why) = hook.start {
             return Err(why.into());
         }
-        let (since, base) = match &hook.entry.origin {
-            Origin::Project(folder) => ("the folder was trusted", folder),
-            Origin::User => ("the session began", &self.cwd),
+        let (since, base, hint) = match &hook.entry.origin {
+            Origin::Project(folder) => ("the folder was trusted", folder, ""),
+            Origin::User => ("the session began", &self.cwd, NEW_SESSION),
         };
         // Every file the answer about the project was about, not only this hook's, and read anew each time: a change
         // within one tick of the file system's clock, or through a mapping, need not show in size, times and inode.
         let trusted: Vec<(&ProgramFile, Option<Vec<u8>>)> = hook
             .files
             .iter()
-            .map(|file| Ok((file, file.check(since)?)))
+            .map(|file| {
+                let bytes = file.check(since).map_err(|why| format!("{why}{hint}"))?;
+                Ok((file, bytes))
+            })
             .collect::<Result<_, String>>()?;
         let mut words = hook.entry.command.clone();
         let first = words.first().cloned().ok_or("it names no program")?;
@@ -549,7 +542,7 @@ impl HookRunner {
             }
             let Some((_, bytes)) = trusted.iter().find(|(file, _)| file.name == named.name) else {
                 return Err(format!(
-                    "'{}' was not there when {since}",
+                    "'{}' was not there when {since}{hint}",
                     named.name.display()
                 ));
             };
@@ -784,7 +777,7 @@ mod tests {
         for (input, more) in [
             (HookInput::SessionStart, json!({})),
             (
-                HookInput::BeforePrompt { prompt: "do it" },
+                HookInput::PromptSubmit { prompt: "do it" },
                 json!({"prompt": "do it", "prompt_truncated": false}),
             ),
             (HookInput::BeforeTool { tool }, json!({"tool": told})),
@@ -916,7 +909,7 @@ mod tests {
         let arguments = json!({});
         for input in [
             HookInput::SessionStart,
-            HookInput::BeforePrompt { prompt: "x" },
+            HookInput::PromptSubmit { prompt: "x" },
             HookInput::AfterTool {
                 tool: call("bash", &arguments),
                 status: "completed",

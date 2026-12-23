@@ -30,7 +30,10 @@
 //! starts in the project's folder.
 //!
 //! A hook must not name a file that it or the agent creates or changes. In the user's file it should name a program
-//! outside the workspace: one inside it stops the hook as soon as it changes during a session (see [`super::hooks`]).
+//! outside the workspace: one inside it stops the hook as soon as it changes during a session (see
+//! [`crate::session::user_hooks`]). Only files that the command names as words of their own are compared. A shell line,
+//! a module or script named by a tool (`python -m`, `npm run`), a folder, and what the program loads are not; keep such
+//! hooks outside the workspace.
 //!
 //! Only the file of the session's working folder sets a model, the effort, the mode, a feature or the sandbox; the
 //! files of extra folders bring rules, hooks and servers. A project cannot turn the sandbox off, nor say `on_failure`:
@@ -806,7 +809,7 @@ impl Check {
 
 const HOOK_EVENTS: [(&str, HookEvent); 5] = [
     ("session_start", HookEvent::SessionStart),
-    ("before_prompt", HookEvent::BeforePrompt),
+    ("prompt_submit", HookEvent::PromptSubmit),
     ("before_tool", HookEvent::BeforeTool),
     ("after_tool", HookEvent::AfterTool),
     ("turn_end", HookEvent::TurnEnd),
@@ -1193,7 +1196,7 @@ mod tests {
             "mcp_servers": [{"name": "a b", "command": "x"}, {"command": "x"}, {"name": "c"}],
             "permissions": {"allow": []},
             "hooks": {"before_tool": [{"command": ["x"], "timeout": 0}, {"timeout": 5}, {"command": ["x"], "tools": []}],
-                      "before_prompt": [{"command": []}, {"command": "x"}],
+                      "prompt_submit": [{"command": []}, {"command": "x"}],
                       "turn_end": [{"command": ["x"], "tools": ["bash"]}], "after": []}
         }));
         for place in [
@@ -1209,8 +1212,8 @@ mod tests {
             "mcp_servers[1]: lacks \"name\"",
             "mcp_servers[2]: lacks \"command\"",
             "permissions: must be a list",
-            "hooks.before_prompt[0].command: must be a list",
-            "hooks.before_prompt[1].command: must be a list",
+            "hooks.prompt_submit[0].command: must be a list",
+            "hooks.prompt_submit[1].command: must be a list",
             "hooks.before_tool[0].timeout: must be a number of seconds",
             "hooks.before_tool[1]: lacks \"command\"",
             "hooks.before_tool[2].tools: is empty",

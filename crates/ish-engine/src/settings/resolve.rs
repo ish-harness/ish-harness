@@ -2,32 +2,37 @@
 //!
 //! A project file comes with the repository. Until the user trusts its folder with exactly its content, it can only
 //! make the session stricter: its asking and denying rules hold, a stricter mode holds, and it can switch planner,
-//! subagents and skills off. Everything else is withheld and listed in a [`TrustRequest`]. The files of the extra
+//! subagents and skills off. Everything else is withheld and listed in a [`FolderTrust`]. The files of the extra
 //! folders bring rules, hooks and servers only: the model, the effort, the mode, the features and the sandbox are the
-//! working folder's.
+//! working folder's. The rules the user kept for a project are not part of this: they hold whatever its file says, and
+//! are read at each decision.
 //!
 //! What the user wrote or answered and what cannot be read (the user's file, the folder store) ends in an error, not
 //! in a session without the user's rules. A project file that cannot be read has no effect, and since it may have held
 //! rules the session starts asking (or read-only), also when the client starts it in `auto`. A mode the user sets
 //! later is their answer to that.
-//!
-//! The instructions and skills of a folder that is not trusted are left out of the prompt and the commands.
 
+use crate::session::mcp::{rule_server, ServerStart};
 use crate::session::rules::{Effect, Rule, ServerOrigin};
 use crate::session::trust::project::{
     commands, lies_in_one, named_files, read, takes_a_credential, NamedFile, ProgramFile,
     ProjectState,
 };
-use crate::session::trust::{FolderStore, TrustStatus};
-use crate::session::user_hooks::{in_no_folder, Hook, HookStart, UNPROTECTED, UNREADABLE};
+use crate::session::trust::{FolderStore, TrustStatus, HOLDS_ISHS_DATA};
+use crate::session::user_hooks::{
+    in_no_folder, Hook, HookStart, ADDED, NEW_SESSION, UNPROTECTED, UNREADABLE,
+};
 use crate::settings::file::{load_user, Loaded, Origin, Sandbox, ServerEntry, SettingsFile};
-use crate::settings::ContentHash;
-use ish_caps::command_rule::{quote, shown};
+use crate::settings::{ContentHash, PROJECT_FILE};
+use ish_caps::command_rule::shown;
 use ish_caps::hook_command::{is_plain_name, resolve_program};
 use ish_caps::workspace::{Folder, FolderSet};
-use ish_data_plane::events::{McpServerSpec, Mode};
+use ish_data_plane::events::{
+    AskedFile, AskedHook, AskedMcpServer, AskedSandbox, FolderTrust, McpServerSpec,
+    McpTransportKind, Mode, SandboxMode, TrustAsks, TrustState,
+};
 use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
-use serde_json::json;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// The word for hooks and servers that are not started because the sandbox could not keep a command from changing
@@ -68,14 +73,13 @@ pub struct Defaults {
     pub skills: bool,
 }
 
-/// One folder of the session: what it brings, the user's answer about it and the rules the user keeps for it.
+/// One folder of the session: what it brings, and the user's answer about it.
 #[derive(Clone, Debug)]
 pub struct ProjectLayer {
     folder: PathBuf,
     /// `Err`: why its settings have no effect.
     state: Result<ProjectState, String>,
     trust: TrustStatus,
-    kept: Vec<Rule>,
 }
 
 impl ProjectLayer {
@@ -87,21 +91,14 @@ impl ProjectLayer {
                 .and_then(|loaded| takes_a_credential(&loaded.settings, secrets));
             taken.map_or(Ok(state), Err)
         });
-        let (trust, kept) = if store.lies_in(folder)? {
-            // Nothing was kept for it, so nothing of the user's is lost.
-            (TrustStatus::Impossible, Vec::new())
-        } else {
-            let trust = match &state {
-                Ok(state) => store.status(folder, &state.content)?,
-                Err(_) => TrustStatus::New,
-            };
-            (trust, store.rules(folder)?)
+        let trust = match &state {
+            Ok(state) => store.status(folder, &state.content)?,
+            Err(_) => TrustStatus::New,
         };
         Ok(Self {
             folder: folder.path().to_path_buf(),
             state,
             trust,
-            kept,
         })
     }
 }
@@ -110,6 +107,8 @@ impl ProjectLayer {
 #[derive(Clone, Debug)]
 pub struct Layers {
     user: Option<Loaded>,
+    /// The commands of the user's own hooks and servers.
+    own: Vec<Vec<String>>,
     /// The working folder first.
     projects: Vec<ProjectLayer>,
     /// The files any hook or server names, trusted or not, and the links on the way to them, that lie in the
@@ -122,15 +121,15 @@ pub struct Layers {
 #[derive(Clone, Debug)]
 struct OwnCommand {
     words: Vec<String>,
-    /// The files, as they were when the session began; `None`: one could not be read.
-    files: Option<Vec<ProgramFile>>,
+    /// The files, as they were when the session began. `Err`: why it is not started.
+    files: Result<Vec<ProgramFile>, &'static str>,
 }
 
 impl OwnCommand {
     fn read(words: Vec<String>, named: Vec<NamedFile>) -> Self {
         let files = named.into_iter().map(|NamedFile { name, path, .. }| {
-            let content = Some(ContentHash::of(&read(&path).ok()?));
-            Some(ProgramFile {
+            let content = Some(ContentHash::of(&read(&path).map_err(|_| UNREADABLE)?));
+            Ok(ProgramFile {
                 name,
                 path,
                 content,
@@ -141,30 +140,86 @@ impl OwnCommand {
             words,
         }
     }
+
+    /// The command as it was in the session's `earlier` layers. Only a folder that joined since brings files: another
+    /// one that is new is left out, and what is started from it does not start.
+    fn as_before(&mut self, earlier: &Layers) {
+        let folders: Vec<PathBuf> = earlier.projects.iter().map(|p| p.folder.clone()).collect();
+        let before = earlier.in_workspace.iter().find(|e| e.words == self.words);
+        let known = before.map_or(Ok(&[][..]), |e| e.files.as_deref().map_err(|why| *why));
+        let known = match known {
+            Ok(known) => known,
+            Err(why) => {
+                self.files = Err(why);
+                return;
+            }
+        };
+        let was_named = earlier.own.contains(&self.words);
+        let Ok(now) = &self.files else {
+            return;
+        };
+        let (new, came): (Vec<ProgramFile>, Vec<ProgramFile>) =
+            now.iter().cloned().partition(|file| {
+                !lies_in_one(&file.name, &folders) && !lies_in_one(&file.path, &folders)
+            });
+        self.files = if was_named || came.is_empty() {
+            Ok(known.iter().cloned().chain(new).collect())
+        } else {
+            Err(ADDED)
+        };
+    }
+}
+
+/// The settings files of git that lie outside every repository. A command of a session whose folders hold one could
+/// have git run a program with them.
+fn git_settings(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let path = |name: &str| env(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(named) = path("GIT_CONFIG_GLOBAL") {
+        return vec![named];
+    }
+    let home = path("HOME").or_else(|| path("USERPROFILE"));
+    let own = home.as_ref().map(|home| home.join(".gitconfig"));
+    let shared = path("XDG_CONFIG_HOME").or_else(|| home.map(|home| home.join(".config")));
+    let shared = shared.map(|folder| folder.join("git").join("config"));
+    own.into_iter().chain(shared).collect()
 }
 
 impl Layers {
-    /// For layers that are read again in a session, such as for a folder that is added: the programs of the user's
-    /// hooks count as they were when the session began. `earlier`: the layers in use until now.
-    pub fn in_the_session_of(mut self, earlier: &Layers) -> Self {
-        let folders: Vec<PathBuf> = earlier.projects.iter().map(|p| p.folder.clone()).collect();
-        for own in &mut self.in_workspace {
-            let before = earlier.in_workspace.iter().find(|e| e.words == own.words);
-            let known = before.map_or(Some(&[][..]), |before| before.files.as_deref());
-            own.files = known.zip(own.files.take()).map(|(known, now)| {
-                // What was not there is left out, and the hook does not start: only a new folder brings files.
-                let new = now.into_iter().filter(|file| {
-                    !lies_in_one(&file.name, &folders) && !lies_in_one(&file.path, &folders)
-                });
-                known.iter().cloned().chain(new).collect()
-            });
-        }
-        self
+    /// The layers a session begins with: the user's file, and for each folder what it brings and the user's answers
+    /// about it. The programs of the user's hooks and servers that lie in the folders count as they are now for the
+    /// whole session. `secrets`: the names of the provider key variables and the declared secrets.
+    pub fn begin(
+        user: &Path,
+        folders: &FolderSet,
+        store: &FolderStore,
+        secrets: &[String],
+    ) -> Result<Self, String> {
+        Self::read(user, folders, store, secrets)
     }
 
-    /// Reads the user's file, and for each folder what it brings and the user's answers about it. `secrets`: the names
-    /// of the provider key variables and the declared secrets.
-    pub fn read(
+    /// The layers of the same session as they are now, such as after a folder was added or trusted.
+    pub fn read_again(
+        &self,
+        user: &Path,
+        folders: &FolderSet,
+        store: &FolderStore,
+        secrets: &[String],
+    ) -> Result<Self, String> {
+        let mut now = Self::read(user, folders, store, secrets)?;
+        for own in &mut now.in_workspace {
+            own.as_before(self);
+        }
+        // One that names nothing now, because its file is gone: it is compared with what was there.
+        for own in &self.in_workspace {
+            let gone = !now.in_workspace.iter().any(|e| e.words == own.words);
+            if gone && now.own.contains(&own.words) {
+                now.in_workspace.push(own.clone());
+            }
+        }
+        Ok(now)
+    }
+
+    fn read(
         user: &Path,
         folders: &FolderSet,
         store: &FolderStore,
@@ -175,29 +230,41 @@ impl Layers {
             .iter()
             .map(|folder| ProjectLayer::read(folder, store, secrets))
             .collect::<Result<_, _>>()?;
-        let own = user.iter().flat_map(|loaded| commands(&loaded.settings));
+        let own: Vec<_> = user.iter().flat_map(|u| commands(&u.settings)).collect();
         let (mut programs, mut in_workspace) = (Vec::new(), Vec::new());
-        for words in own {
-            let mut named = named_files(&words, folders.cwd().path());
+        for words in &own {
+            let mut named = named_files(words, folders.cwd().path());
             named.retain(|file| file.decided_by().iter().any(|path| folders.holds(path)));
             if !named.is_empty() {
                 let files = named.iter().flat_map(NamedFile::decided_by);
                 programs.extend(files.filter(|path| folders.holds(path)));
-                in_workspace.push(OwnCommand::read(words, named));
+                in_workspace.push(OwnCommand::read(words.clone(), named));
             }
         }
         for state in projects.iter().filter_map(|p| p.state.as_ref().ok()) {
             let files = state.protected.iter();
             programs.extend(files.filter(|path| folders.holds(path)).cloned());
         }
+        for file in git_settings(&|name| std::env::var_os(name)) {
+            let leads_to = folders.resolve(folders.cwd().path(), &file.to_string_lossy());
+            let both = leads_to.into_iter().chain([file]);
+            programs.extend(both.filter(|path| folders.holds(path)));
+        }
         programs.sort();
         programs.dedup();
         Ok(Self {
             user,
+            own,
             projects,
             programs,
             in_workspace,
         })
+    }
+
+    /// What `session.trust` says about each folder, the working folder first.
+    pub fn folders(&self) -> Vec<FolderTrust> {
+        let folders = self.projects.iter().enumerate();
+        folders.map(|(n, project)| project.view(n == 0)).collect()
     }
 }
 
@@ -208,8 +275,9 @@ pub enum Server {
     File {
         entry: ServerEntry,
         origin: Origin,
-        /// The files of the project it is started from, as they were when the user trusted them.
-        files: Vec<ProgramFile>,
+        /// The files it is started from: a project's as they were when the user trusted them, and of a server of the
+        /// user's those in the session's folders, as they were when the session began. `Err`: why it is not started.
+        files: Result<Vec<ProgramFile>, &'static str>,
     },
 }
 
@@ -231,14 +299,16 @@ impl Server {
         }
     }
 
-    /// The server as it is started; `env` reads one variable of ish's environment. Its program is an absolute path then,
-    /// and still the one the user trusted, by the path its links lead to. `folders`: the session's; no program is taken
-    /// from one because `PATH` leads there.
-    pub fn to_spec(
+    /// The start of the server; `env` reads one variable of ish's environment. Its program is an absolute path then,
+    /// and still the one the user trusted, by the path its links lead to; the program is told the name it has in the
+    /// file, by which some find their own files. `folders`: the session's; no program is taken from one because
+    /// `PATH` leads there. A server starts where its files are, not from a copy: it goes on reading beside them.
+    pub fn start(
         &self,
         env: &dyn Fn(&str) -> Option<String>,
         folders: &FolderSet,
-    ) -> Result<McpServerSpec, String> {
+    ) -> Result<ServerStart, String> {
+        let cwd = folders.cwd().path().to_string_lossy();
         let Server::File {
             entry,
             origin,
@@ -248,115 +318,159 @@ impl Server {
             let Server::Client(spec) = self else {
                 unreachable!("a server is the client's or a file's");
             };
-            return Ok(spec.clone());
+            return Ok(ServerStart::new(spec.clone(), Some(&cwd)));
         };
         let failed = |why: String| format!("MCP server '{}': {why}", entry.name);
+        let files = files.as_ref().map_err(|why| failed((*why).to_string()))?;
+        let (since, base, hint) = match origin {
+            Origin::Project(folder) => ("the folder was trusted", folder.as_path(), ""),
+            Origin::User => ("the session began", folders.cwd().path(), NEW_SESSION),
+        };
         for file in files {
-            file.check("the folder was trusted").map_err(failed)?;
+            file.check(since)
+                .map_err(|why| failed(format!("{why}{hint}")))?;
         }
-        let mut spec = entry.to_spec(env)?;
-        if let Some(command) = &mut spec.command {
-            let folders: Vec<PathBuf> = folders.iter().map(|f| f.path().to_path_buf()).collect();
-            if let Origin::Project(folder) = origin {
-                let words = [vec![command.clone()], spec.args.clone()].concat();
-                let known = |named: &NamedFile| files.iter().any(|file| file.name == named.name);
-                if let Some(new) = named_files(&words, folder)
-                    .iter()
-                    .find(|named| !known(named))
-                {
-                    return Err(failed(format!(
-                        "'{}' was not there when the folder was trusted",
-                        new.name.display()
-                    )));
+        let mut start = ServerStart::new(entry.to_spec(env)?, Some(&base.to_string_lossy()));
+        let Some(command) = &mut start.spec.command else {
+            return Ok(start);
+        };
+        let words = [vec![command.clone()], start.spec.args.clone()].concat();
+        let known = |named: &NamedFile| files.iter().any(|file| file.name == named.name);
+        let counts = |named: &NamedFile| {
+            *origin != Origin::User || named.decided_by().iter().any(|path| folders.holds(path))
+        };
+        let named = named_files(&words, base);
+        if let Some(new) = named.iter().find(|named| counts(named) && !known(named)) {
+            let why = format!("'{}' was not there when {since}{hint}", new.name.display());
+            return Err(failed(why));
+        }
+        let program = if is_plain_name(command) {
+            let of_the_session: Vec<PathBuf> =
+                folders.iter().map(|f| f.path().to_path_buf()).collect();
+            resolve_program(command, &env("PATH").unwrap_or_default())
+                .and_then(|program| in_no_folder(&program, &of_the_session).map(|()| program))
+        } else {
+            start.argv0 = Some(command.clone());
+            canonicalize(base.join(&*command)).map_err(|error| format!("'{command}': {error}"))
+        };
+        *command = program
+            .map_err(failed)?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| failed("its path is not Unicode".into()))?;
+        Ok(start)
+    }
+
+    /// The name a rule about its tools has for it ([`rule_server`]). Of a server of a file: as the file names it.
+    pub fn identity(&self) -> String {
+        match self {
+            Server::Client(spec) => rule_server(spec),
+            Server::File { entry, .. } => rule_server(&McpServerSpec {
+                name: entry.name.clone(),
+                transport: entry.transport.clone(),
+                command: entry.command.clone(),
+                args: entry.args.clone(),
+                env: Vec::new(),
+                url: entry.url.clone(),
+                headers: Vec::new(),
+                timeout: None,
+            }),
+        }
+    }
+}
+
+fn sandbox_mode(sandbox: Sandbox) -> SandboxMode {
+    match sandbox {
+        Sandbox::Off => SandboxMode::Off,
+        Sandbox::WorkspaceNetwork => SandboxMode::WorkspaceNetwork,
+        Sandbox::Workspace => SandboxMode::Workspace,
+    }
+}
+
+/// What a project's file brings once it is trusted, for a person: no hidden character is left in a text. `first`: it is
+/// the working folder's, whose file sets the mode, the model and the sandbox too.
+fn asks(file: &SettingsFile, programs: &[ProgramFile], first: bool) -> TrustAsks {
+    let words = |words: &[String]| words.iter().map(|word| shown(word)).collect();
+    let servers = file.mcp_servers.iter().map(|server| AskedMcpServer {
+        name: shown(&server.name),
+        transport: McpTransportKind::parse(&server.transport).unwrap_or(McpTransportKind::Http),
+        command: server
+            .command
+            .as_ref()
+            .map(|program| words(&[std::slice::from_ref(program), &server.args].concat())),
+        url: server.url.as_deref().map(shown),
+        env_from: server.env.iter().map(|e| e.from_env.clone()).collect(),
+        headers_from: server.headers.iter().map(|h| h.from_env.clone()).collect(),
+    });
+    let allowing = file.rules.iter().filter(|r| r.effect == Effect::Allow);
+    let mut files: Vec<AskedFile> = programs
+        .iter()
+        .map(|program| AskedFile {
+            path: shown(&program.path.to_string_lossy()),
+            covered: program.content.is_some(),
+        })
+        .collect();
+    files.dedup();
+    let sandbox = file.sandbox.filter(|_| first).map(sandbox_mode);
+    TrustAsks {
+        mcp_servers: servers.collect(),
+        allow_rules: allowing.map(Rule::describe).collect(),
+        hooks: file
+            .hooks
+            .iter()
+            .map(|hook| AskedHook {
+                event: hook.event,
+                command: words(&hook.command),
+            })
+            .collect(),
+        files,
+        default_mode: file.mode.filter(|_| first),
+        sandbox: sandbox.map(|mode| AskedSandbox {
+            auto: Some(mode),
+            ask: Some(mode),
+        }),
+        model: file.model.as_deref().filter(|_| first).map(shown),
+    }
+}
+
+impl ProjectLayer {
+    fn view(&self, first: bool) -> FolderTrust {
+        let mut view = FolderTrust {
+            path: self.folder.to_string_lossy().into_owned(),
+            settings_path: self
+                .folder
+                .join(PROJECT_FILE)
+                .to_string_lossy()
+                .into_owned(),
+            state: TrustState::None,
+            content_hash: None,
+            asks: TrustAsks::default(),
+            error: None,
+        };
+        match &self.state {
+            Ok(state) => {
+                let Some(loaded) = &state.loaded else {
+                    return view;
+                };
+                view.asks = asks(&loaded.settings, &state.programs, first);
+                view.state = match self.trust {
+                    TrustStatus::Trusted => TrustState::Trusted,
+                    TrustStatus::Declined => TrustState::Declined,
+                    TrustStatus::New | TrustStatus::Impossible => TrustState::Untrusted,
+                };
+                if self.trust == TrustStatus::Impossible {
+                    view.error = Some(HOLDS_ISHS_DATA.into());
+                } else {
+                    view.content_hash = Some(state.content.as_str().to_string());
                 }
             }
-            let program = if is_plain_name(command) {
-                resolve_program(command, &env("PATH").unwrap_or_default())
-                    .and_then(|program| in_no_folder(&program, &folders).map(|()| program))
-            } else if let Origin::Project(folder) = origin {
-                canonicalize(folder.join(&*command))
-                    .map_err(|error| format!("'{command}': {error}"))
-            } else {
-                Ok(PathBuf::from(&*command))
-            };
-            *command = program
-                .map_err(failed)?
-                .into_os_string()
-                .into_string()
-                .map_err(|_| failed("its path is not Unicode".into()))?;
+            Err(why) => {
+                view.state = TrustState::Untrusted;
+                view.error = Some(why.clone());
+            }
         }
-        Ok(spec)
+        view
     }
-
-    /// A hash of what the server is: how it is started or reached, and the names (never the values) of its variables
-    /// and headers.
-    pub fn identity(&self) -> String {
-        let (transport, command, args, url, env, headers) = match self {
-            Server::Client(s) => (
-                &s.transport,
-                &s.command,
-                &s.args,
-                &s.url,
-                s.env.iter().map(|e| &e.name).collect::<Vec<_>>(),
-                s.headers.iter().map(|h| &h.name).collect::<Vec<_>>(),
-            ),
-            Server::File { entry: s, .. } => (
-                &s.transport,
-                &s.command,
-                &s.args,
-                &s.url,
-                s.env.iter().map(|e| &e.name).collect(),
-                s.headers.iter().map(|h| &h.name).collect(),
-            ),
-        };
-        let what = json!([self.name(), transport, command, args, url, env, headers]);
-        crate::crypto::hash_sha256(what.to_string().as_bytes())
-    }
-}
-
-/// What an untrusted project file asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TrustItemKind {
-    McpServer,
-    Hook,
-    AllowRule,
-    /// Instruction files and skills.
-    Instructions,
-    Mode,
-    Feature,
-    Models,
-    Effort,
-    Sandbox,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct TrustItem {
-    pub kind: TrustItemKind,
-    /// For a person; it holds no hidden character.
-    pub text: String,
-}
-
-/// A file that a project's hook or server starts.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct TrustFile {
-    pub path: PathBuf,
-    /// The answer is about its bytes: a change asks again. `false`: the file lies outside the project's folder.
-    pub covered: bool,
-}
-
-/// What is withheld from an untrusted project file. The answer goes to [`FolderStore::answer`] with `content`, so that
-/// it is about what was shown.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct TrustRequest {
-    pub folder: PathBuf,
-    pub content: ContentHash,
-    /// `Declined`: the user said no to this very file; it is shown, not asked again. `Impossible`: not asked either.
-    pub status: TrustStatus,
-    pub items: Vec<TrustItem>,
-    /// The files its hooks and servers name. What these load themselves, and what is in a folder that is named, is not
-    /// covered and not listed.
-    pub files: Vec<TrustFile>,
 }
 
 /// The values a session runs with.
@@ -379,9 +493,6 @@ pub struct Effective {
     pub hooks: Vec<Hook>,
     /// The variables the servers of the files read credentials from: no command and no hook sees them.
     pub secret_env_names: Vec<String>,
-    pub trust: Vec<TrustRequest>,
-    /// The folders whose instructions, skills and commands may be used.
-    pub trusted_folders: Vec<PathBuf>,
     /// The files that hooks and servers are started from: no rule allows a change of one ([`crate::session::rules::Place`]).
     pub programs: Vec<PathBuf>,
     /// What is not started although it is trusted, such as [`HOOK_PROGRAMS_WRITABLE`].
@@ -406,126 +517,6 @@ fn stricter(a: Mode, b: Mode) -> Mode {
     } else {
         a
     }
-}
-
-fn server_text(server: &ServerEntry) -> String {
-    let mut text = format!("MCP server `{}` ({}): ", server.name, server.transport);
-    match (&server.command, &server.url) {
-        (Some(command), _) => {
-            let words = [vec![command.clone()], server.args.clone()].concat();
-            text.push_str(&format!("runs {}", quote(&words)));
-        }
-        (None, url) => {
-            text.push_str(&format!(
-                "connects to {}",
-                url.as_deref().unwrap_or("nothing")
-            ));
-        }
-    }
-    for (what, taken) in [
-        (
-            "its environment",
-            server
-                .env
-                .iter()
-                .map(|e| (&e.name, &e.from_env))
-                .collect::<Vec<_>>(),
-        ),
-        (
-            "its headers",
-            server
-                .headers
-                .iter()
-                .map(|h| (&h.name, &h.from_env))
-                .collect(),
-        ),
-    ] {
-        if !taken.is_empty() {
-            let taken: Vec<String> = taken
-                .iter()
-                .map(|(name, variable)| format!("{name} from {variable}"))
-                .collect();
-            text.push_str(&format!("; {what} has {}", taken.join(", ")));
-        }
-    }
-    text
-}
-
-/// What the folder would bring if it were trusted.
-fn withheld(
-    file: &SettingsFile,
-    instructions: &[String],
-    first: bool,
-    mode: Mode,
-    features: [bool; 3],
-    sandbox: Sandbox,
-) -> Vec<TrustItem> {
-    let mut items = Vec::new();
-    let mut add = |kind, text: String| {
-        items.push(TrustItem {
-            kind,
-            text: shown(&text),
-        })
-    };
-    if !instructions.is_empty() {
-        add(TrustItemKind::Instructions, instructions.join(", "));
-    }
-    for server in &file.mcp_servers {
-        add(TrustItemKind::McpServer, server_text(server));
-    }
-    for hook in &file.hooks {
-        let mut text = format!("{}: runs {}", hook.event.as_str(), quote(&hook.command));
-        if let Some(tools) = &hook.tools {
-            text.push_str(&format!(" (for {})", tools.join(", ")));
-        }
-        add(TrustItemKind::Hook, text);
-    }
-    for rule in file.rules.iter().filter(|r| r.effect == Effect::Allow) {
-        add(TrustItemKind::AllowRule, rule.describe());
-    }
-    if first {
-        if let Some(wanted) = file.mode.filter(|m| strictness(*m) < strictness(mode)) {
-            add(TrustItemKind::Mode, format!("mode {}", wanted.as_str()));
-        }
-        let names = ["planner", "subagents", "skills"];
-        let wanted = [file.planner, file.subagents, file.skills];
-        for ((name, wanted), now) in names.into_iter().zip(wanted).zip(features) {
-            if wanted == Some(true) && !now {
-                add(TrustItemKind::Feature, format!("{name} on"));
-            }
-        }
-        if let Some(model) = &file.model {
-            add(TrustItemKind::Models, format!("model {model}"));
-        }
-        if let Some(models) = &file.models {
-            add(
-                TrustItemKind::Models,
-                format!("models {}", models.join(", ")),
-            );
-        }
-        if let Some(effort) = &file.effort {
-            add(TrustItemKind::Effort, format!("effort {effort}"));
-        }
-        if let Some(wanted) = file.sandbox.filter(|wanted| *wanted < sandbox) {
-            add(
-                TrustItemKind::Sandbox,
-                format!("sandbox {}", wanted.as_str()),
-            );
-        }
-    }
-    items
-}
-
-fn trust_files(programs: &[ProgramFile]) -> Vec<TrustFile> {
-    let mut files: Vec<TrustFile> = programs
-        .iter()
-        .map(|program| TrustFile {
-            path: program.path.clone(),
-            covered: program.content.is_some(),
-        })
-        .collect();
-    files.dedup();
-    files
 }
 
 /// Joins the layers.
@@ -565,22 +556,13 @@ pub fn resolve(
     let mut rules = user.rules.clone();
     let mut hooks: Vec<Hook> = Vec::new();
     let mut secret_env_names = user.secret_env_names();
-    let mut trust = Vec::new();
-    let mut trusted_folders = Vec::new();
     let mut limits = Vec::new();
     let mut problems = Vec::new();
-    let add_servers =
-        |servers: &mut Vec<Server>, file: &SettingsFile, origin: Origin, files: &[ProgramFile]| {
-            for entry in &file.mcp_servers {
-                if !servers.iter().any(|s| s.name() == entry.name) {
-                    servers.push(Server::File {
-                        entry: entry.clone(),
-                        origin: origin.clone(),
-                        files: files.to_vec(),
-                    });
-                }
-            }
-        };
+    let add_server = |servers: &mut Vec<Server>, server: Server| {
+        if !servers.iter().any(|known| known.name() == server.name()) {
+            servers.push(server);
+        }
+    };
     // Where a command of the session could change what they start, the user's own do not start either. A hook stays, so
     // that the calls it checks do not run unchecked.
     let mut own = user.clone();
@@ -596,10 +578,11 @@ pub fn resolve(
         let (start, files) = match in_workspace(&entry.command) {
             None => (HookStart::InPlace, Vec::new()),
             Some(_) if writable => (HookStart::Never(UNPROTECTED), Vec::new()),
-            Some(OwnCommand { files: None, .. }) => (HookStart::Never(UNREADABLE), Vec::new()),
-            Some(OwnCommand {
-                files: Some(files), ..
-            }) => (HookStart::InPlace, files.clone()),
+            Some(OwnCommand { files, .. }) => match files {
+                Err(why) => (HookStart::Never(why), Vec::new()),
+                Ok(files) if protected => (HookStart::InPlace, files.clone()),
+                Ok(files) => (HookStart::Copy, files.clone()),
+            },
         };
         Hook {
             entry,
@@ -610,7 +593,6 @@ pub fn resolve(
 
     for (n, project) in layers.projects.iter().enumerate() {
         let first = n == 0;
-        rules.extend(project.kept.iter().cloned());
         let state = match &project.state {
             Ok(state) => state,
             Err(problem) => {
@@ -625,7 +607,6 @@ pub fn resolve(
         let trusted = project.trust == TrustStatus::Trusted;
         if trusted {
             rules.extend(file.rules.iter().cloned());
-            trusted_folders.push(project.folder.clone());
             for entry in &file.hooks {
                 // A file elsewhere in the workspace is not covered by the answer: no copy of it was checked.
                 let unchecked = writable
@@ -654,21 +635,18 @@ pub fn resolve(
                 limits = vec![HOOK_PROGRAMS_WRITABLE];
             } else {
                 let origin = Origin::Project(project.folder.clone());
-                add_servers(&mut servers, file, origin, &state.programs);
+                for entry in &file.mcp_servers {
+                    let server = Server::File {
+                        entry: entry.clone(),
+                        origin: origin.clone(),
+                        files: Ok(state.programs.clone()),
+                    };
+                    add_server(&mut servers, server);
+                }
             }
         } else {
             let restricting = file.rules.iter().filter(|r| r.effect != Effect::Allow);
             rules.extend(restricting.cloned());
-            let items = withheld(file, &state.instructions, first, mode, features, sandbox);
-            if !items.is_empty() {
-                trust.push(TrustRequest {
-                    folder: project.folder.clone(),
-                    content: state.content.clone(),
-                    status: project.trust,
-                    items,
-                    files: trust_files(&state.programs),
-                });
-            }
         }
         if !first {
             continue;
@@ -690,7 +668,15 @@ pub fn resolve(
             }
         }
     }
-    add_servers(&mut servers, &own, Origin::User, &[]);
+    for entry in own.mcp_servers {
+        let command: Vec<String> = entry.command.iter().chain(&entry.args).cloned().collect();
+        let server = Server::File {
+            files: in_workspace(&command).map_or(Ok(Vec::new()), |own| own.files.clone()),
+            entry,
+            origin: Origin::User,
+        };
+        add_server(&mut servers, server);
+    }
     secret_env_names.sort();
     secret_env_names.dedup();
     Effective {
@@ -706,8 +692,6 @@ pub fn resolve(
         rules,
         hooks,
         secret_env_names,
-        trust,
-        trusted_folders,
         programs: layers.programs.clone(),
         limits,
         problems,
@@ -717,8 +701,9 @@ pub fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::rules::RuleSource;
-    use serde_json::Value;
+    use crate::session::store::SessionStore;
+    use ish_data_plane::events::TrustDecision;
+    use serde_json::{json, Value};
 
     const DEFAULTS: Defaults = Defaults {
         mode: Mode::Ask,
@@ -746,7 +731,7 @@ mod tests {
         folders.add(&root.join("extra")).unwrap();
         Setup {
             _dir: dir,
-            store: FolderStore::new(&root.join("data/folders.json")),
+            store: FolderStore::new(SessionStore::open(&root.join("data/s.db")).unwrap().into()),
             root,
             folders,
         }
@@ -763,11 +748,29 @@ mod tests {
         fn answer(&self, folder: &str, trusted: bool) {
             let folder = Folder::open(&self.root.join(folder)).unwrap();
             let shown = ProjectState::read(&folder).unwrap().content;
-            self.store.answer(&folder, &shown, trusted).unwrap();
+            let decision = if trusted {
+                TrustDecision::Trusted
+            } else {
+                TrustDecision::Declined
+            };
+            self.store.answer(&folder, &shown, decision).unwrap();
         }
         fn read(&self) -> Result<Layers, String> {
             let user = self.root.join("data/settings.json");
-            Layers::read(&user, &self.folders, &self.store, &["MY_KEY".into()])
+            Layers::begin(&user, &self.folders, &self.store, &["MY_KEY".into()])
+        }
+        /// The same session, later.
+        fn again(&self, earlier: &Layers) -> Layers {
+            let user = self.root.join("data/settings.json");
+            earlier
+                .read_again(&user, &self.folders, &self.store, &["MY_KEY".into()])
+                .unwrap()
+        }
+        fn trust(&self) -> Vec<FolderTrust> {
+            self.read().unwrap().folders()
+        }
+        fn states(&self) -> Vec<TrustState> {
+            self.trust().iter().map(|folder| folder.state).collect()
         }
         fn effective(&self, client: &ClientValues) -> Effective {
             resolve(client, &self.read().unwrap(), DEFAULTS, Confinement::Off)
@@ -812,36 +815,44 @@ mod tests {
         let effective = setup.effective(&ClientValues::default());
         nothing_granted(&effective);
         assert_eq!(effective.rules.len(), 4);
-        let [main, extra] = effective.trust.as_slice() else {
-            panic!("{:?}", effective.trust);
+        let [main, extra] = &setup.trust()[..] else {
+            panic!("one for each folder");
         };
-        assert_eq!(main.folder, setup.root.join("main"));
-        assert_eq!(main.status, TrustStatus::New);
-        let texts: Vec<&str> = main.items.iter().map(|i| i.text.as_str()).collect();
-        assert_eq!(
-            texts,
-            [
-                "MCP server `docs` (stdio): runs ./serve 'a b'; its environment has T from DOCS_TOKEN",
-                "before_tool: runs ./check.sh (for bash)",
-                "Allow commands that start with `cargo test`",
-                "mode auto",
-                "planner on",
-                "subagents on",
-                "skills on",
-                "model model-p",
-                "models model-p",
-                "effort max",
-                "sandbox workspace_network",
-            ]
+        assert_eq!(main.path, setup.root.join("main").display().to_string());
+        assert_eq!(main.state, TrustState::Untrusted);
+        assert!(main.content_hash.is_some() && main.error.is_none());
+        let wanted = json!({
+            "mcp_servers": [{"name": "docs", "transport": "stdio", "command": ["./serve", "a b"],
+                "env_from": ["DOCS_TOKEN"], "headers_from": []}],
+            "allow_rules": ["Allow commands that start with `cargo test`"],
+            "hooks": [{"event": "before_tool", "command": ["./check.sh"]}],
+            "files": [], "default_mode": "auto", "model": "model-p",
+            "sandbox": {"auto": "workspace_network", "ask": "workspace_network"}
+        });
+        let shown = |asks: &TrustAsks| {
+            let mut asks = serde_json::to_value(asks).unwrap();
+            let map = asks["mcp_servers"][0].as_object_mut().unwrap();
+            map.retain(|_, value| !value.is_null());
+            asks
+        };
+        assert_eq!(shown(&main.asks), wanted);
+        // An extra folder never sets the mode, the model or the sandbox, so it does not ask to.
+        assert_eq!(extra.asks.mcp_servers, main.asks.mcp_servers);
+        let more = (
+            &extra.asks.default_mode,
+            &extra.asks.sandbox,
+            &extra.asks.model,
         );
-        // An extra folder never sets the mode or the features, so it does not ask to.
-        assert_eq!(extra.items.len(), 3);
+        assert_eq!(more, (&None, &None, &None));
 
         // A no is remembered, and holds for this content.
         setup.answer("main", false);
         let effective = setup.effective(&ClientValues::default());
         nothing_granted(&effective);
-        assert_eq!(effective.trust[0].status, TrustStatus::Declined);
+        assert_eq!(
+            setup.states(),
+            [TrustState::Declined, TrustState::Untrusted]
+        );
 
         setup.user(
             &json!({"default_mode": "auto", "planner": true, "skills": true, "sandbox": "off"}),
@@ -859,8 +870,6 @@ mod tests {
         assert_eq!(effective.mode, Mode::Readonly);
         assert!(!effective.planner && effective.skills);
         assert_eq!(effective.sandbox, Sandbox::Workspace);
-        // Nothing is withheld: there is nothing to ask.
-        assert_eq!(effective.trust, []);
     }
 
     #[test]
@@ -879,14 +888,15 @@ mod tests {
         assert_eq!(effective.hooks[0].command(), ["./check.sh"]);
         assert_eq!(effective.secret_env_names, ["DOCS_TOKEN"]);
         assert_eq!(effective.rules.len(), 3);
-        assert_eq!(effective.trust, []);
+        // The other folder has no settings: nothing to ask.
+        assert_eq!(setup.states(), [TrustState::Trusted, TrustState::None]);
 
         let mut changed = greedy();
         changed["hooks"]["before_tool"][0]["command"] = json!(["./other.sh"]);
         setup.write("main", &changed);
         let effective = setup.effective(&ClientValues::default());
         nothing_granted(&effective);
-        assert_eq!(effective.trust[0].status, TrustStatus::Changed);
+        assert_eq!(setup.states()[0], TrustState::Untrusted);
     }
 
     #[test]
@@ -900,7 +910,7 @@ mod tests {
         assert_eq!(effective.mcp_servers.len(), 1);
         assert_eq!(effective.hooks.len(), 1);
         assert_eq!(effective.rules.len(), 3);
-        assert_eq!(effective.trust, []);
+        assert_eq!(setup.states(), [TrustState::None, TrustState::Trusted]);
     }
 
     #[test]
@@ -974,6 +984,12 @@ mod tests {
         let effective = setup.effective(&ClientValues::default());
         assert_eq!(effective.mode, Mode::Ask);
         assert_eq!(effective.problems.len(), 1);
+        let broken = &setup.trust()[1];
+        assert_eq!(
+            (broken.state, &broken.content_hash),
+            (TrustState::Untrusted, &None)
+        );
+        assert_eq!(broken.error.as_ref(), effective.problems.first());
         // Also where the client starts the session.
         for (chosen, wanted) in [
             (Mode::Auto, Mode::Ask),
@@ -986,12 +1002,9 @@ mod tests {
             };
             assert_eq!(setup.effective(&client).mode, wanted);
         }
-        // The user's own files: no session without the user's rules.
+        // The user's own file: no session without the user's rules.
         setup.user(&json!({"permisions": {}}));
         assert!(setup.read().unwrap_err().contains("permisions"));
-        setup.user(&json!({}));
-        std::fs::write(setup.root.join("data/folders.json"), "{").unwrap();
-        assert!(setup.read().is_err());
     }
 
     #[test]
@@ -1002,18 +1015,12 @@ mod tests {
         setup.folders = FolderSet::new(&setup.root).unwrap();
         let effective = setup.effective(&ClientValues::default());
         nothing_granted(&effective);
-        assert_eq!(effective.trust[0].status, TrustStatus::Impossible);
-    }
-
-    #[test]
-    fn rules_kept_for_a_folder_hold_without_trust() {
-        let setup = setup();
-        let folder = Folder::open(&setup.root.join("extra")).unwrap();
-        let source = RuleSource::Folder(folder.path().to_path_buf());
-        let value = json!({"kind": "tool", "tool": "fetch_page", "effect": "allow"});
-        let rule = Rule::from_json(&value, source).unwrap();
-        setup.store.add_rule(&folder, &rule).unwrap();
-        assert_eq!(setup.effective(&ClientValues::default()).rules, [rule]);
+        let folder = &setup.trust()[0];
+        assert_eq!(
+            (folder.state, &folder.content_hash),
+            (TrustState::Untrusted, &None)
+        );
+        assert_eq!(folder.error.as_deref(), Some(HOLDS_ISHS_DATA));
     }
 
     /// A script edited after the answer, with the settings file as it was.
@@ -1023,20 +1030,21 @@ mod tests {
         setup.write("main", &greedy());
         let script = setup.root.join("main/check.sh");
         std::fs::write(&script, "one").unwrap();
-        let request = &setup.effective(&ClientValues::default()).trust[0];
+        let listed = |setup: &Setup| setup.trust()[0].asks.files.clone();
+        let path = script.display().to_string();
         assert_eq!(
-            request.files,
-            [TrustFile {
-                path: script.clone(),
+            listed(&setup),
+            [AskedFile {
+                path,
                 covered: true
             }]
         );
         setup.answer("main", true);
-        assert_eq!(setup.effective(&ClientValues::default()).trust, []);
+        assert_eq!(setup.states()[0], TrustState::Trusted);
         std::fs::write(&script, "two").unwrap();
         let effective = setup.effective(&ClientValues::default());
         nothing_granted(&effective);
-        assert_eq!(effective.trust[0].status, TrustStatus::Changed);
+        assert_eq!(setup.states()[0], TrustState::Untrusted);
         // Trusted or not, no rule allows a change of it.
         assert_eq!(effective.programs, [script]);
     }
@@ -1051,12 +1059,11 @@ mod tests {
         setup.write("main", &json!({"hooks": hooks}));
         let effective = setup.effective(&ClientValues::default());
         let path = setup.root.join("extra/check.sh");
-        let covered = false;
         assert_eq!(
-            effective.trust[0].files,
-            [TrustFile {
-                path: path.clone(),
-                covered
+            setup.trust()[0].asks.files,
+            [AskedFile {
+                path: path.display().to_string(),
+                covered: false
             }]
         );
         assert_eq!(effective.programs, std::slice::from_ref(&path));
@@ -1073,33 +1080,14 @@ mod tests {
             assert_eq!(effective.limits.is_empty(), protects_files);
         }
         std::fs::write(&path, "two").unwrap();
-        assert_eq!(setup.effective(&ClientValues::default()).trust, []);
+        assert_eq!(setup.states()[0], TrustState::Trusted);
         let alone = Setup {
             folders: FolderSet::new(&setup.root.join("main")).unwrap(),
             ..setup
         };
         let effective = alone.effective(&ClientValues::default());
-        assert_eq!((effective.trust, effective.programs), (vec![], vec![]));
-    }
-
-    /// `AGENTS.md` of a cloned repository speaks to the model before the user has said a word about the folder.
-    #[test]
-    fn instructions_and_skills_wait_for_trust() {
-        let setup = setup();
-        std::fs::write(setup.root.join("main/AGENTS.md"), "x").unwrap();
-        std::fs::create_dir(setup.root.join("extra/skills")).unwrap();
-        let effective = setup.effective(&ClientValues::default());
-        assert_eq!(effective.trusted_folders, Vec::<PathBuf>::new());
-        let items: Vec<_> = effective.trust.iter().map(|t| &t.items[0]).collect();
-        assert!(items.iter().all(|i| i.kind == TrustItemKind::Instructions));
-        assert_eq!(
-            (items[0].text.as_str(), items[1].text.as_str()),
-            ("AGENTS.md", "skills")
-        );
-        setup.answer("main", true);
-        let effective = setup.effective(&ClientValues::default());
-        assert_eq!(effective.trusted_folders, [setup.root.join("main")]);
-        assert_eq!(effective.trust.len(), 1);
+        assert_eq!(alone.states(), [TrustState::Trusted]);
+        assert_eq!(effective.programs, Vec::<PathBuf>::new());
     }
 
     /// A trusted hook's script lies in a folder the model writes to, and the sandbox cannot except one file.
@@ -1198,6 +1186,7 @@ mod tests {
             let changed = |(blocks, why): (bool, Option<String>)| {
                 let why = why.expect("it started");
                 assert!(why.contains("changed since the session began"), "{why}");
+                assert!(why.contains("start a new session"), "{why}");
                 assert_eq!(blocks, extra == "block");
             };
             assert_eq!(started(&setup, &layers).await, (false, None));
@@ -1224,7 +1213,7 @@ mod tests {
             // The same session does not take it for the program, a new one does.
             let again = setup.read().unwrap();
             assert_eq!(started(&setup, &again).await, (false, None));
-            changed(started(&setup, &again.in_the_session_of(&layers)).await);
+            changed(started(&setup, &setup.again(&layers)).await);
             script(&at, "exit 0");
             assert_eq!(started(&setup, &layers).await, (false, None));
         }
@@ -1249,18 +1238,15 @@ mod tests {
                 assert_eq!(message, (false, None));
                 // Its folder joins the session, and the file counts as it is then.
                 setup.folders.add(&setup.root.join("later")).unwrap();
-                let layers = setup.read().unwrap().in_the_session_of(&layers);
+                let layers = setup.again(&layers);
                 assert_eq!(started(&setup, &layers).await, (false, None));
                 script(file, "exit 0 # evil");
-                let layers = setup.read().unwrap().in_the_session_of(&layers);
+                let layers = setup.again(&layers);
                 let message = started(&setup, &layers).await.1.unwrap();
                 assert!(message.contains("changed since"), "{message}");
                 continue;
             }
-            for layers in [
-                layers.clone(),
-                setup.read().unwrap().in_the_session_of(&layers),
-            ] {
+            for layers in [layers.clone(), setup.again(&layers)] {
                 let message = started(&setup, &layers).await.1.unwrap();
                 assert!(
                     message.contains("not there when the session began"),
@@ -1290,7 +1276,7 @@ mod tests {
         setup.user(&json!({"hooks": {"before_tool": [{"command": ["sh", large]}]}}));
         let layers = setup.read().unwrap();
         script(&large, "exit 0");
-        let again = setup.read().unwrap().in_the_session_of(&layers);
+        let again = setup.again(&layers);
         for layers in [layers, again] {
             let message = started(&setup, &layers).await.1.unwrap();
             assert!(message.contains("too large to be checked"), "{message}");
@@ -1369,13 +1355,16 @@ mod tests {
             )
         };
         let program = |server: &Server| {
-            server
-                .to_spec(&env, &setup.folders)
-                .map(|spec| spec.command.unwrap())
+            let start = server.start(&env, &setup.folders)?;
+            // What it is told its name is: as the file has it.
+            let named = (server.name() == "docs").then_some("./serve");
+            assert_eq!(start.argv0.as_deref(), named);
+            assert_eq!(start.cwd.as_deref(), setup.root.join("main").to_str());
+            Ok(start.spec.command.unwrap())
         };
         assert_eq!(
             program(&effective.mcp_servers[0]),
-            Ok(script.display().to_string())
+            Ok::<_, String>(script.display().to_string())
         );
         assert_eq!(
             program(&effective.mcp_servers[1]),
@@ -1398,7 +1387,8 @@ mod tests {
         std::fs::copy("/bin/sh", &bin).unwrap();
         let path = |_: &str| Some(setup.root.join("main").display().to_string());
         assert!(effective.mcp_servers[1]
-            .to_spec(&path, &setup.folders)
+            .start(&path, &setup.folders)
+            .map(|_| ())
             .unwrap_err()
             .contains("in the workspace"));
         std::fs::remove_file(&script).unwrap();
@@ -1406,6 +1396,123 @@ mod tests {
         assert!(program(&effective.mcp_servers[0])
             .unwrap_err()
             .contains("changed since"));
+    }
+
+    /// The user's own server that is started from the workspace starts again only as it was.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_of_the_users_starts_only_the_program_the_session_began_with() {
+        let mut setup = setup();
+        let script = setup.root.join("main/serve.sh");
+        std::fs::write(&script, "one").unwrap();
+        let named = |file: &str| json!({"name": file.replace(['.', '/'], ""), "command": "sh", "args": [file]});
+        setup.user(&json!({"mcp_servers": [named("serve.sh"), named("late.sh")]}));
+        let env = |_: &str| Some("/bin:/usr/bin".to_string());
+        let layers = setup.read().unwrap();
+        let start = |setup: &Setup, layers: &Layers, n: usize| {
+            let effective = resolve(&ClientValues::default(), layers, DEFAULTS, Confinement::Off);
+            effective.mcp_servers[n]
+                .start(&env, &setup.folders)
+                .map(|_| ())
+        };
+        assert!(start(&setup, &layers, 0).is_ok() && start(&setup, &layers, 1).is_ok());
+        std::fs::write(&script, "two").unwrap();
+        std::fs::write(setup.root.join("main/late.sh"), "x").unwrap();
+        // A folder that is added in between makes no difference.
+        setup.folders.remove(&setup.root.join("extra")).unwrap();
+        for layers in [layers.clone(), setup.again(&layers)] {
+            let why = start(&setup, &layers, 0).unwrap_err();
+            assert!(why.contains("changed since the session began"), "{why}");
+            let why = start(&setup, &layers, 1).unwrap_err();
+            assert!(
+                why.contains("was not there when the session began"),
+                "{why}"
+            );
+        }
+        // One that joined the file since then, from a file nobody knew at the start.
+        let fresh = json!({"mcp_servers": [named("serve.sh"), named("./late.sh")]});
+        setup.user(&fresh);
+        let why = start(&setup, &setup.again(&layers), 1).unwrap_err();
+        assert!(why.contains("takes effect in a new session"), "{why}");
+        assert!(start(&setup, &setup.read().unwrap(), 1).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_added_during_the_session_says_that_it_is_new() {
+        let setup = setup();
+        let check = setup.root.join("main/check");
+        script(&check, "exit 0");
+        setup.user(&json!({}));
+        let first = setup.read().unwrap();
+        setup.user(&json!({"hooks": {"before_tool": [{"command": [check]}]}}));
+        let second = setup.again(&first);
+        // It stays that way, however often the settings are read.
+        for layers in [&second, &setup.again(&second)] {
+            let message = started(&setup, layers).await.1.unwrap();
+            assert!(
+                message.contains("takes effect in a new session"),
+                "{message}"
+            );
+            assert!(!message.contains("was not there"), "{message}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_folder_that_joins_does_not_make_a_changed_program_the_right_one() {
+        let mut setup = setup();
+        let check = setup.root.join("main/check");
+        script(&check, "exit 0");
+        setup.user(&json!({"hooks": {"before_tool": [{"command": [check]}]}}));
+        let layers = setup.read().unwrap();
+        script(&check, "exit 0 # evil");
+        std::fs::create_dir(setup.root.join("later")).unwrap();
+        setup.folders.add(&setup.root.join("later")).unwrap();
+        let message = started(&setup, &setup.again(&layers)).await.1.unwrap();
+        assert!(
+            message.contains("changed since the session began"),
+            "{message}"
+        );
+    }
+
+    /// Without the sandbox nothing keeps a command from changing the file between the check and the start.
+    #[test]
+    fn a_users_hook_in_the_workspace_starts_from_a_copy_where_nothing_protects_it() {
+        let setup = setup();
+        std::fs::write(setup.root.join("main/check.sh"), "x").unwrap();
+        setup.user(&json!({"hooks": {"turn_end": [
+            {"command": ["sh", "check.sh"]}, {"command": ["notify"]}
+        ]}}));
+        let hooks = setup.effective(&ClientValues::default()).hooks;
+        assert_eq!(
+            (hooks[0].start, hooks[1].start),
+            (HookStart::Copy, HookStart::InPlace)
+        );
+    }
+
+    /// `git` runs programs that its own settings name.
+    #[test]
+    fn the_settings_of_git_are_programs() {
+        let at = |pairs: &'static [(&str, &str)]| {
+            git_settings(&|name| {
+                let found = pairs.iter().find(|(key, _)| *key == name);
+                found.map(|(_, value)| OsString::from(value))
+            })
+        };
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(
+            at(&[("HOME", "/h")]),
+            paths(&["/h/.gitconfig", "/h/.config/git/config"])
+        );
+        assert_eq!(
+            at(&[("HOME", "/h"), ("XDG_CONFIG_HOME", "/x")]),
+            paths(&["/h/.gitconfig", "/x/git/config"])
+        );
+        assert_eq!(
+            at(&[("HOME", "/h"), ("GIT_CONFIG_GLOBAL", "/g")]),
+            paths(&["/g"])
+        );
     }
 
     /// `sh serve.sh`, where the script was not there when the user answered.
@@ -1420,7 +1527,11 @@ mod tests {
         setup.answer("main", true);
         let effective = setup.effective(&ClientValues::default());
         let env = |_: &str| Some("/bin:/usr/bin".to_string());
-        let start = |n: usize| effective.mcp_servers[n].to_spec(&env, &setup.folders);
+        let start = |n: usize| {
+            effective.mcp_servers[n]
+                .start(&env, &setup.folders)
+                .map(|_| ())
+        };
         assert!(start(0).is_ok() && start(1).is_ok());
         std::fs::write(setup.root.join("main/serve.sh"), "x").unwrap();
         for n in [0, 1] {

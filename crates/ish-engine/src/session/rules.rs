@@ -16,6 +16,8 @@
 //! An allowing rule is read narrowly, an asking or rejecting one widely: when it cannot be told whether it applies, a
 //! person is asked. No rule holds a secret. What the rules together mean for a call is in [`super::decide`].
 
+mod wire;
+
 use crate::settings::file::looks_like_a_credential;
 use ish_caps::command_rule::{self, shown, CommandRule, CommandScope, Match};
 use ish_caps::workspace::{FolderSet, Located, Removal};
@@ -86,6 +88,8 @@ pub struct Rule {
     /// The command also runs without the operating system's sandbox. Only a session's rule has it, and only for
     /// commands run from the one folder it names.
     pub unconfined: bool,
+    /// The id it is stored under; `None`: it was not stored.
+    pub stored_id: Option<String>,
 }
 
 /// A string member without characters a person could not see. No error quotes it.
@@ -244,6 +248,7 @@ impl Rule {
             subject,
             source,
             unconfined,
+            stored_id: None,
         })
     }
 
@@ -287,6 +292,9 @@ impl Rule {
 
     /// Names the rule in lists and events: the same rule from the same place has the same id.
     pub fn id(&self) -> String {
+        if let Some(id) = &self.stored_id {
+            return id.clone();
+        }
         let source = match &self.source {
             RuleSource::User => json!("user"),
             RuleSource::Session => json!("session"),
@@ -384,8 +392,8 @@ pub struct McpCall {
     /// The tool's own name at the server.
     pub tool: String,
     pub origin: ServerOrigin,
-    /// A hash of what makes the server this server (its command or address): another server under the same name is
-    /// asked about anew.
+    /// The server's name and a hash of what makes it this server ([`crate::session::mcp::rule_server`]): another
+    /// server under the same name is asked about anew.
     pub identity: String,
     /// The server's own word (`readOnlyHint`).
     pub read_only_hint: bool,
