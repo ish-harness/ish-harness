@@ -93,7 +93,11 @@ func composeLayers(layered any, layers ...hostLayer) (json.RawMessage, map[strin
 
 // composeOwn composes the agent as a run does, without a prompt or run options.
 func (a Agent) composeOwn() (json.RawMessage, map[string]core.Route, uint32, error) {
-	layered, err := core.LayeredSelf(a, a.objects)
+	own, err := core.OwnMembers(a, a.objects)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	layered, err := core.Layer(own)
 	if err != nil {
 		return nil, nil, 0, err
 	}

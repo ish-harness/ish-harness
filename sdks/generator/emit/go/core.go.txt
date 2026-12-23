@@ -1686,15 +1686,6 @@ func SelfPayload(value any, objects func() (map[string]any, error), options any,
 	return Layer(own, layer, top)
 }
 
-// LayeredSelf is a value class's own members as Rust layers them alone, for a request that holds them under one member.
-func LayeredSelf(value any, objects func() (map[string]any, error)) (any, error) {
-	own, err := OwnMembers(value, objects)
-	if err != nil {
-		return nil, err
-	}
-	return Layer(own)
-}
-
 // Nested is the layer that holds options under key: nil when no member of the options is set (the call then sends none).
 func Nested(key string, options any) any {
 	members, err := memberObject(options)
