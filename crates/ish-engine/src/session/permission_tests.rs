@@ -3100,3 +3100,22 @@ async fn an_apps_function_named_like_a_tool_that_changes_things_is_asked_each_ti
         }
     }
 }
+
+/// What the state says of ish's own files holds from when it is first said: not only from the first turn on.
+#[tokio::test]
+async fn the_state_says_from_the_start_what_is_closed_of_ishs_own_files() {
+    if !ish_caps::confine::status().files {
+        eprintln!("not run here: the_state_says_from_the_start_what_is_closed");
+        return;
+    }
+    let work = work();
+    let session = work.start(Some("auto"), true).await;
+    session.add_folder(&work.path("data")).await.unwrap();
+    let said = session.sandbox_state();
+    work.bash(&session, "ls", "").await;
+    assert_eq!(session.sandbox_state(), said);
+    let id = session.id().to_string();
+    session.close().await;
+    let stored = work.host.info(&id).unwrap().sandbox;
+    assert_eq!(stored.limits, said.limits);
+}

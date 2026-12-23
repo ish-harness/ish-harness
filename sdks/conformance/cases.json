@@ -27023,11 +27023,23 @@
           ]
         },
         {
-          "key": "log_first_checkpoint",
+          "key": "log_first_turn",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream",
             "after": "$ref:log_first.sequence"
+          },
+          "fields": [
+            "event.sequence",
+            "event.kind"
+          ]
+        },
+        {
+          "key": "log_first_checkpoint",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_first_turn.sequence"
           },
           "fields": [
             "event.sequence",
@@ -27354,7 +27366,7 @@
             "event.kind": "sandbox_state"
           },
           "log_first_checkpoint": {
-            "event.sequence": 2,
+            "event.sequence": 3,
             "event.kind": "checkpoint_created"
           },
           "parts_result": {
@@ -27420,6 +27432,10 @@
           "e_title": {
             "event.event_type": "session_info_changed",
             "event.data.title": "hello"
+          },
+          "log_first_turn": {
+            "event.sequence": 2,
+            "event.kind": "turn_start"
           }
         }
       }
@@ -44406,7 +44422,7 @@
             "files.counts.deleted": 1,
             "conversation.hidden": [
               [
-                1,
+                2,
                 10
               ]
             ],

@@ -82,7 +82,7 @@ pub(super) fn present_folders(folders: &[String]) -> Vec<String> {
 }
 
 /// The folders of a session in `state`, as they are now. `Err`: why no path of it can be judged.
-fn folders_of(
+pub(super) fn folders_of(
     factory: &dyn SessionFactory,
     store: &SessionStore,
     state: &SessionState,
@@ -535,11 +535,6 @@ impl Session {
 
     pub(crate) fn folder_store(&self) -> FolderStore {
         FolderStore::new(self.host.store.clone(), self.factory().rules_owner())
-    }
-
-    /// ish's own files in the session's folders, which no command reaches either.
-    pub(crate) fn settings_own_files(&self) -> Vec<PathBuf> {
-        self.settings.reach.read().own_files.clone()
     }
 
     /// The files that hooks and MCP servers are started from: those of the running turn and those read last.

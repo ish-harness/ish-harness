@@ -7,6 +7,7 @@ use super::{
 use ish_caps::coding_tools::{mutating_call, MutatingCall};
 use ish_caps::confine::{self, ConfinementSettings, ConfinementStatus, SessionSandbox};
 use ish_caps::jobs::JobOwner;
+use ish_caps::workspace::FolderSet;
 use ish_data_plane::events::{
     kind, CallConfinement, ConfinementBackend, FilesConfinement, NetworkConfinement, SandboxReason,
     SandboxState,
@@ -97,6 +98,7 @@ pub(super) fn chosen(state: &SessionState) -> Option<SandboxMode> {
 
 fn wanted(
     factory: &dyn SessionFactory,
+    store: &SessionStore,
     context: &SessionContext,
     state: &SessionState,
     of_settings: Option<SandboxMode>,
@@ -117,11 +119,18 @@ fn wanted(
             folders.push(at.clone());
         }
     }
+    // ish's own files in those folders, which no command reaches either
+    let in_folders = super::in_force::folders_of(factory, store, state);
+    let own_files = in_folders
+        .iter()
+        .flat_map(FolderSet::excluded)
+        .map(PathBuf::from)
+        .collect();
     Wanted {
         mode: chosen(state).or(of_settings).unwrap_or(places.sandbox),
         folders,
         own: places.own,
-        own_files: Vec::new(),
+        own_files,
         protect: Vec::new(),
     }
 }
@@ -182,11 +191,13 @@ fn in_force(mode: SandboxMode, roots: Vec<PathBuf>, status: &ConfinementStatus) 
 /// The sandbox of a session that is not open: how its commands would be confined if it were opened now.
 pub(super) fn of_stored(
     factory: &dyn SessionFactory,
+    store: &SessionStore,
     context: &SessionContext,
     state: &SessionState,
     of_settings: Option<SandboxMode>,
 ) -> SandboxState {
-    wanted(factory, context, state, of_settings, &mut BTreeMap::new()).state()
+    let settled = &mut BTreeMap::new();
+    wanted(factory, store, context, state, of_settings, settled).state()
 }
 
 /// The last `sandbox_state` in the log of session `id`.
@@ -207,7 +218,7 @@ impl Sandbox {
         let mut settled = BTreeMap::new();
         let context = super::info::context(Some(id), state, None);
         // (the settings files are read once the session is there; until then nothing runs in it)
-        let wanted = wanted(factory, &context, state, None, &mut settled);
+        let wanted = wanted(factory, store, &context, state, None, &mut settled);
         let commands = SessionSandbox::new(wanted.mode, wanted.folders, may_ask(state));
         Sandbox {
             commands: Arc::new(commands),
@@ -232,7 +243,6 @@ impl Session {
     fn wanted_sandbox(&self, state: &SessionState) -> Wanted {
         // (a running turn keeps the value it began with; a new one holds from its end)
         let of_settings = self.sandbox_of_settings(state.unconfined_allowed);
-        let own_files = self.settings_own_files();
         // A command of a running turn writes where its file tools do.
         let mut state = state.clone();
         let running = self.settings.turn_id.lock().is_some();
@@ -245,12 +255,12 @@ impl Session {
         let mut settled = self.sandbox.settled.lock();
         let mut wanted = wanted(
             &*self.factory(),
+            &self.host.store,
             &self.context_of(state),
             state,
             of_settings,
             &mut settled,
         );
-        wanted.own_files = own_files;
         wanted.protect = self.settings_programs();
         wanted
     }

@@ -147,8 +147,13 @@ impl SessionHost {
                     ish_caps::confine::status();
                     self.sandbox_of_stored(id, &state)
                 });
-                let sandbox =
-                    super::sandbox::of_stored(&**self.factory(), &context, &state, of_settings);
+                let sandbox = super::sandbox::of_stored(
+                    &**self.factory(),
+                    self.store(),
+                    &context,
+                    &state,
+                    of_settings,
+                );
                 (state, Live::default(), options, sandbox)
             }
         };
