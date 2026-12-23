@@ -2977,7 +2977,7 @@ impl CoreRunner {
                                 for _ in 0..adapter_invocations {
                                     let _ = target_tool_instance.finish_tool_output(false).await;
                                 }
-                                return Err(CoreRunnerError::ToolExecution(err));
+                                return Err(CoreRunnerError::fatal_tool(err));
                             }
                             Err(
                                 ToolCallError::Recoverable(err)
@@ -3069,7 +3069,7 @@ impl CoreRunner {
                             for _ in 0..adapter_invocations {
                                 let _ = target_tool_instance.finish_tool_output(false).await;
                             }
-                            return Err(CoreRunnerError::ToolExecution(err));
+                            return Err(CoreRunnerError::fatal_tool(err));
                         }
                         Err(ToolCallError::Recoverable(err)) => {
                             raw_output.failed = true;
@@ -3172,7 +3172,7 @@ impl CoreRunner {
                         for _ in invocation + 1..adapter_invocations {
                             let _ = target_tool_instance.finish_tool_output(false).await;
                         }
-                        return Err(CoreRunnerError::ToolExecution(error));
+                        return Err(CoreRunnerError::fatal_tool(error));
                     }
                 }
 

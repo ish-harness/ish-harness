@@ -62,6 +62,8 @@ fn classify_run_error(error: &ish_engine::CoreRunnerError) -> Failure {
         | E::InvalidHistory(_)
         | E::InvalidPromptImage { .. } => ("configuration_error", EXIT_CONFIG),
         E::Trace(_) | E::SessionHistory(_) | E::Checkpoint(_) => ("storage_error", EXIT_RUN_FAILED),
+        // No engine, or one that cannot start the image: the setup, not a tool.
+        E::SandboxUnavailable(_) => ("sandbox_unavailable", EXIT_CONFIG),
         E::ToolExecution(_)
         | E::ToolDispatch(_)
         | E::SourceRegisterResolution(_)

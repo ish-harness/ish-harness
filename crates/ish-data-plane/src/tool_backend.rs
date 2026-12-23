@@ -532,7 +532,21 @@ pub enum ToolCallError {
     Fatal(String),
 }
 
+/// How the text of a failure starts that ended a run because its sandbox cannot be used.
+const SANDBOX_UNAVAILABLE: &str = "Sandbox unavailable: ";
+
 impl ToolCallError {
+    /// The sandbox the tool works in cannot be used. The run ends: a model cannot repair it, and nothing runs
+    /// anywhere else instead.
+    pub fn sandbox_unavailable(message: impl std::fmt::Display) -> Self {
+        Self::Fatal(format!("{SANDBOX_UNAVAILABLE}{message}"))
+    }
+
+    /// Why the sandbox cannot be used, when the fatal failure `text` says that.
+    pub fn sandbox_unavailable_reason(text: &str) -> Option<&str> {
+        text.strip_prefix(SANDBOX_UNAVAILABLE)
+    }
+
     /// Classify a legacy string error from a backend that has not implemented
     /// typed tool failures yet. A recoverable failure loses its callback failure marker
     /// ([`crate::callback_failure`]); a fatal one keeps it.

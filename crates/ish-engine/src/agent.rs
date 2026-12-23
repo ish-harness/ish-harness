@@ -72,14 +72,14 @@ impl AgentBuilder {
 
     /// Attach the built-in tools (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`)
     /// bound to `sandbox`.
-    pub fn sandbox(mut self, sandbox: &ish_caps::os_sandbox::LocalSandbox) -> Self {
-        self.tools.extend(sandbox.agent_tools());
+    pub fn sandbox(mut self, sandbox: impl Into<ish_caps::Sandbox>) -> Self {
+        self.tools.extend(sandbox.into().agent_tools());
         self
     }
 
     /// Attach the built-in tools of [`sandbox`](Self::sandbox) plus restricted `eval_code`.
-    pub fn sandbox_with_eval(mut self, sandbox: &ish_caps::os_sandbox::LocalSandbox) -> Self {
-        self.tools.extend(sandbox.agent_tools_with_eval());
+    pub fn sandbox_with_eval(mut self, sandbox: impl Into<ish_caps::Sandbox>) -> Self {
+        self.tools.extend(sandbox.into().agent_tools_with_eval());
         self
     }
 

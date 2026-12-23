@@ -1,0 +1,236 @@
+//! The job host of sessions whose agent works in separate sandboxes (containers, or an application's own), beside
+//! those of this machine.
+//!
+//! A job of a separate sandbox is a process there: it is listed, ended and taken over through its sandbox, and its
+//! number is never given to the controllers of this machine's processes ([`SupervisedJobs`]).
+
+use super::jobs::{job_not_found, JobEnd, JobHost, JobNotice, JobsEnded};
+use super::store::JobRecord;
+use super::supervised_jobs::{block, end_error, signal_name, SupervisedJobs};
+use ish_caps::backend::SeparateSandbox;
+use ish_caps::jobs::{JobEvent, JobInfo as CapsJob, JobState, Tracking};
+use ish_data_plane::events::{JobInfo, UiError};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tokio::sync::broadcast;
+
+/// The member of [`JobRecord::control`] that says in which of the agent's separate sandboxes a job is.
+const SEPARATE: &str = "separate_sandbox";
+
+pub struct SandboxJobs {
+    machine: Arc<SupervisedJobs>,
+    sandboxes: Vec<SeparateSandbox>,
+}
+
+fn info(job: &CapsJob) -> JobInfo {
+    JobInfo {
+        job_id: job.id.clone(),
+        pid: i64::from(job.pid),
+        command: job.command.clone(),
+        started_at: job.started_at as i64,
+        state: if job.state == JobState::Exited {
+            "exited"
+        } else {
+            "running"
+        }
+        .into(),
+        exit_code: job.exit_code.map(i64::from),
+        tracking: None,
+        log_path: None,
+    }
+}
+
+fn control(sandbox: usize) -> Option<Value> {
+    Some(json!({SEPARATE: sandbox}))
+}
+
+/// The separate sandbox a recorded job is in; `None` for a job of this machine.
+fn sandbox_of(record: &JobRecord) -> Option<u64> {
+    record.control.as_ref()?.get(SEPARATE)?.as_u64()
+}
+
+/// What a session hears of `event` of the separate sandbox `sandbox`; `None` for a job of no session.
+fn notice(event: JobEvent, sandbox: usize) -> Option<JobNotice> {
+    match event {
+        JobEvent::Started(job) => Some(JobNotice::Started {
+            session_id: job.owner.clone()?,
+            job: info(&job),
+            start_token: None,
+            control: control(sandbox),
+            procs: Vec::new(),
+        }),
+        JobEvent::Updated(job) => Some(JobNotice::Updated {
+            session_id: job.owner.clone()?,
+            job: info(&job),
+            control: control(sandbox),
+            procs: Vec::new(),
+        }),
+        JobEvent::Ended {
+            job_id,
+            owner,
+            exit_code,
+            signal,
+        } => Some(JobNotice::Ended {
+            session_id: owner?,
+            job_id,
+            exit_code: exit_code.map(i64::from),
+            signal: signal_name(signal),
+        }),
+        JobEvent::Warning {
+            code,
+            message,
+            pids,
+            owner,
+        } => Some(JobNotice::Warning {
+            session_id: owner?,
+            code,
+            message,
+            pids,
+        }),
+    }
+}
+
+/// `record` as the sandbox knows its jobs.
+fn recorded_job(session_id: &str, record: &JobRecord) -> CapsJob {
+    CapsJob {
+        id: record.job_id.clone(),
+        call_id: String::new(),
+        run_id: None,
+        owner: Some(session_id.to_string()),
+        pid: u32::try_from(record.pid).unwrap_or_default(),
+        pgid: None,
+        command: record.command.clone(),
+        started_at: record.started_at.max(0) as u64,
+        state: JobState::Running,
+        exit_code: None,
+        signal: None,
+        tracking: Tracking::ProcessGroup,
+        unattributed: false,
+        log_path: None,
+        procs: Vec::new(),
+    }
+}
+
+impl SandboxJobs {
+    pub fn new(machine: Arc<SupervisedJobs>, sandboxes: Vec<SeparateSandbox>) -> Arc<Self> {
+        for (at, sandbox) in sandboxes.iter().enumerate() {
+            let machine = Arc::downgrade(&machine);
+            sandbox.jobs().add_event_sink(move |event| {
+                let Some(machine) = machine.upgrade() else {
+                    return false;
+                };
+                if let Some(notice) = notice(event, at) {
+                    machine.tell(notice);
+                }
+                true
+            });
+        }
+        Arc::new(SandboxJobs { machine, sandboxes })
+    }
+
+    /// The running jobs of `session_id` in separate sandboxes, as last known.
+    fn running(&self, session_id: &str) -> Vec<(&SeparateSandbox, CapsJob)> {
+        self.sandboxes
+            .iter()
+            .flat_map(|sandbox| {
+                let jobs = sandbox.jobs().jobs_now();
+                jobs.into_iter().map(move |job| (sandbox, job))
+            })
+            .filter(|(_, job)| {
+                job.owner.as_deref() == Some(session_id) && job.state != JobState::Exited
+            })
+            .collect()
+    }
+}
+
+impl JobHost for SandboxJobs {
+    fn subscribe(&self) -> broadcast::Receiver<JobNotice> {
+        self.machine.subscribe()
+    }
+
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        let mut jobs = self.machine.list(session_id);
+        jobs.extend(self.running(session_id).iter().map(|(_, job)| info(job)));
+        jobs.sort_by(|a, b| (a.started_at, &a.job_id).cmp(&(b.started_at, &b.job_id)));
+        jobs
+    }
+
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        let running = self.running(session_id);
+        let Some((sandbox, _)) = running.iter().find(|(_, job)| job.id == job_id) else {
+            return self.machine.end(session_id, job_id);
+        };
+        let ended = block(async { sandbox.jobs().end_job(job_id).await })
+            .map_err(|error| end_error(job_id, error))?;
+        if ended.owner.as_deref() != Some(session_id) {
+            return Err(job_not_found(job_id));
+        }
+        Ok(JobEnd {
+            job_id: job_id.to_string(),
+            exit_code: ended.exit_code.map(i64::from),
+            signal: signal_name(ended.signal),
+        })
+    }
+
+    /// The session ends for good, and its sandboxes with it.
+    fn end_all(&self, session_id: &str) -> JobsEnded {
+        let running = self.running(session_id);
+        let mut done = self.machine.end_all(session_id);
+        for sandbox in &self.sandboxes {
+            let left = block(async { sandbox.close_session(session_id).await });
+            for message in left {
+                self.machine.tell(JobNotice::Warning {
+                    session_id: session_id.to_string(),
+                    code: "cleanup_incomplete".into(),
+                    message,
+                    pids: Vec::new(),
+                });
+            }
+        }
+        let still = self.running(session_id);
+        for (_, job) in running {
+            if still.iter().any(|(_, other)| other.id == job.id) {
+                done.left.push(job.pid);
+            } else {
+                done.ended.push(JobEnd {
+                    job_id: job.id,
+                    exit_code: None,
+                    signal: signal_name(Some(15)),
+                });
+            }
+        }
+        done
+    }
+
+    fn cancel_calls(&self, session_id: &str) {
+        self.machine.cancel_calls(session_id);
+    }
+
+    fn adopt(&self, session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
+        let (separate, machine): (Vec<JobRecord>, Vec<JobRecord>) = recorded
+            .iter()
+            .cloned()
+            .partition(|job| sandbox_of(job).is_some());
+        let mut checked = self.machine.adopt(session_id, &machine);
+        if separate.is_empty() {
+            return checked;
+        }
+        let mut alive = Vec::new();
+        for (at, sandbox) in self.sandboxes.iter().enumerate() {
+            let jobs: Vec<CapsJob> = separate
+                .iter()
+                .filter(|job| job.state != "exited" && sandbox_of(job) == Some(at as u64))
+                .map(|job| recorded_job(session_id, job))
+                .collect();
+            if !jobs.is_empty() {
+                alive.extend(block(async { sandbox.adopt_jobs(session_id, jobs).await }));
+            }
+        }
+        checked.extend(separate.into_iter().map(|mut record| {
+            let runs = alive.contains(&record.job_id);
+            record.state = if runs { "orphaned" } else { "exited" }.into();
+            record
+        }));
+        checked
+    }
+}

@@ -49,7 +49,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 }
 
 /// Runs `future` to its end from synchronous code, inside or outside a runtime.
-fn block<T: Send>(future: impl std::future::Future<Output = T> + Send) -> T {
+pub(super) fn block<T: Send>(future: impl std::future::Future<Output = T> + Send) -> T {
     std::thread::scope(|scope| {
         scope
             .spawn(|| runtime().block_on(future))
@@ -60,7 +60,7 @@ fn block<T: Send>(future: impl std::future::Future<Output = T> + Send) -> T {
 
 /// The error of an `end` the controller refused: an unknown job is `job_not_found`, any other failure is
 /// `job_not_ended` (the job stays listed).
-fn end_error(job_id: &str, error: ish_caps::jobs::JobError) -> UiError {
+pub(super) fn end_error(job_id: &str, error: ish_caps::jobs::JobError) -> UiError {
     match error {
         ish_caps::jobs::JobError::NotFound(_) => job_not_found(job_id),
         other => UiError::new(UiErrorCode::JobNotEnded, other.to_string())
@@ -92,7 +92,7 @@ fn tracking_name(tracking: Tracking) -> &'static str {
     }
 }
 
-fn signal_name(signal: Option<i32>) -> Option<String> {
+pub(super) fn signal_name(signal: Option<i32>) -> Option<String> {
     signal.map(ish_caps::jobs::signal_name)
 }
 
@@ -136,6 +136,11 @@ impl SupervisedJobs {
             shared.forward(&controller, event);
             true
         });
+    }
+
+    /// Tells the sessions `notice`.
+    pub(super) fn tell(&self, notice: JobNotice) {
+        let _ = self.shared.tx.send(notice);
     }
 
     /// The controllers this host follows (the first takes over jobs after a restart).

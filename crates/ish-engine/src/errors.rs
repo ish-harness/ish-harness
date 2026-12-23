@@ -281,6 +281,9 @@ pub enum CoreRunnerError {
     },
     Trace(String),
     ToolExecution(String),
+    /// The sandbox of a tool cannot be used: no container engine, one that does not answer, or one the
+    /// application says cannot be had.
+    SandboxUnavailable(String),
     /// The request cannot fit the context window even after compaction (A.8):
     /// the run ends with stop reason `context_overflow`.
     ContextOverflow(String),
@@ -296,6 +299,16 @@ pub enum CoreRunnerError {
 }
 
 impl std::error::Error for CoreRunnerError {}
+
+impl CoreRunnerError {
+    /// The error of a run that the fatal failure `text` of a tool ended.
+    pub(crate) fn fatal_tool(text: String) -> Self {
+        match ish_data_plane::tool_backend::ToolCallError::sandbox_unavailable_reason(&text) {
+            Some(reason) => Self::SandboxUnavailable(reason.to_string()),
+            None => Self::ToolExecution(text),
+        }
+    }
+}
 
 impl std::fmt::Display for CoreRunnerError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -336,6 +349,7 @@ impl std::fmt::Display for CoreRunnerError {
             }
             Self::Trace(message) => write!(formatter, "TraceError: {message}"),
             Self::ToolExecution(message) => write!(formatter, "ToolExecutionError: {message}"),
+            Self::SandboxUnavailable(message) => formatter.write_str(message),
             Self::ContextOverflow(message) => write!(formatter, "context_overflow: {message}"),
             Self::StructuredOutput(message) => {
                 write!(formatter, "StructuredOutputValidationError: {message}")
@@ -540,6 +554,10 @@ impl CoreRunnerError {
             Self::ToolExecution(message) => (
                 Some("tool_execution"),
                 json!({"kind": "tool_execution", "message": message}),
+            ),
+            Self::SandboxUnavailable(message) => (
+                Some("sandbox_unavailable"),
+                json!({"kind": "sandbox_unavailable", "message": message}),
             ),
             Self::ContextOverflow(message) => (
                 Some("context_overflow"),

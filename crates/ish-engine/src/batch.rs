@@ -782,7 +782,7 @@ impl CoreRunner {
                 Err(ToolCallError::Fatal(error)) => {
                     let _ = tool.finish_tool_output(false).await;
                     finish_unrecorded(&items[rest..]).await;
-                    return Err(CoreRunnerError::ToolExecution(error));
+                    return Err(CoreRunnerError::fatal_tool(error));
                 }
                 Err(ToolCallError::Recoverable(error)) => {
                     raw_output.failed = true;
@@ -812,7 +812,7 @@ impl CoreRunner {
             }
             if let Err(error) = tool.finish_tool_output(true).await {
                 finish_unrecorded(&items[rest..]).await;
-                return Err(CoreRunnerError::ToolExecution(error));
+                return Err(CoreRunnerError::fatal_tool(error));
             }
             if let Err(error) = self.publish_tool_result(&call.name, &masked_observation) {
                 finish_unrecorded(&items[rest..]).await;
