@@ -1762,7 +1762,11 @@ impl SessionHost {
         let _load_guard = self.inner.lock_session(id).await;
         let live = self.inner.live.lock().get(id).cloned();
         let (session, unread_jobs) = match live {
-            Some(session) => (session, None),
+            Some(session) => {
+                // it may have become live while this waited for the lock
+                self.known(id)?;
+                (session, None)
+            }
             None => {
                 if !self.known_deletable(id)? {
                     return self.delete_again(id).await;

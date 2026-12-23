@@ -308,3 +308,44 @@ async fn a_state_the_store_refuses_is_answered_with_the_stores_error() {
     assert_eq!(session.state.lock().title, None);
     session.commit(change).unwrap();
 }
+
+/// An agent called `name`.
+struct Named(&'static str, Arc<TestFactory>);
+
+impl SessionFactory for Named {
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.1.build_turn(build)
+    }
+    fn agent_info(&self) -> (String, String) {
+        (self.0.into(), String::new())
+    }
+}
+
+/// A delete by another agent that waited for a load of the session finds that it is not its own.
+#[tokio::test]
+async fn a_delete_does_not_take_another_agents_session_that_became_live() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let named = |name| Arc::new(Named(name, quiet_factory()));
+    let host = host_of(&store, named("one"), Arc::new(NoJobs));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    drop(session);
+    let loading = host.inner.lock_session(&id).await;
+    let deleting = tokio::spawn({
+        let (other, id) = (host.with_factory(named("two")), id.clone());
+        async move { other.delete_session(&id).await }
+    });
+    // until the delete waits for the lock too
+    while host.inner.load_locks.lock()[&id].users < 2 {
+        tokio::task::yield_now().await;
+    }
+    let loaded = host
+        .load_session_locked(&id, LoadOptions::default(), None, false, false)
+        .await
+        .unwrap();
+    drop(loading);
+    let refused = deleting.await.unwrap().unwrap_err();
+    assert_eq!(refused.code, UiErrorCode::SessionNotFound);
+    assert!(!loaded.session.is_closed());
+}
