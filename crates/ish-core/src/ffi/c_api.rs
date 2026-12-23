@@ -1946,6 +1946,7 @@ unsafe fn agent_run_response(
                             callback,
                             release,
                             user_data: context,
+                            _keep: None,
                         }))
                             as Arc<dyn crate::permissions::DataPlaneAccessControl>
                     })
@@ -3300,6 +3301,56 @@ pub unsafe extern "C" fn ish_ffi_host_callback_open_completion(
     serving(options_json, notify, user_data, out)
 }
 
+/// Opens the host functions of one agent (its tools, workflows, host subagents and handlers) for the
+/// sessions it starts, loads or serves. options_json is {"handlers"?: integer}: the handler bits of
+/// ish_ffi_agent_run_completion_v2 (the callback kinds the agent has besides its tools). The
+/// response data is {"handle"}: name it as `agent_host` in session.start, session.load,
+/// session.serve_acp or session.serve_http, then close it with handle.close. Every request of a
+/// turn of those sessions goes to notify(id, name, arguments_json), with the names, arguments and
+/// results of an agent run in completion mode, from Rust threads and several at once, and is
+/// completed with ish_ffi_callback_complete or ish_ffi_callback_fail. The functions outlive the
+/// call: once the handle is closed and the last session or server using it is gone, Rust sends the
+/// reserved notice "__ish_agent_host_closed" (id 0) exactly once and never calls notify again; when
+/// an error is returned nothing is retained and that notice is not sent. A nonzero
+/// callback_timeout_ms fails a request that is not completed in time (0: no limit). The contract is
+/// published in crates/ish-core/schemas/host-callbacks.json (entry_points.ish_ffi_agent_host_open_completion).
+///
+/// # Safety
+/// A non-null `options_json` must reference valid NUL-terminated UTF-8. `notify` and `user_data`
+/// must stay valid and thread-safe until the "__ish_agent_host_closed" notice.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_agent_host_open_completion(
+    options_json: *const c_char,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    callback_timeout_ms: u32,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let options = if options_json.is_null() {
+            json!({})
+        } else {
+            let text = CStr::from_ptr(options_json)
+                .to_str()
+                .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
+            super::extra_members::parse_entry_request("ish_ffi_agent_host_open_completion", text)?
+        };
+        let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
+        super::agent_host::open(&options, notify, user_data as usize, callback_timeout_ms)
+    }));
+    let envelope = match result {
+        Ok(Ok(data)) => json!({"ok":true,"data":data}),
+        Ok(Err(error)) => super::error_envelope(error),
+        Err(_) => super::error_envelope(
+            "Rust core panicked while opening the functions of an agent".to_string(),
+        ),
+    };
+    let out = CString::new(envelope.to_string())
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
+        .into_raw();
+    serving(options_json, notify, user_data, out)
+}
+
 /// Parse the host-callback options, check that the owner keeps that handler, build the host with
 /// `host` and register it; the response envelope. Nothing is built (so no close runs) on an error.
 unsafe fn open_host_callback_envelope(
@@ -3762,33 +3813,9 @@ unsafe fn ffi_agent_completion_v2(
     let Some(notify) = notify else {
         return refused_run(payload_ptr, "completion callback is required".into());
     };
-    let known = completion_mode::HANDLER_POLICY_DECISION
-        | completion_mode::HANDLER_LIFECYCLE
-        | completion_mode::HANDLER_MODEL
-        | completion_mode::HANDLER_TOOL_STAGES
-        | completion_mode::HANDLER_DRAFT_MODEL
-        | completion_mode::HANDLER_EVENT
-        | completion_mode::HANDLER_ASYNC_MODEL;
-    if handlers & !known != 0 {
-        return refused_run(
-            payload_ptr,
-            format!("unknown completion handler bits in {handlers:#x}"),
-        );
-    }
-    if handlers & completion_mode::HANDLER_MODEL != 0
-        && handlers & completion_mode::HANDLER_ASYNC_MODEL != 0
-    {
-        return refused_run(
-            payload_ptr,
-            super::invalid_argument(
-                "model_handler and async_model_handler were both given: an agent takes one model handler",
-            ),
-        );
-    }
-    let handlers = if handlers & completion_mode::HANDLER_ASYNC_MODEL != 0 {
-        handlers & !completion_mode::HANDLER_ASYNC_MODEL | completion_mode::HANDLER_MODEL
-    } else {
-        handlers
+    let handlers = match completion_mode::handler_kinds(handlers) {
+        Ok(handlers) => handlers,
+        Err(error) => return refused_run(payload_ptr, error),
     };
     if !payload_ptr.is_null() {
         // The run and stream entries are the `agent.run` operation: traced like every operation that goes through `ish_invoke_json`.
@@ -4309,12 +4336,42 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
     callback_timeout_ms: u32,
     handlers: u32,
 ) -> i32 {
+    // The thread that makes a blocking call waits for it, and its event loop with it.
+    let event_loop = match handlers & super::completion::SPAWN_BLOCKING_CALL {
+        0 => 0,
+        _ => super::loops::current(),
+    };
+    spawn_completion(
+        entry,
+        payload_json,
+        on_event,
+        notify,
+        user_data,
+        token_id,
+        callback_timeout_ms,
+        handlers,
+        event_loop,
+    )
+}
+
+/// `ish_ffi_spawn_completion` of a call that blocks the event loop `event_loop` (0: none).
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn spawn_completion(
+    entry: *const c_char,
+    payload_json: *const c_char,
+    on_event: Option<IshStreamEventCallback>,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    token_id: u64,
+    callback_timeout_ms: u32,
+    handlers: u32,
+    event_loop: u64,
+) -> i32 {
     super::pin::pin_library();
     catch_unwind(AssertUnwindSafe(|| {
         let (Some(notify), false, false) = (notify, entry.is_null(), payload_json.is_null()) else {
             return super::completion::COMPLETION_INVALID_ARGUMENT;
         };
-        super::pin::pin_callback(notify);
         let Ok(entry) = CStr::from_ptr(entry).to_str() else {
             return super::completion::COMPLETION_INVALID_ARGUMENT;
         };
@@ -4350,11 +4407,18 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             |_| Vec::new(),
             |value| super::handles::handles_named(&value),
         );
-        super::uses::spawned((notify as usize, user_data as usize), named);
+        let host = (notify as usize, user_data as usize);
+        super::uses::spawned(host, named);
+        // Last before the thread: from here on `quiesce_hosts` ends the call.
+        let Some(number) = super::completion::begin_call(notify, user_data as usize) else {
+            super::uses::served(host);
+            return super::completion::SPAWN_HOSTS_QUIESCED;
+        };
         let spawned = std::thread::Builder::new()
             .name("ish-spawned-call".into())
             .stack_size(8 << 20)
             .spawn(move || {
+                super::loops::set_current(event_loop);
                 let call = call;
                 let pins = pins;
                 let bound = blocking.then(|| {
@@ -4370,19 +4434,12 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
                 // The call's pins drop before the host hears it is done: a handle the host
                 // releases right after the done notice closes at once.
                 drop(pins);
-                let done = CString::new("__ish_done").expect("static name");
-                // Through the pump a routed session's notices queue in, after the ones the call
-                // itself queued there (`__ish_cancel`), never past them.
-                let text = CStr::from_ptr(response).to_string_lossy();
-                if !super::pump::routed(call.notify, call.user_data, 0, "__ish_done", &text) {
-                    super::completion::notify_host(|| {
-                        (call.notify)(0, done.as_ptr(), response, call.user_data as *mut c_void)
-                    });
-                }
+                super::completion::end_call(number, CStr::from_ptr(response));
                 super::uses::served((call.notify as usize, call.user_data));
                 ish_ffi_free(response);
             });
-        if spawned.is_ok() {
+        // A call the quiesce already ended answers 0: its host heard `__ish_done`.
+        if spawned.is_ok() || !super::completion::drop_call(number) {
             0
         } else {
             4
@@ -4454,11 +4511,38 @@ pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
+/// Tells Rust which event loop the calling thread runs, until it is told another: `event_loop` is a
+/// nonzero number of the host's choice for the loop, 0 for none (a thread runs none until it says so). A
+/// blocking operation made on the thread (`ish_ffi_call`, `ish_ffi_pump_spawn` and an
+/// `ish_ffi_spawn_completion` with bit 31 of `handlers`) blocks that loop until it ends. A host that serves
+/// a request on that loop (`ish_ffi_callback_on_loop`) then gets the request refused, instead of a
+/// hang, when the operation waits for something that needs the answer.
+#[no_mangle]
+pub extern "C" fn ish_ffi_thread_loop(event_loop: u64) {
+    super::loops::set_current(event_loop);
+}
+
+/// Tells Rust that the host serves the pending completion-mode callback `id` on the event loop
+/// `event_loop` (a number given to `ish_ffi_thread_loop`; 0: on no loop, which also ends an earlier
+/// placement). While a blocking operation made on that loop's thread waits for something it cannot get before
+/// the callback is answered (by the handles the operation names and what they use), Rust fails the
+/// callback as `ish_ffi_callback_reject_async` does and sends its `__ish_cancel` notice. It does not
+/// matter which came first, and an operation that can end without the answer refuses nothing. The host
+/// calls it before it starts its function on the loop. Same return codes as `ish_ffi_callback_complete` (3 never
+/// occurs); 2 also when the callback was refused now: the host then does not start the function.
+#[no_mangle]
+pub extern "C" fn ish_ffi_callback_on_loop(id: u64, event_loop: u64) -> i32 {
+    catch_unwind(|| super::loops::place(id, event_loop))
+        .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
+}
+
 /// Stops Rust calling into the host, for a host runtime that is shutting down (an interpreter that is
 /// exiting while a run, a stream or a retained session is still alive): waits for every `notify` call
-/// running now and makes none after it returns, in the whole process and for good. A request Rust
-/// would send from then on fails as cancelled and a notice (`__ish_done` and the closed notices
-/// included) is dropped, so the host must not wait for one. Every other entry point stays callable.
+/// running now and makes none after it returns, in the whole process and for good. Its last calls are
+/// made before it returns, on this thread: each spawned call that is still open gets its `__ish_done`
+/// notice, with the error `spawn_failed` (status 6) as a call spawned later gets it. A request Rust
+/// would send from then on fails as cancelled and a closed notice is dropped, so the host must not
+/// wait for one. Every other entry point stays callable.
 #[no_mangle]
 pub extern "C" fn ish_ffi_host_quiesce() {
     let _ = catch_unwind(super::completion::quiesce_hosts);
@@ -5772,6 +5856,7 @@ mod c_policy_callback_tests {
             callback: lifecycle_callback,
             release: lifecycle_result_free,
             user_data: &data as *const _ as usize,
+            _keep: None,
         };
         let mut context = crate::interceptors::LifecycleContext::new(
             "trace-ffi",
@@ -5833,6 +5918,7 @@ mod c_policy_callback_tests {
             callback: json_decision_callback,
             release: json_decision_release,
             user_data: &data as *const _ as usize,
+            _keep: None,
         });
         assert!(policy.check_access("agent", "vault", "export", 4).unwrap());
         assert_eq!(
@@ -7058,6 +7144,14 @@ mod c_fleet_and_server_tests {
 
     unsafe extern "C" fn no_close(_user_data: *mut c_void) {}
 
+    unsafe extern "C" fn no_notice(
+        _id: u64,
+        _name: *const c_char,
+        _arguments: *const c_char,
+        _user_data: *mut c_void,
+    ) {
+    }
+
     /// The exported functions of the C header that take a request (`payload_json`, `request_json`, `options_json`) are
     /// found in `ish.h`, not listed by hand: each must reach, through the functions its body calls, a function that
     /// folds `extra` (a call into `extra_members`). A new `ish_ffi_*` variant that parses its own request without the
@@ -7284,6 +7378,13 @@ mod c_fleet_and_server_tests {
                         Some(no_close),
                         none,
                     )
+                }),
+            ),
+            (
+                "ish_ffi_agent_host_open_completion",
+                "ish_ffi_agent_host_open_completion",
+                Box::new(|| unsafe {
+                    ish_ffi_agent_host_open_completion(empty.as_ptr(), Some(no_notice), none, 0)
                 }),
             ),
             // The wrapper entry folds the payload as the operation it names.

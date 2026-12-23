@@ -50,7 +50,9 @@ pub use plan::{
 };
 pub mod transcript;
 
+pub mod atif;
 pub mod compaction;
+pub mod configuration;
 pub mod context_archive;
 pub mod counting;
 pub(crate) mod history_shape;

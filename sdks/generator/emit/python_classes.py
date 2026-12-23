@@ -343,9 +343,11 @@ class ClassesMixin:
         return "".join(out)
 
     def session_bodies(self, m: dict) -> tuple[str, str]:
-        """The bodies of an Agent method that sends the agent's own members with its parameters and options (`session.*`): the agent wire goes
-        under `members_key`, the parameters flat, each option under its wire parent when it has one."""
+        """The bodies of an Agent method that sends the agent with its parameters and options (`session.*`): the composed agent goes under
+        `members_key`, the handle of its functions under `host_key`, the parameters flat, each option under its wire parent when it has one."""
         call, r = m["call"], m["result"]
+        sessions = self.d["runtime"]["agent"]["sessions"]
+        host = (sessions["entry"], sessions["closed_notice"])
         flat = [f'({json.dumps(p["key"])}, {ident(p["name"])})' for p in m["params"] if p["kind"] == "member"]
         nested: dict[str, list[str]] = {}
         for o in m["options"]["members"]:
@@ -353,11 +355,14 @@ class ClassesMixin:
             (nested.setdefault(o["wire_parent"], []) if o.get("wire_parent") else flat).append(row)
         parents = "{" + ", ".join(f"{json.dumps(k)}: [{', '.join(v)}]" for k, v in nested.items()) + "}"
         options = "options" if m["options"]["members"] else "{}"
-        args = f'self, {call["op"]!r}, {call["members_key"]!r}, [{", ".join(flat)}], {parents}, types.{m["response"]}, {options}, {tuple(m["options"]["names"])!r}'
+        args = f'self, {call["op"]!r}, {call["members_key"]!r}, {call["host_key"]!r}, {host!r}, _FIELDS, [{", ".join(flat)}], {parents}, types.{m["response"]}, {options}, {tuple(m["options"]["names"])!r}'
         if r["kind"] == "ack":
-            return f"        agent_operation({args})\n", f"        await in_thread(agent_operation, {args})\n"
-        take = f'        return adopt_object({r["class"]}, {self.handle_of(m["response"], r["handle_field"], "answer")}, answer)\n'
-        return f"        answer = agent_operation({args})\n{take}", f"        answer = await in_thread(agent_operation, {args})\n{take}"
+            return f"        agent_operation({args}, lambda _answer: None)\n", f"        await agent_operation_async({args}, lambda _answer: None)\n"
+        if r["kind"] == "whole":
+            take = "lambda answer: answer"
+        else:
+            take = f'lambda answer: adopt_object({r["class"]}, {self.handle_of(m["response"], r["handle_field"], "answer")}, answer)'
+        return f"        return agent_operation({args}, {take})\n", f"        return await agent_operation_async({args}, {take})\n"
 
     def agent_methods(self, c: dict) -> str:
         out = []
@@ -389,7 +394,7 @@ class ClassesMixin:
         order = [n for n in ("Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Agent") if n in self.d["classes"]]
         fields = pprint.pformat(self.d["runtime"]["agent"]["members"], width=150, sort_dicts=False)
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import TYPE_CHECKING, Any, Callable, ClassVar\n\n"
-                "from . import types\nfrom .types import _redacted_repr\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
+                "from . import types\nfrom .types import _redacted_repr\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, agent_operation_async, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .facades import {self.facade_names()}\n    from .types import AgentRunResponse, ModelConfig\n\n"
                 f"_FIELDS: list[dict[str, Any]] = {fields}\n")
         return head + "".join(self.value_py(self.d["classes"][n]) for n in order)

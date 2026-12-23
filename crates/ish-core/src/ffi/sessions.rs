@@ -8,13 +8,16 @@
 //! events and whose result is the turn's run response; `session.events` returns a stream of the
 //! full session log (`session_events_*`), read with `session.events.advance`.
 
+use super::agent_host::{self, AgentHost, TurnHost};
 use super::handles::UniversalHandleRegistry;
-use super::{agent_definition, coded_error, coded_error_with_details, invalid_argument, stream};
+use super::{
+    agent_definition, coded_error, coded_error_with_details, completion, invalid_argument, loops,
+    stream,
+};
 use crate::engine::session::{
     EventCursor, FnSessionFactory, NoJobs, Session, SessionHost, SessionHostConfig, SessionStore,
-    SupervisedJobs, TurnAgent, TurnBuild,
+    SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
 };
-use crate::runner::ToolBackend;
 use dashmap::DashMap;
 use ish_data_plane::events::{
     kind, ConfigOption, ContentPart, CoreEvent, JobInfo, McpServerSpec, SessionOptions, UiError,
@@ -23,8 +26,11 @@ use ish_data_plane::events::{
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use tokio_util::sync::CancellationToken;
+
+mod trajectory;
 
 /// Prefix of a session handle.
 pub(super) const SESSION_PREFIX: &str = "agent_session_";
@@ -37,6 +43,7 @@ pub(super) const HTTP_PREFIX: &str = "session_http_";
 /// catalogs, MCP transports) the definition's string members created.
 struct HostEntry {
     host: SessionHost,
+    definition: Definition,
     _resources: agent_definition::RunResources,
     /// Every handle the definition names stays open while a session or server of it lives, even when
     /// the SDK objects that own them are collected (`handle.release`): each turn resolves them again.
@@ -115,6 +122,51 @@ struct HttpEntry {
     port: u16,
 }
 
+/// What the turns of an agent's sessions are built from.
+struct Definition {
+    prepared: Arc<Value>,
+    options: Vec<ConfigOption>,
+    auth_env_names: Vec<String>,
+}
+
+impl Definition {
+    /// Builds the turns, with the functions of the host in `functions`.
+    fn factory(&self, functions: Option<Arc<AgentHost>>) -> FnSessionFactory {
+        let handle = functions.as_ref().map(|host| host.handle().to_string());
+        // The host's own model handler signs in on its own.
+        let auth_env_names = match &functions {
+            Some(host) if host.has(completion::HANDLER_MODEL) => Vec::new(),
+            _ => self.auth_env_names.clone(),
+        };
+        let prepared = self.prepared.clone();
+        let mut factory = FnSessionFactory::new(move |build: &TurnBuild<'_>| {
+            build_turn(
+                &prepared,
+                super::global_registry(),
+                functions.as_ref(),
+                build,
+            )
+        });
+        factory.options = self.options.clone();
+        factory.auth_env_names = auth_env_names;
+        factory.functions = handle;
+        let prepared = self.prepared.clone();
+        factory.folder = Some(Arc::new(move |cwd: &str| {
+            session_folder(&prepared, super::global_registry(), cwd)
+                .map_err(|reason| UiError::new(UiErrorCode::InvalidArgument, reason))
+        }));
+        factory
+    }
+}
+
+impl HostEntry {
+    /// The host of the definition's sessions; those opened through it call `functions`.
+    fn serving(&self, functions: Option<Arc<AgentHost>>) -> SessionHost {
+        self.host
+            .with_factory(Arc::new(self.definition.factory(functions)))
+    }
+}
+
 fn hosts() -> &'static Mutex<std::collections::HashMap<String, Weak<HostEntry>>> {
     static HOSTS: OnceLock<Mutex<std::collections::HashMap<String, Weak<HostEntry>>>> =
         OnceLock::new();
@@ -156,6 +208,7 @@ pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> 
             Ok(json!({"jobs": session.jobs().iter().map(job_of).collect::<Vec<_>>()}))
         }),
         "session.end_job" => end_job(args),
+        "session.trajectory" => trajectory::export(args),
         "session.serve_acp" => serve_acp(args),
         "session.serve_http" => serve_http(args),
         "session.http.address" => http_address(args),
@@ -189,41 +242,54 @@ fn string_field<'a>(args: &'a Value, name: &str) -> Result<&'a str, String> {
 
 // --- the host of an agent definition -----------------------------------------------------------
 
-/// The members of an agent definition a session cannot serve: they need a host callback that lives
-/// as long as a run, not as long as a session.
-fn refuse_host_members(prepared: &Value) -> Result<(), String> {
-    let object = prepared
-        .as_object()
-        .ok_or_else(|| invalid_argument("agent must be an object (the agent definition)"))?;
-    let present = |key: &str| match object.get(key) {
-        None | Some(Value::Null) => false,
+/// Refuse, naming it, a member of an agent definition no session can serve: a persistence object of the
+/// host (a session keeps its own log in its store), and a function of the host when the request names
+/// no way to call it.
+fn check_host_members(prepared: &Value, functions: Option<&AgentHost>) -> Result<(), String> {
+    let present = |key: &str| match prepared.get(key) {
+        None | Some(Value::Null | Value::Bool(false)) => false,
         Some(Value::Array(items)) => !items.is_empty(),
         Some(Value::Object(members)) => !members.is_empty(),
         Some(_) => true,
     };
-    for key in ["workflows", "host_subagents", "registered_tools"] {
-        if present(key) {
-            return Err(invalid_request(format!(
-                "a session cannot serve {key}: they run in the host, and a session outlives a call"
-            )));
+    if present("host_persistence") {
+        return Err(invalid_argument(
+            "persistence_hooks: a session cannot be kept through the hooks of a persistence object; \
+             it keeps its own log (leave them out, or name a store with persistence)",
+        ));
+    }
+    let unserved = |member: &str| {
+        invalid_argument(format!(
+            "{member}: it runs in the host, and the request names no agent_host that serves it"
+        ))
+    };
+    if functions.is_none() {
+        for key in ["workflows", "host_subagents", "registered_tools"] {
+            if present(key) {
+                return Err(unserved(key));
+            }
+        }
+        let host_tool = prepared
+            .get("tools")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|tool| {
+                tool.get("operation")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+            });
+        if let Some(tool) = host_tool {
+            let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
+            return Err(unserved(&format!("tools: tool '{name}'")));
         }
     }
-    for tool in object
-        .get("tools")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if tool
-            .get("operation")
-            .and_then(Value::as_str)
-            .is_none_or(str::is_empty)
-        {
-            let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
-            return Err(invalid_request(format!(
-                "tool '{name}' is a host function: a session serves only tools that name a Rust operation"
-            )));
-        }
+    let host_draft = prepared
+        .pointer("/speculative_draft_model/host")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if host_draft && !functions.is_some_and(|host| host.has(completion::HANDLER_DRAFT_MODEL)) {
+        return Err(unserved("speculative_draft_model"));
     }
     Ok(())
 }
@@ -236,7 +302,7 @@ fn store_path_of(prepared: &Value) -> PathBuf {
         .unwrap_or_else(crate::engine::session::default_store_path)
 }
 
-fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
+fn host_of(agent: &Value, functions: Option<&AgentHost>) -> Result<Arc<HostEntry>, String> {
     if !agent.is_object() {
         return Err(invalid_argument(
             "agent must be an object (the agent definition)",
@@ -245,7 +311,7 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
     // Taken first, so a host that fails to start drops them on its way out.
     let pins = super::handles::Pins::of(agent);
     let mut prepared = agent_definition::prepare_agent_request(agent)?;
-    refuse_host_members(&prepared)?;
+    check_host_members(&prepared, functions)?;
     let path = store_path_of(&prepared);
     let key = format!("{}|{}", path.display(), agent);
     if let Some(found) = hosts().lock().get(&key).and_then(Weak::upgrade) {
@@ -271,13 +337,15 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
         .collect();
     let registry: &'static UniversalHandleRegistry = super::global_registry();
     let job_controllers = sandbox_job_controllers(&prepared, registry);
-    let mut factory =
-        FnSessionFactory::new(move |build: &TurnBuild<'_>| build_turn(&prepared, registry, build));
-    factory.options = vec![
+    let options = vec![
         ConfigOption::model("The model the session's turns call.", &model_name, vec![]),
         ConfigOption::effort("default"),
     ];
-    factory.auth_env_names = auth_env_names;
+    let definition = Definition {
+        prepared: Arc::new(prepared),
+        options,
+        auth_env_names,
+    };
     // The session's background jobs are the ones its turns' `bash` calls start under the agent's sandboxes'
     // job supervisors: listed, ended and, after a restart, taken over through them.
     let jobs: Arc<dyn crate::engine::session::JobHost> = if cfg!(any(unix, windows)) {
@@ -291,11 +359,12 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
     };
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(store),
-        factory: Arc::new(factory),
+        factory: Arc::new(definition.factory(None)),
         jobs,
     });
     let entry = Arc::new(HostEntry {
         host,
+        definition,
         _resources: resources,
         _pins: pins,
     });
@@ -305,18 +374,17 @@ fn host_of(agent: &Value) -> Result<Arc<HostEntry>, String> {
     Ok(entry)
 }
 
-/// The job controllers of the sandboxes the agent's tools use (each sandbox handle named in the definition).
-fn sandbox_job_controllers(
-    prepared: &Value,
-    reg: &UniversalHandleRegistry,
-) -> Vec<ish_caps::jobs::JobController> {
+/// The sandbox handles an agent definition names, its own tools' first.
+fn sandbox_handles(prepared: &Value) -> Vec<String> {
     fn walk(value: &Value, handles: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
                 for (key, item) in map {
                     if matches!(key.as_str(), "handle" | "sandbox_handle") {
-                        if let Some(handle) = item.as_str() {
-                            handles.push(handle.to_string());
+                        if let Some(handle) = item.as_str().map(str::to_string) {
+                            if !handles.contains(&handle) {
+                                handles.push(handle);
+                            }
                         }
                     }
                     walk(item, handles);
@@ -327,22 +395,78 @@ fn sandbox_job_controllers(
         }
     }
     let mut handles = Vec::new();
+    walk(&prepared["tools"], &mut handles);
     walk(prepared, &mut handles);
-    handles.sort();
-    handles.dedup();
     handles
+}
+
+/// The job controllers of the sandboxes the agent's tools use (each sandbox handle named in the definition).
+fn sandbox_job_controllers(
+    prepared: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Vec<ish_caps::jobs::JobController> {
+    sandbox_handles(prepared)
         .iter()
         .filter_map(|handle| reg.sandboxes.get(handle).and_then(|s| s.job_controller()))
         .collect()
+}
+
+/// The folder a session works in when it asks for `cwd`: an absolute path. A relative one starts at
+/// the root of the agent's first sandbox. It must be a folder of every sandbox of the agent; an agent without one takes any
+/// existing folder.
+fn session_folder(
+    prepared: &Value,
+    reg: &UniversalHandleRegistry,
+    cwd: &str,
+) -> Result<String, String> {
+    let mut sandboxes = sandbox_handles(prepared)
+        .into_iter()
+        .filter_map(|handle| reg.sandboxes.get(&handle).map(|sandbox| sandbox.clone()));
+    let folder = match sandboxes.next() {
+        Some(sandbox) => sandbox.with_working_dir(cwd)?.working_dir().to_path_buf(),
+        None => ish_data_plane::paths::canonicalize(cwd)
+            .ok()
+            .filter(|folder| folder.is_dir())
+            .ok_or_else(|| format!("cwd '{cwd}' is not an existing folder"))?,
+    };
+    let folder = folder.to_string_lossy().into_owned();
+    for sandbox in sandboxes {
+        sandbox.with_working_dir(&folder)?;
+    }
+    // An absolute path stays as it was given: a client finds its sessions by it.
+    Ok(if std::path::Path::new(cwd).is_absolute() {
+        cwd.to_string()
+    } else {
+        folder
+    })
+}
+
+/// Has the sandbox tools of a turn, its subagents' included, work in `folder`.
+fn work_in(value: &mut Value, folder: &str) {
+    match value {
+        Value::Object(map) => {
+            let file_tool = map
+                .get("operation")
+                .and_then(Value::as_str)
+                .is_some_and(super::sandbox_fs::works_in_folder);
+            if let Some(Value::Object(base)) = map.get_mut("base_payload").filter(|_| file_tool) {
+                base.insert(super::sandbox_fs::WORKING_DIR.into(), json!(folder));
+            }
+            map.values_mut().for_each(|item| work_in(item, folder));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| work_in(item, folder)),
+        _ => {}
+    }
 }
 
 /// The agent one turn runs: the definition with the session's model and reasoning effort.
 fn build_turn(
     prepared: &Value,
     reg: &UniversalHandleRegistry,
+    functions: Option<&Arc<AgentHost>>,
     build: &TurnBuild<'_>,
 ) -> Result<TurnAgent, UiError> {
-    build_turn_agent(prepared, reg, build).map_err(|message| {
+    build_turn_agent(prepared, reg, functions, build).map_err(|message| {
         let text = message
             .strip_prefix(super::CODED_ERROR_PREFIX)
             .and_then(|rest| rest.split_once(':').map(|(_, text)| text.to_string()))
@@ -354,9 +478,9 @@ fn build_turn(
 fn build_turn_agent(
     prepared: &Value,
     reg: &UniversalHandleRegistry,
+    functions: Option<&Arc<AgentHost>>,
     build: &TurnBuild<'_>,
 ) -> Result<TurnAgent, String> {
-    let closing = &build.closing;
     let mut request = prepared.clone();
     if let Some(object) = request.as_object_mut() {
         let model = object
@@ -378,147 +502,126 @@ fn build_turn_agent(
     }
     let normalized = super::normalize_agent_request(&request)?;
     let planned = super::plan_agent_run(&normalized, reg)?;
-    if planned.host_subagents.is_some() {
-        return Err(invalid_request(
-            "a session cannot serve host subagents: they run in the host",
-        ));
-    }
-    let args = &planned.request;
-    let model_cfg = args.get("model").cloned().unwrap_or_else(|| json!({}));
-    let skill_catalog_handle = args
-        .get("skill_catalog_handle")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            args.get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find_map(|tool| {
-                    if tool.get("operation").and_then(Value::as_str) == Some("skills.activate") {
-                        tool.pointer("/base_payload/handle").and_then(Value::as_str)
-                    } else {
-                        tool.get("requires_skill")
-                            .and_then(Value::as_str)
-                            .and_then(|_| tool.get("skill_catalog_handle").and_then(Value::as_str))
-                    }
-                })
-        });
-    let skill_catalog = skill_catalog_handle
-        .map(|handle| {
-            reg.skills
-                .get(handle)
-                .map(|catalog| catalog.clone())
-                .ok_or_else(|| format!("Invalid skill catalog handle: {handle}"))
-        })
-        .transpose()?;
-    let tool_list = args
-        .get("tools")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    super::validate_unique_tool_names(tool_list)?;
     // The output-folder reader's name reaches the sandbox tools before they are built.
+    let args = &planned.request;
     let named_reader = super::name_output_reader(args, reg);
-    let args = named_reader.as_ref().unwrap_or(args);
-    let tool_list = args
-        .get("tools")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let approved: Vec<Value> = args
-        .get("approved_actions")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut tools: Vec<Arc<dyn ToolBackend>> = Vec::new();
-    for tool in tool_list {
-        let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
-        if name.is_empty() {
-            return Err(invalid_argument(
-                "Each agent tool requires a non-empty 'name' field",
-            ));
-        }
-        let operation = tool.get("operation").and_then(Value::as_str).unwrap_or("");
-        if operation.is_empty() {
-            return Err(invalid_request(format!(
-                "tool '{name}' is a host function: a session serves only tools that name a Rust operation"
-            )));
-        }
-        if matches!(operation, "agent.run" | "workflow.run_step") {
-            return Err(
-                "agent.run and workflow.run_step cannot recursively invoke themselves as tools"
-                    .to_string(),
-            );
-        }
-        let skill_gate = tool
-            .get("requires_skill")
-            .and_then(Value::as_str)
-            .map(|skill_name| {
-                let catalog = skill_catalog
-                    .as_ref()
-                    .ok_or_else(|| format!("Tool '{name}' requires a skill catalog"))?;
-                if catalog.get(skill_name).is_none() {
-                    return Err(format!(
-                        "Tool '{name}' references unknown skill '{skill_name}'"
-                    ));
-                }
-                Ok((catalog.clone(), skill_name.to_string()))
-            })
-            .transpose()?;
-        tools.push(super::json_operation_tool_with_skill_gate(
-            tool, &approved, skill_gate,
-        )?);
+    let mut args = named_reader.unwrap_or_else(|| args.clone());
+    if let Some(cwd) = build.cwd {
+        // Looked up again: the folder may be gone since the session was opened.
+        work_in(&mut args, &session_folder(prepared, reg, cwd)?);
     }
-    super::mount_output_readers(args, reg, &mut tools);
-    let agent_name = args
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or(super::DEFAULT_AGENT_NAME)
-        .to_string();
-    let mut config = crate::runner::RunnerConfig::from_json(&args.to_string());
-    config.agent_name = agent_name;
-    // Closing the session stops a pending answer of its policy engine: the engine's handler may be
-    // the one closing it, and the close then need not wait for it. The token is the session's own,
-    // so a handle of an earlier open of the same id cannot stop this one's.
-    config.data_plane_access_control =
-        super::host_ops::kept_policy_engine(args, reg, Some(closing.clone()));
-    super::configure_agent_handles(args, reg, &mut config)?;
-    let model = crate::models::model_backend_from_config(
-        &model_cfg,
-        args.get("timeout").and_then(Value::as_f64),
-    )?;
-    if let Some(definitions) = args.get("subagents") {
-        let max_depth = args
-            .get("max_depth")
-            .and_then(Value::as_i64)
-            .unwrap_or(super::DEFAULT_MAX_DELEGATION_DEPTH);
-        let pass_by_reference = args
-            .get("pass_by_reference")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if let Some(dispatch) = crate::engine::subagents::build_dispatch_tool(
-            definitions,
-            &model,
-            &tools,
-            &config,
-            0,
-            Vec::new(),
-            max_depth,
-            pass_by_reference,
-            0,
-        )? {
-            if tools.iter().any(|tool| tool.name() == "task") {
-                return Err(crate::engine::subagents::MIXED_SUBAGENTS_ERROR.into());
-            }
-            tools.push(dispatch);
-        }
-    }
+    let args = &args;
+    let turn = functions.map(|host| Arc::new(host.turn(build.cancel.clone())));
+    let policy = turn
+        .as_ref()
+        .and_then(host_policy)
+        // Closing the session stops a pending answer of its policy engine: the engine's handler may be
+        // the one closing it, and the close then need not wait for it. The token is the session's own,
+        // so a handle of an earlier open of the same id cannot stop this one's.
+        .or_else(|| super::host_ops::kept_policy_engine(args, reg, Some(build.closing.clone())));
+    let calls = turn.as_ref().map(host_calls).unwrap_or_default();
+    let parts = super::agent_parts(&planned, args, reg, &calls, policy)?;
     Ok(TurnAgent {
-        model,
-        tools,
-        config,
+        model: parts.model,
+        tools: parts.tools,
+        config: parts.config,
         system_prompt: Some(super::prepare_agent_system_prompt(args)),
+        host: turn.map(|turn| Arc::new(TurnFunctions(turn)) as Arc<dyn TurnHooks>),
     })
+}
+
+/// The policy handler of the host, when its agent has one: asked as in a run.
+fn host_policy(
+    turn: &Arc<TurnHost>,
+) -> Option<Arc<dyn crate::permissions::DataPlaneAccessControl>> {
+    turn.agent()
+        .has(completion::HANDLER_POLICY_DECISION)
+        .then(|| {
+            Arc::new(super::DecisionAccessControl(
+                super::CJsonDataPlaneAccessControl {
+                    callback: completion::policy_decision_trampoline,
+                    release: completion::json_result_release,
+                    user_data: turn.run_ptr(),
+                    _keep: Some(turn.clone()),
+                },
+            )) as Arc<dyn crate::permissions::DataPlaneAccessControl>
+        })
+}
+
+/// The callbacks one turn reaches the host's functions by: those of a run in completion mode.
+fn host_calls(turn: &Arc<TurnHost>) -> super::HostCalls {
+    let has = |bit: u32| turn.agent().has(bit);
+    super::HostCalls {
+        tools: Some((
+            completion::tool_trampoline,
+            completion::tool_trampoline_release,
+            turn.tool_ptr(),
+        )),
+        lifecycle: has(completion::HANDLER_LIFECYCLE).then(|| {
+            (
+                completion::lifecycle_trampoline as super::IshLifecycleCallback,
+                completion::json_result_release as super::IshLifecycleResultFreeCallback,
+                turn.run_ptr(),
+            )
+        }),
+        model: has(completion::HANDLER_MODEL).then(|| {
+            (
+                completion::model_trampoline as super::IshModelCallCallback,
+                completion::json_result_release as super::IshModelResultFreeCallback,
+                turn.run_ptr(),
+            )
+        }),
+        extras: super::HostRunExtras {
+            staged_tools: has(completion::HANDLER_TOOL_STAGES),
+            draft_model: has(completion::HANDLER_DRAFT_MODEL).then(|| {
+                (
+                    completion::draft_model_trampoline as super::IshModelCallCallback,
+                    completion::json_result_release as super::IshModelResultFreeCallback,
+                    turn.run_ptr(),
+                )
+            }),
+        },
+        keep: Some(turn.clone()),
+    }
+}
+
+/// The host's part in a turn of a session.
+struct TurnFunctions(Arc<TurnHost>);
+
+/// The failure text `error` as the payload of a session's `error` event.
+fn failure_payload(error: String) -> Value {
+    let envelope = super::error_envelope(error);
+    json!({
+        "code": envelope["code"],
+        "message": envelope["error"],
+        "details": envelope["details"],
+    })
+}
+
+impl TurnHooks for TurnFunctions {
+    fn event(&self, event: &crate::types::StreamEvent) {
+        if let Ok(event) = serde_json::to_value(event) {
+            self.0.event(&event);
+        }
+    }
+
+    fn failure(&self) -> Option<Value> {
+        let message = self.0.failure()?;
+        Some(failure_payload(format!(
+            "{}{message}",
+            completion::STREAM_HANDLER_FAILED_PREFIX
+        )))
+    }
+
+    /// A failure of a host function carries the mark that names its callback in a run's envelope: the
+    /// envelope's text, code and details are the session's.
+    fn error_payload(&self, payload: Value) -> Value {
+        failure_payload(format!("{}{payload}", super::TYPED_RUNNER_ERROR_PREFIX))
+    }
+
+    fn finish(&self) {
+        self.0.close();
+    }
 }
 
 // --- session operations ------------------------------------------------------------------------
@@ -555,6 +658,14 @@ pub(super) fn closing_token_of(handle: &str) -> Option<CancellationToken> {
         .map(|session| session.closing().clone())
 }
 
+/// What `answer` names is served by the functions of `session`, also once the handle it was made with is
+/// closed.
+fn serve_through(session: &Session, answer: &Value) {
+    if let Some(functions) = session.functions() {
+        super::uses::record(&[functions], &answer.to_string());
+    }
+}
+
 fn opened(
     host: Arc<HostEntry>,
     session: Arc<Session>,
@@ -563,6 +674,8 @@ fn opened(
 ) -> Value {
     let id = session.id().to_string();
     let handle = super::next_handle("agent_session");
+    // A session that was already live calls the functions it was opened with, whatever the load named.
+    serve_through(&session, &json!({ "handle": handle }));
     sessions().insert(
         handle.clone(),
         Arc::new(SessionEntry {
@@ -583,11 +696,16 @@ fn start(args: &Value) -> Result<Value, String> {
         Some(value) => serde_json::from_value(value.clone())
             .map_err(|error| invalid_request(format!("invalid session options: {error}")))?,
     };
-    let host = host_of(agent)?;
+    let functions = agent_host::named(args)?;
+    let host = host_of(agent, functions.as_deref())?;
     #[cfg(test)]
     let name = agent["name"].as_str().unwrap_or_default().to_string();
     open_owned(async move {
-        let session = host.host.start_session(options).await.map_err(ui_error)?;
+        let session = host
+            .serving(functions)
+            .start_session(options)
+            .await
+            .map_err(ui_error)?;
         let last = session.last_sequence();
         let hold = session.hold();
         let value = opened(host, session, hold, last);
@@ -631,6 +749,13 @@ fn load(args: &Value) -> Result<Value, String> {
         .get("agent")
         .ok_or_else(|| invalid_argument("agent is required (the agent definition)"))?;
     let id = string_field(args, "session_id")?.to_string();
+    let cwd: Option<String> = match args.get("cwd") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            serde_json::from_value(value.clone())
+                .map_err(|error| invalid_request(format!("invalid cwd: {error}")))?,
+        ),
+    };
     let servers: Option<Vec<McpServerSpec>> = match args.get("mcp_servers") {
         None | Some(Value::Null) => None,
         Some(value) => Some(
@@ -638,13 +763,14 @@ fn load(args: &Value) -> Result<Value, String> {
                 .map_err(|error| invalid_request(format!("invalid mcp_servers: {error}")))?,
         ),
     };
-    let host = host_of(agent)?;
+    let functions = agent_host::named(args)?;
+    let host = host_of(agent, functions.as_deref())?;
     #[cfg(test)]
     let name = agent["name"].as_str().unwrap_or_default().to_string();
     open_owned(async move {
         let loaded = host
-            .host
-            .load_session_held(&id, servers)
+            .serving(functions)
+            .load_session_held(&id, cwd, servers)
             .await
             .map_err(ui_error)?;
         // The hold was taken by the load, under the lock a close of the session takes: a handle
@@ -718,10 +844,22 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
     let turn =
         super::run_on_shared_ffi_runtime_no_enter(async move { session.prompt(content).await })?
             .map_err(ui_error)?;
-    let (handle, agent_stream) = stream::open_attached();
+    // The turn's events reach the stream a moment after they are logged: how far this has come, and
+    // whether there is more.
+    let mut cursor = turn.into_cursor();
+    let delivered = Arc::new(AtomicU64::new(0));
+    let (handle, agent_stream) = {
+        let (session, delivered) = (Arc::downgrade(&entry.session), delivered.clone());
+        stream::open_attached(move || {
+            let logged = session
+                .upgrade()
+                .map_or(0, |session| session.last_sequence());
+            logged > delivered.load(Ordering::SeqCst)
+        })
+    };
+    serve_through(&entry.session, &json!({ "stream": handle }));
     let stream_closed = CancellationToken::new();
     agent_stream.link_cancellation(stream_closed.clone());
-    let mut cursor = turn.into_cursor();
     let _ = work.send(Box::new(move || {
         let runtime = super::shared_ffi_runtime().handle().clone();
         let mut pins = Some(pins);
@@ -750,12 +888,11 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
             }
             if agent_stream.is_closed() {
                 pins = None;
-                if outcome.is_some() {
-                    break;
-                }
-                continue;
+            } else {
+                agent_stream.push(stream_event(&event));
             }
-            agent_stream.push(stream_event(&event));
+            delivered.store(event.sequence, Ordering::SeqCst);
+            agent_stream.delivered();
             if outcome.is_some() {
                 break;
             }
@@ -925,6 +1062,7 @@ fn events(args: &Value) -> Result<Value, String> {
             session: entry.session.clone(),
         }),
     );
+    serve_through(&entry.session, &json!({ "stream": handle }));
     Ok(json!({"stream": handle}))
 }
 
@@ -948,7 +1086,7 @@ fn events_advance(args: &Value) -> Result<Value, String> {
     // A pull made under a call's token ends when that token fires. The event taken last is kept with the cursor until a pull
     // names it in `after`, so an answer that reached nobody is given again.
     let cancellation = super::call_cancellation().unwrap_or_default();
-    let handle = handle.to_owned();
+    let (blocked, handle) = (loops::current(), handle.to_owned());
     let event = super::with_call_cancellation(None, || {
         super::run_on_shared_ffi_runtime_no_enter(async move {
             // Before the end the events already logged: the cursor reads them without waiting.
@@ -964,6 +1102,11 @@ fn events_advance(args: &Value) -> Result<Value, String> {
                     }
                     return Ok(log.last.clone());
                 }
+                let (reader, taken) = (entry.clone(), log.cursor.position());
+                let _waiting =
+                    loops::wait(blocked, &[&handle], loops::Until::Answered, move || {
+                        reader.closed.is_cancelled() || reader.session.last_sequence() > taken
+                    });
                 let event = log.cursor.next().await;
                 if event.is_some() {
                     log.before = last;
@@ -1061,8 +1204,9 @@ fn serve_acp(args: &Value) -> Result<Value, String> {
             ))
         }
     };
-    let host = host_of(agent)?;
-    let mut config = crate::engine::acp::AcpServerConfig::new(host.host.clone());
+    let functions = agent_host::named(args)?;
+    let host = host_of(agent, functions.as_deref())?;
+    let mut config = crate::engine::acp::AcpServerConfig::new(host.serving(functions));
     config.add_auth_env_names(extra);
     let served = super::run_on_shared_ffi_runtime_no_enter(async move {
         let _keep = host;
@@ -1106,6 +1250,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
     };
     let mut server_options = crate::session_http::SessionHttpOptions::default();
     let mut limits = crate::engine::http_api::ClientLimits::untrusted_clients();
+    let mut webhook = super::webhook::PermissionWebhook::default();
     let flag = |key: &str, value: &Value| {
         value
             .as_bool()
@@ -1193,6 +1338,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
             "allow_stdio_mcp_servers" => limits.allow_stdio_mcp_servers = flag(key, value)?,
             "allow_private_mcp_servers" => limits.allow_private_mcp_servers = flag(key, value)?,
             "allow_session_cwd" => limits.allow_cwd = flag(key, value)?,
+            key if webhook.set(key, value)? => {}
             other => {
                 return Err(invalid_request(format!(
                     "the session HTTP server has no option '{other}'"
@@ -1210,15 +1356,20 @@ fn serve_http(args: &Value) -> Result<Value, String> {
             "binding beyond loopback needs an auth_token",
         ));
     }
-    let host = host_of(agent)?;
-    let api = crate::engine::http_api::SessionApi::new(
-        host.host.clone(),
+    let notice = webhook.notice()?;
+    let functions = agent_host::named(args)?;
+    let host = host_of(agent, functions.as_deref())?;
+    let mut api = crate::engine::http_api::SessionApi::new(
+        host.serving(functions),
         crate::engine::http_api::ApiPolicy {
             allow_agent_options: false,
             legacy_session_routes: false,
         },
         limits,
     );
+    if let Some(notice) = &notice {
+        api = api.with_permission_notice(notice.sender());
+    }
     let server = super::run_on_shared_ffi_runtime_no_enter(async move {
         crate::session_http::start(api, server_options).await
     })?
@@ -1228,6 +1379,9 @@ fn serve_http(args: &Value) -> Result<Value, String> {
     let port = address.port();
     let handle = format!("{HTTP_PREFIX}{}", uuid::Uuid::new_v4().simple());
     let answer = address_answer(&host_text, port, Some(&handle));
+    if let Some(notice) = &notice {
+        notice.serve_at(answer["url"].as_str().unwrap_or_default());
+    }
     http_servers().insert(
         handle,
         Arc::new(HttpEntry {
@@ -1291,13 +1445,23 @@ pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
         // The close runs on a task of its own: a call cancelled while it waits (an operation tool of a
         // cancelled turn) stops waiting, and the session still closes.
         let session = entry.session.clone();
+        let session_of_close = session.clone();
         // The entry goes with the task: its host outlives a close this call does not wait for.
         let close = super::shared_ffi_runtime().spawn(async move {
             let closed = session.close_unless_held().await;
             drop(entry);
             closed
         });
+        let (session, name) = (session_of_close, handle.to_owned());
         return Some(Box::new(move || {
+            // Another handle keeps the session open: this close waits for no turn.
+            let blocked = match session.is_held() {
+                true => 0,
+                false => loops::current(),
+            };
+            let _waiting = loops::wait(blocked, &[&name], loops::Until::Cancelled, move || {
+                session.close_finished()
+            });
             super::wait_for_close(close);
         }));
     }
@@ -1312,8 +1476,11 @@ pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
         // On a task of its own, as a session's close above.
         let close = server
             .map(|server| super::shared_ffi_runtime().spawn(async move { server.close().await }));
+        let name = handle.to_owned();
         return Some(Box::new(move || {
             if let Some(close) = close {
+                let blocked = loops::current();
+                let _waiting = loops::wait(blocked, &[&name], loops::Until::Cancelled, || false);
                 super::wait_for_close(close);
             }
         }));

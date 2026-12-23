@@ -517,6 +517,7 @@ impl SessionFactory for ModelFactory {
             tools: vec![],
             config: crate::RunnerConfig::default(),
             system_prompt: None,
+            host: None,
         })
     }
 }

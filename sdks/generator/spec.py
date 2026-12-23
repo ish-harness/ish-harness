@@ -93,7 +93,10 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_callback_cancel",
     "ish_ffi_callback_chunk",
     "ish_ffi_callback_reject_async",
-    # A host runtime that is shutting down stops Rust's notices (Python's interpreter exit); no operation, so no raw binding.
+    # A host with event loops (Python, JavaScript) says which loop a thread runs and which loop serves a request; no operation, so no raw binding.
+    "ish_ffi_thread_loop",
+    "ish_ffi_callback_on_loop",
+    # A host runtime that is shutting down stops Rust's notices (the exit of the Python interpreter, the .NET runtime and the JVM); no operation, so no raw binding.
     "ish_ffi_host_quiesce",
     "ish_ffi_call_with_completion_handlers",
     "ish_ffi_agent_run_completion_v2",
@@ -107,6 +110,7 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_async_jobs_open_fleet_completion",
     "ish_ffi_http_server_open_completion",
     "ish_ffi_host_callback_open_completion",
+    "ish_ffi_agent_host_open_completion",
     "ish_ffi_spawn_completion",
     "ish_ffi_cancellation_token_create",
     "ish_ffi_cancellation_token_cancel_id",
@@ -116,9 +120,9 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_cancellation_token_release",
     # Host pumps (a JavaScript thread blocked in a native call serves its callbacks): bound by the koffi kernel only.
     "ish_ffi_pump_create",
+    "ish_ffi_session_id",
     "ish_ffi_pump_spawn",
     "ish_ffi_pump_route",
-    "ish_ffi_pump_watch",
     "ish_ffi_pump_next",
     "ish_ffi_pump_release",
     # Rust-decided ABI check, union variant selection, and client liveness: bound by the kernel only.

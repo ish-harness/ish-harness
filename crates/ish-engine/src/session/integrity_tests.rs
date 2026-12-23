@@ -574,7 +574,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
     // the first owner (the handle that started it) is closing while a second one loads
-    let loaded = host.load_session_held(&id, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None, None).await.unwrap();
     assert!(!loaded.newly_live);
     assert!(!session.close_unless_held().await);
     assert!(!loaded.session.is_closed(), "the second owner's session");
@@ -583,7 +583,7 @@ async fn a_load_for_an_outside_owner_holds_the_session_against_a_close_that_spar
     assert!(session.close_unless_held().await);
     assert!(session.is_closed());
     // a stored session loaded for an owner is held the same way
-    let loaded = host.load_session_held(&id, None).await.unwrap();
+    let loaded = host.load_session_held(&id, None, None).await.unwrap();
     assert!(loaded.newly_live && loaded.hold.is_some());
     assert!(!loaded.session.close_unless_held().await);
     // and a load for nobody holds nothing
@@ -1349,7 +1349,7 @@ async fn an_abandoned_load_does_not_close_the_session_of_the_next_caller() {
     assert!(first.await.unwrap_err().is_cancelled());
     let second = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
-        async move { host.load_session_held(&id, None).await }
+        async move { host.load_session_held(&id, None, None).await }
     });
     crate::session::lifecycle_tests::load_waits_or(&host, &id, || second.is_finished()).await;
     while !second.is_finished() {
@@ -1740,7 +1740,7 @@ async fn a_load_ahead_of_a_sparing_close_gets_its_servers() {
     let loading = tokio::spawn({
         let (host, id) = (host.clone(), id.clone());
         async move {
-            let loaded = host.load_session_held(&id, servers).await.unwrap();
+            let loaded = host.load_session_held(&id, None, servers).await.unwrap();
             let count = loaded.session.mcp.lock().await.len();
             (loaded, count)
         }
@@ -1861,7 +1861,8 @@ async fn an_answer_nobody_read_closes_the_session() {
             let session = host.start_session(SessionOptions::default()).await.unwrap();
             let id = session.id().to_string();
             session.close().await;
-            drop_after_the_answer(&host, host.load_session_for_client(&id, None, origin)).await;
+            drop_after_the_answer(&host, host.load_session_for_client(&id, None, None, origin))
+                .await;
         } else {
             let options = SessionOptions::default();
             drop_after_the_answer(&host, host.start_session_for_client(options, origin)).await;

@@ -58,9 +58,7 @@ pub(super) fn dispatch(
 
     Some((|| match op {
         "events.create" => {
-            let grammar = args
-                .get("grammar")
-                .and_then(Value::as_str)
+            let grammar = super::overrides::choice_any_case(args, "grammar", &["fnmatch", "mqtt"])?
                 .unwrap_or_default();
             let id = next_handle("events");
             let capacity = match args.get("diagnostic_capacity") {

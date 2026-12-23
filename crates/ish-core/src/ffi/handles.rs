@@ -291,6 +291,7 @@ enum HandleKind {
     AgentStream,
     ControlPlane,
     Session,
+    AgentHost,
 }
 
 fn handle_kind(handle: &str) -> Option<HandleKind> {
@@ -333,6 +334,7 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         (super::sessions::SESSION_PREFIX, HandleKind::Session),
         (super::sessions::EVENTS_PREFIX, HandleKind::Session),
         (super::sessions::HTTP_PREFIX, HandleKind::Session),
+        (super::agent_host::HANDLE_PREFIX, HandleKind::AgentHost),
         (
             super::control_plane::HANDLE_PREFIX,
             HandleKind::ControlPlane,
@@ -424,6 +426,7 @@ fn close_registered_reporting(
         HandleKind::AgentStream => super::stream::close_handle(handle),
         HandleKind::ControlPlane => super::control_plane::close_handle(handle),
         HandleKind::Session => super::sessions::close_handle(handle),
+        HandleKind::AgentHost => super::agent_host::close_handle(handle),
         // One mailbox kind: the in-memory mailbox and the durable one (created with a `path`).
         HandleKind::Mailbox => {
             reg.mailboxes.remove(handle).is_some() || reg.durable_mailboxes.remove(handle).is_some()
@@ -1233,6 +1236,10 @@ mod tests {
                 answers("session.http.address", "handle")
             }
             HandleKind::Session => answers("session.config", "handle"),
+            HandleKind::AgentHost => super::super::agent_host::named(
+                &serde_json::json!({ super::super::agent_host::REQUEST_MEMBER: handle }),
+            )
+            .is_ok(),
         }
     }
 
@@ -1315,6 +1322,18 @@ mod tests {
             .unwrap()
             .to_string();
         let bus = empty("events.create");
+        unsafe extern "C" fn ignores(
+            _: u64,
+            _: *const std::ffi::c_char,
+            _: *const std::ffi::c_char,
+            _: *mut std::ffi::c_void,
+        ) {
+        }
+        let agent_host = super::super::agent_host::open(&serde_json::json!({}), ignores, 0, 0)
+            .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         let handles = [
             made("sandbox.create", serde_json::json!({"root_dir": path("")})),
@@ -1367,6 +1386,7 @@ mod tests {
             ),
             empty("agent.stream.open"),
             empty("control_plane.start"),
+            agent_host,
             made("session.events", serde_json::json!({"handle": logged})),
             made(
                 "session.serve_http",
@@ -1387,7 +1407,7 @@ mod tests {
             .collect();
         assert_eq!(
             kinds.len(),
-            HandleKind::Session as usize + 1,
+            HandleKind::AgentHost as usize + 1,
             "a kind has no handle here"
         );
 

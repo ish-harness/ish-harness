@@ -466,6 +466,8 @@ pub(crate) struct BatchContext<'a, 'b> {
     pub warnings: &'a mut Vec<crate::types::Warning>,
     pub on_event: &'a mut Option<&'b mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     pub cancellation: Option<&'a CancellationToken>,
+    /// Where the whole text of a cut result is kept.
+    pub archives: &'a crate::runner::turn_loop::ArchiveStore,
     pub stuck: Option<&'a mut crate::stuck::StuckGuard>,
     /// The run's trace and span: each call (a subagent's run) is recorded under them.
     pub trace_id: &'a str,
@@ -736,7 +738,10 @@ impl CoreRunner {
                 )
             };
             let (call, canonical_name, tool, arguments) = match item {
-                PreparedCall::Reject { call, message } => {
+                PreparedCall::Reject { call, mut message } => {
+                    if let Some(guard) = ctx.stuck.as_deref_mut() {
+                        guard.answer(&call.name, &call.arguments, &mut message);
+                    }
                     ctx.history
                         .push(ChatMessage::tool(message, call.id, Some(call.name)));
                     continue;
@@ -818,16 +823,15 @@ impl CoreRunner {
                     .insert(call.name.clone(), masked_observation.clone());
             }
 
-            let mut final_observation = masked_observation;
+            let mut final_observation = self.cap_tool_result(
+                tool.as_ref(),
+                &call.name,
+                masked_observation,
+                ctx.archives,
+                ctx.source_data,
+            );
             if let Some(guard) = ctx.stuck.as_deref_mut() {
-                if let Some(nudge) = guard.record(crate::stuck::Fingerprint::new(
-                    &canonical_name,
-                    &arguments,
-                    &final_observation,
-                )) {
-                    final_observation.push_str("\n\n");
-                    final_observation.push_str(&nudge);
-                }
+                guard.answer(&canonical_name, &arguments, &mut final_observation);
             }
 
             if let (Some(callback), Some(scope)) =

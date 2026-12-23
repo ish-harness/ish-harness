@@ -10,7 +10,7 @@ use crate::batch::{call_tool_parts_with_cancellation, ToolPartsCompletion};
 use crate::compaction::CompactionError;
 use crate::model_adapter::{classify_failure, reply_meta, FailureKind, ModelSummarizer};
 use crate::replies::{ReplyDecision, ReplyFacts, ReplyState};
-use crate::stuck::{Fingerprint, StuckGuard};
+use crate::stuck::StuckGuard;
 use crate::types::{parts_text, MessagePart, StopReason, Warning};
 use crate::window::ReplyLimitDecision;
 use crate::window_runtime::WindowRuntime;
@@ -52,6 +52,10 @@ fn unique_call_ids<'a>(
     }
 }
 
+/// The tool name under which the repeated-call guard knows a call written as text that did not
+/// parse (it names no tool for certain).
+const TEXT_CALL: &str = "<text tool call>";
+
 fn emit_usage(
     on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     data: serde_json::Value,
@@ -71,6 +75,8 @@ fn usage_data(usage: &ModelUsage) -> serde_json::Value {
         "prompt_tokens": usage.prompt_tokens,
         "completion_tokens": usage.completion_tokens,
         "cached_tokens": usage.cached_prompt_tokens,
+        "cache_write_tokens": usage.cache_write_tokens,
+        "reasoning_tokens": usage.reasoning_tokens,
         "cost_usd": usage.estimated_cost_usd,
     })
 }
@@ -582,7 +588,7 @@ struct TurnLoopInnerArgs<'a> {
 }
 
 /// The archives of a conversation's compactions, by the key the summary names.
-type ArchiveStore = Arc<parking_lot::Mutex<std::collections::BTreeMap<String, String>>>;
+pub(crate) type ArchiveStore = Arc<parking_lot::Mutex<std::collections::BTreeMap<String, String>>>;
 
 /// The app-record collection that keeps the compaction archives of `session_id` runs.
 const ARCHIVE_COLLECTION: &str = "context_archives";
@@ -681,6 +687,7 @@ impl CoreRunner {
         if let (Some(logger), Some(session_id)) = (logger.as_ref(), session_id.as_deref()) {
             let logger = logger.clone();
             let archive_logger = logger.clone();
+            let of_session = session_id.to_string();
             let session_id = session_id.to_string();
             let rows = run_sqlite_blocking("load session history", move || {
                 logger
@@ -713,14 +720,11 @@ impl CoreRunner {
                 combined.extend(caller_history.clone());
                 existing_history = Some(combined);
             }
-            if persisted_session_history
-                .iter()
-                .any(crate::compaction::is_compaction_message)
-            {
+            if persisted_session_history.iter().any(names_archives) {
                 let logger = archive_logger;
                 let stored = persisted_session_history.clone();
                 let loaded = run_sqlite_blocking("load context archives", move || {
-                    load_session_archives(&logger, &stored)
+                    load_session_archives(&logger, &of_session, &stored)
                 })
                 .await
                 .map_err(CoreRunnerError::SessionHistory)?;
@@ -870,7 +874,7 @@ impl CoreRunner {
                 .filter(|(key, _)| !known_archives.contains(*key))
                 .map(|(key, archive)| {
                     let record = serde_json::json!({"session_id": session_id, "archive": archive});
-                    (key.clone(), record)
+                    (archive_record_key(session_id, key), record)
                 })
                 .collect();
             if !new.is_empty() {
@@ -1270,6 +1274,10 @@ impl CoreRunner {
         for warning in self.config.wal_logger.iter().flat_map(|l| l.warnings()) {
             emit_warning(&mut on_event, &mut warnings, warning.clone());
         }
+        // What mounting the run's tools had to say (a tool read-only mode left out).
+        for warning in &self.config.startup_warnings {
+            emit_warning(&mut on_event, &mut warnings, warning.clone());
+        }
         let mut stuck_guard = StuckGuard::with_threshold(self.config.circuit_breaker_threshold);
         let mut reply_state = ReplyState::new();
         let mut finish_gate_used = false;
@@ -1510,8 +1518,9 @@ impl CoreRunner {
             let model_result = loop {
                 guard_iterations += 1;
                 if guard_iterations > 64 {
-                    return Err(CoreRunnerError::ContextOverflow(
-                        "the request still does not fit the context window after compaction".into(),
+                    return Err(window.overflow(
+                        &history,
+                        "the request still does not fit the context window after compaction",
                     ));
                 }
                 // A.4: the reply limit of this request, from the window and the
@@ -1520,9 +1529,9 @@ impl CoreRunner {
                     match window.reply_limit(&history) {
                         ReplyLimitDecision::CompactFirst => {
                             if !window.has_compactable(&history) {
-                                return Err(CoreRunnerError::ContextOverflow(
-                                    "the system prompt, tools and task leave no room for a reply and there is nothing to compact"
-                                        .into(),
+                                return Err(window.overflow(
+                                    &history,
+                                    "the system prompt, tools and task leave no room for a reply and there is nothing to compact",
                                 ));
                             }
                             let Some((new_history, archive)) = self
@@ -1551,9 +1560,9 @@ impl CoreRunner {
                         }
                         ReplyLimitDecision::DropRecentTurns => {
                             if !window.drop_oldest_kept_turn(&mut history) {
-                                return Err(CoreRunnerError::ContextOverflow(
-                                    "no room is left for a reply after compaction, even with no recent turns kept"
-                                        .into(),
+                                return Err(window.overflow(
+                                    &history,
+                                    "no room is left for a reply after compaction, even with no recent turns kept",
                                 ));
                             }
                             // Each drop makes the history shorter, so it ends by itself.
@@ -1717,16 +1726,17 @@ impl CoreRunner {
                     {
                         if window.request_kind() == crate::window::RequestKind::AfterCompaction {
                             if !window.drop_oldest_kept_turn(&mut history) {
-                                return Err(CoreRunnerError::ContextOverflow(
-                                    "no room is left for a reply after compaction, even with no recent turns kept"
-                                        .into(),
+                                return Err(window.overflow(
+                                    &history,
+                                    "no room is left for a reply after compaction, even with no recent turns kept",
                                 ));
                             }
                         } else {
                             if !window.has_compactable(&history) {
-                                return Err(CoreRunnerError::ContextOverflow(format!(
-                                    "the system prompt, tools and task leave no room for a reply and there is nothing to compact: {error}"
-                                )));
+                                return Err(window.overflow(
+                                    &history,
+                                    &format!("the system prompt, tools and task leave no room for a reply and there is nothing to compact: {error}"),
+                                ));
                             }
                             let Some((new_history, archive)) = self
                                 .compact_history(
@@ -1758,16 +1768,18 @@ impl CoreRunner {
                         && kind == FailureKind::ContextOverflow
                     {
                         if overflow_recoveries >= 2 {
-                            return Err(CoreRunnerError::ContextOverflow(format!(
-                                "the request does not fit the context window after compaction: {error}"
-                            )));
+                            return Err(window.overflow(
+                                &history,
+                                &format!("the request does not fit the context window after compaction: {error}"),
+                            ));
                         }
                         // The first request holds only the mandatory part: a summary of it
                         // would remove nothing, so the run ends here, with no summary call.
                         if !window.has_compactable(&history) {
-                            return Err(CoreRunnerError::ContextOverflow(format!(
-                                "the system prompt, tools and task do not fit the context window and there is nothing to compact: {error}"
-                            )));
+                            return Err(window.overflow(
+                                &history,
+                                &format!("the system prompt, tools and task do not fit the context window and there is nothing to compact: {error}"),
+                            ));
                         }
                         let failed_count = window.count(&history).tokens;
                         let Some((new_history, archive)) = self
@@ -1796,7 +1808,7 @@ impl CoreRunner {
                         continue;
                     }
                     if kind == FailureKind::ContextOverflow || kind == FailureKind::RoomTooSmall {
-                        return Err(CoreRunnerError::ContextOverflow(error.to_string()));
+                        return Err(window.overflow(&history, &error.to_string()));
                     }
                 }
                 break result;
@@ -2020,7 +2032,19 @@ impl CoreRunner {
                     text_call_problem: text_call_error,
                 };
                 match reply_state.decide(&facts) {
-                    ReplyDecision::Nudge { assistant, user } => {
+                    ReplyDecision::Nudge {
+                        assistant,
+                        mut user,
+                    } => {
+                        // A call written as text that did not parse is a rejected call too.
+                        if let Some(problem) = facts.text_call_problem.as_ref().filter(|problem| {
+                            self.config.enable_circuit_breaker && user.text() == **problem
+                        }) {
+                            let mut answer = problem.clone();
+                            let written = serde_json::json!(facts.content);
+                            stuck_guard.answer(TEXT_CALL, &written, &mut answer);
+                            user = ChatMessage::user(answer);
+                        }
                         history.push(assistant);
                         history.push(user);
                         continue;
@@ -2221,6 +2245,7 @@ impl CoreRunner {
                             warnings: &mut warnings,
                             on_event: &mut on_event,
                             cancellation: cancellation.as_ref(),
+                            archives: &archives,
                             stuck: self
                                 .config
                                 .enable_circuit_breaker
@@ -2252,7 +2277,10 @@ impl CoreRunner {
                 // answered in the call's tool result (A.2); argument-name
                 // variants are rewritten to the schema's own names.
                 let tc = match self.precheck_call(&tc) {
-                    crate::runner::batch::Precheck::Reject(message) => {
+                    crate::runner::batch::Precheck::Reject(mut message) => {
+                        if self.config.enable_circuit_breaker {
+                            stuck_guard.answer(&tc.name, &tc.arguments, &mut message);
+                        }
                         history.push(ChatMessage::tool(message, tc.id, Some(tc.name)));
                         continue;
                     }
@@ -2302,14 +2330,14 @@ impl CoreRunner {
                     Some(tool) => tool,
                     None => {
                         // Tool is unregistered or spoofed; fail closed without dereferencing handles
-                        history.push(ChatMessage::tool(
-                            ToolDispatchError::UnknownTool {
-                                tool_name: tc.name.clone(),
-                            }
-                            .to_string(),
-                            tc.id.clone(),
-                            Some(tc.name.clone()),
-                        ));
+                        let mut message = ToolDispatchError::UnknownTool {
+                            tool_name: tc.name.clone(),
+                        }
+                        .to_string();
+                        if self.config.enable_circuit_breaker {
+                            stuck_guard.answer(&tc.name, &tc.arguments, &mut message);
+                        }
+                        history.push(ChatMessage::tool(message, tc.id, Some(tc.name)));
                         continue;
                     }
                 };
@@ -3165,16 +3193,15 @@ impl CoreRunner {
                     source_data.insert(tc.name.clone(), masked_obs.clone());
                 }
 
-                let mut final_obs = masked_obs;
+                let mut final_obs = self.cap_tool_result(
+                    target_tool_instance.as_ref(),
+                    &tc.name,
+                    masked_obs,
+                    &archives,
+                    &mut source_data,
+                );
                 if self.config.enable_circuit_breaker {
-                    if let Some(nudge) = stuck_guard.record(Fingerprint::new(
-                        &canonical_target_tool,
-                        &fingerprint_args,
-                        &final_obs,
-                    )) {
-                        final_obs.push_str("\n\n");
-                        final_obs.push_str(&nudge);
-                    }
+                    stuck_guard.answer(&canonical_target_tool, &fingerprint_args, &mut final_obs);
                 }
 
                 if let Some(callback) = on_event.as_deref_mut() {
@@ -3384,9 +3411,21 @@ fn keep_context_archive(
     source_data.insert(key, archive);
 }
 
-/// The archives the summaries in `history` name, and the ones those archives name in turn.
+/// Whether `message` can name an archive: a compaction's summary, or a tool result that was cut.
+fn names_archives(message: &ChatMessage) -> bool {
+    message.role == "tool" || crate::compaction::is_compaction_message(message)
+}
+
+/// The key of an archive's stored record: a session reads only its own archives, whatever a tool
+/// result says.
+fn archive_record_key(session_id: &str, key: &str) -> String {
+    format!("{session_id}/{key}")
+}
+
+/// The archives the summaries and the cut tool results in `history` name, and the ones those archives name in turn.
 fn load_session_archives(
     logger: &SqliteWalLogger,
+    session_id: &str,
     history: &[ChatMessage],
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
     let keys_in = |text: &str| -> Vec<String> {
@@ -3398,7 +3437,7 @@ fn load_session_archives(
     };
     let mut wanted: Vec<String> = history
         .iter()
-        .filter(|message| crate::compaction::is_compaction_message(message))
+        .filter(|message| names_archives(message))
         .flat_map(|message| keys_in(&message.text()))
         .collect();
     let mut found = std::collections::BTreeMap::new();
@@ -3407,7 +3446,7 @@ fn load_session_archives(
             continue;
         }
         let record = logger
-            .get_app_record(ARCHIVE_COLLECTION, &key)
+            .get_app_record(ARCHIVE_COLLECTION, &archive_record_key(session_id, &key))
             .map_err(|error| format!("SessionHistoryError: {error}"))?;
         if let Some(archive) = record
             .as_ref()
@@ -3520,6 +3559,40 @@ async fn compact_until_cancelled(
 }
 
 impl CoreRunner {
+    /// A call's result as the model gets it. A result over the tool's limit, or the run's
+    /// (`max_tool_result_chars`), is cut and kept whole in the run's archive, which the archive
+    /// reader pages through. It is left whole when that reader is not there: its name is taken by
+    /// a tool of the caller's.
+    pub(crate) fn cap_tool_result(
+        &self,
+        tool: &dyn ToolBackend,
+        name: &str,
+        text: String,
+        archives: &ArchiveStore,
+        source_data: &mut HashMap<String, String>,
+    ) -> String {
+        use ish_data_plane::tool_backend::ResultLimit;
+        let limit = match tool.result_limit() {
+            ResultLimit::Own => return text,
+            ResultLimit::Run => self.config.max_tool_result_chars,
+            ResultLimit::Chars(limit) => limit,
+        };
+        let reader_taken = self
+            .tools
+            .keys()
+            .any(|name| name.eq_ignore_ascii_case(CONTEXT_ARCHIVE_TOOL_NAME));
+        if reader_taken {
+            return text;
+        }
+        match crate::context_archive::cut_tool_result(name, &text, limit) {
+            Some((view, key, archive)) => {
+                keep_context_archive(archives, source_data, key, archive);
+                view
+            }
+            None => text,
+        }
+    }
+
     /// One compaction (A.8): the summary call(s) with the run's own model, the
     /// ledger rebuilt for the new prefix, and the events that say so. Returns
     /// the new history and the archive to store under its `source_data` key.
@@ -3537,6 +3610,9 @@ impl CoreRunner {
         cancellation: Option<&CancellationToken>,
     ) -> Result<Option<(Vec<ChatMessage>, Option<(String, String)>)>, CoreRunnerError> {
         let before = history.len();
+        // What the request held, as the trigger or the failed request counted it. Both `context_used` members are ish's
+        // own estimates; a name that ends in `_tokens` is a count the provider reported.
+        let context_used_before = failed_count.unwrap_or_else(|| window.count(history).tokens);
         let (outcome, finished) = compact_until_cancelled(
             window,
             history.to_vec(),
@@ -3579,7 +3655,7 @@ impl CoreRunner {
             return Ok(None);
         };
         let (new_history, outcome, new_warnings) = outcome.map_err(|error| match error {
-            CompactionError::ContextOverflow(message) => CoreRunnerError::ContextOverflow(message),
+            CompactionError::ContextOverflow(message) => window.overflow(history, &message),
             CompactionError::Model(error) => CoreRunnerError::ModelFailure(error),
         })?;
         ledger.run.note_compaction();
@@ -3597,10 +3673,12 @@ impl CoreRunner {
                     },
                     "messages_before": before,
                     "messages_after": new_history.len(),
+                    "context_used_before": context_used_before,
+                    "context_used": window.count(&new_history).tokens,
                     "removed_messages": outcome.removed_messages,
                     "kept_messages": outcome.kept_messages,
                     "summary_calls": outcome.summary_calls,
-                    "archive": outcome.archive.as_ref().map(|(key, _)| key),
+                    "archive_id": outcome.archive.as_ref().map(|(key, _)| key),
                     "summary": window
                         .layout
                         .and_then(|layout| new_history.get(layout.task_index + 1))
@@ -3790,6 +3868,8 @@ impl CoreRunner {
             "prompt_tokens": attempt.prompt_tokens,
             "completion_tokens": attempt.completion_tokens,
             "cached_tokens": attempt.cached_prompt_tokens,
+            "cache_write_tokens": attempt.cache_write_tokens,
+            "reasoning_tokens": attempt.reasoning_tokens,
             "cost_usd": priced,
         });
         ledger.add_unlisted(
@@ -5846,6 +5926,16 @@ mod usage_accounting_tests {
         let result = {
             let mut on_event = |event: crate::types::StreamEvent| match event.event_type.as_str() {
                 "compaction" => {
+                    let tokens = |name: &str| event.data[name].as_i64().unwrap_or_default();
+                    assert!(tokens("context_used") > 0, "{}", event.data);
+                    assert!(
+                        tokens("context_used_before") > tokens("context_used"),
+                        "{}",
+                        event.data
+                    );
+                    let archive = event.data["archive_id"].as_str().unwrap_or_default();
+                    assert!(archive.starts_with("context_archive_"), "{}", event.data);
+                    assert!(event.data.get("archive").is_none(), "one name for it");
                     kinds.push(event.data["kind"].as_str().unwrap_or_default().to_string());
                 }
                 "usage" => {
@@ -6510,6 +6600,100 @@ mod usage_accounting_tests {
     }
 
     #[tokio::test]
+    async fn a_usage_event_names_the_reasoning_and_cache_write_tokens() {
+        let mut answered = response(Some("answered"), Vec::new(), 300, 20, 8);
+        answered.cache_write_tokens = 40;
+        let script = Arc::new(Script::new(vec![Ok(answered)]));
+        script
+            .retried_before_next
+            .lock()
+            .unwrap()
+            .push(crate::models::AttemptUsage {
+                attempt: 0,
+                prompt_tokens: 200,
+                cached_prompt_tokens: 0,
+                cache_write_tokens: 30,
+                completion_tokens: 9,
+                reasoning_tokens: 5,
+                estimated_cost_usd: None,
+                reason: "the stream broke".into(),
+            });
+        let mut seen = Vec::new();
+        let mut on_event = |event: crate::types::StreamEvent| {
+            if event.event_type == "usage" {
+                seen.push((
+                    event.data["prompt_tokens"].as_u64().unwrap(),
+                    event.data["cache_write_tokens"].as_u64(),
+                    event.data["reasoning_tokens"].as_u64(),
+                ));
+            }
+        };
+        runner(&script, 10, window_config())
+            .run_with_history_streaming("u".into(), None, "go".into(), None, &mut on_event)
+            .await
+            .unwrap();
+        assert_eq!(
+            seen,
+            vec![(200, Some(30), Some(5)), (300, Some(40), Some(8))]
+        );
+    }
+
+    /// Answers each of its first four turns with the same call written as text that did not parse.
+    struct BrokenTextCalls(std::sync::atomic::AtomicUsize);
+
+    #[async_trait::async_trait]
+    impl crate::ModelBackend for BrokenTextCalls {
+        async fn generate(
+            &self,
+            _history: &[ChatMessage],
+        ) -> Result<crate::types::ModelResponse, String> {
+            Err("unused".into())
+        }
+        async fn call(
+            &self,
+            _history: &[ChatMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            _options: &crate::models::ModelCallOptions,
+            _on_event: &mut (dyn FnMut(crate::models::ModelEvent) + Send),
+        ) -> Result<crate::models::ModelReply, ModelError> {
+            let number = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let text = if number < 4 { "<tool_call>{" } else { "done" };
+            let mut reply = crate::models::ModelReply::from_response(response(
+                Some(text),
+                Vec::new(),
+                100,
+                10,
+                0,
+            ));
+            reply.text_call_error =
+                (number < 4).then(|| "the <tool_call> block is not closed.".into());
+            Ok(reply)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_repeated_call_written_as_broken_text_gets_the_nudge() {
+        let core = CoreRunner::with_config(
+            Arc::new(BrokenTextCalls(Default::default())),
+            Vec::new(),
+            20,
+            crate::barrier::ArtifactBarrierConfig::default(),
+            window_config(),
+        );
+        let result = core.run("t".into(), None, "go".into()).await.unwrap();
+        assert_eq!(result.content, "done");
+        let nudge = crate::stuck::stuck_nudge(3);
+        let nudged: Vec<bool> = result
+            .history
+            .iter()
+            .filter(|m| m.role == "user" && m.text().contains("not closed"))
+            .map(|m| m.text().contains(&nudge))
+            .collect();
+        assert_eq!(nudged, [false, false, true, false]);
+    }
+
+    #[tokio::test]
     async fn a_first_request_of_only_the_mandatory_part_that_overflows_ends_without_a_summary() {
         let script = Arc::new(Script::new(vec![Err(ModelError::ContextOverflow(
             "maximum context length is 32768 tokens".into(),
@@ -6519,6 +6703,14 @@ mod usage_accounting_tests {
             .await
             .unwrap_err();
         assert!(error.contains("context_overflow"), "{error}");
+        // The error names the request's size, the part of it no compaction removes, and the window.
+        for size in [
+            "the request is",
+            "of which the system prompt, tools and task are",
+            "the context window is 32768 tokens",
+        ] {
+            assert!(error.contains(size), "{error}");
+        }
         assert_eq!(script.summary_calls(), 0, "no summary call");
         assert_eq!(script.request_count(), 1, "no second request");
     }

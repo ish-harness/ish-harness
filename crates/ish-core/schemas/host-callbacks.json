@@ -309,7 +309,7 @@
               "tiered",
               "disk_sync"
             ],
-            "description": "Unknown strings fall back to disk_sync",
+            "description": "How writes reach the disk. Another name is refused.",
             "title": "WalMode"
           },
           "overflow_policy": {
@@ -1308,6 +1308,42 @@
         "closed_notice": "__ish_host_callback_closed",
         "description": "Same options and response. Each handler call is one completion request (handler name, arguments) completed with the handler's JSON result or failed with its error. Once the owner is closed (or the callback replaced) and the last call using it has returned Rust sends __ish_host_callback_closed (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
       }
+    },
+    "ish_ffi_agent_host_open_completion": {
+      "callback": "completion",
+      "dispatch": {
+        "by": "handler_name",
+        "description": "The functions of an agent for the sessions it starts, loads or serves. The host composes the agent as for a run (agent.request.compose), opens its functions, names the handle as `agent_host` in session.start, session.load, session.serve_acp or session.serve_http, and closes the handle after that call. Rust keeps the functions while a session or server uses them. The names, arguments and results are those of agent_run. A session keeps its own history, so the host_persistence hooks are not served: an agent that has them is refused with invalid_argument. Once the last session or server that uses the functions is gone Rust sends __ish_agent_host_closed (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_agent_host_open_completion request",
+        "type": "object",
+        "properties": {
+          "handlers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The handler bits of ish_ffi_agent_run_completion_v2; omitted or 0: tools, workflows and host subagents only."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_agent_host_open_completion response data",
+        "type": "object",
+        "required": [
+          "handle"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Names the functions as `agent_host` in a request; closed with handle.close."
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "callbacks": {
@@ -2043,7 +2079,8 @@
         "__ish_storage_closed",
         "__ish_fleet_closed",
         "__ish_host_callback_closed",
-        "__ish_http_server_closed"
+        "__ish_http_server_closed",
+        "__ish_agent_host_closed"
       ],
       "rule": "Sent once by an entry point whose callbacks outlive the call, after its last call returned; notify is never called again. The host releases the session that received it. A failed open retains nothing and sends none."
     },

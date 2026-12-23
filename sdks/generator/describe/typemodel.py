@@ -13,7 +13,7 @@ A TypeRef is one of
   {"k": "json_object"}                                         a JSON object (x-ish-type: json_object)
   {"k": "bytes"}                                               binary data, base64 on the wire (x-ish-type: bytes)
   {"k": "list", "of": TypeRef} / {"k": "map", "of": TypeRef} (string keys)
-  {"k": "type", "name": N}                                    a named struct, enum or union
+  {"k": "type", "name": N}                                    a named struct, enum or union (also x-ish-type: N)
 No language appears here; emitters map TypeRefs to their own types (sdks/generator/describe/CONTRACT.md).
 """
 
@@ -47,6 +47,7 @@ def type_of(name: str) -> dict:
 class TypeModel:
     def __init__(self):
         self.types: dict[str, dict] = {}
+        self.named: set[str] = set()  # the types an `x-ish-type` names
         self.names: set[str] = set()
         self.positional: list[str] = []
         self.def_names: set[str] = set()
@@ -100,6 +101,7 @@ class TypeModel:
                 return JSON
             if named in ("json_object", "bytes"):
                 return {"k": named}
+            self.named.add(named)
             return type_of(named)
         if "$ref" in schema:
             return self.def_ref(schema["$ref"])
@@ -273,6 +275,8 @@ class TypeModel:
             field["per_run"] = True
         if ps.get("x-ish-secret") is True:
             field["secret"] = True
+        if ps.get("x-ish-type") in self.named:
+            field["answer"] = True  # the caller hands back a value Rust answered: its type stays the type of an answer
         if ps.get("x-ish-host") is True:
             host = self.host_members.get(field["name"])
             if host is None:

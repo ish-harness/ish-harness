@@ -1210,6 +1210,16 @@ impl Held {
     }
 }
 
+/// The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close.
+/// When only the close fails, `discard` closes what the work made: nobody gets it.
+pub(crate) fn closing<T>(handle: &Held, work: impl FnOnce() -> Result<T, Error>, discard: impl FnOnce(&T)) -> Result<T, Error> {
+    let result = work();
+    let closed = handle.close();
+    let made = result?;
+    closed.inspect_err(|_| discard(&made))?;
+    Ok(made)
+}
+
 impl Drop for Held {
     /// The finalizer: no object of this SDK refers to the handle any more; Rust closes it now, or when the last core user of it ends.
     fn drop(&mut self) {

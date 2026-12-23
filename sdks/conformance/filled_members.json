@@ -84,6 +84,7 @@
     "exposed_to_model": true,
     "read_only": true,
     "return_direct": true,
+    "max_result_chars": 1,
     "parallel_safe": true,
     "mutates": true,
     "staged": true,
@@ -778,6 +779,19 @@
    ],
    "sample": {
     "handle": "FILLED:WorkflowPositionsCreateResponse.handle"
+   }
+  },
+  {
+   "type": "AgentHostOpenCompletionResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:AgentHostOpenCompletionResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:AgentHostOpenCompletionResponse.handle"
    }
   },
   {

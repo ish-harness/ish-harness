@@ -26,6 +26,57 @@ async fn coding_agent_reads_workspace_and_respects_readonly_mode() {
     let _ = std::fs::remove_dir_all(workspace);
 }
 
+/// Read-only mode mounts no tool group whatever is asked, and the run says which it left out.
+#[tokio::test]
+async fn readonly_mode_refuses_the_tool_groups_and_the_run_names_them() {
+    let workspace = std::env::temp_dir().join(format!("ish-code-ro-{}", std::process::id()));
+    std::fs::create_dir_all(workspace.join("skills")).unwrap();
+    let reply = ModelResponse {
+        content: Some("done".into()),
+        tool_calls: vec![],
+        prompt_tokens: 1,
+        cached_prompt_tokens: 0,
+        cache_write_tokens: 0,
+        completion_tokens: 1,
+        reasoning_tokens: 0,
+        total_tokens: 2,
+        latency_ms: 0.0,
+        provider: None,
+        model: None,
+        estimated_cost_usd: None,
+        cost_rate_provenance: None,
+    };
+    let agent = create_coding_agent(
+        Arc::new(MockModel::new(vec![reply])),
+        &workspace,
+        CodingAgentOptions {
+            mode: "readonly".into(),
+            planner: true,
+            subagents: true,
+            skills: true,
+            context_tools: true,
+            ..CodingAgentOptions::default()
+        },
+    )
+    .unwrap();
+    let mut names: Vec<_> = agent.runner().tools.keys().cloned().collect();
+    names.sort();
+    assert_eq!(names, ["glob", "grep", "read"]);
+    assert!(agent.plan.is_none());
+    let result = agent.run("look").await.unwrap();
+    let told: Vec<_> = result
+        .warnings
+        .iter()
+        .filter(|w| w.code == "tool_not_mounted")
+        .map(|w| w.message.as_str())
+        .collect();
+    assert_eq!(told.len(), 4, "{told:?}");
+    for group in ["planner", "subagents", "skills", "context"] {
+        assert!(told.iter().any(|m| m.contains(&format!("'{group}'"))));
+    }
+    let _ = std::fs::remove_dir_all(workspace);
+}
+
 #[test]
 fn coding_agent_modes_mount_expected_workspace_tools() {
     let workspace = std::env::temp_dir().join(format!("ish-code-modes-{}", std::process::id()));

@@ -252,9 +252,9 @@ class ClassesMixin(CallsMixin):
         call, req = m["call"], m["request"]
         lines = []
         if call["kind"] == "self_request" and call.get("members_key"):
-            # the agent definition goes under its own key, as `validate` sends it; the options value carries the rest of the request
+            # the composed agent goes under its own key; the options value carries the rest of the request
             lines.append(f"    ObjectNode body = {'Wire.bodyOf(options, given -> ' + self.encode_call({'k': 'type', 'name': req}, 'given') + ')' if has_options else 'Wire.object()'};\n"
-                         f"    body.set({lit(call['members_key'])}, Ish.layer(wire()));\n")
+                         f"    Agents.Composed composed = composeOwn();\n    body.set({lit(call['members_key'])}, composed.request());\n")
         elif call["kind"] == "self_request":
             given = f"options == null ? null : Wire.body({self.encode_call({'k': 'type', 'name': req}, 'options')})" if has_options else "null"
             lines.append(f"    ObjectNode body = Wire.body(Ish.layer(wire(), {given}));\n")
@@ -381,6 +381,17 @@ class ClassesMixin(CallsMixin):
             lines.append(f"    return {extract};\n")
         if rt == "void" and not serves:
             lines[-1] = lines[-1].replace("    JsonNode data = ", "    ")
+        if call.get("host_key"):
+            # the agent's functions are open for the call only; the sessions and servers it made keep their own share in Rust
+            start = next(i for i, line in enumerate(lines) if "Ish.call(operation, body" in line)
+            opened = ["    try (HandleCell host = openHost(composed)) {\n", f"      body.put({lit(call['host_key'])}, host.id());\n"]
+            sent = [f"  {line}" for line in lines[start:]]
+            if rt == "void" or m["result"]["kind"] == "whole":
+                lines[start:] = [*opened, *sent, "    }\n"]
+            else:
+                # the object is made before the handle is closed: when only the close fails, it is closed too
+                sent[-1] = sent[-1].replace("return ", "made = ", 1)
+                lines[start:] = [f"    {rt} made = null;\n", *opened, *sent, "    } catch (RuntimeException | Error error) {\n      Calls.discard(made);\n      throw error;\n    }\n    return made;\n"]
         self.performs = getattr(self, "performs", 0) + 1
         impl = f"perform{self.performs}"
         op_arg = lit(call["op"]) if call.get("op") else "null"

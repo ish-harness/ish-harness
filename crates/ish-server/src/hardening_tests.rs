@@ -3295,6 +3295,7 @@ fn a_session_turn_gets_the_server_key_only_when_its_prompts_caller_may_use_it() 
                 agent: Some(&agent),
                 client: None,
                 closing: Default::default(),
+                cancel: Default::default(),
             })
             .map(|_| ())
             .map_err(|error| error.message)

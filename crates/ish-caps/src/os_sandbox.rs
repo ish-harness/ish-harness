@@ -336,6 +336,12 @@ pub async fn execute_with_isolated_worker<W: IsolatedWorker>(
 #[derive(Clone, Debug)]
 pub struct LocalSandbox {
     pub root_dir: PathBuf,
+    /// The folder relative paths start from and `bash` starts in ([`Self::with_working_dir`]).
+    /// `None`: `root_dir`.
+    working_dir: Option<PathBuf>,
+    /// The workspace `root_dir` is a folder of, while a search runs there: the folder is opened
+    /// through it, so a link put in its place leads nowhere outside.
+    pub(crate) within: Option<PathBuf>,
     /// Settings for commands this sandbox runs without per-call values (`sandbox.create` fields).
     pub command_defaults: SandboxCommandDefaults,
     /// The host's statement that ish runs inside a container or VM that exists for this task
@@ -719,6 +725,36 @@ pub(crate) fn session_folder_name(id: &str) -> String {
     format!("session-{encoded}")
 }
 
+/// The canonical path of the folder `cwd` names, a relative one in the first of `roots`. It must
+/// exist and, with `..` and links resolved, lie in one of `roots`.
+pub fn working_dir_in(roots: &[&Path], cwd: &str) -> Result<PathBuf, String> {
+    let first = roots.first().ok_or("no folder is allowed")?;
+    let joined = first.join(cwd);
+    let remote = |root: &&Path| {
+        network_or_device_path(cwd, root)
+            .or_else(|| link_to_network_path(&joined, root))
+            .is_some()
+    };
+    // Resolving such a path would contact the server it names.
+    let resolved = if cfg!(windows) && roots.iter().all(remote) {
+        None
+    } else {
+        ish_data_plane::paths::canonicalize(&joined)
+            .ok()
+            .filter(|path| path.is_dir())
+    };
+    let resolved = resolved.ok_or_else(|| format!("cwd '{cwd}' is not an existing folder"))?;
+    let inside = |root: &&Path| {
+        let root = ish_data_plane::paths::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        ish_data_plane::paths::strip_canonical_prefix(&resolved, &root).is_some()
+    };
+    if roots.iter().any(inside) {
+        return Ok(resolved);
+    }
+    let named: Vec<String> = roots.iter().map(|r| format!("'{}'", r.display())).collect();
+    Err(format!("cwd '{cwd}' is outside {}", named.join(", ")))
+}
+
 impl LocalSandbox {
     pub fn new(root_dir: &str) -> Self {
         let p = Path::new(root_dir);
@@ -728,6 +764,8 @@ impl LocalSandbox {
         let default_launcher: std::sync::Arc<std::sync::OnceLock<_>> = Default::default();
         Self {
             root_dir: canon,
+            working_dir: None,
+            within: None,
             command_defaults: SandboxCommandDefaults::default(),
             isolated: false,
             output_dir: output_root(&folder),
@@ -746,6 +784,28 @@ impl LocalSandbox {
             interrupt: Default::default(),
             output_reader_name: None,
         }
+    }
+
+    /// The sandbox working in `cwd`, a folder of its root: the base of every relative path and the
+    /// folder `bash` starts in. The root stays the boundary.
+    pub fn with_working_dir(mut self, cwd: &str) -> Result<Self, String> {
+        self.working_dir = Some(working_dir_in(&[&self.root_dir], cwd)?);
+        Ok(self)
+    }
+
+    /// The folder relative paths start from: the root, unless [`Self::with_working_dir`] set one.
+    pub fn working_dir(&self) -> &Path {
+        self.working_dir.as_deref().unwrap_or(&self.root_dir)
+    }
+
+    /// This sandbox rooted at `dir`, for a search that runs there.
+    pub(crate) fn rooted_at(&self, dir: PathBuf) -> Self {
+        let mut scoped = self.clone();
+        let inside = ish_data_plane::paths::strip_canonical_prefix(&dir, &self.root_dir).is_some();
+        scoped.within = inside.then(|| self.root_dir.clone());
+        scoped.working_dir = None;
+        scoped.root_dir = dir;
+        scoped
     }
 
     /// Declare whether ish runs inside a container or VM that exists for this task (B.0).
@@ -1080,9 +1140,9 @@ impl LocalSandbox {
             .unwrap_or_else(|_| resolve_through_links(&joined))
     }
 
-    /// `rel` in the workspace, or itself when it is absolute; nothing is resolved.
+    /// `rel` in the working folder, or itself when it is absolute; nothing is resolved.
     fn absolute(&self, rel: &str) -> PathBuf {
-        self.root_dir.join(rel)
+        self.working_dir().join(rel)
     }
 
     fn rooted_path(&self, rel: &str) -> Result<PathBuf, String> {
@@ -1098,12 +1158,21 @@ impl LocalSandbox {
     }
 
     fn root_handle(&self) -> Result<cap_std::fs::Dir, String> {
-        cap_std::fs::Dir::open_ambient_dir(&self.root_dir, cap_std::ambient_authority())
-            .map_err(|error| format!("Sandbox root directory could not be opened: {error}"))
+        let ambient = cap_std::ambient_authority;
+        let inner = self.within.as_ref().and_then(|root| {
+            let relative = ish_data_plane::paths::strip_canonical_prefix(&self.root_dir, root)?;
+            Some((root, relative)).filter(|(_, relative)| !relative.as_os_str().is_empty())
+        });
+        match inner {
+            Some((root, relative)) => cap_std::fs::Dir::open_ambient_dir(root, ambient())
+                .and_then(|root| root.open_dir(relative)),
+            None => cap_std::fs::Dir::open_ambient_dir(&self.root_dir, ambient()),
+        }
+        .map_err(|error| format!("Sandbox root directory could not be opened: {error}"))
     }
 
-    /// Execute a shell command with its working directory set to this
-    /// sandbox's root. The directory is a working-directory constraint, not
+    /// Execute a shell command in the sandbox's working folder (its root
+    /// unless another was set). The directory is a working-directory constraint, not
     /// an OS filesystem sandbox. Use a sandbox worker or WASI for isolation.
     pub fn execute_process(
         &self,
@@ -1154,7 +1223,7 @@ impl LocalSandbox {
 
         let mut process = shell_command(&command);
         process
-            .current_dir(&self.root_dir)
+            .current_dir(self.working_dir())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

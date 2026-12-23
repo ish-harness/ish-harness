@@ -15,7 +15,7 @@
 //! all read), and a body must be `application/json`. So a web page in the user's browser cannot reach the API, by a plain
 //! cross-site request or by DNS rebinding, with or without a token.
 //!
-//! Not here: webhooks (the existing agent server keeps its own).
+//! Not here: the webhook of a waiting permission (`ffi::webhook`).
 
 use crate::http_head::{
     asks_head, HeadScanner, LineRefusal, LineScanner, Refusal, RequestHead, BARE_LINE_BREAK,
@@ -1096,6 +1096,7 @@ mod tests {
                 tools: vec![Arc::new(Bash)],
                 config: RunnerConfig::default(),
                 system_prompt: None,
+                host: None,
             })
         }
     }

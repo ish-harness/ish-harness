@@ -276,50 +276,14 @@ pub enum Sent {
 }
 
 /// Linux >= 5.3: `pidfd_open`, read the start time, confirm through the pidfd that the process is still
-/// alive (so the PID was not reused during the read), then signal through the pidfd. Elsewhere: check the
-/// start time, then signal; the window between the two is documented.
+/// alive (so the PID was not reused during the read), then signal through the pidfd. Elsewhere, and where
+/// signals through pidfds are refused (a container's seccomp filter that denies `pidfd_send_signal`): check
+/// the start time, then signal; the window between the two is documented.
 #[cfg(unix)]
 pub fn signal_if_same(pid: u32, start: u64, sig: i32) -> Sent {
     #[cfg(target_os = "linux")]
-    {
-        let fd =
-            unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::c_long, 0 as libc::c_long) }
-                as i32;
-        if fd >= 0 {
-            let r = (|| {
-                let same = info(pid)
-                    .map(|p| p.start == start && !p.zombie)
-                    .unwrap_or(false);
-                let alive = unsafe {
-                    libc::syscall(
-                        libc::SYS_pidfd_send_signal,
-                        fd as libc::c_long,
-                        0 as libc::c_long,
-                        0 as libc::c_long,
-                        0 as libc::c_long,
-                    )
-                } == 0;
-                if !(same && alive) {
-                    return Sent::Gone;
-                }
-                let ok = unsafe {
-                    libc::syscall(
-                        libc::SYS_pidfd_send_signal,
-                        fd as libc::c_long,
-                        sig as libc::c_long,
-                        0 as libc::c_long,
-                        0 as libc::c_long,
-                    )
-                } == 0;
-                if ok {
-                    Sent::Yes
-                } else {
-                    Sent::Gone
-                }
-            })();
-            unsafe { libc::close(fd) };
-            return r;
-        }
+    if let Some(sent) = signal_through_pidfd(pid, start, sig) {
+        return sent;
     }
     match info(pid) {
         Some(p) if p.start == start && !p.zombie => {
@@ -330,6 +294,44 @@ pub fn signal_if_same(pid: u32, start: u64, sig: i32) -> Sent {
             }
         }
         _ => Sent::Gone,
+    }
+}
+
+/// `None` when there are no pidfds here or the kernel refuses signals through them.
+#[cfg(target_os = "linux")]
+fn signal_through_pidfd(pid: u32, start: u64, sig: i32) -> Option<Sent> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: the raw calls take no pointers; a non-negative result is a new descriptor this function owns.
+    let fd = unsafe {
+        let fd = libc::syscall(libc::SYS_pidfd_open, pid as libc::c_long, 0 as libc::c_long);
+        if fd < 0 {
+            return None;
+        }
+        OwnedFd::from_raw_fd(fd as i32)
+    };
+    let send = |sig: i32| -> Result<(), i32> {
+        let sent = unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                fd.as_raw_fd() as libc::c_long,
+                sig as libc::c_long,
+                0 as libc::c_long,
+                0 as libc::c_long,
+            )
+        };
+        match sent {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)),
+        }
+    };
+    if !info(pid).is_some_and(|p| p.start == start && !p.zombie) {
+        return Some(Sent::Gone);
+    }
+    // The first signal (0) confirms that the process looked at is the one the pidfd holds.
+    match send(0).and_then(|()| send(sig)) {
+        Ok(()) => Some(Sent::Yes),
+        Err(libc::ESRCH) => Some(Sent::Gone),
+        Err(_) => None,
     }
 }
 

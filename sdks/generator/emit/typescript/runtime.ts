@@ -3,9 +3,9 @@
 // thread: a call that serves host callbacks while it blocks (the blocking forms) runs through a Rust pump and answers every
 // callback on the calling thread; the async forms run the call on a Rust thread and answer callbacks on the event loop.
 import { types } from "node:util";
-import { isMainThread, MessageChannel, type MessagePort, threadId } from "node:worker_threads";
+import { MessageChannel, threadId, type MessagePort } from "node:worker_threads";
 import { hostError, IshError, openText } from "./error-core.js";
-import { loadNative, registerCallback, unregisterCallback, type Native } from "./native.js";
+import { loadNative, nodeSide, type Native } from "./native.js";
 import { OPERATIONS, SHAPES, UNIONS, UNION_SHAPES, type Ref, type StructShape } from "./shapes.js";
 
 /** A JSON object. */
@@ -473,7 +473,7 @@ export function requireState(native: Native, subject: string, state: string, nam
   throw hostError("state_unexpected", { subject, state });
 }
 
-// ---- the process: one library, one notify trampoline ----------------------------------------------------------------
+// ---- the process: one library, one pump ----------------------------------------------------------------
 
 /** Releases the Rust token of a Cancellation that is collected without having been released. */
 const tokenFinalizer = new FinalizationRegistry<{ native: Native; id: Id }>(({ native, id }) => {
@@ -578,7 +578,10 @@ export class Work {
 
   /** A value now; a promise (an asynchronous function's answer) is a later value, which a blocking call refuses. */
   static ready(value: unknown): Work {
-    return isThenable(value) ? new Work(undefined, () => Promise.resolve(value)) : new Work(value, undefined);
+    if (!isThenable(value)) return new Work(value, undefined);
+    const later = Promise.resolve(value);
+    later.catch(() => undefined); // a refused request awaits it no more: its failure is nobody's
+    return new Work(undefined, () => later);
   }
 
   static deferred(later: () => Promise<unknown>): Work {
@@ -670,86 +673,52 @@ export class Host {
   readonly sessions = new Map<number, Session>();
   /** The host errors of failed callbacks by callback id, until the call that served them ends. */
   readonly failures = new Map<string, unknown>();
-  private registered: unknown;
-  /** The sessions routed to the shared pump now. */
-  private readonly routed = new Set<Session>();
-  /** Those of them Rust can send a request. */
+  /** What the sessions name as their callback: Rust's own, called only when their pump is gone with this environment. */
+  readonly notify: unknown;
+  /**
+   * The pump every session is routed to. Node serves callbacks on one thread only while it is free, so the notifications queue here:
+   * a blocked thread takes them with those of its own pump, and Rust wakes a free one through Node-API. No thread of Rust ever runs a
+   * JavaScript callback, so an environment that ends (a worker thread) has none left in it; Node releases the pump with it.
+   */
+  readonly shared: unknown;
+  /** The sessions that serve requests now. */
   private readonly serving = new Set<Session>();
-  private shared: unknown;
-  /** Session ids are unique in the process, not only in this thread: Rust knows a session by its notifier and its id, and the notifier of a
-   * worker that ended is given to a later one. */
-  private counter = threadId * 2 ** 32 + 1;
   private waiting = 0;
   private port: MessagePort | undefined;
 
-  constructor(readonly native: Native) {}
-
-  /** The notifier of this thread, registered on first need: a process has room for a limited number (runtime.json session.worker_threads). */
-  get trampoline(): unknown {
-    return (this.registered ??= this.register());
+  constructor(readonly native: Native) {
+    const node = nodeSide();
+    this.notify = node.notify;
+    this.shared = native.ish_ffi_pump_create();
+    node.watch(Number(this.shared), () => this.drain());
   }
 
-  private register(): unknown {
-    try {
-      return registerCallback("ish_completion_callback", (id: Id, name: string, args: string, user: number) => this.notify(id, name, args, user));
-    } catch (error) {
-      if (!String(error).includes("Too many callbacks")) throw error; // the loader's own message
-      throw hostError("state_unexpected", { subject: "the callback table of the process", state: "full" }, error);
-    }
-  }
-
-  /** Whether a session that serves requests is routed: a blocking call then runs on a Rust thread and serves it. */
+  /** Whether a session serves requests: a blocking call then runs on a Rust thread and serves it. */
   routing(): boolean {
     return this.serving.size > 0;
   }
 
+  /** The id of a session: Rust's, so no other environment of the process gives one of its own. */
   nextId(): number {
-    return this.counter++;
-  }
-
-  /**
-   * The pump of the routed sessions. Node serves callbacks on one thread only while it is free, so a session's notifications queue
-   * here: a blocked thread takes them with those of its own pump, and Rust tells a free one through the trampoline.
-   */
-  pump(): unknown {
-    if (this.shared === undefined) {
-      const trampoline = this.trampoline;
-      this.shared = this.native.ish_ffi_pump_create();
-      this.native.ish_ffi_pump_watch(this.shared, trampoline, 0);
-      // At exit the loop takes no notice any more, so nothing may wait for it: the routed sessions move to a pump nobody watches
-      // (a blocking call of an exit handler still takes their requests), then releasing the watched one ends its Rust thread.
-      // A worker gives its notifier back for a later one, unless Rust is calling it right then (1).
-      // A terminated worker runs no exit listener: Rust ends the pumps of a thread that ends, so their watcher threads end too. In the few
-      // milliseconds between the end of its JavaScript and the end of its thread a notice can still reach the notifier of an environment
-      // that is being torn down; nothing here can close that gap (runtime.json session.worker_threads).
-      process.once("exit", () => {
-        const watched = this.shared;
-        this.shared = this.native.ish_ffi_pump_create();
-        this.routed.forEach((session) => this.route(session));
-        const quiet = this.native.ish_ffi_pump_release(watched) === 0;
-        if (quiet && !isMainThread) unregisterCallback(trampoline);
-      });
-    }
-    return this.shared;
+    return Number(this.native.ish_ffi_session_id());
   }
 
   route(session: Session): void {
-    this.native.ish_ffi_pump_route(this.pump(), this.trampoline, session.id);
-    this.routed.add(session);
+    this.native.ish_ffi_pump_route(this.shared, this.notify, session.id);
     session.serves() && this.serving.add(session);
   }
 
   unroute(session: Session): void {
     this.serving.delete(session);
-    this.routed.delete(session) && this.native.ish_ffi_pump_route(0, this.trampoline, session.id);
+    this.native.ish_ffi_pump_route(0, this.notify, session.id);
   }
 
-  /** Takes what the routed sessions sent while this thread was free. */
+  /** Takes what the sessions were sent while this thread was free. */
   private drain(): void {
     const next = (): string | null => this.native.ish_ffi_pump_next(0, this.shared) as string | null;
     for (let text = next(); text !== null; text = next()) {
       const item = decode(text) as Item;
-      this.notify(item.id as Id, item.name as string, item.args as string, item.session as number);
+      this.take(item.id as Id, item.name as string, item.args as string, item.session as number);
     }
   }
 
@@ -760,19 +729,10 @@ export class Host {
     this.waiting > 0 ? this.port.ref() : this.port.unref();
   }
 
-  /**
-   * The notifier Rust calls from its own threads: it never blocks and never throws. A notice runs on a later turn of the event loop,
-   * so the user code it triggers (on-cancel callbacks, a closed hook) never holds up Rust's notifying thread.
-   */
-  notify(id: Id, name: string, args: string, user: number): void {
-    try {
-      if (name === "__ish_pump") return void setImmediate(() => this.drain());
-      const session = this.sessions.get(user);
-      if (session === undefined) return;
-      this.deliver(session, id, name, args);
-    } catch {
-      // Never unwind into native koffi trampoline
-    }
+  /** One notification of the pump: that of a session that has ended is dropped. */
+  private take(id: Id, name: string, args: string, user: number): void {
+    const session = this.sessions.get(user);
+    session !== undefined && this.deliver(session, id, name, args);
   }
 
   /** One notification of a session: a notice (id 0) runs on a later turn of the event loop, a request is served. */
@@ -786,7 +746,7 @@ export class Host {
     try {
       (NOTICES[name] ?? closedNotice)(this, session, name, args);
     } catch {
-      // Never unwind into native koffi trampoline
+      // A notice has no caller its failure could reach.
     }
   }
 
@@ -831,6 +791,9 @@ export function hostFor(): Host {
   return (shared ??= new Host(native));
 }
 
+/** The number Rust knows this thread's event loop by: every worker thread has a loop, and a copy of this module, of its own. */
+const EVENT_LOOP = threadId + 1;
+
 /**
  * One request served on the event loop. A value that is ready is answered at once (a blocking call that has already ended
  * leaves no event-loop turn to run a later step); only a promise is awaited.
@@ -844,6 +807,8 @@ function serve(host: Host, session: Session, id: Id, name: string, argsText: str
       end();
       return;
     }
+    // Rust refuses it, now or later, when a blocking operation holds this thread and cannot end without the answer.
+    if ((host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number) !== 0) return end();
     work.later().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
   } catch (error) {
     host.fail(session, id, error);
@@ -873,6 +838,7 @@ export class Core {
   constructor() {
     this.host = hostFor();
     this.native = this.host.native;
+    this.native.ish_ffi_thread_loop(EVENT_LOOP);
   }
 
   /**
@@ -934,7 +900,7 @@ export class Core {
     try {
       // Routed first: a request made while the open still runs queues for the thread that serves the session.
       this.host.route(session);
-      return openEnvelope(this.native[open]!(payload, this.host.trampoline, session.id, 0), session);
+      return openEnvelope(this.native[open]!(payload, this.host.notify, session.id, 0), session);
     } catch (error) {
       this.host.unroute(session);
       this.host.sessions.delete(session.id);
@@ -989,6 +955,64 @@ export function retain(open: string, payload: object, session: Session): { handl
   return data;
 }
 
+/** Opens the functions of an agent for the sessions of one call and answers their handle; they are served until Rust's closed notice. */
+export function openAgentHost(open: string, closed: string, handlers: Handlers, mask: number): string {
+  return handleOf(retain(open, { handlers: mask }, new Session(core(), routesOf(handlers), undefined, [closed])).handle);
+}
+
+/** What a call answers: an object with a close, or a plain answer. */
+type Answered = { close?(): void; closeAsync?(): Promise<void> } | undefined;
+
+/** The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close. When only the
+ * close fails, the object `work` made is closed too: nobody gets it. */
+export function withHandle<T>(handle: string, work: () => T): T {
+  let result: T;
+  try {
+    result = work();
+  } catch (error) {
+    try {
+      core().call("@@CLOSE_OP@@", { handle });
+    } catch {
+      // The error being raised is the failure of the work, not of the close.
+    }
+    throw error;
+  }
+  try {
+    core().call("@@CLOSE_OP@@", { handle });
+  } catch (error) {
+    discard(result as Answered);
+    throw error;
+  }
+  return result;
+}
+
+/** Closes the object of a call whose own error is being raised. */
+function discard(made: Answered): void {
+  try {
+    made?.close?.();
+  } catch {
+    // The error being raised is the call's.
+  }
+}
+
+/** The asynchronous form of `withHandle`. */
+export async function withHandleAsync<T>(handle: string, work: () => Promise<T>): Promise<T> {
+  let result: T;
+  try {
+    result = await work();
+  } catch (error) {
+    await core().callAsync("@@CLOSE_OP@@", { handle }).catch(() => undefined);
+    throw error;
+  }
+  try {
+    await core().callAsync("@@CLOSE_OP@@", { handle });
+  } catch (error) {
+    await (result as Answered)?.closeAsync?.().catch(() => undefined);
+    throw error;
+  }
+  return result;
+}
+
 /** A call: its entry point, its payload, the handlers it serves and the callback kinds it announces. */
 export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean }
 
@@ -1002,8 +1026,8 @@ function spawnFailed(core: Core, session: Session, status: number): never {
 export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
   let answer: (text: string) => void = () => undefined;
   const done = new Promise<string>((resolve) => (answer = resolve));
-  // Every call is routed, and before it starts: a blocking operation made while it runs takes its requests, and its end reaches a pump of
-  // this thread, never the notifier of a worker that ended meanwhile.
+  // Every call is routed, and before it starts: a blocking operation made while it runs takes its requests, and a wake-up of this thread
+  // tells of its end.
   core.host.route(call.session);
   core.host.sessions.set(call.session.id, call.session);
   call.session.done = (text) => {
@@ -1012,7 +1036,7 @@ export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
     core.host.hold(-1);
     answer(text);
   };
-  const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.trampoline, call.session.id, tokenId, 0, call.mask) as number;
+  const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.notify, call.session.id, tokenId, 0, call.mask) as number;
   status === 0 ? core.host.hold(1) : spawnFailed(core, call.session, status);
   return done;
 }
@@ -1021,7 +1045,7 @@ interface Item { id?: Id; name?: string; args?: string; event?: string; routed?:
 
 /** The next item of pump `id` or of the process's routed sessions, blocking until there is one. */
 function nextPumpItem(core: Core, id: unknown): Item {
-  const text = core.native.ish_ffi_pump_next(id, core.host.pump()) as string | null;
+  const text = core.native.ish_ffi_pump_next(id, core.host.shared) as string | null;
   return text === null ? (openEnvelope(null) as never) : (decode(text) as Item);
 }
 
@@ -1447,7 +1471,7 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
     const answer = handler ? routeOf(handler)({ name: "", args: null, cancellation: new Cancellation(), id: 0, core }, "") : undefined;
     answer?.later?.().catch(() => undefined);
   } catch {
-    // Best-effort close hook; never unwind into native koffi trampoline
+    // Best-effort close hook
   }
 }
 

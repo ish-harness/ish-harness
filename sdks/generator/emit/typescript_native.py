@@ -256,13 +256,20 @@ export function loadNative(): Native {{
   }}
 }}
 
-/** A host function of the callback type `type` (a name of CALLBACKS) that Rust may call from any of its threads. */
-export function registerCallback(type: string, fn: (...args: any[]) => unknown): unknown {{
-  return koffi.register(fn, koffi.pointer(type));
-}}
+/** What the loaded library offers Node itself, as a Node-API module: the address of the callback the sessions name, and the wake-up of this
+ * environment's event loop, which ends with the environment. */
+export interface NodeSide {{ notify: bigint; watch(pump: number, wake: () => void): void }}
 
-/** Gives back the place of a callback `registerCallback` made: Rust must not call it any more. */
-export function unregisterCallback(callback: unknown): void {{
-  koffi.unregister(callback as Parameters<typeof koffi.unregister>[0]);
+export function nodeSide(): NodeSide {{
+  const {{ path }} = loaded as Loaded;
+  const module = {{ exports: {{}} as Partial<NodeSide> }};
+  try {{
+    process.dlopen(module, path);
+  }} catch (error) {{
+    throw hostError("library_load_failed", {{ path }}, error);
+  }}
+  // The library's module is empty when Node does not offer what it needs.
+  if (module.exports.watch === undefined) throw hostError("library_load_failed", {{ path }});
+  return module.exports as NodeSide;
 }}
 '''

@@ -78,7 +78,7 @@ between SDKs are the rows of the host-ergonomics table in
 
 ## ABI checks
 
-The synchronized C ABI is version 6.0 with 499 registered operations and 499
+The synchronized C ABI is version 6.0 with 502 registered operations and 502
 published request schemas. The declared differential suite contains 162 cases
 across six SDKs (959 comparisons). The strict gate also checks the two API
 inventories: 2,438 Rust declarations and 2,396 Python and TypeScript declarations are mapped

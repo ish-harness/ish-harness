@@ -285,7 +285,11 @@ mod tests {
         for (code, entry) in catalogue()["codes"].as_object().unwrap() {
             let mut sample = Map::new();
             for (name, schema) in entry["details"].as_object().unwrap() {
-                let kind = schema["type"].as_str().unwrap_or("string");
+                // A member that may be null lists its types: the first is the one it has with a value.
+                let kind = schema["type"]
+                    .as_str()
+                    .or_else(|| schema["type"][0].as_str())
+                    .unwrap_or("string");
                 sample.insert(
                     name.clone(),
                     match kind {

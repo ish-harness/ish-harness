@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 
+from go_native import retained_entries
 from go_util import BANNER, camel_words, doc, pascal_words
 
 MODULE = "github.com/ish-harness/ish-harness/sdks/go"
@@ -40,9 +41,9 @@ type hostCallback struct {
 	mask uint32
 }
 
-// hostFunctions is the host functions of the two layers of a run: the agent's own (layer 0) and the run's own (layer 1).
+// hostFunctions is the host functions of the layers of a call: the agent's own (layer 0) and, for a run, the run's own (layer 1).
 type hostFunctions struct {
-	layers [2]hostLayer
+	layers []hostLayer
 }
 
 func newHostLayer() hostLayer {
@@ -71,13 +72,56 @@ func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMe
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	h := hostFunctions{layers: [2]hostLayer{newHostLayer(), newHostLayer()}}
-HOST_CALLS	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": []any{map[string]any{"members": h.layers[0].members}, map[string]any{"members": h.layers[1].members}}}})
+	return composeLayers(layered, a.hosts(), runHosts(options))
+}
+
+// composeLayers reports the host functions of the layers to `agent.request.compose`: the request Rust composed, the routes serving the functions Rust chose
+// and their handler mask.
+func composeLayers(layered any, layers ...hostLayer) (json.RawMessage, map[string]core.Route, uint32, error) {
+	h := hostFunctions{layers: layers}
+	facts := []any{}
+	for _, layer := range layers {
+		facts = append(facts, map[string]any{"members": layer.members})
+	}
+	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": facts}})
 	if err != nil {
 		return nil, nil, 0, err
 	}
 	routes, mask := h.serve(reply)
 	return reply.Request, routes, mask, nil
+}
+
+// composeOwn composes the agent as a run does, without a prompt or run options.
+func (a Agent) composeOwn() (json.RawMessage, map[string]core.Route, uint32, error) {
+	own, err := core.OwnMembers(a, a.objects)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	layered, err := core.Layer(own)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	return composeLayers(layered, a.hosts())
+}
+
+// openHost opens the functions of the composed agent (`SESSIONS_ENTRY`) for the sessions of one call: the members that
+// carry the agent and its functions in the call's request, and the handle the call closes when it ends. Rust calls the functions until its closed notice.
+func (a Agent) openHost() (map[string]any, *core.HandleCell, error) {
+	request, routes, mask, err := a.composeOwn()
+	if err != nil {
+		return nil, nil, err
+	}
+	library, err := core.LoadedLibrary()
+	if err != nil {
+		return nil, nil, err
+	}
+	session := core.NewSession(nil, routes, nil, true, []string{SESSIONS_NOTICE})
+	raw, err := core.OpenOn[core.Raw](library.SESSIONS_METHOD, map[string]any{"handlers": mask}, session)
+	id, err := core.Created(raw, err, nil, "handle")
+	if err != nil {
+		return nil, nil, err
+	}
+	return map[string]any{SESSIONS_MEMBERS: request, SESSIONS_HOST: id}, core.NewHandleCell(id, true, "Agent"), nil
 }
 
 // serve is the routes of the run once Rust chose the layer of each host member: a function or hook member is served under its callback name, a tool or a
@@ -154,9 +198,9 @@ class AgentMixin:
     # ---- host functions ----
     def agent_host_methods(self) -> tuple[str, str, str]:
         """The methods of `hostLayer` that collect the host functions one layer carries, one per runtime member (primitives: tools, workflows,
-        subagents; persistence hooks; callbacks), the statements of `compose` calling them for the agent's layer and the run's layer, and the table of
+        subagents; persistence hooks; callbacks), the functions building the agent's layer and the run's layer with them, and the table of
         the reserved callback each function member is served under."""
-        methods, calls, callbacks = [], [], []
+        methods, own, run, callbacks = [], [], [], []
         for member in self.agent_runtime()["members"]:
             name = member["name"]
             field = pascal_words(name)
@@ -177,9 +221,12 @@ class AgentMixin:
                 continue
             methods.append(f"// add{field} collects the {name} the layer carries (a member the layer does not set is not carried).\n"
                            f"func (l *hostLayer) add{field}(value {ty}) {{\n\tif !core.Set(value) {{\n\t\treturn\n\t}}\n{body}}}\n\n")
-            calls.append(f"\th.layers[0].add{field}(a.{field})\n\th.layers[1].add{field}(options.{field})\n")
+            own.append(f"\tl.add{field}(a.{field})\n")
+            run.append(f"\tl.add{field}(options.{field})\n")
         table = "// hostCallbacks is the reserved callback name each function member is served under, and the bit that names it to Rust.\nvar hostCallbacks = map[string]hostCallback{\n" + "".join(callbacks) + "}\n\n"
-        return "".join(methods), "".join(calls), table
+        layers = ("// hosts is the host functions the agent carries.\nfunc (a Agent) hosts() hostLayer {\n\tl := newHostLayer()\n" + "".join(own) + "\treturn l\n}\n\n"
+                  "// runHosts is the host functions the options of a run carry.\nfunc runHosts(options types.AgentRunRequest) hostLayer {\n\tl := newHostLayer()\n" + "".join(run) + "\treturn l\n}\n\n")
+        return "".join(methods), layers, table
 
     def primitive_block(self, member: dict) -> str:
         fact = member["fact"]
@@ -241,13 +288,17 @@ class AgentMixin:
         return "".join(out)
 
     def compose_go(self) -> str:
-        methods, calls, table = self.agent_host_methods()
+        methods, layers, table = self.agent_host_methods()
+        sessions = self.agent_runtime()["sessions"]
+        members_key = self.run_method("start_session")["call"]["members_key"]
         subagents = next(m for m in self.agent_runtime()["members"] if m["kind"] == "subagents")
         prompt_key = json.dumps(self.run_method("run")["call"].get("prompt_key", "user_prompt"))
-        return (COMPOSE_HEAD + methods + table
+        return (COMPOSE_HEAD + methods + layers + table
                 + COMPOSE_TAIL.replace("SUBAGENT_CALLBACK", json.dumps(subagents["callback"])).replace("SUBAGENT_SELECT", json.dumps(subagents["select"]))
                 .replace("SUBAGENT_MEMBER", json.dumps(subagents["name"]))
-                .replace("PROMPT_KEY", prompt_key).replace("HOST_CALLS", calls))
+                .replace("PROMPT_KEY", prompt_key).replace("SESSIONS_ENTRY", sessions["entry"]).replace("SESSIONS_NOTICE", json.dumps(sessions["closed_notice"]))
+                .replace("SESSIONS_METHOD", retained_entries(self.d)[sessions["entry"]]).replace("SESSIONS_MEMBERS", json.dumps(members_key))
+                .replace("SESSIONS_HOST", json.dumps(sessions["host_key"])))
 
     def agent_call_go(self, m: dict) -> str:
         name = m["name"]

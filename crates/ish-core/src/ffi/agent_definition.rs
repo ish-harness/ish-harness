@@ -167,6 +167,7 @@ agent_members! {
         compaction: Option<Value>,
         compaction_ceiling: Option<Value>,
         finish_gate: Option<Value>,
+        max_tool_result_chars: Option<Value>,
         tool_toggles: Option<Value>,
         context_window_tokens: Option<Value>,
         // Data handling.
@@ -568,6 +569,10 @@ impl RunResources {
             }
             object.insert("skill_catalog_handle".into(), Value::String(handle));
         }
+        resources.acquire_workspace(request)?;
+        let Some(object) = request.as_object_mut() else {
+            return Ok(resources);
+        };
         let servers: Vec<String> = match object.remove("mcp_servers") {
             Some(Value::Array(servers)) => servers
                 .into_iter()
@@ -604,6 +609,49 @@ impl RunResources {
             }
         }
         Ok(resources)
+    }
+
+    /// What the preset and the toggles add for one run: under `coding` a sandbox on the current folder when the agent takes
+    /// none, and for `tool_toggles.planner`, `.context` and `.skills` a plan, a context store and a catalog of the workspace's
+    /// skill folders when the agent takes no such object. Read-only mode refuses the three (the run's warnings name them).
+    fn acquire_workspace(&mut self, request: &mut Value) -> Result<(), String> {
+        use crate::engine::presets::{ToolToggles, WORKSPACE_SKILL_FOLDERS};
+        let registry = super::global_registry();
+        let mut create = |operation: &str, payload: Value| -> Result<Value, String> {
+            let handle = operation_data(operation, payload)?["handle"].clone();
+            self.handles.extend(handle.as_str().map(str::to_string));
+            Ok(handle)
+        };
+        if request.get("preset").and_then(Value::as_str) == Some("coding")
+            && super::agent_request::workspace_sandbox(request).is_none()
+        {
+            request["sandbox_handle"] = create("sandbox.create", json!({"root_dir": "."}))?;
+        }
+        let toggles = ToolToggles::from_json(request.get("tool_toggles"));
+        if super::agent_request::read_only_run(request, registry) {
+            return Ok(());
+        }
+        if toggles.planner && !present(request, "plan_handle") {
+            request["plan_handle"] = create("plan.create", json!({}))?;
+        }
+        if toggles.context && !present(request, "context_handle") {
+            request["context_handle"] = create("context.create", json!({}))?;
+        }
+        if toggles.skills && !present(request, "skill_catalog_handle") {
+            let root = super::agent_request::workspace_root(request, registry);
+            let catalog = create("skills.create", json!({}))?;
+            for folder in WORKSPACE_SKILL_FOLDERS {
+                let path = root.join(folder);
+                if path.is_dir() {
+                    operation_data(
+                        "skills.add_search_path",
+                        json!({"handle": catalog, "path": path.to_string_lossy()}),
+                    )?;
+                }
+            }
+            request["skill_catalog_handle"] = catalog;
+        }
+        Ok(())
     }
 
     /// The handles this run created and will release.

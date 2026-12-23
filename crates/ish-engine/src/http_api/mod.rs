@@ -12,7 +12,9 @@
 
 use crate::session::{AddressGuard, ClientOrigin, Session, SessionHost, SessionState};
 use crate::sse::SseStream;
-use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, UiError};
+use ish_data_plane::events::{
+    kind, ContentPart, CoreEvent, McpServerSpec, SessionOptions, UiError,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -121,7 +123,7 @@ pub struct ClientLimits {
     /// Session options and loads may name HTTP MCP servers whose URL is, or resolves to, an
     /// address that is not public (loopback, private, link-local, ...). Refused with 403 otherwise.
     pub allow_private_mcp_servers: bool,
-    /// Session options may set `cwd`. Refused with 403 otherwise.
+    /// Session options and loads may set `cwd`. Refused with 403 otherwise.
     pub allow_cwd: bool,
 }
 
@@ -192,12 +194,16 @@ impl Drop for Reservation {
     }
 }
 
+/// Told of each `permission_requested` event of the turns the clients of a server start.
+pub type PermissionNotice = Arc<dyn Fn(CoreEvent) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct SessionApi {
     host: SessionHost,
     policy: ApiPolicy,
     limits: ClientLimits,
     owned: Arc<Owned>,
+    permission_notice: Option<PermissionNotice>,
     /// In place of [`ish_data_plane::net::public_addresses`] (tests: no name is resolved).
     public_addresses: Option<AddressGuard>,
 }
@@ -455,8 +461,15 @@ impl SessionApi {
             policy,
             limits,
             owned: Arc::default(),
+            permission_notice: None,
             public_addresses: None,
         }
+    }
+
+    /// The same API, telling `notice` of every tool call that waits for a permission.
+    pub fn with_permission_notice(mut self, notice: PermissionNotice) -> Self {
+        self.permission_notice = Some(notice);
+        self
     }
 
     /// The same API with `guard` deciding which addresses are public.
@@ -755,7 +768,7 @@ impl SessionApi {
         let options = match body.get("options") {
             None | Some(Value::Null) => SessionOptions::default(),
             Some(Value::Object(map)) => {
-                const MEMBERS: [&str; 4] = ["mode", "cwd", "mcp_servers", "agent"];
+                const MEMBERS: [&str; 5] = ["mode", "interactive", "cwd", "mcp_servers", "agent"];
                 if let Some(unknown) = map.keys().find(|key| !MEMBERS.contains(&key.as_str())) {
                     return Err(bad(format!("unknown session option '{unknown}'")));
                 }
@@ -812,16 +825,34 @@ impl SessionApi {
             (None, None) => return Err(bad("send 'text' or 'parts'")),
         };
         let turn = session.prompt(parts).await?;
+        if let Some(notice) = self.permission_notice.clone() {
+            // A cursor of its own, for as long as the turn: the client may leave its stream.
+            let mut events = session.events(Some(turn.before_start()));
+            tokio::spawn(async move {
+                while let Some(event) = events.next().await {
+                    match event.kind.as_str() {
+                        kind::PERMISSION_REQUESTED => notice(event),
+                        kind::TURN_END => return,
+                        _ => {}
+                    }
+                }
+            });
+        }
         Ok(ApiReply::Sse(SseStream::from_turn(turn)))
     }
 
     async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
-        let body = object_body(request, &["mcp_servers"], true)?;
+        let body = object_body(request, &["cwd", "mcp_servers"], true)?;
         let servers = mcp_servers_member(&body)?;
+        let cwd = match body.get("cwd") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(cwd)) => Some(cwd.clone()),
+            Some(_) => return Err(bad("'cwd' must be a string")),
+        };
         let asked = ClientAsk {
             servers: servers.as_deref().unwrap_or_default(),
             servers_field: "mcp_servers",
-            cwd: None,
+            cwd: cwd.as_deref(),
             cwd_field: "cwd",
             stored: false,
         };
@@ -854,7 +885,11 @@ impl SessionApi {
                 reservation.release();
             }
         };
-        let loaded = match self.host.load_session_for_client(id, servers, origin).await {
+        let opening = self
+            .host
+            .load_session_for_client(id, cwd, servers, origin)
+            .await;
+        let loaded = match opening {
             Ok(loaded) => loaded,
             Err(error) => {
                 release();

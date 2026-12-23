@@ -368,6 +368,26 @@ def test_closing_a_context_a_session_uses_takes_effect_at_once(model_config):
     session.close()
 
 
+def test_a_session_whose_folder_is_gone_is_loaded_with_a_cwd_and_keeps_it(tmp_path, model_config):
+    for name in ("root/old", "root/new"):
+        (tmp_path / name).mkdir(parents=True)
+    root = tmp_path / "root"
+    with ish.Persistence(path=str(tmp_path / "sessions.db")) as persistence, Sandbox(root_dir=str(root)) as sandbox:
+        agent = Agent(model_config=model_config, persistence=persistence, sandbox=sandbox)
+        with agent.start_session(cwd="old") as session:
+            session_id = session.id()
+        (root / "old").rmdir()
+        for options in ({}, {"cwd": "old"}, {"cwd": ".."}):
+            with pytest.raises(IshError) as caught:
+                agent.load_session(session_id, **options)
+            assert caught.value.code == "invalid_argument"
+        agent.load_session(session_id, cwd="new").close()
+        asyncio.run(agent.load_session_async(session_id)).close()
+        (root / "new").rmdir()
+        with pytest.raises(IshError, match="new.*load the session with a cwd"):
+            agent.load_session(session_id)
+
+
 def test_an_async_function_runs_in_the_async_form():
     async def model(request, chunks):
         return types.ModelResponse(content="async done")
@@ -384,6 +404,276 @@ def test_an_async_tool_is_served_in_the_async_form():
     agent = Agent(tools=tools, model_handler=host_model([]))
     assert agent.run_async is not None
     assert asyncio.run(agent.run_async("x")).content == "done"
+
+
+def session_agent(tool, read_only=True):
+    """An agent whose model calls the async tool `echo` once and then answers with the tool's result."""
+
+    def model(request, chunks):
+        results = ["".join(part["text"] for part in message["content"]) for message in request.messages if message["role"] == "tool"]
+        if results:
+            return types.ModelResponse(content=results[-1])
+        return types.ModelResponse(tool_calls=[types.ToolCall(id="c", name="echo", arguments={"text": "a"})])
+
+    return Agent(tools=[AsyncTool("echo", "Echo", "text: string", tool, read_only=read_only)], model_handler=model)
+
+
+def in_time(function, *args):
+    """The result of `function` on a thread of its own; the test fails, and does not hang, when it takes too long."""
+    outcome: dict = {}
+
+    def run():
+        try:
+            outcome["result"] = function(*args)
+        except BaseException as error:
+            outcome["error"] = error
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(60)
+    assert outcome, "the call hangs"
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["result"]
+
+
+def test_a_session_opened_on_an_event_loop_outlives_the_loop():
+    async def echo(arguments, cancellation):
+        await asyncio.sleep(0)
+        return "echoed"
+
+    session = in_time(asyncio.run, session_agent(echo).start_session_async())
+
+    async def turn():
+        stream = await session.prompt_async("x")
+        async for _ in stream:
+            pass
+        return (await stream.result_async()).content
+
+    def blocking_turn():
+        stream = session.prompt("x")
+        list(stream)
+        return stream.result().content
+
+    assert in_time(asyncio.run, turn()) == "echoed", "under a second loop"
+    assert in_time(blocking_turn) == "echoed", "with no loop"
+    session.close()
+
+
+def test_a_blocking_pull_on_the_thread_of_the_sessions_loop_fails_the_async_tool_and_does_not_hang():
+    invoked = []
+
+    async def echo(arguments, cancellation):
+        invoked.append(1)
+        return "echoed"
+
+    async def turns():
+        session = await session_agent(echo).start_session_async()
+        blocked = session.prompt("x")
+        list(blocked)  # on the loop's own thread: the loop cannot run the tool
+        in_the_pull = list(invoked)
+        served = await session.prompt_async("x")
+        async for _ in served:
+            pass
+        with pytest.raises(IshError) as caught:
+            blocked.result()
+        await session.close_async()
+        return caught.value.code, in_the_pull, (await served.result_async()).content
+
+    refused, in_the_pull, served = in_time(asyncio.run, turns())
+    assert refused == "async_handler_in_sync_call" and in_the_pull == []
+    assert served == "echoed" and invoked == [1], "the refused call is not run late"
+
+
+def while_a_tool_waits(block, read_only=True):
+    """What `block(session, stream)` answers on the thread of the session's loop while the turn's async tool waits on that loop, how the turn
+    ended (its `turn_end`) and whether the tool's Cancellation fired."""
+
+    async def turns():
+        started, release, fired = asyncio.Event(), asyncio.Event(), []
+
+        async def echo(arguments, cancellation):
+            started.set()
+            await release.wait()
+            fired.append(cancellation.is_cancelled())
+            return "echoed"
+
+        session = await session_agent(echo, read_only).start_session_async()
+        events = await session.events_async()
+        stream = await session.prompt_async("x")
+        await started.wait()
+        answer = block(session, stream)
+        release.set()
+        end = None
+        async for event in events:
+            if event.kind == "turn_end":
+                end = event.payload
+                break
+        while not fired:
+            await asyncio.sleep(0)
+        await session.close_async()
+        return answer, end, fired[0]
+
+    return in_time(asyncio.run, turns())
+
+
+def refusal(end):
+    return (end.get("error") or {}).get("code")
+
+
+def test_a_blocking_pull_made_while_the_async_tool_already_waits_on_the_loop_refuses_the_tool():
+    events, end, fired = while_a_tool_waits(lambda _session, stream: list(stream))
+    assert events[-1].event_type == "turn_end"
+    assert refusal(end) == "async_handler_in_sync_call" and fired
+
+
+def test_a_blocking_pull_of_the_sessions_events_refuses_the_async_tool_it_waits_for():
+    def read_to_the_end_of_the_turn(session, _stream):
+        with session.events() as events:
+            return next(event.kind for event in events if event.kind == "turn_end")
+
+    kind, end, _fired = while_a_tool_waits(read_to_the_end_of_the_turn)
+    assert kind == "turn_end" and refusal(end) == "async_handler_in_sync_call"
+
+
+def test_a_blocking_result_that_waits_for_the_async_tool_refuses_it():
+    def result(_session, stream):
+        _kernel.native_call("agent.stream.close", _kernel.encode({"stream": stream._stream.id()}))  # closed and not released: `result` waits for the turn
+        with pytest.raises(IshError) as caught:
+            stream.result()
+        return caught.value.code
+
+    code, end, _fired = while_a_tool_waits(result)
+    assert code == refusal(end) == "async_handler_in_sync_call"
+
+
+def test_a_blocking_close_of_a_session_does_not_wait_for_the_async_tool_its_own_thread_holds():
+    begun = time.monotonic()
+    _answer, _end, fired = while_a_tool_waits(lambda session, _stream: session.close(), read_only=False)
+    assert fired and time.monotonic() - begun < 9, "the close waited the grace of a cancelled call"
+
+
+def test_a_blocking_turn_in_a_callback_of_the_loop_refuses_the_async_tool():
+    async def echo(arguments, cancellation):
+        return "echoed"
+
+    def turn(session):
+        stream = session.prompt("x")
+        list(stream)
+        with pytest.raises(IshError) as caught:
+            stream.result()
+        return caught.value.code
+
+    async def main():
+        session = await session_agent(echo).start_session_async()
+        outcome = asyncio.get_running_loop().create_future()
+        asyncio.get_running_loop().call_soon(lambda: outcome.set_result(turn(session)))
+        code = await outcome
+        await session.close_async()
+        return code
+
+    assert in_time(asyncio.run, main()) == "async_handler_in_sync_call"
+
+
+@pytest.mark.parametrize("operation", ["next", "result", "close", "config", "another session"])
+def test_a_blocking_call_that_ends_without_the_async_tool_refuses_nothing(operation):
+    def taken(session, stream):
+        events = [stream.next().event_type]
+        while events[-1] != "tool_start":
+            events.append(stream.next().event_type)
+        return events
+
+    def early_result(_session, stream):
+        with pytest.raises(IshError) as caught:
+            stream.result()
+        return caught.value.code
+
+    def another(_session, _stream):
+        other = Agent(model_handler=lambda _request, _chunks: types.ModelResponse(content="other")).start_session()
+        stream = other.prompt("y")
+        list(stream)
+        other.close()
+        return stream.result().content
+
+    calls = {
+        "next": (taken, lambda events: events[0] == "turn_start"),
+        "result": (early_result, lambda code: code == "stream_not_finished"),
+        "close": (lambda _session, stream: stream.close(), lambda answer: answer is None),
+        "config": (lambda session, _stream: session.config(), bool),
+        "another session": (another, lambda content: content == "other"),
+    }
+    block, expected = calls[operation]
+    answer, end, fired = while_a_tool_waits(block)
+    assert expected(answer), answer
+    assert end["stop_reason"] == "end_turn" and refusal(end) is None and not fired
+
+
+def test_a_blocking_pull_of_a_run_opened_on_the_loop_refuses_its_async_tool():
+    async def echo(arguments, cancellation):
+        return "echoed"
+
+    async def main():
+        stream = await session_agent(echo).stream_async("x")
+        list(stream)
+        with pytest.raises(IshError) as caught:
+            stream.result()
+        return caught.value.code
+
+    assert in_time(asyncio.run, main()) == "async_handler_in_sync_call"
+
+
+def test_a_loop_that_stops_while_it_runs_a_sessions_tool_fails_the_tool():
+    started = threading.Event()
+
+    async def echo(arguments, cancellation):
+        started.set()
+        await asyncio.sleep(60)
+        return "echoed"
+
+    loop = asyncio.new_event_loop()
+    session = in_time(loop.run_until_complete, session_agent(echo).start_session_async())
+    runner = threading.Thread(target=loop.run_forever, daemon=True)
+    runner.start()
+
+    def turn():
+        stream = session.prompt("x")
+        assert started.wait(30)
+        loop.call_soon_threadsafe(loop.stop)
+        list(stream)
+        return stream.result().content
+
+    assert "event loop stopped" in in_time(turn)
+    runner.join(30)
+    session.close()
+    for task in asyncio.all_tasks(loop):
+        task.cancel()
+    loop.run_until_complete(asyncio.sleep(0))
+    loop.close()
+
+
+def test_a_session_whose_functions_handle_fails_to_close_is_not_kept(monkeypatch):
+    opened, close = [], _kernel.close_handle
+    native = _kernel.native_call
+
+    def spy(operation, payload, session=None):
+        answer = native(operation, payload, session)
+        if operation == "session.start":
+            opened.append(answer["handle"])
+        return answer
+
+    def failing_close(handle):
+        close(handle)
+        if handle.startswith("agent_host_"):
+            raise IshError("the close failed", "internal_error", {})
+
+    monkeypatch.setattr(_kernel, "native_call", spy)
+    monkeypatch.setattr(_kernel, "close_handle", failing_close)
+    with pytest.raises(IshError, match="the close failed") as caught:
+        Agent(model_handler=host_model([])).start_session()
+    monkeypatch.undo()
+    # Closed by the call itself: the error is still held, and with it the frames that could keep the session.
+    assert opened and not core_session_is_open(opened[0])
+    del caught
 
 
 def live_tokens():
@@ -741,6 +1031,33 @@ def test_a_script_that_ends_while_rust_still_has_a_notice_to_send_exits_cleanly(
         assert child.returncode == 0 and "exit child ok" in child.stdout, f"{child.returncode} {child.stdout}{child.stderr}"
 
 
+CLOSE_THEN_EXIT_CHILD = """
+import sys
+
+from ish import Agent, Tool, types
+
+echo = Tool("echo", "Echo", "text: string", lambda arguments, cancellation: arguments)
+Agent(tools=[echo], model_handler=lambda request, chunks: types.ModelResponse(content="done")).start_session().close()
+if sys.argv[1] == "exit":
+    sys.exit(0)
+"""
+
+
+def test_a_process_that_closes_a_session_and_exits_at_once_ends_cleanly():
+    """The closed notice of the agent's functions may still be on its way when the interpreter finalizes."""
+    import concurrent.futures
+    import subprocess
+    import sys
+
+    def ended(number):
+        ending = "return" if number % 2 == 0 else "exit"
+        child = subprocess.run([sys.executable, "-c", CLOSE_THEN_EXIT_CHILD, ending], capture_output=True, text=True, timeout=120)
+        return child.returncode, child.stdout, child.stderr
+
+    with concurrent.futures.ThreadPoolExecutor(4) as together:
+        assert set(together.map(ended, range(50))) == {(0, "", "")}
+
+
 LATE_CALL_CHILD = """
 import atexit
 
@@ -773,6 +1090,53 @@ def test_a_blocking_call_made_after_the_exit_hook_is_refused_instead_of_hanging(
 
     child = subprocess.run([sys.executable, "-c", LATE_CALL_CHILD], capture_output=True, text=True, timeout=120)
     assert child.returncode == 0 and child.stdout.strip() == "refused spawn_failed", child.stdout + child.stderr
+
+
+ALIVE_RUN_CHILD = """
+import atexit
+import threading
+
+asked, exiting, ended = threading.Event(), threading.Event(), []
+
+
+def cleanup():
+    exiting.set()
+    caller.join()
+    print(ended[0])
+
+
+# Registered before the import, so it runs after the SDK's own hook told Rust to stop calling into Python.
+atexit.register(cleanup)
+
+from ish import Agent, types
+from ish.errors import IshError
+
+
+def model(request, chunks):
+    asked.set()
+    exiting.wait()
+    return types.ModelResponse(content="done")
+
+
+def call():
+    try:
+        ended.append(Agent(model_handler=model).run("x").content)
+    except IshError as error:
+        ended.append(error.code)
+
+
+caller = threading.Thread(target=call, daemon=True)
+caller.start()
+asked.wait()
+"""
+
+
+def test_an_exit_handler_that_waits_for_a_live_run_does_not_hold_the_interpreter():
+    import subprocess
+    import sys
+
+    child = subprocess.run([sys.executable, "-c", ALIVE_RUN_CHILD], capture_output=True, text=True, timeout=30)
+    assert child.returncode == 0 and child.stdout.strip() == "spawn_failed", child.stdout + child.stderr
 
 
 def test_importing_the_package_does_not_load_the_native_library_at_exit():

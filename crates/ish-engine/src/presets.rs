@@ -23,6 +23,9 @@ pub const SYSTEM_PROMPT_SEPARATOR: &str = "\n\n";
 /// Files appended to the `coding` prompt, verbatim and in this order.
 pub const WORKSPACE_INSTRUCTION_FILES: [&str; 3] = ["AGENTS.md", "CLAUDE.md", ".agents/AGENTS.md"];
 
+/// Folders of the workspace the `skills` toggle reads, those that exist.
+pub const WORKSPACE_SKILL_FOLDERS: [&str; 3] = [".agents/skills", ".ish/skills", "skills"];
+
 /// Tools of the `coding` preset.
 pub const CODING_TOOLS: [&str; 4] = ["bash", "read", "edit", "write"];
 /// Tools read-only mode mounts: `read` and the search tools.
@@ -45,10 +48,15 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub fn parse(name: Option<&str>) -> Preset {
+    /// The preset a request names. `nano` (a turn cap, compaction on) keeps the generic tools and
+    /// prompt; a name ish does not have is refused.
+    pub fn parse(name: Option<&str>) -> Result<Preset, String> {
         match name {
-            Some("coding") => Preset::Coding,
-            _ => Preset::Generic,
+            Some("coding") => Ok(Preset::Coding),
+            None | Some("nano") => Ok(Preset::Generic),
+            Some(other) => Err(format!(
+                "Unknown preset '{other}'. Choose from: 'coding', 'nano'."
+            )),
         }
     }
     pub fn as_str(self) -> &'static str {
@@ -165,22 +173,33 @@ pub fn read_only_refused_toggles(toggles: &ToolToggles) -> Vec<&'static str> {
     .collect()
 }
 
-/// A host or MCP tool as read-only mode sees it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeclaredTool {
-    pub name: String,
-    /// A host tool's `read_only: true`, an MCP tool's `readOnlyHint: true`.
-    pub declared_read_only: bool,
+/// Warning code of a tool the caller asked for that the run does not mount.
+pub const TOOL_NOT_MOUNTED: &str = "tool_not_mounted";
+
+/// The warnings naming the toggles read-only mode refuses ([`read_only_refused_toggles`]).
+pub fn read_only_toggle_warnings(toggles: &ToolToggles) -> Vec<crate::types::Warning> {
+    read_only_refused_toggles(toggles)
+        .into_iter()
+        .map(|name| {
+            crate::types::Warning::new(
+                TOOL_NOT_MOUNTED,
+                format!("tool '{name}' is not mounted in read-only mode"),
+            )
+        })
+        .collect()
 }
 
-/// Host and MCP tools mounted in read-only mode: only those declared
-/// read-only. The declaration is the host's promise; ish trusts it.
-pub fn read_only_external_tools(tools: &[DeclaredTool]) -> Vec<String> {
-    tools
-        .iter()
-        .filter(|t| t.declared_read_only)
-        .map(|t| t.name.clone())
-        .collect()
+/// The children the `subagents` toggle adds: both read the workspace with [`READ_ONLY_TOOLS`]
+/// and change nothing.
+pub fn workspace_subagents() -> Value {
+    json!([
+        {"name": "explorer", "description": "Reads the workspace and reports what it finds.",
+         "instructions": "You are the read-only explorer subagent. Inspect the requested workspace and report findings; do not modify files.",
+         "tools": READ_ONLY_TOOLS},
+        {"name": "verifier", "description": "Checks a claim against the workspace and reports.",
+         "instructions": "You are the read-only verifier subagent. Check the requested claim against the workspace and report; do not modify files.",
+         "tools": READ_ONLY_TOOLS},
+    ])
 }
 
 /// The workspace's instruction files, verbatim, in the fixed order. Missing
@@ -293,6 +312,18 @@ mod tests {
     }
 
     #[test]
+    fn a_preset_ish_does_not_have_is_refused() {
+        assert_eq!(Preset::parse(None), Ok(Preset::Generic));
+        assert_eq!(Preset::parse(Some("coding")), Ok(Preset::Coding));
+        assert_eq!(Preset::parse(Some("nano")), Ok(Preset::Generic));
+        let error = Preset::parse(Some("codign")).unwrap_err();
+        assert!(
+            error.contains("codign") && error.contains("'coding'"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn coding_tools_and_toggles() {
         let t = ToolToggles::default();
         assert_eq!(
@@ -378,17 +409,10 @@ mod tests {
         let refused = read_only_refused_toggles(&all);
         assert!(refused.contains(&"eval_code") && refused.contains(&"delete"));
         assert!(!refused.contains(&"grep"));
-        let ext = read_only_external_tools(&[
-            DeclaredTool {
-                name: "lookup".into(),
-                declared_read_only: true,
-            },
-            DeclaredTool {
-                name: "writer".into(),
-                declared_read_only: false,
-            },
-        ]);
-        assert_eq!(ext, vec!["lookup"]);
+        let warned = read_only_toggle_warnings(&all);
+        assert_eq!(warned.len(), refused.len());
+        assert_eq!(warned[0].code, TOOL_NOT_MOUNTED);
+        assert!(warned[0].message.contains(refused[0]));
     }
 
     #[test]
