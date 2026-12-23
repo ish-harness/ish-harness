@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 import * as ish from "../dist/index.js";
@@ -146,19 +148,28 @@ test("a stream of a dropped agent still runs with its context", { timeout: TEST_
   stream.close();
 });
 
-test("an asynchronous call keeps the object it was made on reachable until it settles", { timeout: TEST_TIMEOUT_MS }, async () => {
+test("an asynchronous call keeps the object it was made on reachable until it settles", { timeout: TEST_TIMEOUT_MS }, async (context) => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = mkdtempSync(join(tmpdir(), "ish-lifetime-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
   for (let run = 0; run < Number(process.env.ISH_LIFETIME_RUNS ?? 3); run++) {
     let id;
+    // The command ends when the test says so, not after a time the collector may need longer than.
+    const go = join(directory, `go-${run}`);
+    const waits = `const t=setInterval(()=>{if(require('fs').existsSync('${go.replaceAll("\\", "/")}')){clearInterval(t);console.log('finished')}},10)`;
     const start = () => {
       const sandbox = new ish.Sandbox({ process_sandbox: false });
       id = sandbox[HANDLE]();
-      return sandbox.executeAsync('node -e "setTimeout(function(){console.log(\'finished\')},300)"'); // the last use of the sandbox: only the pending call refers to it
+      return sandbox.executeAsync(`node -e "${waits}"`); // the last use of the sandbox: only the pending call refers to it
     };
     const running = start();
     const ran = canary();
     await collectGarbage();
     assert.ok(await collected(ran), "the collector never ran: the test would prove nothing");
     assert.doesNotThrow(() => callOp("sandbox.ls", { handle: id }), `run ${run}: the handle was released while the call ran`);
+    writeFileSync(go, "");
     assert.match(String(await running), /finished/);
     // The call has settled: nothing holds the sandbox, so its handle is released once the collector has run its finalizer (V8 decides when).
     assert.ok(await eventually(() => released(() => callOp("sandbox.ls", { handle: id }), /Invalid sandbox handle/)), `run ${run}: the handle was never released`);
@@ -352,6 +363,40 @@ test("cancelling one fleet job wakes only its own handler, which keeps running a
   }
 });
 
+test("a cancelled drain leaves the jobs running", { timeout: TEST_TIMEOUT_MS }, async () => {
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  let begin;
+  const began = new Promise((resolve) => (begin = resolve));
+  const worker = new ish.AsyncSubagent("worker", "Waits.", async () => {
+    begin();
+    await released;
+    return "finished";
+  });
+  const fleet = new ish.Fleet([worker]);
+  // A job nobody waits for does not keep the event loop alive, and the test waits for the start of one.
+  const alive = setInterval(() => undefined, 1000);
+  try {
+    const id = (await fleet.launchAsync("worker", "a")).job.job_id;
+    await began;
+    const cancellation = new ish.Cancellation();
+    const drained = fleet.drainAsync({ cancellation });
+    // A call Rust answers after it took the drain: the drain waits for the job now.
+    assert.equal((await fleet.getAsync(id)).status, "running");
+    assert.equal(await Promise.race([drained.then(() => "ended"), new Promise((resolve) => setTimeout(resolve, 100, "waiting"))]), "waiting");
+    cancellation.cancel();
+    await assert.rejects(drained, (error) => error.code === "stream_cancelled");
+    assert.equal(fleet.get(id).status, "running");
+    release();
+    assert.equal((await fleet.drainAsync()).idle, true);
+    assert.deepEqual([fleet.get(id).status, fleet.get(id).result], ["completed", "finished"]);
+  } finally {
+    release();
+    clearInterval(alive);
+    fleet.close();
+  }
+});
+
 test("a failed handler's error is dropped once Rust says no error will name it", { timeout: TEST_TIMEOUT_MS }, async () => {
   // A fleet records a job handler's failure as the job's error and no error envelope ever names it: Rust says so in its answer to the
   // failure report, and the error object is dropped then, not kept for the life of the fleet.
@@ -529,13 +574,14 @@ test("a blocking pull on a stream opened asynchronously serves the run's host fu
 });
 
 /** The loopback model server of `modelServer` on a thread of its own: it answers while this thread blocks in a native call. */
-async function modelServerOnAThread() {
+async function modelServerOnAThread(gate) {
   const source = `
     const { createServer } = require("node:http");
-    const { parentPort } = require("node:worker_threads");
+    const { parentPort, workerData } = require("node:worker_threads");
     const server = createServer((request, response) => {
       request.resume();
       request.on("end", () => {
+        if (workerData.gate) Atomics.wait(workerData.gate, 0, 0, 60000); // until the test opens the gate
         const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" } }] };
         const end = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
         response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
@@ -544,7 +590,7 @@ async function modelServerOnAThread() {
     });
     server.listen(0, "127.0.0.1", () => parentPort.postMessage(server.address().port));
   `;
-  const worker = new Worker(source, { eval: true });
+  const worker = new Worker(source, { eval: true, workerData: { gate } });
   const port = await new Promise((resolve, reject) => {
     worker.once("message", resolve);
     worker.once("error", reject);
@@ -616,7 +662,8 @@ test("closing a blocking stream returns at once and a host function it never too
   // releases the pump, Rust fails the request nobody can answer any more, and neither the close nor the run waits for it.
   let ran = 0;
   const tool = new ish.Tool("echo", "Echo", "text: string", () => String(++ran), { mutates: true });
-  const sandbox = new ish.Sandbox({ process_sandbox: false });
+  const root = mkdtempSync(join(tmpdir(), "ish-reached-"));
+  const sandbox = new ish.Sandbox({ process_sandbox: false, root_dir: root });
   // Both calls change something, so they run in order: once Rust's own `write` is done, the run is at the host function.
   const served = await modelServerThatHoldsItsToolCalls([["write", { path: "reached", content: "x" }], ["echo", { text: "hi" }]]);
   try {
@@ -637,6 +684,7 @@ test("closing a blocking stream returns at once and a host function it never too
   } finally {
     await served.close();
     sandbox.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -956,23 +1004,42 @@ test("an asynchronously opened stream read to its end with blocking pulls keeps 
   stream.close();
 });
 
+test("a blocking pull made while an asynchronous one waits takes the event before it", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const open = () => new ish.Agent({ model_handler: (_request, chunks) => (chunks.send("a"), chunks.send("b"), { content: "ab" }) }).stream("x");
+  const [reference, stream] = [open(), open()];
+  const expected = [...reference].map((event) => event.event_type);
+  const waiting = stream.nextAsync();
+  const events = [stream.next(), await waiting];
+  for (const event of stream) events.push(event);
+  assert.deepEqual(events.map((event) => event.event_type), expected);
+  for (const each of [reference, stream]) each.close();
+});
+
 // The child of the next test counts its own threads: in a process of its own no other test's threads come and go.
 const WORKER_PUMPS_CHILD = `
 const { readFileSync } = require("node:fs");
 const { Worker } = require("node:worker_threads");
 const threads = () => Number(/Threads:\\s+(\\d+)/.exec(readFileSync("/proc/self/status", "utf8"))[1]);
+const terminated = process.env.TERMINATE === "1";
+// A worker that is to be terminated stays alive with a store open, whose requests its watched pump takes.
 const source = \`
   const { parentPort, workerData } = require("node:worker_threads");
-  import(workerData).then(async (ish) => {
+  import(workerData.url).then(async (ish) => {
     await new ish.Agent({ model_handler: () => ({ content: "done" }) }).runAsync("x");
+    if (workerData.terminated) {
+      const store = new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : {}) });
+      new ish.Context({ persistence: store, namespace: "n" }).set("k", "v");
+      setInterval(() => {}, 1000);
+    }
     parentPort.postMessage("done");
   });
 \`;
 const once = () =>
   new Promise((resolve, reject) => {
-    const worker = new Worker(source, { eval: true, workerData: process.env.ISH_SDK_URL });
+    const worker = new Worker(source, { eval: true, workerData: { url: process.env.ISH_SDK_URL, terminated } });
     worker.once("error", reject);
     worker.once("exit", resolve);
+    if (terminated) worker.once("message", () => worker.terminate());
   });
 (async () => {
   for (let run = 0; run < 3; run += 1) await once(); // the runtime's own threads are started
@@ -990,9 +1057,149 @@ test("a worker thread that ends leaves no pump behind", { timeout: TEST_TIMEOUT_
   const { existsSync } = await import("node:fs");
   if (!existsSync("/proc/self/status")) return context.skip("thread counts are read from /proc");
   const { spawnSync } = await import("node:child_process");
-  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href };
-  const child = spawnSync(process.execPath, ["-e", WORKER_PUMPS_CHILD], { env, encoding: "utf8", timeout: 90_000 });
-  assert.equal(child.stdout.trim(), "released", child.stderr);
+  for (const TERMINATE of ["0", "1"]) {
+    const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href, TERMINATE };
+    const child = spawnSync(process.execPath, ["-e", WORKER_PUMPS_CHILD], { env, encoding: "utf8", timeout: 90_000 });
+    assert.equal(child.stdout.trim(), "released", `terminate ${TERMINATE}: ${child.signal} ${child.stderr}`);
+  }
+});
+
+// The child of the next test: a worker ends (terminated by its parent, or by its own process.exit) while a pull, a call that serves no
+// handler, waits for a model server that answers after one second; the process then lives on until the turn has ended in Rust.
+const WORKER_ENDS_MID_RUN_CHILD = `
+const { createServer } = require("node:http");
+const { Worker } = require("node:worker_threads");
+const source = \`
+  const { workerData } = require("node:worker_threads");
+  import(workerData.url).then((ish) => {
+    const model_config = { provider: "openai_chat", name: "fixture", base_url: workerData.base_url, api_key: "fixture", retry_attempts: 0 };
+    const turn = new ish.Agent({ model_config }).startSession().prompt("x");
+    (async () => { for await (const event of turn); })();
+    if (workerData.exits) setTimeout(() => process.exit(0), 200);
+  });
+\`;
+const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" }, finish_reason: "stop" }] };
+let ended = 0;
+const server = createServer((request, response) => {
+  if (process.env.EXITS !== "1") setTimeout(() => worker.terminate(), 200);
+  setTimeout(() => {
+    response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+    response.end("data: " + JSON.stringify(text) + "\\n\\ndata: [DONE]\\n\\n");
+    setTimeout(() => {
+      server.close();
+      console.log(ended === 1 ? "lived on" : "the worker had not ended");
+    }, 500);
+  }, 1000);
+  request.resume();
+});
+let worker;
+server.listen(0, "127.0.0.1", () => {
+  const base_url = "http://127.0.0.1:" + server.address().port + "/v1";
+  worker = new Worker(source, { eval: true, workerData: { url: process.env.ISH_SDK_URL, base_url, exits: process.env.EXITS === "1" } });
+  worker.once("exit", () => (ended += 1));
+});
+`;
+
+test("a worker that ends while a call without handlers runs does not end the process", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  for (const EXITS of ["0", "1"]) {
+    const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href, EXITS };
+    const child = spawnSync(process.execPath, ["-e", WORKER_ENDS_MID_RUN_CHILD], { env, encoding: "utf8", timeout: 60_000 });
+    assert.deepEqual([child.status, child.stdout.trim()], [0, "lived on"], `process.exit ${EXITS}: ${child.signal} ${child.stderr}`);
+  }
+});
+
+test("every call that runs on a Rust thread is routed before it starts", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // A notice of a session that is not routed calls this thread's notifier directly: it must never happen, so the route comes first.
+  const native = core().native;
+  const wrapped = ["ish_ffi_pump_route", "ish_ffi_spawn_completion", "ish_ffi_persistence_open_connector_completion", "ish_ffi_async_jobs_open_fleet_completion"];
+  const originals = wrapped.map((name) => native[name]);
+  const [routed, started] = [new Set(), []];
+  native.ish_ffi_pump_route = (pump, notify, user) => (pump ? routed.add(user) : routed.delete(user), originals[0](pump, notify, user));
+  native.ish_ffi_spawn_completion = (...args) => (started.push(["call", routed.has(args[4])]), originals[1](...args));
+  for (const index of [2, 3]) native[wrapped[index]] = (...args) => (started.push([wrapped[index], routed.has(args[2])]), originals[index](...args));
+  try {
+    const context = new ish.Context();
+    await context.setAsync("k", 1); // serves no handler
+    context.close();
+    await new ish.Agent({ model_handler: model }).runAsync("x"); // serves handlers
+    new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : {}) }).close();
+    new ish.Fleet([new ish.Subagent("worker", "d", () => "done")]).close();
+  } finally {
+    wrapped.forEach((name, index) => (native[name] = originals[index]));
+  }
+  assert.deepEqual([...new Set(started.map(([entry]) => entry))].sort(), ["call", ...wrapped.slice(2)].sort());
+  assert.deepEqual(started.filter(([, first]) => !first), []);
+});
+
+// The child of the next tests: workers that end by themselves, by process.exit() or by terminate(), one after the other, or that start when
+// every place for a callback is taken.
+const CALLBACK_PLACES_CHILD = `
+const { Worker } = require("node:worker_threads");
+const koffi = require(process.env.KOFFI);
+const source = \`
+  const { parentPort, workerData } = require("node:worker_threads");
+  import(workerData.url).then(async (ish) => {
+    const context = new ish.Context();
+    if (workerData.end !== "plain") await context.setAsync("k", 1).catch((error) => parentPort.postMessage({ code: error.code, message: error.message, cause: error.cause?.message }));
+    context.set("k", 2);
+    parentPort.postMessage("ready");
+    if (workerData.end === "terminate") setInterval(() => {}, 1000);
+    if (workerData.end === "exit") setTimeout(() => process.exit(0), 100);
+    if (workerData.end === "itself") setTimeout(() => {}, 100);
+  });
+\`;
+const once = (end) =>
+  new Promise((resolve, reject) => {
+    const worker = new Worker(source, { eval: true, workerData: { url: process.env.ISH_SDK_URL, end } });
+    const messages = [];
+    worker.on("message", (message) => {
+      messages.push(message);
+      if (message === "ready" && end === "terminate") worker.terminate();
+    });
+    worker.once("error", reject);
+    worker.once("exit", () => resolve(messages));
+  });
+(async () => {
+  const taken = {};
+  for (const end of ["plain", "itself", "exit", "terminate"]) {
+    const before = koffi.stats().callbacks;
+    for (let run = 0; run < 5; run += 1) await once(end);
+    taken[end] = koffi.stats().callbacks - before;
+  }
+  const type = koffi.pointer(koffi.proto("void taken()"));
+  while (koffi.stats().callbacks < 8192) koffi.register(() => {}, type);
+  console.log(JSON.stringify({ taken, full: await once("itself") }));
+})();
+`;
+
+test("a worker that ends gives its callback place back, and a full table is a clear error", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { createRequire } = await import("node:module");
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href, KOFFI: createRequire(import.meta.url).resolve("koffi") };
+  const child = spawnSync(process.execPath, ["-e", CALLBACK_PLACES_CHILD], { env, encoding: "utf8", timeout: 90_000 });
+  assert.equal(child.status, 0, `${child.signal} ${child.stderr}`);
+  const { taken, full } = JSON.parse(child.stdout);
+  assert.deepEqual([taken.plain, taken.terminate], [0, 5]); // a terminated worker runs no exit handler
+  // A place stays taken when the worker ends while Rust is still returning from its last call of the notifier (a loaded machine): not in every run.
+  for (const end of ["itself", "exit"]) assert.ok(taken[end] < 5, JSON.stringify(taken));
+  assert.deepEqual(full[0], { code: "state_unexpected", message: "the callback table of the process is full", cause: "Too many callbacks are in use (max = 8192)" });
+  assert.equal(full[1], "ready"); // plain calls still work
+});
+
+test("a notifier the loader cannot make for another reason is the loader's own error", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const env = { ...process.env, ISH_SDK_URL: new URL("../dist/index.js", import.meta.url).href, KOFFI: import.meta.resolve("koffi") };
+  const source = `
+    (async () => {
+      const { default: koffi } = await import(process.env.KOFFI);
+      koffi.register = () => { throw new Error("no memory for a stub"); };
+      const ish = await import(process.env.ISH_SDK_URL);
+      await new ish.Context().setAsync("k", 1).catch((error) => console.log(JSON.stringify([error.code ?? null, error.message])));
+    })();
+  `;
+  const child = spawnSync(process.execPath, ["-e", source], { env, encoding: "utf8", timeout: 60_000 });
+  assert.deepEqual([child.status, child.stdout.trim()], [0, '[null,"no memory for a stub"]'], child.stderr);
 });
 
 // A JavaScript host answers a storage connector only on its one thread, so every blocking call on a
@@ -1070,4 +1277,147 @@ test("blocking calls on a run and a context of a host store answer on a one-thre
 
 test("blocking calls on a run and a context of an asynchronous host store refuse on a one-thread host and do not hang", { timeout: TEST_TIMEOUT_MS }, async () => {
   assert.deepEqual(await oneThreadHost(ONE_THREAD_ASYNC_HOST)(), { codes: ["async_handler_in_sync_call", "async_handler_in_sync_call"] });
+});
+
+test("a streamed run is not something its store uses: a blocking run on the store does not serve it", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const directory = mkdtempSync(join(tmpdir(), "ish-uses-"));
+  const store = new ish.Persistence({ path: join(directory, "store.sqlite") });
+  const stream = await new ish.Agent({ model_handler: async () => ({ content: "streamed" }), persistence: store }).streamAsync("x");
+  // The blocking run waits for a model server that answers only once this thread, blocked on the run, has taken the streamed run's request for
+  // its model; the pull that makes the streamed run ask starts when the blocking run has.
+  const gate = new Int32Array(new SharedArrayBuffer(4));
+  const served = await modelServerOnAThread(gate);
+  const native = core().native;
+  const { ish_ffi_pump_spawn: spawn, ish_ffi_pump_next: next } = native;
+  const needed = [];
+  let pulled;
+  native.ish_ffi_pump_spawn = (...args) => {
+    const status = spawn(...args);
+    if (args[1] === "ish_ffi_agent_run_completion_v2") pulled ??= stream.nextAsync();
+    return status;
+  };
+  native.ish_ffi_pump_next = (own, shared) => {
+    const text = next(own, shared);
+    const item = JSON.parse(text);
+    if (item?.routed && item.id !== 0 && own !== 0) {
+      needed.push(item.needed);
+      Atomics.store(gate, 0, 1);
+      Atomics.notify(gate, 0);
+    }
+    return text;
+  };
+  try {
+    assert.equal(new ish.Agent({ model_config: served.model_config, persistence: store }).run("y").content, "done");
+    assert.deepEqual(needed, [false]);
+    await pulled;
+    for await (const event of stream) assert.ok(event.event_type);
+    assert.equal(stream.result().content, "streamed");
+  } finally {
+    Object.assign(native, { ish_ffi_pump_spawn: spawn, ish_ffi_pump_next: next });
+    await served.close();
+    stream.close();
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// The child of the next test: an exit handler makes a blocking call on a store's handle, on the main thread or in a worker.
+const EXIT_HANDLER_CHILD = `
+const { writeSync } = require("node:fs");
+const { Worker, isMainThread } = require("node:worker_threads");
+const program = (close) => \`
+  const { writeSync } = require("node:fs");
+  import(\${JSON.stringify(process.env.ISH_SDK_URL)}).then((ish) => {
+    let writes = 0;
+    const store = new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : ((writes += request.op === "get" ? 0 : 1), {})) });
+    const context = new ish.Context({ persistence: store, namespace: "n" });
+    process.on("exit", () => {
+      context.set("state", "ended");
+      \${close ? "store.close();" : ""}
+      writeSync(1, writes > 0 ? "written" : "no write");
+    });
+  });
+\`;
+const source = program(process.env.CLOSE === "1");
+if (process.env.IN_WORKER === "1") new Worker(source, { eval: true }).once("exit", (code) => (process.exitCode = code));
+else eval(source);
+`;
+
+test("a blocking call in an exit handler is served, not hung", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const { spawnSync } = await import("node:child_process");
+  const url = new URL("../dist/index.js", import.meta.url).href;
+  for (const IN_WORKER of ["0", "1"]) {
+    for (const CLOSE of ["0", "1"]) {
+      const env = { ...process.env, ISH_SDK_URL: url, IN_WORKER, CLOSE };
+      const child = spawnSync(process.execPath, ["-e", EXIT_HANDLER_CHILD], { env, encoding: "utf8", timeout: 60_000 });
+      assert.deepEqual([child.status, child.stdout], [0, "written"], `worker ${IN_WORKER}, close ${CLOSE}: ${child.signal} ${child.stderr}`);
+    }
+  }
+});
+
+test("the error of a failed streamed run has the thrown object as its cause, however the stream was read", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const thrown = new Error("the model is down");
+  const model_handler = () => {
+    throw thrown;
+  };
+  const caused = (error) => error instanceof ish.errors.IshError && error.cause === thrown;
+  const before = core().host.failures.size;
+  const blocking = new ish.Agent({ model_handler }).stream("x");
+  for (const _event of blocking);
+  assert.throws(() => blocking.result(), caused);
+  const looped = await new ish.Agent({ model_handler }).streamAsync("x");
+  for await (const _event of looped);
+  await assert.rejects(looped.resultAsync(), caused);
+  const pulled = await new ish.Agent({ model_handler }).streamAsync("x");
+  for (let event = pulled.next(); event !== undefined; event = pulled.next());
+  assert.throws(() => pulled.result(), caused);
+  assert.equal(core().host.failures.size, before);
+  for (const stream of [blocking, looped, pulled]) {
+    stream.close();
+    assert.equal(stream.call.session.kept.size, 0, "a closed stream keeps a failed handler's error");
+  }
+});
+
+test("a session, a server and a validation layer the agent's own members alone, as every SDK does", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const native = core().native;
+  const call = native.ish_ffi_call;
+  const sent = [];
+  native.ish_ffi_call = (operation, payload) => {
+    if (operation === "agent.request.layer") sent.push(JSON.parse(payload).layers);
+    return call(operation, payload);
+  };
+  try {
+    const served = await modelServer();
+    const agent = new ish.Agent({ model_config: served.model_config, session_id: "alone" });
+    try {
+      agent.validate();
+      await agent.validateAsync();
+      agent.startSession().close();
+      (await agent.startSessionAsync()).close();
+      // a load without a store is refused, after its agent was layered
+      assert.throws(() => agent.loadSession("absent"), ish.errors.IshError);
+      await assert.rejects(agent.loadSessionAsync("absent"), ish.errors.IshError);
+    } finally {
+      await served.close();
+    }
+  } finally {
+    native.ish_ffi_call = call;
+  }
+  assert.deepEqual(sent.map((layers) => layers.length), [1, 1, 1, 1, 1, 1]);
+  for (const [own] of sent.slice(2)) assert.equal(own.session_id, "alone");
+});
+
+test("a released run claim lets the run id be prepared again", { timeout: TEST_TIMEOUT_MS }, () => {
+  const persistence = new ish.Persistence();
+  const prepare = () => ish.Evaluation.prepareRun([{ id: "a", input: "x" }], { persistence, run_id: "run-1" });
+  const abandoned = prepare();
+  assert.throws(prepare, ish.errors.IshError);
+  assert.deepEqual({ ...ish.Evaluation.releaseRunClaim("run-1", { persistence }) }, { released: true, run_id: "run-1" });
+  assert.equal(ish.Evaluation.releaseRunClaim("run-1", { persistence }).released, false); // nothing is claimed any more
+  prepare().close();
+  abandoned.close();
+  persistence.close();
 });

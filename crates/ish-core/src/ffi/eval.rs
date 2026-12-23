@@ -218,6 +218,7 @@ fn end_release(
     let removed = reg.eval_runs.remove(handle).is_some();
     if removed {
         release_eval_run_slot(reg);
+        super::uses::forget(handle);
     }
     removed
 }
@@ -1384,6 +1385,7 @@ pub(super) fn dispatch(
                     Ok(output) => {
                         state_arc.lock().terminal = true;
                         reg.eval_runs.remove(run_handle);
+                        super::uses::forget(run_handle);
                         release_eval_run_slot(reg);
                         Ok(json!({"finished": true, "status": "completed", "result": output}))
                     }

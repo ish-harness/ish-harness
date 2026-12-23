@@ -558,6 +558,8 @@ mod cancellable_tests {
             [
                 "a2a.message.send",
                 "agent.run",
+                "agent.stream.advance",
+                "async_fleet.drain",
                 "data_policy.engine.check",
                 "data_policy.engine.sanitize",
                 "data_policy.engine.unmask",
@@ -571,6 +573,7 @@ mod cancellable_tests {
                 "mcp.transport.start_stdio",
                 "remote_agent.run",
                 "sandbox.execute",
+                "session.events.advance",
                 "web.fetch_page",
                 "workflow.run_step",
             ]

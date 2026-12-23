@@ -34,6 +34,7 @@ from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
 from ish.types import ToolInvocation
 
 import python_host as host
+from python_public_surface import public_surface
 from python_host import AgentHandlers, HostTool, StreamHandler, ToolHandler, client, invoke, tool_handler
 
 _CATALOGUE_PATH = Path(__file__).resolve().parents[3] / "crates" / "ish-core" / "schemas" / "error-codes.json"
@@ -2276,6 +2277,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "facade_bare_result": _simple_facade_bare_result,
     "mailbox_path": _simple_mailbox_path,
     "store_warnings": _simple_store_warnings,
+    "public_surface": public_surface,
     "side_effect_idempotency": _simple_side_effect_idempotency,
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,

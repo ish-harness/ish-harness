@@ -204,6 +204,7 @@ Construct an `Agent` directly. Use `subagents` for host subagents and `subagent_
 | Security | portable security controls |
 
 Rust owns the shared scoring, event state, quotas, sandbox filesystem behavior, WASI execution, durable lease transitions, permission checks, and sanitization. Evaluation run scheduling and host callback invocation integrate with the language runtime.
+- Debug text (`repr`, `ToString`, `%v`, `util.inspect`, `Debug`) shows the names of secret members and never their values. An MCP `url`, `mcp_servers` and `webhook_url` are hidden whole; `base_url`, a remote agent's `url`, an OTLP `endpoint` and an MCP server's `command` and `args` are shown, so put credentials in the key, header and env members.
 
 ### Process sandbox
 

@@ -948,6 +948,7 @@ final class SimpleApi {
       Map.entry("facade_bare_result", SimpleApi::facadeBareResult),
       Map.entry("mailbox_path", SimpleApi::mailboxPath),
       Map.entry("store_warnings", SimpleApi::storeWarnings),
+      Map.entry("public_surface", PublicSurface::run),
       Map.entry("side_effect_idempotency", SimpleApi::sideEffectIdempotency),
       Map.entry("workflow_run_graph", SimpleApi::workflowRunGraph),
       Map.entry("optional_function_option", SimpleApi::optionalFunctionOption),

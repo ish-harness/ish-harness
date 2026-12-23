@@ -727,7 +727,9 @@
             "type": "string",
             "minLength": 1
           },
-          "payload": {}
+          "payload": {
+            "x-ish-secret": true
+          }
         },
         "additionalProperties": false
       },
@@ -778,10 +780,12 @@
               "null"
             ],
             "description": "Base agent.run request (the runner's configuration); absent = {}",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "model_config": {
-            "description": "The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model"
+            "description": "The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model",
+            "x-ish-secret": true
           },
           "host_model_provider": {
             "type": "boolean",
@@ -794,7 +798,8 @@
               "null"
             ],
             "description": "Options of a host model provider (used only when the host serves the model)",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "model_timeout_override": {
             "description": "Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds"
@@ -884,7 +889,8 @@
               "string",
               "null"
             ],
-            "description": "Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)"
+            "description": "Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)",
+            "x-ish-secret": true
           },
           "has_policy_engine": {
             "type": "boolean",
@@ -909,7 +915,8 @@
           "request": {
             "type": "object",
             "description": "The agent.run request (null fields dropped except system_prompt)",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "host_model": {
             "type": "boolean",
@@ -944,7 +951,8 @@
           "options": {
             "type": "object",
             "description": "Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...).",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -998,7 +1006,8 @@
             "type": "object",
             "description": "The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "planner": {
             "type": [
@@ -1007,7 +1016,8 @@
             ],
             "description": "Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only.",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "host": {
             "type": [
@@ -1222,7 +1232,8 @@
             "type": "object",
             "description": "The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "host_subagent_names": {
             "type": "array",
@@ -1661,7 +1672,8 @@
                 "type": "null"
               }
             ],
-            "description": "The full model configuration. Refused beside model."
+            "description": "The full model configuration. Refused beside model.",
+            "x-ish-secret": true
           },
           "reasoning_effort": {
             "type": [
@@ -1716,7 +1728,8 @@
               {
                 "$ref": "#/$defs/ModelConfig"
               }
-            ]
+            ],
+            "x-ish-secret": true
           },
           "speculative_gate": {
             "type": "string",
@@ -1744,7 +1757,8 @@
                 "model": {
                   "type": "object",
                   "description": "Optional child provider/model configuration; omitted children inherit the parent model.",
-                  "x-ish-type": "json"
+                  "x-ish-type": "json",
+                  "x-ish-secret": true
                 },
                 "tools": {
                   "type": "array",
@@ -1777,12 +1791,14 @@
                   "items": {
                     "type": "object",
                     "x-ish-type": "json"
-                  }
+                  },
+                  "x-ish-secret": true
                 }
               },
               "additionalProperties": false,
               "title": "SubagentDefinition"
-            }
+            },
+            "x-ish-secret": true
           },
           "max_depth": {
             "type": "integer",
@@ -2096,7 +2112,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "expected_artifacts": {
             "type": "array",
@@ -2680,7 +2697,8 @@
               "type": "string",
               "minLength": 1
             },
-            "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends."
+            "description": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
+            "x-ish-secret": true
           },
           "skill_paths": {
             "type": [
@@ -2886,7 +2904,8 @@
                 "type": "string"
               },
               "api_key": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "temperature": {
                 "type": "number"
@@ -2935,14 +2954,16 @@
                   "null"
                 ],
                 "x-ish-type": "json",
-                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
+                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+                "x-ish-secret": true
               },
               "extra_body": {
                 "type": [
                   "object",
                   "null"
                 ],
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "x-ish-secret": true
               },
               "stream_options_include_usage": {
                 "type": [
@@ -3070,7 +3091,8 @@
                       "type": "string"
                     },
                     "api_key": {
-                      "type": "string"
+                      "type": "string",
+                      "x-ish-secret": true
                     },
                     "temperature": {
                       "type": "number"
@@ -3103,7 +3125,8 @@
                   },
                   "additionalProperties": true,
                   "title": "ModelProvider"
-                }
+                },
+                "x-ish-secret": true
               },
               "max_output_tokens": {
                 "type": [
@@ -3904,6 +3927,7 @@
       "internal": true
     },
     "agent.stream.advance": {
+      "cancellable": true,
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH agent.stream.advance request payload",
@@ -3913,9 +3937,17 @@
             "type": "string",
             "minLength": 1
           },
+          "after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The `sequence` of the last event the caller handed out; null (or absent) when it handed out none. Rust answers the event behind it. The last event answered is kept: a pull that does not name it is answered with it again, so a pull whose answer reached nobody loses nothing. An event before that one is refused with invalid_argument."
+          },
           "demanded": {
             "type": "boolean",
-            "description": "Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.",
+            "description": "Take one unit of the demand requested with agent.stream.demand with the event (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding; an event answered again and the end take none. Default false.",
             "default": false
           }
         },
@@ -3923,7 +3955,7 @@
           "stream"
         ],
         "additionalProperties": false,
-        "description": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed)."
+        "description": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the run and the stream go on."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3972,6 +4004,14 @@
               }
             },
             "additionalProperties": false
+          },
+          "sequence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The number of the event in this stream, from 1: the `after` of the next pull. At the end it is the `after` this pull named; null when no event was answered yet."
           },
           "pending": {
             "type": "integer",
@@ -5281,7 +5321,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -5311,7 +5352,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "status": {
             "enum": [
@@ -5815,7 +5857,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "snapshot_id": {
             "type": "string"
@@ -6124,7 +6167,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "approved": {
             "type": "boolean",
@@ -6389,7 +6433,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "finished": {
             "type": "boolean",
@@ -6686,7 +6731,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "finished": {
             "type": "boolean",
@@ -6718,7 +6764,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "outcome": {
             "type": "string",
@@ -7310,9 +7357,11 @@
       "required_order": []
     },
     "async_fleet.drain": {
+      "cancellable": true,
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH async_fleet.drain request payload",
+        "description": "Wait until no job of the fleet runs, or until the timeout. Cancelling the call ends only the wait: the call fails with stream_cancelled and the jobs go on, so a later drain waits for them again.",
         "type": "object",
         "properties": {
           "handle": {
@@ -8674,7 +8723,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -8946,7 +8996,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "result": {
             "type": "string"
@@ -9242,7 +9293,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "error": {
             "type": "string"
@@ -10000,7 +10052,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -10052,7 +10105,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "lease_seconds": {
             "type": "number",
@@ -10363,7 +10417,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "message": {
             "type": "string"
@@ -11167,7 +11222,11 @@
               "type": "string"
             },
             "content": {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ContentPart"
+              },
+              "description": "The message's parts; empty for an assistant message that only calls tools."
             },
             "name": {
               "type": "string"
@@ -11198,9 +11257,91 @@
             }
           },
           "required": [
-            "role"
+            "role",
+            "content"
           ],
           "additionalProperties": true
+        },
+        "$defs": {
+          "ContentPart": {
+            "description": "One part of a message: text, an image or the model's reasoning. Exactly one variant applies, told apart by `type`.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/TextPart"
+              },
+              {
+                "$ref": "#/$defs/ImagePart"
+              },
+              {
+                "$ref": "#/$defs/ReasoningPart"
+              }
+            ]
+          },
+          "TextPart": {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ImagePart": {
+            "type": "object",
+            "required": [
+              "type",
+              "media_type",
+              "data"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "media_type": {
+                "type": "string",
+                "description": "The image's media type, for example image/png."
+              },
+              "data": {
+                "type": "string",
+                "description": "The image bytes, base64."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ReasoningPart": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "reasoning"
+              },
+              "text": {
+                "type": "string",
+                "description": "Readable reasoning, when the provider gives it."
+              },
+              "signature": {
+                "type": "string",
+                "description": "An Anthropic or Gemini signature."
+              },
+              "encrypted": {
+                "type": "string",
+                "description": "A Responses encrypted reasoning payload."
+              },
+              "provider_data": {
+                "description": "The provider's original item exactly, with the field it came from (`reasoning`, `reasoning_content`, `reasoning_details` or a Responses reasoning item), so it is sent back in that field."
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "required_order": [],
@@ -12979,7 +13120,8 @@
           },
           "admin_api_key": {
             "type": "string",
-            "description": "Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key."
+            "description": "Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.",
+            "x-ish-secret": true
           },
           "cors_origin": {
             "type": "string",
@@ -13015,7 +13157,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY."
+            "description": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.",
+            "x-ish-secret": true
           }
         },
         "description": "Start the ish-server control plane (HTTP/SSE API, SQLite control state, audit chain) on Rust-owned threads in this process. Fails with code invalid_argument for a bad option or missing admin key, and with code feature_disabled when ish-core was built without the server feature.",
@@ -13059,7 +13202,8 @@
           "admin_api_key": {
             "type": "string",
             "minLength": 32,
-            "description": "The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key."
+            "description": "The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.",
+            "x-ish-secret": true
           },
           "warnings": {
             "type": "array",
@@ -20763,7 +20907,8 @@
           },
           "lease_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -20863,7 +21008,8 @@
                 "title": "MailboxMessage"
               },
               "lease_token": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "lease_until": {
                 "type": "number"
@@ -22361,7 +22507,7 @@
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH host.options.validate request payload",
-        "description": "The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
+        "description": "The host reports the option names it was given for a host primitive or a model configuration; Rust decides: a name it does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
         "type": "object",
         "required": [
           "kind",
@@ -22375,9 +22521,10 @@
               "subagent_definition",
               "host_subagent",
               "workflow",
-              "subagent"
+              "subagent",
+              "model_config"
             ],
-            "description": "The primitive the options are for.",
+            "description": "What the options are for: a host primitive, or a model configuration.",
             "title": "HostOptionKind"
           },
           "options": {
@@ -23844,7 +23991,8 @@
           },
           "url": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "headers": {
             "type": [
@@ -23853,7 +24001,8 @@
             ],
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -23938,7 +24087,8 @@
             ],
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -24712,7 +24862,8 @@
             "items": {
               "type": "object",
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -24854,7 +25005,8 @@
               },
               "additionalProperties": true,
               "title": "ModelProvider"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -24946,7 +25098,8 @@
               "string",
               "null"
             ],
-            "default": ""
+            "default": "",
+            "x-ish-secret": true
           },
           "text": {
             "type": "string"
@@ -25039,7 +25192,8 @@
               "null"
             ],
             "description": "Header name to string value. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -25157,7 +25311,8 @@
           "model_config": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The full model configuration exactly as agent.run reads it (provider, name, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). Refused beside model."
+            "description": "The full model configuration exactly as agent.run reads it (provider, name, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). Refused beside model.",
+            "x-ish-secret": true
           },
           "prompt": {
             "type": "string",
@@ -25515,7 +25670,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "max_output_tokens": {
             "type": [
@@ -25616,7 +25772,8 @@
               "string",
               "null"
             ],
-            "description": "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here."
+            "description": "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.",
+            "x-ish-secret": true
           },
           "connect_timeout": {
             "type": [
@@ -26030,7 +26187,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "trace_export_data": {
             "type": "string"
@@ -26053,13 +26211,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "secret_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "genai": {
             "type": "boolean",
@@ -26101,7 +26261,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "service_name": {
             "type": "string",
@@ -26384,19 +26545,22 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "api_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "secret_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "langfuse_host": {
             "type": [
@@ -26423,7 +26587,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -28201,7 +28366,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "expected_revision": {
             "type": "integer",
@@ -28252,7 +28418,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "status": {
             "type": "string",
@@ -28542,7 +28709,8 @@
           },
           "claim_token": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "payload": {
             "description": "The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type."
@@ -30175,7 +30343,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -30217,7 +30386,8 @@
               "null"
             ],
             "description": "Model configuration to hash; secret fields are removed first.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "execution_fingerprint": {
             "type": [
@@ -32234,7 +32404,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "stdin": {
             "type": "string",
@@ -33050,7 +33221,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "session_id": {
             "type": "string",
@@ -33212,7 +33384,8 @@
             "type": "string"
           },
           "secret": {
-            "type": "string"
+            "type": "string",
+            "x-ish-secret": true
           },
           "provenance": {
             "type": "string",
@@ -33253,7 +33426,8 @@
             "type": "string"
           },
           "secret": {
-            "type": "string"
+            "type": "string",
+            "x-ish-secret": true
           },
           "provenance": {
             "type": "string",
@@ -33346,7 +33520,8 @@
         "type": "object",
         "properties": {
           "secret": {
-            "type": "string"
+            "type": "string",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -33806,7 +33981,8 @@
         "properties": {
           "url": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-ish-secret": true
           },
           "host": {
             "type": "string"
@@ -34331,7 +34507,8 @@
               "string",
               "null"
             ],
-            "description": "Empty string is the same as omitted."
+            "description": "Empty string is the same as omitted.",
+            "x-ish-secret": true
           },
           "webhook_timeout_seconds": {
             "type": [
@@ -34409,7 +34586,8 @@
               "string",
               "null"
             ],
-            "description": "Null when absent or empty."
+            "description": "Null when absent or empty.",
+            "x-ish-secret": true
           },
           "handler_timeout_ms": {
             "type": "integer",
@@ -34441,11 +34619,13 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "authorization": {
             "type": "string",
-            "default": ""
+            "default": "",
+            "x-ish-secret": true
           },
           "content_length": {
             "type": "integer",
@@ -35826,7 +36006,8 @@
           "definition": {
             "type": "object",
             "description": "A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -35843,7 +36024,8 @@
           "definition": {
             "type": "object",
             "description": "The normalized definition (an agent.run subagents item).",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "required": [
@@ -37371,7 +37553,8 @@
           "headers": {
             "type": "object",
             "description": "Header-shaped context: traceparent and optional tracestate; other keys are rejected.",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -38156,12 +38339,14 @@
             "minLength": 1
           },
           "input": {
-            "description": "Step input merged into the operation payload (object)"
+            "description": "Step input merged into the operation payload (object)",
+            "x-ish-secret": true
           },
           "base_payload": {
             "type": "object",
             "description": "Fixed payload entries overriding input",
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "step_name": {
             "type": "string",
@@ -38572,7 +38757,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-secret": true
           },
           "temperature": {
             "type": [
@@ -38671,14 +38857,16 @@
               "null"
             ],
             "x-ish-type": "json",
-            "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
+            "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+            "x-ish-secret": true
           },
           "extra_body": {
             "type": [
               "object",
               "null"
             ],
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           },
           "connect_timeout": {
             "type": [
@@ -38843,7 +39031,8 @@
                 "type": "string"
               },
               "api_key": {
-                "type": "string"
+                "type": "string",
+                "x-ish-secret": true
               },
               "temperature": {
                 "type": "number"
@@ -38892,14 +39081,16 @@
                   "null"
                 ],
                 "x-ish-type": "json",
-                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error."
+                "description": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+                "x-ish-secret": true
               },
               "extra_body": {
                 "type": [
                   "object",
                   "null"
                 ],
-                "x-ish-type": "json"
+                "x-ish-type": "json",
+                "x-ish-secret": true
               },
               "stream_options_include_usage": {
                 "type": [
@@ -39027,7 +39218,8 @@
                       "type": "string"
                     },
                     "api_key": {
-                      "type": "string"
+                      "type": "string",
+                      "x-ish-secret": true
                     },
                     "temperature": {
                       "type": "number"
@@ -39060,7 +39252,8 @@
                   },
                   "additionalProperties": true,
                   "title": "ModelProvider"
-                }
+                },
+                "x-ish-secret": true
               },
               "max_output_tokens": {
                 "type": [
@@ -40376,7 +40569,8 @@
           "url": {
             "type": "string",
             "minLength": 1,
-            "description": "The server URL: starts a streamable HTTP transport. Exactly one of command and url."
+            "description": "The server URL: starts a streamable HTTP transport. Exactly one of command and url.",
+            "x-ish-secret": true
           },
           "cwd": {
             "type": [
@@ -40393,7 +40587,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Environment of a stdio server (stdio only)."
+            "description": "Environment of a stdio server (stdio only).",
+            "x-ish-secret": true
           },
           "headers": {
             "type": [
@@ -40403,7 +40598,8 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "HTTP headers (HTTP only)."
+            "description": "HTTP headers (HTTP only).",
+            "x-ish-secret": true
           },
           "timeout": {
             "type": "number",
@@ -40649,7 +40845,8 @@
             "type": "object",
             "additionalProperties": {
               "type": "string"
-            }
+            },
+            "x-ish-secret": true
           },
           "service_name": {
             "type": "string"
@@ -40824,7 +41021,7 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table or tool_result; Rust rejects any other rule."
+            "description": "What the value is for: present, callable, string, object, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table or tool_result; Rust rejects any other rule."
           },
           "kind": {
             "type": "string",
@@ -40833,7 +41030,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules."
+            "description": "The argument or registered primitive the message names; required by the present, callable, string, object, runner_primitive and tool_result rules."
           },
           "matches": {
             "type": "boolean",
@@ -40884,7 +41081,8 @@
                 "null"
               ],
               "x-ish-type": "json"
-            }
+            },
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -40900,7 +41098,8 @@
           "request": {
             "type": "object",
             "additionalProperties": true,
-            "x-ish-type": "json"
+            "x-ish-type": "json",
+            "x-ish-secret": true
           }
         },
         "additionalProperties": false
@@ -42534,7 +42733,8 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
           },
           "agent_host": {
             "type": "string",
@@ -42606,18 +42806,21 @@
                             "type": "string"
                           },
                           "value": {
-                            "type": "string"
+                            "type": "string",
+                            "x-ish-secret": true
                           }
                         },
                         "additionalProperties": false,
                         "title": "NameValue",
                         "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                       },
-                      "description": "Environment variables of the started program (stdio)."
+                      "description": "Environment variables of the started program (stdio).",
+                      "x-ish-secret": true
                     },
                     "url": {
                       "type": "string",
-                      "description": "The server's URL (http)."
+                      "description": "The server's URL (http).",
+                      "x-ish-secret": true
                     },
                     "headers": {
                       "type": "array",
@@ -42632,14 +42835,16 @@
                             "type": "string"
                           },
                           "value": {
-                            "type": "string"
+                            "type": "string",
+                            "x-ish-secret": true
                           }
                         },
                         "additionalProperties": false,
                         "title": "NameValue",
                         "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                       },
-                      "description": "HTTP headers sent to the server (http)."
+                      "description": "HTTP headers sent to the server (http).",
+                      "x-ish-secret": true
                     },
                     "timeout": {
                       "type": "number",
@@ -42744,7 +42949,8 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
           },
           "agent_host": {
             "type": "string",
@@ -42803,18 +43009,21 @@
                         "type": "string"
                       },
                       "value": {
-                        "type": "string"
+                        "type": "string",
+                        "x-ish-secret": true
                       }
                     },
                     "additionalProperties": false,
                     "title": "NameValue",
                     "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                   },
-                  "description": "Environment variables of the started program (stdio)."
+                  "description": "Environment variables of the started program (stdio).",
+                  "x-ish-secret": true
                 },
                 "url": {
                   "type": "string",
-                  "description": "The server's URL (http)."
+                  "description": "The server's URL (http).",
+                  "x-ish-secret": true
                 },
                 "headers": {
                   "type": "array",
@@ -42829,14 +43038,16 @@
                         "type": "string"
                       },
                       "value": {
-                        "type": "string"
+                        "type": "string",
+                        "x-ish-secret": true
                       }
                     },
                     "additionalProperties": false,
                     "title": "NameValue",
                     "description": "A name and a value: an environment variable or an HTTP header of an MCP server."
                   },
-                  "description": "HTTP headers sent to the server (http)."
+                  "description": "HTTP headers sent to the server (http).",
+                  "x-ish-secret": true
                 },
                 "timeout": {
                   "type": "number",
@@ -43137,6 +43348,7 @@
       "required_order": []
     },
     "session.events.advance": {
+      "cancellable": true,
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH session.events.advance request payload",
@@ -43146,13 +43358,21 @@
             "type": "string",
             "minLength": 1,
             "description": "The session event stream handle."
+          },
+          "after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The `sequence` of the last event the caller handed out; null (or absent) when it handed out none. Rust answers the event behind it. The last event answered is kept: a pull that does not name it is answered with it again, so a pull whose answer reached nobody loses nothing. An event before that one is refused with invalid_argument."
           }
         },
         "required": [
           "stream"
         ],
         "additionalProperties": false,
-        "description": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed)."
+        "description": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the stream goes on."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -43252,6 +43472,14 @@
             "additionalProperties": false,
             "title": "CoreEvent",
             "description": "One event of a session, as stored, replayed and streamed: the same record over ACP, SSE and the SDK streams."
+          },
+          "sequence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The sequence of the event in the session's log: the `after` of the next pull. At the end it is the `after` this pull named; null when no event was answered yet."
           }
         },
         "additionalProperties": false
@@ -43723,7 +43951,8 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
           },
           "agent_host": {
             "type": "string",
@@ -43763,7 +43992,8 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
           },
           "agent_host": {
             "type": "string",
@@ -43806,7 +44036,8 @@
                   "string",
                   "null"
                 ],
-                "description": "Bearer token every request must carry; null: no authentication (loopback only)."
+                "description": "Bearer token every request must carry; null: no authentication (loopback only).",
+                "x-ish-secret": true
               },
               "max_body_bytes": {
                 "type": [
@@ -47900,7 +48131,8 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
           },
           "agent_host": {
             "type": "string",
@@ -48313,7 +48545,8 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
           },
           "agent_host": {
             "type": "string",
@@ -48431,7 +48664,8 @@
           "agent": {
             "type": "object",
             "x-ish-type": "json",
-            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member."
+            "description": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+            "x-ish-secret": true
           },
           "agent_host": {
             "type": "string",
@@ -51436,5 +51670,10 @@
     }
   },
   "extra_members": "Every request object whose schema does not set additionalProperties false accepts an `extra` object, at any depth. Rust writes each key of `extra` beside the object's known members before the request is checked and drops `extra`; a key that is already a member is refused with invalid_argument naming it. SDKs send `extra` as given.",
+  "json_depth": {
+    "description": "How deep the lists and objects of one JSON text may nest, the outermost one included. `read`: Rust refuses a deeper request with invalid_argument, and a deeper answer of a host function is no JSON to it. `written`: an SDK refuses to write a deeper text with encode_failed, so a value that holds itself ends there; it is above `read`, so an SDK refuses none that Rust would take.",
+    "read": 127,
+    "written": 200
+  },
   "events_description": "`events` holds the schema of the payload of each event kind of a session (`CoreEvent.kind`)."
 }

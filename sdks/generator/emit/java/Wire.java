@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamWriteConstraints;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
+import com.fasterxml.jackson.core.util.JsonGeneratorDelegate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.SerializerProvider;
@@ -16,7 +17,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.util.TokenBuffer;
 import io.github.ishharness.errors.IshError;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,7 +37,7 @@ public final class Wire {
   /** Jackson's default read limits (one string of 20,000,000 characters, 1,000 levels of nesting) are lifted: an answer the core sends is read whole, as every SDK reads it. */
   private static final JsonFactory FACTORY = JsonFactory.builder()
       .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).maxNumberLength(Integer.MAX_VALUE).maxNameLength(Integer.MAX_VALUE).maxNestingDepth(Integer.MAX_VALUE).maxDocumentLength(-1L).maxTokenCount(-1L).build())
-      .streamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(Integer.MAX_VALUE).build())
+      .streamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(%%MAX_DEPTH%%).build())
       .build();
   private static final ObjectMapper MAPPER = new JsonMapper(FACTORY).configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true)
       .registerModule(refusedDates());
@@ -55,6 +58,9 @@ public final class Wire {
     return module;
   }
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
+
+  /** What debug text shows for a secret (runtime.json debug_text.placeholder). */
+  private static final String PLACEHOLDER = %%PLACEHOLDER%%;
 
   private Wire() {}
 
@@ -80,7 +86,7 @@ public final class Wire {
   }
 
   private static String redactedText(String text) {
-    return text.isEmpty() ? text : "<redacted>";
+    return text.isEmpty() ? text : PLACEHOLDER;
   }
 
   private static Object redactedSet(Object value) {
@@ -92,17 +98,31 @@ public final class Wire {
   }
 
   private static Object redactedList(Object value) {
-    return value instanceof List<?> list ? list.stream().map(Wire::redactedItem).toList() : "<redacted>";
+    return value instanceof List<?> list ? list.stream().map(Wire::redactedItem).toList() : PLACEHOLDER;
   }
 
   private static Object redactedItem(Object item) {
     // a name-value pair hides its value in its own text
-    return item instanceof io.github.ishharness.types.NameValue ? item : redacted(item);
+    return item instanceof io.github.ishharness.types.NameValue ? item : entry(item);
+  }
+
+  // a typed entry (a provider) is shown as the object it is on the wire: its member names
+  private static Object entry(Object item) {
+    return item instanceof String || item instanceof Map<?, ?> ? redacted(item) : writtenEntry(item);
+  }
+
+  // an entry that cannot be written (it refers to itself, holds a date) is the placeholder: debug text never throws
+  private static Object writtenEntry(Object item) {
+    try {
+      return redacted(tree(item));
+    } catch (IOException | RuntimeException error) {
+      return PLACEHOLDER;
+    }
   }
 
   private static Map<Object, Object> names(Iterator<?> keys) {
     Map<Object, Object> shown = new LinkedHashMap<>();
-    keys.forEachRemaining(key -> shown.put(key, "<redacted>"));
+    keys.forEachRemaining(key -> shown.put(key, PLACEHOLDER));
     return shown;
   }
 
@@ -416,9 +436,71 @@ public final class Wire {
   /** A plain value (null, text, number, boolean, list, map, or a JSON tree) as JSON. */
   public static JsonNode fromPlain(Object value) {
     try {
-      return value == null ? NullNode.getInstance() : MAPPER.valueToTree(value);
-    } catch (IllegalArgumentException error) {
+      return value == null ? NullNode.getInstance() : tree(value);
+    } catch (IOException | IllegalArgumentException error) {
       throw HostErrors.raise("encode_failed", Map.of(), error);
+    }
+  }
+
+  /** `valueToTree` with the write limit on nesting: the buffer it uses has none, so a value that refers to itself would overflow the stack. */
+  private static JsonNode tree(Object value) throws IOException {
+    try (TokenBuffer buffer = new TokenBuffer(MAPPER, false)) {
+      MAPPER.writeValue(new BoundedGenerator(buffer), value);
+      return MAPPER.readTree(buffer.asParser());
+    }
+  }
+
+  /** Writes into the buffer and refuses a container nested deeper than runtime.json json_codec.max_depth, whichever call of the generator a serializer opens it with. */
+  private static final class BoundedGenerator extends JsonGeneratorDelegate {
+    BoundedGenerator(TokenBuffer buffer) {
+      super(buffer, false);
+    }
+
+    @Override
+    public void writeStartArray() throws IOException {
+      super.writeStartArray();
+      checkDepth();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void writeStartArray(int size) throws IOException {
+      super.writeStartArray(size);
+      checkDepth();
+    }
+
+    @Override
+    public void writeStartArray(Object value) throws IOException {
+      super.writeStartArray(value);
+      checkDepth();
+    }
+
+    @Override
+    public void writeStartArray(Object value, int size) throws IOException {
+      super.writeStartArray(value, size);
+      checkDepth();
+    }
+
+    @Override
+    public void writeStartObject() throws IOException {
+      super.writeStartObject();
+      checkDepth();
+    }
+
+    @Override
+    public void writeStartObject(Object value) throws IOException {
+      super.writeStartObject(value);
+      checkDepth();
+    }
+
+    @Override
+    public void writeStartObject(Object value, int size) throws IOException {
+      super.writeStartObject(value, size);
+      checkDepth();
+    }
+
+    private void checkDepth() throws IOException {
+      FACTORY.streamWriteConstraints().validateNestingDepth(getOutputContext().getNestingDepth());
     }
   }
 

@@ -277,6 +277,8 @@ class TypeModel:
             used.add(field["name"])
         if ps.get("x-ish-per-run") is True:
             field["per_run"] = True
+        if ps.get("x-ish-secret") is True:
+            field["secret"] = True
         if ps.get("x-ish-host") is True:
             host = self.host_members.get(field["name"])
             if host is None:

@@ -275,3 +275,53 @@ fn cancelling_one_fleet_job_wakes_only_its_own_handler_which_keeps_running_and_a
     );
     fleet.close().unwrap();
 }
+
+/// A drain cancelled after it started fails with `stream_cancelled`; the job it waited for goes on, and a later drain waits for its end.
+#[test]
+fn a_cancelled_drain_leaves_the_jobs_running() {
+    let (started, began) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
+    let (started, released) = (Mutex::new(started), Mutex::new(released));
+    let woken: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let record = woken.clone();
+    let worker = Subagent::new(
+        "worker",
+        "Waits.",
+        move |_: Map<String, Json>, cancellation: Cancellation| -> Result<Json, Error> {
+            let _ = started.lock().unwrap().send(());
+            let _ = released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(60));
+            record.lock().unwrap().push(cancellation.is_cancelled());
+            Ok(json!("done"))
+        },
+    );
+    let fleet = Fleet::new([worker], FleetOptions::new()).unwrap();
+    let job = fleet.launch("worker", "x").unwrap().job.unwrap().job_id;
+    began
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the job never started");
+    let stop = Cancellation::new();
+    let request = types::AsyncFleetDrainRequest::new()
+        .timeout_seconds(60.0)
+        .cancellation(&stop);
+    let (answer, ended) = mpsc::channel();
+    let draining = fleet.clone();
+    let drainer = std::thread::spawn(move || answer.send(draining.drain_with(request)).unwrap());
+    // the SDK gives no sign of a call Rust started: a drain that failed at once would answer here
+    assert!(ended.recv_timeout(Duration::from_millis(500)).is_err());
+    stop.cancel();
+    let refused = ended
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the cancelled drain never ended");
+    assert_eq!(refused.unwrap_err().code(), Some("stream_cancelled"));
+    drainer.join().unwrap();
+    assert_eq!(fleet.get(&job).unwrap().unwrap().status, "running");
+    assert!(woken.lock().unwrap().is_empty());
+    release.send(()).unwrap();
+    assert!(fleet.drain().unwrap().idle);
+    assert_eq!(fleet.get(&job).unwrap().unwrap().status, "completed");
+    assert_eq!(*woken.lock().unwrap(), [false]);
+    fleet.close().unwrap();
+}

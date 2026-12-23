@@ -32,6 +32,8 @@ struct Host {
     cancel_on_model: usize,
     /// The arguments of the scripted model's `echo` call (`{"x": 1}` when unset).
     call_arguments: Option<Value>,
+    /// The scripted model's answer enters behind the check of a host's answers, as a provider's or a classic callback's does.
+    unchecked_model: bool,
     /// The tool the scripted model calls (`echo` when unset).
     call_name: Option<&'static str>,
     /// How long the scripted model takes to answer after the tool call (none when unset).
@@ -142,7 +144,12 @@ unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, d
     match result {
         Ok(text) => {
             let text = CString::new(text).unwrap();
-            assert_eq!(ish_ffi_callback_complete(id, text.as_ptr()), COMPLETION_OK);
+            let status = if host.unchecked_model && name == "__ish_model" {
+                finish(id, Ok(text.into_string().unwrap()))
+            } else {
+                ish_ffi_callback_complete(id, text.as_ptr())
+            };
+            assert_eq!(status, COMPLETION_OK);
         }
         Err(text) => {
             let text = CString::new(text).unwrap();
@@ -1085,6 +1092,118 @@ fn a_run_lists_the_background_jobs_its_sandbox_started_and_ends_them() {
     );
     assert_eq!(out["data"]["background_jobs"], json!([]), "{out}");
     let _ = crate::ffi::ish_invoke_json("handle.close", &json!({"handle": handle}).to_string());
+}
+
+/// Tool arguments with a number no 64-bit float can hold.
+fn huge_arguments() -> Value {
+    serde_json::from_str(r#"{"x": 1e400}"#).unwrap()
+}
+
+fn assert_rusts_refusal(out: &Value) {
+    assert_eq!(out["code"], "decode_failed", "{out}");
+    assert_eq!(
+        out["error"], "a JSON value does not have the expected type",
+        "{out}"
+    );
+    assert!(!out.to_string().contains("ISH_"), "{out}");
+}
+
+/// The same number in a request to another kind of handler (a lifecycle hook that would see the tool call, a model that would
+/// see it in the conversation): the run ends with Rust's own code and the handler is not called with it.
+#[test]
+fn a_lifecycle_or_model_request_with_a_number_no_float_can_hold_is_decode_failed() {
+    let host = Host {
+        call_arguments: Some(huge_arguments()),
+        unchecked_model: true,
+        ..Host::default()
+    };
+    let mut payload = staged_payload();
+    payload["tools"][0]["parameters"] = json!({"type": "object"});
+    let out = run(
+        payload,
+        &host,
+        HANDLER_MODEL | HANDLER_TOOL_STAGES | HANDLER_LIFECYCLE,
+    );
+    assert_rusts_refusal(&out);
+    let hooks = host.requests("__ish_lifecycle");
+    assert!(!hooks.is_empty(), "the hooks before the number are called");
+    assert!(!json!(hooks).to_string().contains("1e400"), "{hooks:?}");
+    assert!(host.stages().is_empty(), "the tool was asked");
+
+    // The tool's schema refuses the argument, so the model would be asked again, with its own call in the conversation.
+    let host = Host {
+        call_arguments: Some(huge_arguments()),
+        unchecked_model: true,
+        ..Host::default()
+    };
+    let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_rusts_refusal(&out);
+    assert_eq!(host.requests("__ish_model").len(), 1);
+}
+
+/// A host's own answer with such a number is refused where it comes in.
+#[test]
+fn an_answer_with_a_number_no_float_can_hold_is_decode_failed() {
+    let host = Host {
+        call_arguments: Some(huge_arguments()),
+        ..Host::default()
+    };
+    let out = run(
+        staged_payload(),
+        &host,
+        HANDLER_MODEL | HANDLER_TOOL_STAGES | HANDLER_LIFECYCLE,
+    );
+    assert_rusts_refusal(&out);
+    assert!(!json!(host.requests("__ish_lifecycle"))
+        .to_string()
+        .contains("1e400"));
+}
+
+/// A model's tool argument no 64-bit float can hold reaches no host function; the model wrote it, so `tool_errors` decides as for
+/// any failed tool: `report` tells the model, which can correct it, and only `raise` ends the run.
+#[test]
+fn a_tool_argument_no_float_can_hold_follows_tool_errors() {
+    use super::sessions_tests::Model;
+    use super::sse_fixtures::{chat_reply, chat_tool_call_reply};
+    for errors in ["report", "raise"] {
+        let model = Model::scripted(vec![
+            chat_tool_call_reply("echo", &huge_arguments()),
+            chat_reply("corrected", 1, 1),
+        ]);
+        let mut payload = staged_payload();
+        payload["tool_errors"] = json!(errors);
+        payload["model_config"] =
+            json!({"provider": "openai_chat", "name": "m", "api_key": "k", "base_url": model.url});
+        // No declared argument type: the number passes the schema check and reaches the tool.
+        payload["tools"][0]["parameters"] = json!({"type": "object"});
+        let host = Host::default();
+        let out = run(payload, &host, HANDLER_TOOL_STAGES);
+        let asked = json!(host.requests("__ish_tool_stage")).to_string();
+        assert!(!asked.contains("1e400"), "{errors}: {asked}");
+        assert!(!host.stages().contains(&"execute".to_string()), "{asked}");
+        assert!(!out.to_string().contains("ISH_"), "{out}");
+        let told = "Error executing tool 'echo': a number is too large for any 64-bit float";
+        let requests = model.requests.lock().unwrap().clone();
+        if errors == "raise" {
+            assert_eq!(out["code"], "host_callback_failed", "{out}");
+            assert_eq!(out["error"], told, "{out}");
+            assert_eq!(requests.len(), 1);
+        } else {
+            assert_eq!(out["data"]["content"], "corrected", "{out}");
+            assert!(out.to_string().contains(r#""x":"1e+400""#), "{out}");
+            assert!(requests[1].contains(told), "{}", requests[1]);
+        }
+    }
+}
+
+/// An answer of the host with such a number ends the run whatever `tool_errors` says.
+#[test]
+fn a_tool_answer_no_float_can_hold_is_decode_failed() {
+    for errors in ["report", "raise"] {
+        let answer = super::out_of_range_answer();
+        let failed = super::classify_host_tool_failure("echo", &answer, None, errors == "raise");
+        assert!(matches!(failed, super::ToolCallError::Fatal(_)), "{errors}");
+    }
 }
 
 /// A run's tools can work in another sandbox than the run's own (a subagent's do): a job started there is

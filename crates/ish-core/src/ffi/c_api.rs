@@ -702,16 +702,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_graph_run_cancelable(
         let data = serde_json::to_value(outcome).map_err(|error| error.to_string())?;
         pending_approval_outcome(data, raise_pending, "node_id")
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while running workflow graph".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_workflow_graph_run",
+        "running workflow graph",
+        result,
+    )
 }
 
 /// Adapts the graph step handler to the ordered-sequence handler: Rust passes the opaque
@@ -837,16 +832,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_sequence_run(
         }
         pending_approval_outcome(data, raise_pending, "step_name")
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while running workflow sequence".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_workflow_sequence_run",
+        "running workflow sequence",
+        result,
+    )
 }
 
 /// `raise_on_pending_approval` of a workflow sequence or graph run request (default false).
@@ -1051,16 +1041,11 @@ pub unsafe extern "C" fn ish_ffi_workflow_callback_step_run(
         })??;
         serde_json::to_value(outcome).map_err(|error| error.to_string())
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while running workflow callback step".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_workflow_callback_step_run",
+        "running workflow callback step",
+        result,
+    )
 }
 
 /// The idempotency key of a side effect: stable for one intent and step, so a retry of the same step carries the
@@ -1297,16 +1282,11 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         serde_json::from_str(&output)
             .map_err(|error| format!("Invalid side-effect result: {error}"))
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok": true, "data": data}),
-        Ok(Err(error)) => error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while running transactional side effect".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_transactional_side_effect_run",
+        "running transactional side effect",
+        result,
+    )
 }
 
 impl Drop for CStorageConnector {
@@ -1505,15 +1485,7 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry(
-                    "ish_ffi_persistence_open_connector",
-                    &mut options,
-                )?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_persistence_open_connector", text)?
         };
         if options
             .get("workflow_adapter")
@@ -1571,16 +1543,11 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector(
             .insert(id.clone(), logger);
         Ok(json!({"handle": id, "warnings": []}))
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while registering storage connector".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_persistence_open_connector",
+        "registering storage connector",
+        result,
+    )
 }
 
 /// Allocate a cancellation token that can be shared between threads. The returned pointer is an
@@ -1825,12 +1792,33 @@ unsafe fn named_streams(payload_ptr: *const c_char) -> super::stream::NamedStrea
     super::stream::NamedStreams::in_payload(&CStr::from_ptr(payload_ptr).to_string_lossy())
 }
 
+/// The answer of the entry point `entry`, whose data the response trace holds under that name (its response schema is in
+/// host-callbacks.json). `doing` is what a panic interrupted.
+fn entry_answer(
+    entry: &str,
+    doing: &str,
+    result: std::thread::Result<Result<Value, String>>,
+) -> *mut c_char {
+    let envelope = match result {
+        Ok(Ok(data)) => {
+            super::trace_abi_data(entry, &data);
+            super::success_envelope(data)
+        }
+        Ok(Err(error)) => error_envelope(error),
+        Err(_) => error_envelope(format!("Rust core panicked while {doing}")),
+    };
+    CString::new(envelope.to_string())
+        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
+        .into_raw()
+}
+
 fn response_envelope(response: Result<Value, String>) -> *mut c_char {
     let envelope = match response {
         Ok(mut data) => {
             // Both callers answer an agent run.
             super::unset_members::omit("agent.run", &mut data);
-            json!({"ok": true, "data": data})
+            super::trace_abi_data("agent.run", &data);
+            super::success_envelope(data)
         }
         Err(error) => error_envelope(error),
     };
@@ -3216,28 +3204,18 @@ unsafe fn open_fleet_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry("ish_ffi_async_jobs_open_fleet", &mut options)?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_async_jobs_open_fleet", text)?
         };
         if !options.is_object() {
             return Err("options_json must be a JSON object".into());
         }
         super::async_fleet::open_fleet(super::global_registry(), &options, host, on_close)
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while opening an async fleet".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_async_jobs_open_fleet",
+        "opening an async fleet",
+        result,
+    )
 }
 
 /// Registers a host callback that a Rust handle keeps, as a storage connector or an async fleet
@@ -3386,12 +3364,7 @@ unsafe fn open_host_callback_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry("ish_ffi_host_callback_open", &mut options)?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_host_callback_open", text)?
         };
         let field = |name: &str| {
             options
@@ -3413,16 +3386,11 @@ unsafe fn open_host_callback_envelope(
         super::host_ops::keep_host_callback(registry, &owner, &handler, kept);
         Ok(json!({"owner": owner, "handler": handler}))
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => super::error_envelope(
-            "Rust core panicked while registering a host callback".to_string(),
-        ),
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer(
+        "ish_ffi_host_callback_open",
+        "registering a host callback",
+        result,
+    )
 }
 
 /// The synchronous handlers of an agent HTTP server (`ish_ffi_http_server_open`).
@@ -3550,28 +3518,14 @@ unsafe fn open_http_server_envelope(
             let text = CStr::from_ptr(options_json)
                 .to_str()
                 .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?;
-            {
-                let mut options = serde_json::from_str::<serde_json::Value>(text)
-                    .map_err(|error| format!("options_json is invalid JSON: {error}"))?;
-                super::extra_members::fold_entry("ish_ffi_http_server_open", &mut options)?;
-                options
-            }
+            super::extra_members::parse_entry_request("ish_ffi_http_server_open", text)?
         };
         let callbacks = callbacks()?;
         super::http_listener::open(&options, callbacks.clone()).inspect_err(|_| {
             super::http_listener::Callbacks::forget_close(&callbacks);
         })
     }));
-    let envelope = match result {
-        Ok(Ok(data)) => json!({"ok":true,"data":data}),
-        Ok(Err(error)) => super::error_envelope(error),
-        Err(_) => {
-            super::error_envelope("Rust core panicked while opening an HTTP server".to_string())
-        }
-    };
-    CString::new(envelope.to_string())
-        .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
-        .into_raw()
+    entry_answer("ish_ffi_http_server_open", "opening an HTTP server", result)
 }
 
 /// Run an operation that plans in Rust, calls named host handlers, and
@@ -3644,10 +3598,11 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
                 .ok_or_else(|| format!("operation '{operation}' does not take host handlers"))??;
         super::abi_hooks::poison_value(operation, &mut data);
         super::unset_members::omit(operation, &mut data);
+        super::trace_abi_data(operation, &data);
         Ok(data)
     }));
     let envelope = match result {
-        Ok(Ok(data)) => json!({"ok": true, "data": data}),
+        Ok(Ok(data)) => super::success_envelope(data),
         Ok(Err(error)) => super::error_envelope(error),
         Err(_) => super::error_envelope(
             "Rust core panicked while running a host-handler operation".to_string(),
@@ -3811,6 +3766,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
         let mut data = outcome?;
         super::abi_hooks::poison_value(operation, &mut data);
         super::unset_members::omit(operation, &mut data);
+        super::trace_abi_data(operation, &data);
         Ok(data)
     }));
     if let (Ok(Ok(_)), Some(envelope)) = (&result, plain_envelope) {
@@ -3819,7 +3775,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             .into_raw();
     }
     let envelope = match result {
-        Ok(Ok(data)) => json!({"ok": true, "data": data}),
+        Ok(Ok(data)) => super::success_envelope(data),
         Ok(Err(error)) => error_envelope(error),
         Err(_) => super::error_envelope(
             "Rust core panicked while running a host-handler operation".to_string(),
@@ -4226,7 +4182,10 @@ pub unsafe extern "C" fn ish_ffi_persistence_open_connector_completion(
 /// Why nothing that would call the host is started once it was quiesced.
 fn running_host() -> Result<(), String> {
     if super::completion::hosts_quiesced() {
-        return Err("the host runtime is shutting down (ish_ffi_host_quiesce)".to_owned());
+        return Err(super::coded_error(
+            "interrupted",
+            "the host runtime is shutting down (ish_ffi_host_quiesce)",
+        ));
     }
     Ok(())
 }
@@ -4382,6 +4341,7 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
         let (Some(notify), false, false) = (notify, entry.is_null(), payload_json.is_null()) else {
             return super::completion::COMPLETION_INVALID_ARGUMENT;
         };
+        super::pin::pin_callback(notify);
         let Ok(entry) = CStr::from_ptr(entry).to_str() else {
             return super::completion::COMPLETION_INVALID_ARGUMENT;
         };
@@ -4417,12 +4377,7 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
             |_| Vec::new(),
             |value| super::handles::handles_named(&value),
         );
-        super::uses::record(&named, "");
-        let host = (notify as usize, user_data as usize);
-        let streams = named
-            .into_iter()
-            .filter(|id| id.starts_with("agent_stream_"));
-        super::uses::serves(host, streams.collect());
+        super::uses::spawned((notify as usize, user_data as usize), named);
         let spawned = std::thread::Builder::new()
             .name("ish-spawned-call".into())
             .stack_size(8 << 20)
@@ -4463,23 +4418,6 @@ pub unsafe extern "C" fn ish_ffi_spawn_completion(
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
-unsafe fn complete_with(
-    id: u64,
-    text: *const c_char,
-    outcome: fn(String) -> Result<String, String>,
-) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        if text.is_null() {
-            return super::completion::COMPLETION_INVALID_ARGUMENT;
-        }
-        match CStr::from_ptr(text).to_str() {
-            Ok(text) => super::completion::finish(id, outcome(text.to_owned())),
-            Err(_) => super::completion::COMPLETION_INVALID_ARGUMENT,
-        }
-    }))
-    .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
-}
-
 /// Complete a pending completion-mode callback with its result text (a JSON text for named
 /// handlers, the tool result text for agent tools). Callable from any thread. Returns 0 on
 /// success, 1 if `id` was never issued, 2 if it already finished (completed, cancelled, timed out
@@ -4489,7 +4427,16 @@ unsafe fn complete_with(
 /// `result_json` must be null or a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_callback_complete(id: u64, result_json: *const c_char) -> i32 {
-    complete_with(id, result_json, Ok)
+    catch_unwind(AssertUnwindSafe(|| {
+        if result_json.is_null() {
+            return super::completion::COMPLETION_INVALID_ARGUMENT;
+        }
+        match CStr::from_ptr(result_json).to_str() {
+            Ok(text) => super::completion::complete(id, text.to_owned()),
+            Err(_) => super::completion::COMPLETION_INVALID_ARGUMENT,
+        }
+    }))
+    .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
 /// Fail a pending completion-mode callback: `error_text` is the handler's failure report, as the
@@ -7931,5 +7878,87 @@ mod c_storage_and_run_host_tests {
             "the host heard no __ish_cancel"
         );
         host.close();
+    }
+
+    /// A storage request with a number no 64-bit float can hold: Rust's own code and message, and the connector is not asked.
+    #[test]
+    fn a_storage_request_no_float_can_hold_is_decode_failed() {
+        static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        unsafe extern "C" fn asked(id: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+            if id != 0 {
+                ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let host = Box::new(crate::ffi::completion::CompletionHost {
+            notify: asked,
+            user_data: 0,
+            token: None,
+            timeout: None,
+            closed: tokio_util::sync::CancellationToken::new(),
+            inflight: Default::default(),
+            answers_failures: false,
+        });
+        let connector = super::CStorageConnector {
+            callback: crate::ffi::completion::storage_trampoline,
+            release_result: crate::ffi::completion::json_result_release,
+            on_close: crate::ffi::completion::storage_close,
+            user_data: Box::into_raw(host) as usize,
+            scan_mode: false,
+        };
+        let error = connector
+            .put("c", "k", serde_json::from_str(r#"{"n": 1e400}"#).unwrap())
+            .unwrap_err();
+        let envelope = crate::ffi::error_envelope(error);
+        assert_eq!(envelope["code"], "decode_failed", "{envelope}");
+        assert_eq!(
+            envelope["error"], "a JSON value does not have the expected type",
+            "{envelope}"
+        );
+        drop(connector);
+        assert_eq!(ASKED.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// The options of every retained open refuse a number no 64-bit float can hold, as every operation's request does.
+    #[test]
+    fn the_options_of_a_retained_open_refuse_a_number_no_float_can_hold() {
+        unsafe extern "C" fn notify(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {}
+        let user = std::ptr::null_mut();
+        for (options, code) in [
+            (c"{\"capacity\": 1e400}", "invalid_argument"),
+            (c"{\"capacity\"", "invalid_argument"),
+        ] {
+            let options = options.as_ptr();
+            for opened in unsafe {
+                [
+                    super::ish_ffi_persistence_open_connector_completion(
+                        options,
+                        Some(notify),
+                        user,
+                        0,
+                    ),
+                    super::ish_ffi_async_jobs_open_fleet_completion(options, Some(notify), user, 0),
+                    super::ish_ffi_host_callback_open_completion(options, Some(notify), user, 0),
+                    super::ish_ffi_http_server_open_completion(options, Some(notify), user, 0),
+                ]
+            } {
+                let text = unsafe { CStr::from_ptr(opened) }
+                    .to_string_lossy()
+                    .into_owned();
+                unsafe { super::ish_ffi_free(opened) };
+                let envelope: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(envelope["code"], code, "{envelope}");
+                assert!(
+                    envelope["error"]
+                        .as_str()
+                        .unwrap()
+                        .contains(if text.contains("too large") {
+                            crate::ffi::OUT_OF_RANGE_NUMBER
+                        } else {
+                            "Invalid JSON payload: "
+                        }),
+                    "{envelope}"
+                );
+            }
+        }
     }
 }

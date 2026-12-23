@@ -5,13 +5,15 @@ import (
 	"encoding/base64"
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"math"
 	"math/big"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
@@ -104,15 +106,84 @@ func (RefusedDate) MarshalJSON() ([]byte, error) {
 
 // marked is value as a tree of plain JSON values in which a non-finite float is a mark (restored to the bare token Rust refuses).
 func Marked(value reflect.Value) any {
-	if !value.IsValid() {
+	var refusal error
+	out := walker{refusal: &refusal, members: membersOf}.mark(value)
+	if refusal != nil {
+		return refused{refusal}
+	}
+	return out
+}
+
+// maxDepth is how many containers a value may be nested in, and how many pointers in a row may lead to one (runtime.json json_codec): a value
+// that refers to itself ends there.
+const maxDepth = %%MAX_DEPTH%%
+
+// walker is the place of one value in a walk: how many containers hold it, how many pointers in a row lead to it, the walk's refusal of a
+// value past maxDepth, which ends the walk, and the members of a caller's struct type.
+type walker struct {
+	containers int
+	pointers   int
+	refusal    *error
+	members    func(reflect.Type) []callerMember
+}
+
+// within is what a value's own walker uses: the walk of a value it holds, and the members of a caller's struct type.
+type within struct {
+	mark    func(reflect.Value) any
+	members func(reflect.Type) []callerMember
+}
+
+// marker is how the values of one type or kind are walked.
+type marker func(reflect.Value, within) any
+
+// containing are the kinds of value that hold other values.
+var containing = map[reflect.Kind]bool{reflect.Map: true, reflect.Slice: true, reflect.Array: true, reflect.Struct: true}
+
+// listing are the kinds of value that hold any number of values of one type.
+var listing = map[reflect.Kind]bool{reflect.Map: true, reflect.Slice: true, reflect.Array: true}
+
+func (w walker) mark(value reflect.Value) any {
+	if !value.IsValid() || *w.refusal != nil {
 		return nil
 	}
-	return MarkerOf(value)(value, Marked)
+	inner := w.inside(value.Type())
+	if inner.tooDeep() {
+		*w.refusal = &json.UnsupportedValueError{Value: value, Str: value.Type().String()}
+		return nil
+	}
+	return MarkerOf(value)(value, within{inner.mark, inner.members})
+}
+
+func (w walker) tooDeep() bool {
+	return w.containers > maxDepth || w.pointers > maxDepth
+}
+
+// inside is the place of what a value of the type holds.
+func (w walker) inside(t reflect.Type) walker {
+	if containing[t.Kind()] {
+		w.containers, w.pointers = w.containers+1, 0
+	}
+	if t.Kind() == reflect.Pointer {
+		w.pointers++
+	}
+	if listing[t.Kind()] {
+		w.members = readOnce(pointee(t.Elem()), w.members)
+	}
+	return w
+}
+
+type set[K comparable] map[K]bool
+
+// enter adds key, and says whether it was not there yet.
+func (s set[K]) enter(key K) bool {
+	before := len(s)
+	s[key] = true
+	return len(s) > before
 }
 
 // markerOf is the walker of value: its type's when the type has one (a date), the walker that hands it to encoding/json as it is when it
 // writes itself (a json.Marshaler or encoding.TextMarshaler), else its kind's when the kind can hold a member.
-func MarkerOf(value reflect.Value) func(reflect.Value, func(reflect.Value) any) any {
+func MarkerOf(value reflect.Value) marker {
 	if walk, typed := MarkedTypes[value.Type()]; typed {
 		return walk
 	}
@@ -128,9 +199,9 @@ func MarkerOf(value reflect.Value) func(reflect.Value, func(reflect.Value) any) 
 
 // selfWriter is the walker of a value that writes itself. As encoding/json, a method on the pointer counts only where the value can be
 // addressed.
-func selfWriter(value reflect.Value) (func(reflect.Value, func(reflect.Value) any) any, bool) {
+func selfWriter(value reflect.Value) (marker, bool) {
 	if writesItself(value.Type()) {
-		return MarkedItself, true
+		return itself(value.Type()), true
 	}
 	if value.CanAddr() && writesItself(reflect.PointerTo(value.Type())) {
 		return MarkedAddress, true
@@ -138,32 +209,55 @@ func selfWriter(value reflect.Value) (func(reflect.Value, func(reflect.Value) an
 	return nil, false
 }
 
+// itself is the walker of a value of a type that writes itself.
+func itself(t reflect.Type) marker {
+	if sdkStruct(t) {
+		return MarkedOwnWriter
+	}
+	return MarkedItself
+}
+
+func sdkStruct(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && ownType(t.PkgPath())
+}
+
 func writesItself(t reflect.Type) bool {
 	return t.Implements(MarshalerType) || t.Implements(TextMarshalerType)
 }
 
-func MarkedAddress(value reflect.Value, _ func(reflect.Value) any) any {
+func MarkedAddress(value reflect.Value, _ within) any {
 	return value.Addr().Interface()
+}
+
+// MarkedOwnWriter is one of the SDK's own types that writes itself. Its MarshalJSON starts a walk of its own, so its members are walked
+// here too (the unknown members it was given included): a value that refers to itself through them is found before it writes.
+func MarkedOwnWriter(value reflect.Value, w within) any {
+	for index := range value.NumField() {
+		if value.Type().Field(index).IsExported() {
+			w.mark(value.Field(index))
+		}
+	}
+	return value.Interface()
 }
 
 // markedTypes are the types that are not sent as encoding/json would write them: only JSON values are sent, so a date is refused (it goes as the
 // text the caller chose, runtime.json json_codec); a nil pointer to one is null like every nil pointer.
-var MarkedTypes = map[reflect.Type]func(reflect.Value, func(reflect.Value) any) any{
+var MarkedTypes = map[reflect.Type]marker{
 	TimeType:        MarkedDate,
 	TimePointerType: MarkedIndirect,
 }
 
-func MarkedDate(reflect.Value, func(reflect.Value) any) any {
+func MarkedDate(reflect.Value, within) any {
 	return RefusedDate{}
 }
 
-func MarkedItself(value reflect.Value, _ func(reflect.Value) any) any {
+func MarkedItself(value reflect.Value, _ within) any {
 	return value.Interface()
 }
 
 // markedKinds mark the members of each kind of value that can hold one; every other kind is its own JSON value.
-var MarkedKinds = map[reflect.Kind]func(reflect.Value, func(reflect.Value) any) any{
-	reflect.Float32:   MarkedNumber,
+var MarkedKinds = map[reflect.Kind]marker{
+	reflect.Float32:   MarkedSingle,
 	reflect.Float64:   MarkedNumber,
 	reflect.String:    MarkedText,
 	reflect.Interface: MarkedIndirect,
@@ -174,49 +268,83 @@ var MarkedKinds = map[reflect.Kind]func(reflect.Value, func(reflect.Value) any) 
 	reflect.Array:     MarkedList,
 }
 
-func MarkedNumber(value reflect.Value, _ func(reflect.Value) any) any {
+func MarkedNumber(value reflect.Value, _ within) any {
 	return MarkedFloat(value.Float())
 }
 
-func MarkedText(value reflect.Value, _ func(reflect.Value) any) any {
+// MarkedSingle writes a single-precision float in the shortest form of its own width (0.1 is 0.1), a non-finite one as every float.
+func MarkedSingle(value reflect.Value, _ within) any {
+	if nonFinite(value) {
+		return MarkedFloat(value.Float())
+	}
+	return JsonSingle(value.Float())
+}
+
+func MarkedText(value reflect.Value, _ within) any {
 	if value.Type() == NumberType {
 		return value.Interface()
 	}
 	return strings.ToValidUTF8(value.String(), InvalidTextMark)
 }
 
-func MarkedIndirect(value reflect.Value, mark func(reflect.Value) any) any {
+func MarkedIndirect(value reflect.Value, w within) any {
 	if value.IsNil() {
 		return nil
 	}
-	return mark(value.Elem())
+	return w.mark(value.Elem())
 }
 
-func MarkedMap(value reflect.Value, mark func(reflect.Value) any) any {
+func MarkedMap(value reflect.Value, w within) any {
+	if !namesMembers(value.Type().Key()) {
+		return refused{&json.UnsupportedTypeError{Type: value.Type()}}
+	}
 	if value.IsNil() {
 		return nil
 	}
+	return markedEntries(value, w)
+}
+
+func markedEntries(value reflect.Value, w within) any {
 	out := make(map[string]any, value.Len())
 	for iterator := value.MapRange(); iterator.Next(); {
 		name, err := keyText(iterator.Key())
 		if err != nil {
 			return refused{err}
 		}
-		out[strings.ToValidUTF8(name, InvalidTextMark)] = mark(iterator.Value())
+		out[strings.ToValidUTF8(name, InvalidTextMark)] = w.mark(iterator.Value())
 	}
 	return out
 }
 
-// keyText is the member name of a map key, as encoding/json names it: a string's own text, else what MarshalText writes.
+// keyKinds are the kinds of map key encoding/json names members by; a key of another kind must write itself as text.
+var keyKinds = map[reflect.Kind]bool{reflect.String: true, reflect.Int: true, reflect.Int8: true, reflect.Int16: true, reflect.Int32: true,
+	reflect.Int64: true, reflect.Uint: true, reflect.Uint8: true, reflect.Uint16: true, reflect.Uint32: true, reflect.Uint64: true,
+	reflect.Uintptr: true}
+
+func namesMembers(key reflect.Type) bool {
+	return keyKinds[key.Kind()] || key.Implements(TextMarshalerType)
+}
+
+// keyText is the member name of a map key, as encoding/json names it: a string's own text, else what MarshalText writes, else the integer.
 func keyText(key reflect.Value) (string, error) {
 	if key.Kind() == reflect.String {
 		return key.String(), nil
 	}
 	if named, ok := key.Interface().(encoding.TextMarshaler); ok {
-		text, err := named.MarshalText()
-		return string(text), err
+		return marshalledKey(key, named)
 	}
-	return fmt.Sprint(key.Interface()), nil
+	if key.CanInt() {
+		return strconv.FormatInt(key.Int(), 10), nil
+	}
+	return strconv.FormatUint(key.Uint(), 10), nil
+}
+
+func marshalledKey(key reflect.Value, named encoding.TextMarshaler) (string, error) {
+	if key.Kind() == reflect.Pointer && key.IsNil() {
+		return "", nil
+	}
+	text, err := named.MarshalText()
+	return string(text), err
 }
 
 // refused stands for a value that could not be written: writing it fails the call with its error.
@@ -226,38 +354,35 @@ func (r refused) MarshalJSON() ([]byte, error) {
 	return nil, r.err
 }
 
-func MarkedList(value reflect.Value, mark func(reflect.Value) any) any {
+func MarkedList(value reflect.Value, w within) any {
 	if value.Kind() == reflect.Slice && value.IsNil() {
 		return nil
 	}
-	if value.Type().Elem().Kind() == reflect.Uint8 { // bytes travel as base64 text, as encoding/json writes them
-		return base64.StdEncoding.EncodeToString(byteSlice(value))
+	if heldBytes(value.Type()) {
+		return base64.StdEncoding.EncodeToString(value.Bytes())
 	}
-	return markedItems(value, mark)
+	return markedItems(value, w)
 }
 
-// byteSlice is the bytes of a byte slice or array (an array that cannot be addressed has no slice of its own, so it is copied).
-func byteSlice(value reflect.Value) []byte {
-	out := make([]byte, value.Len())
-	for index := range out {
-		out[index] = byte(value.Index(index).Uint())
-	}
-	return out
+// heldBytes is whether a value of the type is bytes, which travel as base64 text: as encoding/json decides it, a slice of a byte-sized type
+// that does not write itself. An array of bytes is a list of numbers.
+func heldBytes(t reflect.Type) bool {
+	return t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 && !writesItself(reflect.PointerTo(t.Elem()))
 }
 
-func markedItems(value reflect.Value, mark func(reflect.Value) any) []any {
+func markedItems(value reflect.Value, w within) []any {
 	out := make([]any, value.Len())
 	for index := range out {
-		out[index] = mark(value.Index(index))
+		out[index] = w.mark(value.Index(index))
 	}
 	return out
 }
 
-func MarkedStruct(value reflect.Value, mark func(reflect.Value) any) any {
+func MarkedStruct(value reflect.Value, w within) any {
 	if !ownType(value.Type().PkgPath()) {
-		return markedCaller(value, mark)
+		return markedCaller(value, w)
 	}
-	return markedOwn(value, mark)
+	return markedOwn(value, w)
 }
 
 // ownType is whether the struct is one of the SDK's own, not a caller's.
@@ -265,13 +390,13 @@ func ownType(path string) bool {
 	return strings.HasPrefix(path, GeneratedTypes) || strings.HasPrefix(path, InternalTypes)
 }
 
-func markedOwn(value reflect.Value, mark func(reflect.Value) any) any {
+func markedOwn(value reflect.Value, w within) any {
 	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes)
 	out := map[string]any{}
 	nulls := value.FieldByName("nulls")
 	for index := range value.NumField() {
 		if name, set := setMember(value, index, generated); set {
-			out[name] = mark(value.Field(index))
+			out[name] = w.mark(value.Field(index))
 		} else if sentNull(value, nulls, name, index) {
 			out[name] = nil // a member Rust sent as null and the host left unset goes back as null; an absent one stays absent
 		}
@@ -354,48 +479,174 @@ const GeneratedTypes = "github.com/ish-harness/ish-harness/sdks/go/ish"
 const InternalTypes = "github.com/ish-harness/ish-harness/sdks/go/internal"
 
 // markedCaller is a caller's own struct with the members encoding/json writes for it (names, "-", omitempty, omitzero, string, the
-// fields of embedded structs, promoted by Go's own rule), its values walked by the codec.
-func markedCaller(value reflect.Value, mark func(reflect.Value) any) any {
+// fields of embedded structs), its values walked by the codec.
+func markedCaller(value reflect.Value, w within) any {
 	out := map[string]any{}
-	for _, field := range reflect.VisibleFields(value.Type()) {
-		key := memberKey(value.Type(), field)
-		_, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if held, sent := memberValue(value, field.Index, options); sent && key != "" {
-			out[key] = written(held, options, mark(held))
+	for _, member := range w.members(value.Type()) {
+		if held, sent := memberValue(value, member.index, member.options); sent {
+			out[member.name] = written(held, member.options, w.mark(held))
 		}
 	}
 	return out
 }
 
-// memberKey is the name of the member a field writes: the one its tag gives, else the field's own; "" for a field that is no member of
-// its own, or is inside an embedded struct that is a member itself.
-func memberKey(owner reflect.Type, field reflect.StructField) string {
-	if !supplies(field) || tagsAbove(owner, field.Index) != "" {
-		return ""
-	}
-	if name := tagName(field); name != "" {
-		return name
-	}
-	return field.Name
+// callerMember is one member of a caller's struct: its JSON name, the path to its field, its tag's options and whether the tag gives the name.
+type callerMember struct {
+	name    string
+	index   []int
+	options string
+	tagged  bool
 }
 
-// supplies is whether the field can be a member: exported, not "-", not an embedded struct whose fields stand for it.
+// rank orders the fields that share a name: the shallowest first, then the one its tag names.
+func (m callerMember) rank() int {
+	if m.tagged {
+		return 2 * len(m.index)
+	}
+	return 2*len(m.index) + 1
+}
+
+func membersOf(t reflect.Type) []callerMember {
+	return dominantMembers(fieldsByDepth(t))
+}
+
+// readOnce is members with the ones of the type `held` read once, when they are first needed: the values of one list or map share them.
+func readOnce(held reflect.Type, members func(reflect.Type) []callerMember) func(reflect.Type) []callerMember {
+	shared := sync.OnceValue(func() []callerMember { return members(held) })
+	return func(t reflect.Type) []callerMember {
+		if t == held {
+			return shared()
+		}
+		return members(t)
+	}
+}
+
+// choice is the field of the lowest rank met for one name, and whether another field shares that rank.
+type choice struct {
+	field  callerMember
+	shared bool
+}
+
+// dominantMembers is, of each name, the one field of the lowest rank; a name two fields of that rank share is no member.
+func dominantMembers(fields []callerMember) []callerMember {
+	best := map[string]choice{}
+	for _, field := range fields {
+		best[field.name] = chosen(best[field.name], field)
+	}
+	return unshared(best)
+}
+
+func chosen(held choice, field callerMember) choice {
+	if held.field.index == nil || field.rank() < held.field.rank() {
+		return choice{field: field}
+	}
+	held.shared = held.shared || field.rank() == held.field.rank()
+	return held
+}
+
+func unshared(best map[string]choice) []callerMember {
+	out := []callerMember{}
+	for _, held := range best {
+		if !held.shared {
+			out = append(out, held.field)
+		}
+	}
+	return out
+}
+
+// embeddedDepth is the embedded structs of one depth: each type once, with the path to its first occurrence and how often it occurs.
+type embeddedDepth struct {
+	types []reflect.Type
+	paths map[reflect.Type][]int
+	count map[reflect.Type]int
+}
+
+func newDepth() *embeddedDepth {
+	return &embeddedDepth{paths: map[reflect.Type][]int{}, count: map[reflect.Type]int{}}
+}
+
+func (d *embeddedDepth) add(t reflect.Type, path []int) {
+	d.count[t]++
+	if d.count[t] == 1 {
+		d.types, d.paths[t] = append(d.types, t), path
+	}
+}
+
+// fieldsByDepth is every field that can be a member, read depth by depth as encoding/json reads them: a type already read at a shallower
+// depth is not read again.
+func fieldsByDepth(t reflect.Type) []callerMember {
+	found, visited := []callerMember{}, set[reflect.Type]{}
+	current := newDepth()
+	current.add(t, nil)
+	for len(current.types) > 0 {
+		next := newDepth()
+		for _, owner := range current.types {
+			if visited.enter(owner) {
+				found = readFields(owner, current.paths[owner], current.count[owner] > 1, next, found)
+			}
+		}
+		current = next
+	}
+	return found
+}
+
+// readFields adds the fields of one struct to `found` and its embedded structs to the next depth. A struct embedded twice at one depth
+// gives each of its fields twice, so that neither is a member.
+func readFields(owner reflect.Type, path []int, twice bool, next *embeddedDepth, found []callerMember) []callerMember {
+	for index := range owner.NumField() {
+		if field := owner.Field(index); supplies(field) {
+			found = readField(field, append(slices.Clone(path), index), twice, next, found)
+		}
+	}
+	return found
+}
+
+func readField(field reflect.StructField, at []int, twice bool, next *embeddedDepth, found []callerMember) []callerMember {
+	tag, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+	name := takenName(tag)
+	if inside := embedded(field, name != ""); inside != nil {
+		next.add(inside, at)
+		return found
+	}
+	found = append(found, memberOf(field, name, options, at))
+	if twice {
+		found = append(found, found[len(found)-1])
+	}
+	return found
+}
+
+// supplies is whether the field can give a member: not "-", and exported or an embedded struct (whose exported fields count).
 func supplies(field reflect.StructField) bool {
-	return field.IsExported() && field.Tag.Get("json") != "-" && embedded(field) == nil
+	readable := field.IsExported() || field.Anonymous && pointee(field.Type).Kind() == reflect.Struct
+	return readable && field.Tag.Get("json") != "-"
 }
 
-func tagName(field reflect.StructField) string {
-	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-	return name
-}
-
-// embedded is the struct whose fields stand for this field (an untagged embedded one, by value or by pointer), else nil.
-func embedded(field reflect.StructField) reflect.Type {
+// embedded is the struct whose fields stand for this field (an embedded one, by value or by pointer, that its tag does not name), else nil.
+func embedded(field reflect.StructField, named bool) reflect.Type {
 	t := pointee(field.Type)
-	if field.Anonymous && tagName(field) == "" && t.Kind() == reflect.Struct {
+	if field.Anonymous && !named && t.Kind() == reflect.Struct {
 		return t
 	}
 	return nil
+}
+
+func memberOf(field reflect.StructField, name, options string, index []int) callerMember {
+	if name != "" {
+		return callerMember{name: name, index: index, options: options, tagged: true}
+	}
+	return callerMember{name: field.Name, index: index, options: options}
+}
+
+// takenName is the name a tag gives as encoding/json takes it: none when it holds a character no name may.
+func takenName(name string) string {
+	if strings.ContainsFunc(name, notInName) {
+		return ""
+	}
+	return name
+}
+
+func notInName(r rune) bool {
+	return !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 }
 
 func pointee(t reflect.Type) reflect.Type {
@@ -403,16 +654,6 @@ func pointee(t reflect.Type) reflect.Type {
 		return t.Elem()
 	}
 	return t
-}
-
-// tagsAbove is the text of the tags of the embedded structs on the way to the field: an embedded struct with one (a name of its own,
-// or "-") keeps its fields to itself.
-func tagsAbove(owner reflect.Type, index []int) string {
-	tags := ""
-	for depth := 1; depth < len(index); depth++ {
-		tags += owner.FieldByIndex(index[:depth]).Tag.Get("json")
-	}
-	return tags
 }
 
 // memberValue is the field's value and whether it is sent: not behind a nil embedded pointer, not left out by its tag.
@@ -429,26 +670,54 @@ func hasOption(options, option string) bool {
 	return slices.Contains(strings.Split(options, ","), option)
 }
 
-// empty is what omitempty leaves out: false, 0, a nil pointer or interface, an empty array, slice, map or string.
+// empty is what omitempty leaves out: false, 0, a nil pointer or interface, an empty array, slice, map or string. A nil function or channel is
+// not left out, as in encoding/json, so it is refused like any other value with no JSON form.
 func empty(value reflect.Value) bool {
 	switch value.Kind() {
 	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
 		return value.Len() == 0
-	case reflect.Struct:
+	case reflect.Struct, reflect.Func, reflect.Chan, reflect.Complex64, reflect.Complex128, reflect.UnsafePointer:
 		return false
 	}
 	return value.IsZero()
 }
 
-// zero is what omitzero leaves out: what the type's IsZero method says, else the zero value.
+var zeroerType = reflect.TypeFor[interface{ IsZero() bool }]()
+
+// zero is what omitzero leaves out, as encoding/json decides it from the field's declared type: what the IsZero method of the type or of
+// its pointer says, else the zero value (an interface without that method is zero only when it is nil).
 func zero(value reflect.Value) bool {
-	if value.Kind() == reflect.Pointer && value.IsNil() {
-		return true
+	if value.Type().Implements(zeroerType) {
+		return nilHeld(value) || saysZero(value)
 	}
-	if own, ok := value.Interface().(interface{ IsZero() bool }); ok {
-		return own.IsZero()
+	if reflect.PointerTo(value.Type()).Implements(zeroerType) {
+		return saysZero(addressed(value).Addr())
 	}
 	return value.IsZero()
+}
+
+func saysZero(value reflect.Value) bool {
+	return value.Interface().(interface{ IsZero() bool }).IsZero()
+}
+
+var nilable = map[reflect.Kind]bool{reflect.Pointer: true, reflect.Interface: true}
+
+// nilHeld is whether there is nothing to ask: a nil pointer or interface, or an interface holding a nil pointer.
+func nilHeld(value reflect.Value) bool {
+	if value.Kind() == reflect.Interface && !value.IsNil() {
+		value = value.Elem()
+	}
+	return nilable[value.Kind()] && value.IsNil()
+}
+
+// addressed is value where its address can be taken: itself, else a copy.
+func addressed(value reflect.Value) reflect.Value {
+	if value.CanAddr() {
+		return value
+	}
+	held := reflect.New(value.Type()).Elem()
+	held.Set(value)
+	return held
 }
 
 // quotedKinds are the kinds the "string" tag option writes inside a string.
@@ -456,16 +725,44 @@ var quotedKinds = map[reflect.Kind]bool{reflect.Bool: true, reflect.Int: true, r
 	reflect.Int64: true, reflect.Uint: true, reflect.Uint8: true, reflect.Uint16: true, reflect.Uint32: true, reflect.Uint64: true,
 	reflect.Uintptr: true, reflect.Float32: true, reflect.Float64: true, reflect.String: true}
 
+// quotable is whether the value, or what one unnamed pointer to it holds, is of those kinds and does not write itself; a non-finite float
+// stays the bare token Rust refuses.
+func quotable(value reflect.Value) bool {
+	held := behindPointer(value)
+	_, own := selfWriter(held)
+	return quotedKinds[held.Kind()] && !own && !nonFinite(held)
+}
+
+func behindPointer(value reflect.Value) reflect.Value {
+	if value.Kind() == reflect.Pointer && value.Type().Name() == "" && !value.IsNil() {
+		return value.Elem()
+	}
+	return value
+}
+
+func nonFinite(value reflect.Value) bool {
+	return value.CanFloat() && (math.IsNaN(value.Float()) || math.IsInf(value.Float(), 0))
+}
+
 // written is the member value, inside a string when the tag says so.
 func written(value reflect.Value, options string, marked any) any {
-	if !hasOption(options, "string") || !quotedKinds[value.Kind()] {
+	if !hasOption(options, "string") || !quotable(value) {
 		return marked
 	}
-	text, err := EncodePlain(marked)
+	text, err := EncodePlain(quotedValue(behindPointer(value), marked))
 	if err != nil {
 		return refused{err}
 	}
 	return string(text)
+}
+
+// quotedValue is what is written inside the string: a float as encoding/json writes it (150), for the text is no JSON number whose kind Rust
+// reads; any other value as the codec marked it.
+func quotedValue(held reflect.Value, marked any) any {
+	if held.CanFloat() {
+		return held.Interface()
+	}
+	return marked
 }
 
 // unsetTyped is whether a member holds the nil of a typed value (a pointer, list, map or union): it is left out, never sent as null. Only a
@@ -501,7 +798,17 @@ func MarkedFloat(value float64) any {
 type JsonFloat float64
 
 func (f JsonFloat) MarshalJSON() ([]byte, error) {
-	text, err := json.Marshal(float64(f))
+	return withFraction(json.Marshal(float64(f)))
+}
+
+// JsonSingle is JsonFloat for a single-precision float.
+type JsonSingle float32
+
+func (f JsonSingle) MarshalJSON() ([]byte, error) {
+	return withFraction(json.Marshal(float32(f)))
+}
+
+func withFraction(text []byte, err error) ([]byte, error) {
 	if bytes.IndexAny(text, ".e") >= 0 {
 		return text, err
 	}

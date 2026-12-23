@@ -123,8 +123,9 @@ pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
 /// byte type; it needs `type: string` and `contentEncoding: base64`, and an instance must decode) and the `x-ish-handle: <kind>`
 /// annotation (the string member holds a handle of that kind; SDK generators type it as the object), `x-ish-host: true` (a member the
 /// host keeps and never sends) and `x-ish-per-run: true` (a member of one run, not of the agent definition) and `x-ish-empty-is-a-value: true` (an
-/// empty list is a value that differs from an absent member, so every SDK keeps the two apart); validation ignores the
-/// last four. Host-supplied schemas (MCP tools,
+/// empty list is a value that differs from an absent member, so every SDK keeps the two apart) and `x-ish-secret: true` (the member
+/// holds or may hold a credential: the debug text of every SDK shows its names and never its values); validation ignores the
+/// last five. Host-supplied schemas (MCP tools,
 /// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
 pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
@@ -180,6 +181,7 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "x-ish-host",
     "x-ish-per-run",
     "x-ish-empty-is-a-value",
+    "x-ish-secret",
 ];
 
 /// Validate schema structure and supported keywords without checking an
@@ -341,7 +343,12 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
     {
         errors.push(format!("{path}: 'x-ish-handle' must be a handle kind name"));
     }
-    for flag in ["x-ish-host", "x-ish-per-run", "x-ish-empty-is-a-value"] {
+    for flag in [
+        "x-ish-host",
+        "x-ish-per-run",
+        "x-ish-empty-is-a-value",
+        "x-ish-secret",
+    ] {
         if object
             .get(flag)
             .is_some_and(|value| *value != Value::Bool(true))
@@ -813,6 +820,7 @@ mod catalog_tests {
             serde_json::json!({"type": "string", "x-ish-handle": ""}),
             serde_json::json!({"type": "null", "x-ish-host": false}),
             serde_json::json!({"type": "boolean", "x-ish-per-run": 1}),
+            serde_json::json!({"type": "string", "x-ish-secret": "yes"}),
         ] {
             assert!(!validate_catalog_schema(&broken).is_empty(), "{broken}");
         }
@@ -822,6 +830,7 @@ mod catalog_tests {
             serde_json::json!({"type": "string", "x-ish-handle": "context"}),
             serde_json::json!({"type": "null", "x-ish-host": true}),
             serde_json::json!({"type": "string", "x-ish-per-run": true}),
+            serde_json::json!({"type": "string", "x-ish-secret": true}),
         ] {
             assert!(validate_catalog_schema(&fine).is_empty(), "{fine}");
         }

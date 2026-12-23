@@ -9,3 +9,4 @@ mod pull_fault;
 mod request_cancellation;
 mod session_request;
 mod stream_drop;
+mod undecodable_event;

@@ -7,6 +7,7 @@ mod filled;
 mod host;
 mod leftovers;
 mod session_functions;
+mod public_surface;
 mod simple;
 mod uerrors;
 mod usage_021;

@@ -52,7 +52,7 @@ SUPPORTED = {
     "maxLength", "pattern", "maxItems", "minItems", "format", "$defs", "$ref", "contentEncoding", "exclusiveMinimum",
     "exclusiveMaximum",
     # ISH annotations for the SDK generators; they do not constrain a value.
-    "x-ish-string-shorthand", "x-ish-name", "x-ish-type",
+    "x-ish-string-shorthand", "x-ish-name", "x-ish-type", "x-ish-secret",
 }
 
 # The ``contentEncoding`` values the catalog uses, with the check that a string really is so encoded.
