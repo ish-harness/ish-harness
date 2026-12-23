@@ -2285,7 +2285,6 @@ fn sorted(procs: &[(u32, u64)]) -> Vec<(u32, u64)> {
 const SETTLE: Duration = Duration::from_millis(50);
 
 /// The shell's own command line as the OS shows it (the shell path and its arguments).
-#[cfg(unix)]
 fn shell_line(req: &CallRequest) -> String {
     std::iter::once(req.shell.as_os_str())
         .chain(req.shell_args.iter().map(|a| a.as_os_str()))
