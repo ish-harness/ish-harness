@@ -29,7 +29,7 @@ async fn creates_and_loads_over_the_cap_are_refused_with_503_until_a_session_clo
         api,
         ClientLimits {
             max_sessions: 2,
-            ..ClientLimits::default()
+            ..ClientLimits::trusted_clients()
         },
     );
     let first = create(&api, json!({})).await;
@@ -79,7 +79,7 @@ async fn an_idle_session_is_closed_and_stays_loadable() {
         api,
         ClientLimits {
             idle_timeout: Some(Duration::from_millis(50)),
-            ..ClientLimits::default()
+            ..ClientLimits::trusted_clients()
         },
     );
     let id = create(&api, json!({})).await;
@@ -206,7 +206,7 @@ async fn closing_the_server_closes_its_sessions_but_not_one_an_sdk_handle_holds(
 #[tokio::test]
 async fn untrusted_clients_cannot_name_stdio_or_private_mcp_servers_or_a_cwd() {
     let (api, _, _) = api_with(vec![], vec![], serve_policy());
-    let api = limited(api, ClientLimits::untrusted_clients());
+    let api = limited(api, ClientLimits::default());
     let refused = [
         (
             json!({"mcp_servers": [{"name": "s", "transport": "stdio", "command": "true"}]}),
@@ -244,7 +244,7 @@ async fn untrusted_clients_cannot_name_stdio_or_private_mcp_servers_or_a_cwd() {
     assert!(api.owned_sessions().is_empty());
     assert!(api.host().list_sessions().unwrap().is_empty());
     // a load names its servers in 'mcp_servers'
-    let trusting = limited(api.clone(), ClientLimits::default());
+    let trusting = limited(api.clone(), ClientLimits::trusted_clients());
     let id = create(&trusting, json!({})).await;
     let (status, body) = json(
         &api,
@@ -267,7 +267,7 @@ fn gated_api(
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let (host, gate) = gated_host(store, factory);
     (
-        SessionApi::new(host, serve_policy(), ClientLimits::default()),
+        SessionApi::new(host, serve_policy(), ClientLimits::trusted_clients()),
         gate,
     )
 }
@@ -297,7 +297,7 @@ async fn a_load_that_waited_for_the_close_of_its_session_is_the_servers_session(
         api,
         ClientLimits {
             max_sessions: 1,
-            ..ClientLimits::default()
+            ..ClientLimits::trusted_clients()
         },
     );
     let id = create(&api, json!({})).await;
@@ -528,7 +528,7 @@ async fn the_event_stream_of_a_stored_session_reads_its_log_a_page_at_a_time() {
 async fn untrusted_clients_cannot_name_an_mcp_server_by_a_name_that_resolves_to_a_private_address()
 {
     let (api, _, _) = api_with(vec![], vec![], serve_policy());
-    let api = limited(api, ClientLimits::untrusted_clients());
+    let api = limited(api, ClientLimits::default());
     // a name every system resolves by itself, to loopback
     let options = json!({"mcp_servers": [
         {"name": "h", "transport": "http", "url": "http://localhost:9/mcp"}]});
@@ -556,7 +556,7 @@ async fn a_clients_mcp_server_whose_name_changes_address_after_the_check_is_not_
     let stub = McpStub::start(OnDelete::Answer).await;
     let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let (api, _, _) = api_with(vec![], vec![], serve_policy());
-    let api = limited(api, ClientLimits::untrusted_clients()).with_public_addresses(Arc::new({
+    let api = limited(api, ClientLimits::default()).with_public_addresses(Arc::new({
         let asked = asked.clone();
         move |host: &str| {
             assert_eq!(host, "localhost");
@@ -643,7 +643,7 @@ async fn a_session_that_is_closing_holds_its_slot_until_the_close_has_finished()
         api,
         ClientLimits {
             max_sessions: 1,
-            ..ClientLimits::default()
+            ..ClientLimits::trusted_clients()
         },
     );
     let id = create(&api, json!({})).await;
@@ -692,7 +692,7 @@ async fn a_session_used_after_it_was_found_idle_is_not_closed() {
         api,
         ClientLimits {
             idle_timeout: Some(Duration::from_millis(20)),
-            ..ClientLimits::default()
+            ..ClientLimits::trusted_clients()
         },
     );
     // the limited server takes the live session on as its own
@@ -753,7 +753,7 @@ async fn closing_the_server_waits_for_a_close_that_is_already_running() {
 #[tokio::test]
 async fn a_server_spec_that_is_not_one_is_a_malformed_request_not_a_refused_one() {
     let (api, _, _) = api_with(vec![], vec![], serve_policy());
-    let api = limited(api, ClientLimits::untrusted_clients());
+    let api = limited(api, ClientLimits::default());
     for (server, lacks) in [
         (json!({"name": "h", "transport": "http"}), "lacks its url"),
         (
@@ -791,7 +791,7 @@ async fn an_abandoned_create_or_load_keeps_its_slot_until_its_session_is_closed(
             ClientLimits {
                 max_sessions: 1,
                 allow_private_mcp_servers: true,
-                ..ClientLimits::default()
+                ..ClientLimits::trusted_clients()
             },
         );
         let servers = serde_json::to_value([stub.spec("slow", "127.0.0.1")]).unwrap();
@@ -848,7 +848,7 @@ async fn closing_the_server_waits_for_a_create_or_load_in_progress() {
         let (api, _, _) = api_with(vec![], vec![], serve_policy());
         let limits = ClientLimits {
             allow_private_mcp_servers: true,
-            ..ClientLimits::default()
+            ..ClientLimits::trusted_clients()
         };
         let api = limited(api, limits);
         let servers = serde_json::to_value([stub.spec("slow", "127.0.0.1")]).unwrap();
@@ -901,7 +901,7 @@ async fn a_slot_nobody_needs_is_free_when_the_reply_is_sent() {
         api,
         ClientLimits {
             max_sessions: 2,
-            ..ClientLimits::default()
+            ..ClientLimits::trusted_clients()
         },
     );
     let id = create(&api, json!({})).await;
@@ -927,13 +927,12 @@ async fn a_server_name_that_is_not_looked_up_within_the_limit_is_refused() {
     let (api, _, _) = api_with(vec![], vec![], serve_policy());
     let (release, held) = std::sync::mpsc::channel::<()>();
     let held = std::sync::Mutex::new(held);
-    let api = limited(api, ClientLimits::untrusted_clients()).with_public_addresses(Arc::new(
-        move |_: &str| {
+    let api =
+        limited(api, ClientLimits::default()).with_public_addresses(Arc::new(move |_: &str| {
             // blocks until the test drops the sender
             let _ = held.lock().unwrap().recv();
             Err("released".to_string())
-        },
-    ));
+        }));
     let options = json!({"mcp_servers": [
         {"name": "h", "transport": "http", "url": "http://slow.invalid/mcp"}]});
     let reply = tokio::time::timeout(

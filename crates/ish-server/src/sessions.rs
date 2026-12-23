@@ -910,7 +910,7 @@ pub(crate) fn in_memory_api() -> (ish_engine::http_api::SessionApi, Arc<ServerSe
         ish_engine::http_api::ApiPolicy {
             allow_agent_options: true,
         },
-        ish_engine::http_api::ClientLimits::default(),
+        ish_engine::http_api::ClientLimits::trusted_clients(),
     );
     (api, factory)
 }

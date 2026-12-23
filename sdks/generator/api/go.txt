@@ -18,6 +18,8 @@ const types.AguiEventTypeWidget AguiEventType = "widget"
 const types.AguiReceiveStatusClosed AguiReceiveStatus = "closed"
 const types.AguiReceiveStatusEmpty AguiReceiveStatus = "empty"
 const types.AguiReceiveStatusEvent AguiReceiveStatus = "event"
+const types.ApprovedPlanModeAsk ApprovedPlanMode = "ask"
+const types.ApprovedPlanModeAuto ApprovedPlanMode = "auto"
 const types.ArgumentKindHostObject ArgumentKind = "host_object"
 const types.ArgumentKindNone ArgumentKind = "none"
 const types.ArgumentKindOther ArgumentKind = "other"
@@ -27,6 +29,9 @@ const types.ArgumentSlotHostPersistence ArgumentSlot = "host_persistence"
 const types.ArgumentSlotPersistenceHandle ArgumentSlot = "persistence_handle"
 const types.ArgumentSlotResolve ArgumentSlot = "resolve"
 const types.ArgumentSlotStore ArgumentSlot = "store"
+const types.AskedMcpTransportHttp AskedMcpTransport = "http"
+const types.AskedMcpTransportSse AskedMcpTransport = "sse"
+const types.AskedMcpTransportStdio AskedMcpTransport = "stdio"
 const types.BlackboardActionAppend BlackboardAction = "append"
 const types.BlackboardActionCompare BlackboardAction = "compare"
 const types.BlackboardActionDelete BlackboardAction = "delete"
@@ -62,6 +67,12 @@ const types.CommandRulesAsked CommandRules = "asked"
 const types.CommandRulesMatched CommandRules = "matched"
 const types.CompactStatusCancelled CompactStatus = "cancelled"
 const types.CompactStatusCompleted CompactStatus = "completed"
+const types.CompactStatusFailed CompactStatus = "failed"
+const types.CompactionKindChunked CompactionKind = "chunked"
+const types.CompactionKindDeterministic CompactionKind = "deterministic"
+const types.CompactionKindSummary CompactionKind = "summary"
+const types.CompactionTriggerAutomatic CompactionTrigger = "automatic"
+const types.CompactionTriggerRequested CompactionTrigger = "requested"
 const types.CompareOperatorContains CompareOperator = "contains"
 const types.CompareOperatorEq CompareOperator = "eq"
 const types.CompareOperatorGt CompareOperator = "gt"
@@ -138,6 +149,8 @@ const types.CoreEventKindWarning CoreEventKind = "warning"
 const types.CryptoBackendAarch64Crypto CryptoBackend = "aarch64-crypto"
 const types.CryptoBackendAppleCommoncrypto CryptoBackend = "apple-commoncrypto"
 const types.CryptoBackendSoftwareScalar CryptoBackend = "software-scalar"
+const types.DeliveredAsPrompt DeliveredAs = "prompt"
+const types.DeliveredAsSteer DeliveredAs = "steer"
 const types.DiffOmittedBinary DiffOmitted = "binary"
 const types.DiffOmittedCleared DiffOmitted = "cleared"
 const types.DiffOmittedTooLarge DiffOmitted = "too_large"
@@ -170,6 +183,20 @@ const types.HandlerOperationDataPolicyEngineSanitize HandlerOperation = "data_po
 const types.HandlerOperationDataPolicyEngineUnmask HandlerOperation = "data_policy.engine.unmask"
 const types.HandlerOperationMcpServerHandle HandlerOperation = "mcp.server.handle"
 const types.HandlerOperationMcpServerServeStdio HandlerOperation = "mcp.server.serve_stdio"
+const types.HookEventAfterTool HookEvent = "after_tool"
+const types.HookEventBeforeTool HookEvent = "before_tool"
+const types.HookEventPromptSubmit HookEvent = "prompt_submit"
+const types.HookEventSessionStart HookEvent = "session_start"
+const types.HookEventTurnEnd HookEvent = "turn_end"
+const types.HookOutcomeBlocked HookOutcome = "blocked"
+const types.HookOutcomeCancelled HookOutcome = "cancelled"
+const types.HookOutcomeFailed HookOutcome = "failed"
+const types.HookOutcomeOk HookOutcome = "ok"
+const types.HookOutcomeTimedOut HookOutcome = "timed_out"
+const types.HookSourceProject HookSource = "project"
+const types.HookSourceUser HookSource = "user"
+const types.HookStateFinished HookState = "finished"
+const types.HookStateStarted HookState = "started"
 const types.HostEntityTypeModel HostEntityType = "model"
 const types.HostEntityTypeTool HostEntityType = "tool"
 const types.HostOptionKindHostSubagent HostOptionKind = "host_subagent"
@@ -215,6 +242,23 @@ const types.JobTrackingJobObject JobTracking = "job_object"
 const types.JobTrackingProcessGroup JobTracking = "process_group"
 const types.JobTrackingSession JobTracking = "session"
 const types.JobTrackingSubreaper JobTracking = "subreaper"
+const types.LeftReasonCleared LeftReason = "cleared"
+const types.LeftReasonConflict LeftReason = "conflict"
+const types.LeftReasonDiskFull LeftReason = "disk_full"
+const types.LeftReasonFolderMissing LeftReason = "folder_missing"
+const types.LeftReasonForked LeftReason = "forked"
+const types.LeftReasonGitFailed LeftReason = "git_failed"
+const types.LeftReasonIgnored LeftReason = "ignored"
+const types.LeftReasonInterrupted LeftReason = "interrupted"
+const types.LeftReasonNestedRepository LeftReason = "nested_repository"
+const types.LeftReasonPermission LeftReason = "permission"
+const types.LeftReasonReadOnly LeftReason = "read_only"
+const types.LeftReasonSecret LeftReason = "secret"
+const types.LeftReasonSpecialFile LeftReason = "special_file"
+const types.LeftReasonTooLarge LeftReason = "too_large"
+const types.LeftReasonTooManyFiles LeftReason = "too_many_files"
+const types.LeftReasonTooSlow LeftReason = "too_slow"
+const types.LeftReasonUncertain LeftReason = "uncertain"
 const types.LifecycleEventAfterModel LifecycleEvent = "after_model"
 const types.LifecycleEventAfterTool LifecycleEvent = "after_tool"
 const types.LifecycleEventBeforeModel LifecycleEvent = "before_model"
@@ -251,6 +295,8 @@ const types.MessageClassOrdinaryNotifications MessageClass = "ordinary_notificat
 const types.MessageClassWorkflowStateTransitions MessageClass = "workflow_state_transitions"
 const types.MessageDeliveryQueue MessageDelivery = "queue"
 const types.MessageDeliverySteer MessageDelivery = "steer"
+const types.ModeReasonPlanApproved ModeReason = "plan_approved"
+const types.ModeReasonSet ModeReason = "set"
 const types.ModelArgumentFieldDraftModelProvider ModelArgumentField = "draft_model_provider"
 const types.ModelArgumentFieldModel ModelArgumentField = "model"
 const types.ModelArgumentFieldModelProvider ModelArgumentField = "model_provider"
@@ -292,6 +338,24 @@ const types.PermissionOptionIdAllowProject PermissionOptionId = "allow_project"
 const types.PermissionOptionIdAllowSession PermissionOptionId = "allow_session"
 const types.PermissionOptionIdRejectOnce PermissionOptionId = "reject_once"
 const types.PermissionOptionIdRejectSession PermissionOptionId = "reject_session"
+const types.PermissionOptionKindAllowAlways PermissionOptionKind = "allow_always"
+const types.PermissionOptionKindAllowOnce PermissionOptionKind = "allow_once"
+const types.PermissionOptionKindRejectAlways PermissionOptionKind = "reject_always"
+const types.PermissionOptionKindRejectOnce PermissionOptionKind = "reject_once"
+const types.PermissionOutcomeAllowOnce PermissionOutcome = "allow_once"
+const types.PermissionOutcomeAllowProject PermissionOutcome = "allow_project"
+const types.PermissionOutcomeAllowSession PermissionOutcome = "allow_session"
+const types.PermissionOutcomeCancelled PermissionOutcome = "cancelled"
+const types.PermissionOutcomeExcluded PermissionOutcome = "excluded"
+const types.PermissionOutcomeHook PermissionOutcome = "hook"
+const types.PermissionOutcomeInterrupted PermissionOutcome = "interrupted"
+const types.PermissionOutcomeMode PermissionOutcome = "mode"
+const types.PermissionOutcomeNotInteractive PermissionOutcome = "not_interactive"
+const types.PermissionOutcomePolicy PermissionOutcome = "policy"
+const types.PermissionOutcomeRejectOnce PermissionOutcome = "reject_once"
+const types.PermissionOutcomeRejectSession PermissionOutcome = "reject_session"
+const types.PermissionOutcomeRule PermissionOutcome = "rule"
+const types.PermissionOutcomeTimedOut PermissionOutcome = "timed_out"
 const types.PersistenceHookEndTrace PersistenceHook = "end_trace"
 const types.PersistenceHookGetSessionHistory PersistenceHook = "get_session_history"
 const types.PersistenceHookLogSpan PersistenceHook = "log_span"
@@ -300,19 +364,32 @@ const types.PersistenceHookStartTrace PersistenceHook = "start_trace"
 const types.PlanDecisionApproved PlanDecision = "approved"
 const types.PlanDecisionChangesRequested PlanDecision = "changes_requested"
 const types.PlanDecisionRejected PlanDecision = "rejected"
+const types.PlanEntryStatusCompleted PlanEntryStatus = "completed"
+const types.PlanEntryStatusInProgress PlanEntryStatus = "in_progress"
+const types.PlanEntryStatusPending PlanEntryStatus = "pending"
+const types.PlanOptionIdApproveAsk PlanOptionId = "approve_ask"
+const types.PlanOptionIdApproveAuto PlanOptionId = "approve_auto"
+const types.PlanOptionIdReject PlanOptionId = "reject"
 const types.PlanOutcomeApproved PlanOutcome = "approved"
 const types.PlanOutcomeCancelled PlanOutcome = "cancelled"
 const types.PlanOutcomeChangesRequested PlanOutcome = "changes_requested"
 const types.PlanOutcomeInterrupted PlanOutcome = "interrupted"
 const types.PlanOutcomeRejected PlanOutcome = "rejected"
 const types.PlanOutcomeTimedOut PlanOutcome = "timed_out"
+const types.PlanPriorityHigh PlanPriority = "high"
+const types.PlanPriorityLow PlanPriority = "low"
+const types.PlanPriorityMedium PlanPriority = "medium"
 const types.PlanStateApproved PlanState = "approved"
 const types.PlanStateChangesRequested PlanState = "changes_requested"
 const types.PlanStatePresented PlanState = "presented"
 const types.PlanStateRejected PlanState = "rejected"
+const types.PlanStateUndecided PlanState = "undecided"
 const types.PlanStepStatusCompleted PlanStepStatus = "completed"
 const types.PlanStepStatusInProgress PlanStepStatus = "in_progress"
 const types.PlanStepStatusPending PlanStepStatus = "pending"
+const types.PlanUndecidedReasonCancelled PlanUndecidedReason = "cancelled"
+const types.PlanUndecidedReasonInterrupted PlanUndecidedReason = "interrupted"
+const types.PlanUndecidedReasonTimedOut PlanUndecidedReason = "timed_out"
 const types.PolicyCallbackActionAuthorize PolicyCallbackAction = "authorize"
 const types.PolicyCallbackActionSanitize PolicyCallbackAction = "sanitize"
 const types.ProviderKindAnthropic ProviderKind = "anthropic"
@@ -327,15 +404,50 @@ const types.QuestionOutcomeTimedOut QuestionOutcome = "timed_out"
 const types.QuestionTypeChoice QuestionType = "choice"
 const types.QuestionTypePredicate QuestionType = "predicate"
 const types.QuestionTypeScore QuestionType = "score"
+const types.QueueChangeAdded QueueChange = "added"
+const types.QueueChangeDelivered QueueChange = "delivered"
+const types.QueueChangeHeld QueueChange = "held"
+const types.QueueChangeReleased QueueChange = "released"
+const types.QueueChangeRemoved QueueChange = "removed"
+const types.QueueChangeUpdated QueueChange = "updated"
 const types.QueueHoldReasonCancelled QueueHoldReason = "cancelled"
 const types.QueueHoldReasonReloaded QueueHoldReason = "reloaded"
 const types.QueueHoldReasonRestored QueueHoldReason = "restored"
 const types.QueueHoldReasonTurnFailed QueueHoldReason = "turn_failed"
+const types.QueueReasonBlocked QueueReason = "blocked"
+const types.QueueReasonCancelled QueueReason = "cancelled"
+const types.QueueReasonReloaded QueueReason = "reloaded"
+const types.QueueReasonRestored QueueReason = "restored"
+const types.QueueReasonTurnFailed QueueReason = "turn_failed"
 const types.ReconcileResolutionCompleted ReconcileResolution = "completed"
 const types.ReconcileResolutionRetry ReconcileResolution = "retry"
+const types.RecordReasonCleared RecordReason = "cleared"
+const types.RecordReasonDiskFull RecordReason = "disk_full"
+const types.RecordReasonFolderMissing RecordReason = "folder_missing"
+const types.RecordReasonForked RecordReason = "forked"
+const types.RecordReasonGitFailed RecordReason = "git_failed"
+const types.RecordReasonIgnored RecordReason = "ignored"
+const types.RecordReasonInterrupted RecordReason = "interrupted"
+const types.RecordReasonNestedRepository RecordReason = "nested_repository"
+const types.RecordReasonPermission RecordReason = "permission"
+const types.RecordReasonReadOnly RecordReason = "read_only"
+const types.RecordReasonSecret RecordReason = "secret"
+const types.RecordReasonSpecialFile RecordReason = "special_file"
+const types.RecordReasonTooLarge RecordReason = "too_large"
+const types.RecordReasonTooManyFiles RecordReason = "too_many_files"
+const types.RecordReasonTooSlow RecordReason = "too_slow"
 const types.RecordedFilesAvailable RecordedFiles = "available"
 const types.RecordedFilesPartial RecordedFiles = "partial"
 const types.RecordedFilesUnavailable RecordedFiles = "unavailable"
+const types.RefusedByExcluded RefusedBy = "excluded"
+const types.RefusedByHook RefusedBy = "hook"
+const types.RefusedByInvalidArguments RefusedBy = "invalid_arguments"
+const types.RefusedByMode RefusedBy = "mode"
+const types.RefusedByNotInteractive RefusedBy = "not_interactive"
+const types.RefusedByPolicy RefusedBy = "policy"
+const types.RefusedByRule RefusedBy = "rule"
+const types.RefusedByUnknownTool RefusedBy = "unknown_tool"
+const types.RefusedByUser RefusedBy = "user"
 const types.RegisterScopeInherited RegisterScope = "inherited"
 const types.RegisterScopeSource RegisterScope = "source"
 const types.ResponseOutcomeApprovalRequired ResponseOutcome = "approval_required"
@@ -378,6 +490,8 @@ const types.RouteActionHealth RouteAction = "health"
 const types.RouteActionNotFound RouteAction = "not_found"
 const types.RouteActionRun RouteAction = "run"
 const types.RouteActionStream RouteAction = "stream"
+const types.RuleChangeAdded RuleChange = "added"
+const types.RuleChangeRemoved RuleChange = "removed"
 const types.RuleEffectAllow RuleEffect = "allow"
 const types.RuleEffectAsk RuleEffect = "ask"
 const types.RuleEffectReject RuleEffect = "reject"
@@ -505,8 +619,23 @@ const types.TerminalStatusCompleted TerminalStatus = "completed"
 const types.TerminalStatusFailed TerminalStatus = "failed"
 const types.TitleSourceAuto TitleSource = "auto"
 const types.TitleSourceUser TitleSource = "user"
+const types.ToolCallStatusCancelled ToolCallStatus = "cancelled"
+const types.ToolCallStatusCompleted ToolCallStatus = "completed"
+const types.ToolCallStatusFailed ToolCallStatus = "failed"
+const types.ToolCallStatusInProgress ToolCallStatus = "in_progress"
+const types.ToolCallStatusInterrupted ToolCallStatus = "interrupted"
 const types.ToolErrorPolicyRaise ToolErrorPolicy = "raise"
 const types.ToolErrorPolicyReport ToolErrorPolicy = "report"
+const types.ToolKindDelete ToolKind = "delete"
+const types.ToolKindEdit ToolKind = "edit"
+const types.ToolKindExecute ToolKind = "execute"
+const types.ToolKindFetch ToolKind = "fetch"
+const types.ToolKindMove ToolKind = "move"
+const types.ToolKindOther ToolKind = "other"
+const types.ToolKindRead ToolKind = "read"
+const types.ToolKindSearch ToolKind = "search"
+const types.ToolKindSwitchMode ToolKind = "switch_mode"
+const types.ToolKindThink ToolKind = "think"
 const types.TopicGrammarFnmatch TopicGrammar = "fnmatch"
 const types.TopicGrammarMqtt TopicGrammar = "mqtt"
 const types.TrustDecisionDeclined TrustDecision = "declined"
@@ -515,6 +644,18 @@ const types.TrustStateDeclined TrustState = "declined"
 const types.TrustStateNone TrustState = "none"
 const types.TrustStateTrusted TrustState = "trusted"
 const types.TrustStateUntrusted TrustState = "untrusted"
+const types.TurnSourceCommand TurnSource = "command"
+const types.TurnSourcePrompt TurnSource = "prompt"
+const types.TurnSourceQueue TurnSource = "queue"
+const types.TurnStopReasonCancelled TurnStopReason = "cancelled"
+const types.TurnStopReasonContextOverflow TurnStopReason = "context_overflow"
+const types.TurnStopReasonEmptyFinal TurnStopReason = "empty_final"
+const types.TurnStopReasonEndTurn TurnStopReason = "end_turn"
+const types.TurnStopReasonError TurnStopReason = "error"
+const types.TurnStopReasonInterrupted TurnStopReason = "interrupted"
+const types.TurnStopReasonLengthError TurnStopReason = "length_error"
+const types.TurnStopReasonMaxTurns TurnStopReason = "max_turns"
+const types.TurnStopReasonRefusal TurnStopReason = "refusal"
 const types.UnaryOperatorExists UnaryOperator = "exists"
 const types.UnaryOperatorIsEmpty UnaryOperator = "is_empty"
 const types.UnfoldStrategyCartesianProduct UnfoldStrategy = "cartesian_product"
@@ -1169,6 +1310,7 @@ field types.AbiVersion.Major int `json:"major"`
 field types.AbiVersion.Minor int `json:"minor"`
 field types.ActionResult.Content string `json:"content"`
 field types.ActionResult.ID string `json:"id"`
+field types.AgentHostOpenCompletionRequest.Handlers *int `json:"handlers,omitzero"`
 field types.AgentHostRunnerPrepareRequest.ArtifactBarrier bool `json:"artifact_barrier,omitzero"`
 field types.AgentHostRunnerPrepareRequest.Config any `json:"config,omitzero"`
 field types.AgentHostRunnerPrepareRequest.ConfigText string `json:"config_text,omitzero"`
@@ -1535,13 +1677,15 @@ field types.ApprovalSnapshotPrepareRequest.SnapshotID string `json:"snapshot_id,
 field types.AskedFile.Covered bool `json:"covered"`
 field types.AskedFile.Path string `json:"path"`
 field types.AskedHook.Command []string `json:"command"`
-field types.AskedHook.Event string `json:"event"`
+field types.AskedHook.Event HookEvent `json:"event"`
 field types.AskedMcpServer.Command *[]string `json:"command,omitzero"`
 field types.AskedMcpServer.EnvFrom []string `json:"env_from"`
 field types.AskedMcpServer.HeadersFrom []string `json:"headers_from"`
 field types.AskedMcpServer.Name string `json:"name"`
-field types.AskedMcpServer.Transport string `json:"transport"`
+field types.AskedMcpServer.Transport AskedMcpTransport `json:"transport"`
 field types.AskedMcpServer.URL *string `json:"url,omitzero"`
+field types.AskedSandbox.Ask *SandboxMode `json:"ask,omitzero"`
+field types.AskedSandbox.Auto *SandboxMode `json:"auto,omitzero"`
 field types.AsyncFleetCancelRequest.JobID string `json:"job_id"`
 field types.AsyncFleetCancelResponse.Action JobAction `json:"action"`
 field types.AsyncFleetCancelResponse.CancelCallback *bool `json:"cancel_callback,omitzero"`
@@ -1670,6 +1814,7 @@ field types.AsyncJobsUpdateClaimedResponse.Job any `json:"job"`
 field types.AsyncJobsUpdateRequest.JobID string `json:"job_id,omitzero"`
 field types.AsyncJobsUpdateRequest.Message string `json:"message,omitzero"`
 field types.AsyncJobsUpdateResponse.Job *AsyncJob `json:"job,omitzero"`
+field types.AvailableCommands.Commands []SessionCommand `json:"commands"`
 field types.BlobMetadata.Filename *string `json:"filename,omitzero"`
 field types.BlobMetadata.MimeType string `json:"mime_type"`
 field types.BlobMetadata.Path *string `json:"path,omitzero"`
@@ -1742,6 +1887,36 @@ field types.ChatMessage.Name *string `json:"name,omitzero"`
 field types.ChatMessage.Role string `json:"role"`
 field types.ChatMessage.ToolCallID *string `json:"tool_call_id,omitzero"`
 field types.ChatMessage.ToolCalls *[]ToolCall `json:"tool_calls,omitzero"`
+field types.CheckpointCreated.CheckpointID string `json:"checkpoint_id"`
+field types.CheckpointCreated.Files RecordedFiles `json:"files"`
+field types.CheckpointCreated.NotRecorded []PathReason `json:"not_recorded"`
+field types.CheckpointCreated.Number int `json:"number"`
+field types.CheckpointCreated.Reason *RecordReason `json:"reason,omitzero"`
+field types.CheckpointCreated.Source CheckpointSource `json:"source"`
+field types.CheckpointCreated.TurnID *string `json:"turn_id,omitzero"`
+field types.CheckpointRestored.CheckpointID string `json:"checkpoint_id"`
+field types.CheckpointRestored.Conversation *RestoredConversation `json:"conversation,omitzero"`
+field types.CheckpointRestored.Files *RestoredFiles `json:"files,omitzero"`
+field types.CheckpointRestored.HeadMoved bool `json:"head_moved"`
+field types.CheckpointRestored.Restore RestoreScope `json:"restore"`
+field types.CheckpointRestored.UndoCheckpointID string `json:"undo_checkpoint_id"`
+field types.CheckpointsChanged.ClearedThrough int `json:"cleared_through"`
+field types.CheckpointsChanged.FreedBytes int `json:"freed_bytes"`
+field types.CompactionEnded.Archive *string `json:"archive,omitzero"`
+field types.CompactionEnded.CompactionID string `json:"compaction_id"`
+field types.CompactionEnded.ContextUsed *int `json:"context_used,omitzero"`
+field types.CompactionEnded.ContextUsedBefore *int `json:"context_used_before,omitzero"`
+field types.CompactionEnded.Error *string `json:"error,omitzero"`
+field types.CompactionEnded.KeptMessages *int `json:"kept_messages,omitzero"`
+field types.CompactionEnded.Kind *CompactionKind `json:"kind,omitzero"`
+field types.CompactionEnded.MessagesAfter *int `json:"messages_after,omitzero"`
+field types.CompactionEnded.MessagesBefore *int `json:"messages_before,omitzero"`
+field types.CompactionEnded.RemovedMessages *int `json:"removed_messages,omitzero"`
+field types.CompactionEnded.Status CompactStatus `json:"status"`
+field types.CompactionEnded.Summary *string `json:"summary,omitzero"`
+field types.CompactionEnded.SummaryCalls *int `json:"summary_calls,omitzero"`
+field types.CompactionStarted.CompactionID string `json:"compaction_id"`
+field types.CompactionStarted.Trigger CompactionTrigger `json:"trigger"`
 field types.ConditionAll.All []Condition `json:"all"`
 field types.ConditionAny.Any []Condition `json:"any"`
 field types.ConditionCompare.Op CompareOperator `json:"op"`
@@ -1754,6 +1929,9 @@ field types.ConditionalBranch.To string `json:"to"`
 field types.ConditionalBranch.When Condition `json:"when"`
 field types.ConditionalEdges.Branches []ConditionalBranch `json:"branches"`
 field types.ConditionalEdges.Default string `json:"default"`
+field types.ConfigChanged.Key string `json:"key"`
+field types.ConfigChanged.Options []ConfigOption `json:"options"`
+field types.ConfigChanged.Value any `json:"value"`
 field types.ConfigOption.AllowedValues *[]any `json:"allowed_values,omitzero"`
 field types.ConfigOption.Category *string `json:"category,omitzero"`
 field types.ConfigOption.Description *string `json:"description,omitzero"`
@@ -2167,6 +2345,11 @@ field types.EnvVerifyRequest.FileHashes any `json:"file_hashes,omitzero"`
 field types.EnvVerifyResponse.Drift any `json:"drift"`
 field types.EnvironmentFingerprint.FileHashes map[string]string `json:"file_hashes"`
 field types.EnvironmentFingerprint.Timestamp float64 `json:"timestamp"`
+field types.ErrorReport.Code string `json:"code"`
+field types.ErrorReport.Details *any `json:"details,omitzero"`
+field types.ErrorReport.Message string `json:"message"`
+field types.ErrorReport.Server *string `json:"server,omitzero"`
+field types.ErrorReport.Tool *string `json:"tool,omitzero"`
 field types.EvalAggregate.AccuracyPct float64 `json:"accuracy_pct"`
 field types.EvalAggregate.AvgDurationMs float64 `json:"avg_duration_ms"`
 field types.EvalAggregate.Failed int `json:"failed"`
@@ -2515,8 +2698,17 @@ field types.ExecutionClaim.WorkflowID string `json:"workflow_id"`
 field types.ExecutorSupport.AcceptsContext bool `json:"accepts_context,omitzero"`
 field types.ExecutorSupport.Agent bool `json:"agent"`
 field types.ExecutorSupport.Execute bool `json:"execute"`
+field types.FileChange.Attribution ChangeAttribution `json:"attribution"`
+field types.FileChange.Path string `json:"path"`
+field types.FileChange.Status ChangeStatus `json:"status"`
+field types.FileDiff.NewText string `json:"new_text"`
+field types.FileDiff.OldText *string `json:"old_text,omitzero"`
+field types.FileDiff.Path string `json:"path"`
 field types.FileEdit.NewString string `json:"new_string"`
 field types.FileEdit.OldString string `json:"old_string"`
+field types.FilesChanged.Files []FileChange `json:"files"`
+field types.FilesChanged.Truncated bool `json:"truncated"`
+field types.FilesChanged.TurnID string `json:"turn_id"`
 field types.FleetSubagentRequest.Delegation DelegationState `json:"delegation"`
 field types.FleetSubagentRequest.JobID string `json:"job_id"`
 field types.FleetSubagentRequest.Prompt string `json:"prompt"`
@@ -2526,6 +2718,9 @@ field types.FolderTrust.Error *string `json:"error,omitzero"`
 field types.FolderTrust.Path string `json:"path"`
 field types.FolderTrust.SettingsPath string `json:"settings_path"`
 field types.FolderTrust.State TrustState `json:"state"`
+field types.FoldersChanged.Cwd *string `json:"cwd,omitzero"`
+field types.FoldersChanged.Excluded []string `json:"excluded"`
+field types.FoldersChanged.Folders []WorkspaceFolder `json:"folders"`
 field types.FunctionSignature.Doc string `json:"doc,omitzero"`
 field types.FunctionSignature.Extra map[string]any `json:"-"`
 field types.FunctionSignature.Name string `json:"name,omitzero"`
@@ -2563,6 +2758,16 @@ field types.GuardrailViolation.Type GuardrailErrorType `json:"type"`
 field types.HandleCloseResponse.Closed bool `json:"closed"`
 field types.HandleCloseResponse.Warnings *[]Warning `json:"warnings,omitzero"`
 field types.HandleReleaseResponse.Closed bool `json:"closed"`
+field types.HookRun.DurationMs *int `json:"duration_ms,omitzero"`
+field types.HookRun.Event HookEvent `json:"event"`
+field types.HookRun.ExitCode *int `json:"exit_code,omitzero"`
+field types.HookRun.HookID string `json:"hook_id"`
+field types.HookRun.Message *string `json:"message,omitzero"`
+field types.HookRun.Outcome *HookOutcome `json:"outcome,omitzero"`
+field types.HookRun.RunID string `json:"run_id"`
+field types.HookRun.Source HookSource `json:"source"`
+field types.HookRun.State HookState `json:"state"`
+field types.HookRun.ToolCallID *string `json:"tool_call_id,omitzero"`
 field types.HostCallbackOpenRequest.Handler string `json:"handler"`
 field types.HostCallbackOpenRequest.Owner string `json:"owner"`
 field types.HostCallbackOpenResponse.Handler string `json:"handler"`
@@ -2723,9 +2928,26 @@ field types.Job.StartedAt int `json:"started_at"`
 field types.Job.State JobState `json:"state"`
 field types.Job.Tracking JobTracking `json:"tracking"`
 field types.Job.Unattributed bool `json:"unattributed"`
+field types.JobEnded.ExitCode *int `json:"exit_code,omitzero"`
+field types.JobEnded.JobID string `json:"job_id"`
+field types.JobEnded.Signal *string `json:"signal,omitzero"`
+field types.JobInfo.Command string `json:"command"`
+field types.JobInfo.ExitCode *int `json:"exit_code,omitzero"`
+field types.JobInfo.JobID string `json:"job_id"`
+field types.JobInfo.LogPath *string `json:"log_path,omitzero"`
+field types.JobInfo.Pid int `json:"pid"`
+field types.JobInfo.StartedAt int `json:"started_at"`
+field types.JobInfo.State JobState `json:"state"`
+field types.JobInfo.Tracking *JobTracking `json:"tracking,omitzero"`
+field types.JobStarted.Command string `json:"command"`
+field types.JobStarted.JobID string `json:"job_id"`
+field types.JobStarted.Pid int `json:"pid"`
+field types.JobStarted.StartedAt int `json:"started_at"`
 field types.JobUsage.InLaunchingRun UsageCounts `json:"in_launching_run"`
 field types.JobUsage.Total UsageCounts `json:"total"`
 field types.JsonlCase.Input string `json:"input"`
+field types.LeftPath.Path string `json:"path"`
+field types.LeftPath.Reason LeftReason `json:"reason"`
 field types.LifecycleContext.DurationMs *float64 `json:"duration_ms,omitzero"`
 field types.LifecycleContext.EndedAtUnixMs *int `json:"ended_at_unix_ms,omitzero"`
 field types.LifecycleContext.EntityName string `json:"entity_name"`
@@ -2969,6 +3191,8 @@ field types.MetricsRecordErrorResponse.Recorded bool `json:"recorded"`
 field types.MetricsSnapshotResponse.Calls any `json:"calls"`
 field types.MetricsSnapshotResponse.Errors int `json:"errors"`
 field types.MetricsSnapshotResponse.TotalDurationMs float64 `json:"total_duration_ms"`
+field types.ModeChanged.Mode SessionMode `json:"mode"`
+field types.ModeChanged.Reason ModeReason `json:"reason"`
 field types.ModelArgumentCheckRequest.Config bool `json:"config"`
 field types.ModelArgumentCheckRequest.Field ModelArgumentField `json:"field"`
 field types.ModelArgumentCheckRequest.HostProvider bool `json:"host_provider"`
@@ -3319,13 +3543,35 @@ field types.OtlpScalar.StringValue *string `json:"stringValue,omitzero"`
 field types.OutputExtractStructuredJsonRequest.Content string `json:"content"`
 field types.OutputExtractStructuredJsonResponse.Value any `json:"value"`
 field types.PathReason.Path string `json:"path"`
-field types.PathReason.Reason string `json:"reason"`
+field types.PathReason.Reason RecordReason `json:"reason"`
 field types.PendingAction.Extra map[string]any `json:"-"`
 field types.PendingAction.ID string `json:"id"`
 field types.PendingAction.Name string `json:"name"`
-field types.PendingRequests.Permissions []map[string]any `json:"permissions"`
-field types.PendingRequests.Plan *map[string]any `json:"plan,omitzero"`
-field types.PendingRequests.Questions []map[string]any `json:"questions"`
+field types.PendingRequests.Permissions []PermissionRequested `json:"permissions"`
+field types.PendingRequests.Plan *PlanPresented `json:"plan,omitzero"`
+field types.PendingRequests.Questions []QuestionRequested `json:"questions"`
+field types.PermissionOption.Kind PermissionOptionKind `json:"kind"`
+field types.PermissionOption.Name string `json:"name"`
+field types.PermissionOption.OptionID PermissionOptionId `json:"option_id"`
+field types.PermissionOption.Rules *[]SessionRule `json:"rules,omitzero"`
+field types.PermissionRequested.Arguments any `json:"arguments"`
+field types.PermissionRequested.Diff *FileDiff `json:"diff,omitzero"`
+field types.PermissionRequested.DiffOmitted *DiffOmitted `json:"diff_omitted,omitzero"`
+field types.PermissionRequested.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.PermissionRequested.Kind ToolKind `json:"kind"`
+field types.PermissionRequested.Locations []ToolLocation `json:"locations"`
+field types.PermissionRequested.Masked *bool `json:"masked,omitzero"`
+field types.PermissionRequested.Options []PermissionOption `json:"options"`
+field types.PermissionRequested.RequestID string `json:"request_id"`
+field types.PermissionRequested.Title string `json:"title"`
+field types.PermissionRequested.Tool string `json:"tool"`
+field types.PermissionRequested.ToolCallID *string `json:"tool_call_id,omitzero"`
+field types.PermissionRequested.Unconfined *UnconfinedAsk `json:"unconfined,omitzero"`
+field types.PermissionResolved.HookID *string `json:"hook_id,omitzero"`
+field types.PermissionResolved.Outcome PermissionOutcome `json:"outcome"`
+field types.PermissionResolved.RequestID *string `json:"request_id,omitzero"`
+field types.PermissionResolved.RuleID *string `json:"rule_id,omitzero"`
+field types.PermissionResolved.ToolCallID *string `json:"tool_call_id,omitzero"`
 field types.PermissionRule.Mode *string `json:"mode,omitzero"`
 field types.PermissionRule.Operations *[]string `json:"operations,omitzero"`
 field types.PermissionRule.Paths *[]string `json:"paths,omitzero"`
@@ -3531,8 +3777,23 @@ field types.PersistenceWorkflowStepsResponse.ExecutionClaims []ExecutionClaim `j
 field types.PersistenceWorkflowStepsResponse.Steps []StepRecord `json:"steps"`
 field types.PersistentStateOptions.Namespace *string `json:"namespace,omitzero"`
 field types.PlanAgentToolsResponse.Tools []OperationToolDescriptor `json:"tools"`
+field types.PlanEntry.Content string `json:"content"`
+field types.PlanEntry.Priority PlanPriority `json:"priority"`
+field types.PlanEntry.Status PlanEntryStatus `json:"status"`
 field types.PlanMarkdownResponse.Markdown string `json:"markdown"`
 field types.PlanMarkdownResponse.Tools []OperationToolDescriptor `json:"tools"`
+field types.PlanOption.Name string `json:"name"`
+field types.PlanOption.OptionID PlanOptionId `json:"option_id"`
+field types.PlanPresented.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.PlanPresented.Options []PlanOption `json:"options"`
+field types.PlanPresented.RequestID string `json:"request_id"`
+field types.PlanPresented.Revision int `json:"revision"`
+field types.PlanPresented.Text string `json:"text"`
+field types.PlanPresented.ToolCallID *string `json:"tool_call_id,omitzero"`
+field types.PlanResolved.Mode *SessionMode `json:"mode,omitzero"`
+field types.PlanResolved.Outcome PlanOutcome `json:"outcome"`
+field types.PlanResolved.RequestID string `json:"request_id"`
+field types.PlanResolved.Text *string `json:"text,omitzero"`
 field types.PlanStep.ID string `json:"id"`
 field types.PlanStep.Notes *string `json:"notes,omitzero"`
 field types.PlanStep.Status PlanStepStatus `json:"status"`
@@ -3548,6 +3809,7 @@ field types.PlanStepUpdate.Step string `json:"step,omitzero"`
 field types.PlanStepUpdate.StepID string `json:"step_id,omitzero"`
 field types.PlanStepUpdate.Task string `json:"task,omitzero"`
 field types.PlanStepUpdate.Title string `json:"title,omitzero"`
+field types.PlanSteps.Entries []PlanEntry `json:"entries"`
 field types.PlanStepsResponse.Steps []PlanStep `json:"steps"`
 field types.PlanUpdateRequest.Steps []PlanStepUpdate `json:"steps"`
 field types.PlanUpdateResponse.Markdown string `json:"markdown"`
@@ -3559,7 +3821,7 @@ field types.PreviewedConversation.Turns int `json:"turns"`
 field types.PreviewedFile.Action RestoreAction `json:"action"`
 field types.PreviewedFile.Folder string `json:"folder"`
 field types.PreviewedFile.Path string `json:"path"`
-field types.PreviewedFile.Reason *string `json:"reason,omitzero"`
+field types.PreviewedFile.Reason *RecordReason `json:"reason,omitzero"`
 field types.PreviewedFile.State RestoreReadiness `json:"state"`
 field types.ProcessExecution.ExitCode *int `json:"exit_code,omitzero"`
 field types.ProcessExecution.IsolationBackend *string `json:"isolation_backend,omitzero"`
@@ -3581,6 +3843,27 @@ field types.QualityCheck.Limit float64 `json:"limit"`
 field types.QualityCheck.Name string `json:"name"`
 field types.QualityCheck.Observed float64 `json:"observed"`
 field types.QualityCheck.Passed bool `json:"passed"`
+field types.QuestionOption.Description *string `json:"description,omitzero"`
+field types.QuestionOption.ID string `json:"id"`
+field types.QuestionOption.Label string `json:"label"`
+field types.QuestionRequested.AllowText bool `json:"allow_text"`
+field types.QuestionRequested.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.QuestionRequested.Multiple bool `json:"multiple"`
+field types.QuestionRequested.Options []QuestionOption `json:"options"`
+field types.QuestionRequested.Question string `json:"question"`
+field types.QuestionRequested.RequestID string `json:"request_id"`
+field types.QuestionRequested.ToolCallID *string `json:"tool_call_id,omitzero"`
+field types.QuestionResolved.Outcome QuestionOutcome `json:"outcome"`
+field types.QuestionResolved.RequestID string `json:"request_id"`
+field types.QuestionResolved.Selected *[]string `json:"selected,omitzero"`
+field types.QuestionResolved.Text *string `json:"text,omitzero"`
+field types.QueueChanged.Change QueueChange `json:"change"`
+field types.QueueChanged.DeliveredAs *DeliveredAs `json:"delivered_as,omitzero"`
+field types.QueueChanged.Held bool `json:"held"`
+field types.QueueChanged.Message *QueuedMessage `json:"message,omitzero"`
+field types.QueueChanged.MessageID *string `json:"message_id,omitzero"`
+field types.QueueChanged.Reason *QueueReason `json:"reason,omitzero"`
+field types.QueueChanged.TurnID *string `json:"turn_id,omitzero"`
 field types.QueuedMessage.CreatedAt string `json:"created_at"`
 field types.QueuedMessage.Delivery MessageDelivery `json:"delivery"`
 field types.QueuedMessage.MessageID string `json:"message_id"`
@@ -3606,10 +3889,12 @@ field types.RestoredConversation.Prompt []ContentPart `json:"prompt"`
 field types.RestoredConversation.Turns int `json:"turns"`
 field types.RestoredFiles.Deleted []string `json:"deleted"`
 field types.RestoredFiles.Failed []PathReason `json:"failed"`
-field types.RestoredFiles.Left []PathReason `json:"left"`
+field types.RestoredFiles.Left []LeftPath `json:"left"`
 field types.RestoredFiles.Restored []string `json:"restored"`
 field types.ResumeClaim.Status string `json:"status"`
 field types.ResumeClaim.UpdatedAt float64 `json:"updated_at"`
+field types.RulesChanged.Change RuleChange `json:"change"`
+field types.RulesChanged.Rule SessionRule `json:"rule"`
 field types.RunAssignment.AssignmentID string `json:"assignment_id"`
 field types.RunAssignment.Case EvalCase `json:"case"`
 field types.RunAssignment.Index int `json:"index"`
@@ -4006,7 +4291,7 @@ field types.SessionAddFolderResponse.Folders []WorkspaceFolder `json:"folders"`
 field types.SessionAnswerPermissionRequest.OptionID PermissionOptionId `json:"option_id"`
 field types.SessionAnswerPermissionRequest.RequestID string `json:"request_id"`
 field types.SessionAnswerPlanRequest.Decision PlanDecision `json:"decision"`
-field types.SessionAnswerPlanRequest.Mode *SessionMode `json:"mode,omitzero"`
+field types.SessionAnswerPlanRequest.Mode *ApprovedPlanMode `json:"mode,omitzero"`
 field types.SessionAnswerPlanRequest.RequestID string `json:"request_id"`
 field types.SessionAnswerPlanRequest.Text string `json:"text,omitzero"`
 field types.SessionAnswerPlanResponse.Outcome PlanOutcome `json:"outcome"`
@@ -4027,17 +4312,22 @@ field types.SessionCheckpoint.CreatedAt string `json:"created_at"`
 field types.SessionCheckpoint.Files RecordedFiles `json:"files"`
 field types.SessionCheckpoint.Number int `json:"number"`
 field types.SessionCheckpoint.PromptPreview string `json:"prompt_preview"`
-field types.SessionCheckpoint.Reason *string `json:"reason,omitzero"`
+field types.SessionCheckpoint.Reason *RecordReason `json:"reason,omitzero"`
 field types.SessionCheckpoint.RestoreIncomplete *IncompleteRestore `json:"restore_incomplete,omitzero"`
 field types.SessionCheckpoint.Source CheckpointSource `json:"source"`
 field types.SessionCheckpoint.TurnID *string `json:"turn_id,omitzero"`
 field types.SessionCheckpointsResponse.Checkpoints []SessionCheckpoint `json:"checkpoints"`
 field types.SessionCheckpointsResponse.Files RecordedFiles `json:"files"`
 field types.SessionCheckpointsResponse.FilesBytes int `json:"files_bytes"`
-field types.SessionCheckpointsResponse.Reason *string `json:"reason,omitzero"`
+field types.SessionCheckpointsResponse.Reason *RecordReason `json:"reason,omitzero"`
 field types.SessionClearCheckpointFilesRequest.ThroughCheckpointID *string `json:"through_checkpoint_id,omitzero"`
 field types.SessionClearCheckpointFilesResponse.CheckpointsCleared int `json:"checkpoints_cleared"`
 field types.SessionClearCheckpointFilesResponse.FreedBytes int `json:"freed_bytes"`
+field types.SessionClosed.Reason string `json:"reason"`
+field types.SessionCommand.Description string `json:"description"`
+field types.SessionCommand.InputHint *string `json:"input_hint,omitzero"`
+field types.SessionCommand.Kind string `json:"kind"`
+field types.SessionCommand.Name string `json:"name"`
 field types.SessionCompactRequest.Instructions string `json:"instructions,omitzero"`
 field types.SessionCompactResponse.CompactionID string `json:"compaction_id"`
 field types.SessionCompactResponse.ContextUsed int `json:"context_used"`
@@ -4047,6 +4337,8 @@ field types.SessionCompactResponse.MessagesBefore int `json:"messages_before"`
 field types.SessionCompactResponse.Status CompactStatus `json:"status"`
 field types.SessionConfigResponse.Options []ConfigOption `json:"options"`
 field types.SessionDeleteRequest.SessionID string `json:"session_id"`
+field types.SessionDeleteResponse.JobsNotEnded []JobInfo `json:"jobs_not_ended"`
+field types.SessionDeleteResponse.Warnings []string `json:"warnings"`
 field types.SessionEndJobRequest.JobID string `json:"job_id"`
 field types.SessionEndJobResponse.ExitCode *int `json:"exit_code,omitzero"`
 field types.SessionEndJobResponse.JobID string `json:"job_id"`
@@ -4068,6 +4360,8 @@ field types.SessionForkResponse.Files string `json:"files"`
 field types.SessionForkResponse.LastSequence int `json:"last_sequence"`
 field types.SessionForkResponse.SessionID string `json:"session_id"`
 field types.SessionForkResponse.Title *string `json:"title,omitzero"`
+field types.SessionForked.CheckpointID *string `json:"checkpoint_id,omitzero"`
+field types.SessionForked.FromSessionID string `json:"from_session_id"`
 field types.SessionHistoryRequest.Before *int `json:"before,omitzero"`
 field types.SessionHistoryRequest.Limit *int `json:"limit,omitzero"`
 field types.SessionHistoryResponse.Events []CoreEvent `json:"events"`
@@ -4089,6 +4383,8 @@ field types.SessionHttpServerOptions.MaxSessions *int `json:"max_sessions,omitze
 field types.SessionHttpServerOptions.Port *int `json:"port,omitzero"`
 field types.SessionHttpServerOptions.RequestTimeoutSeconds *float64 `json:"request_timeout_seconds,omitzero"`
 field types.SessionHttpServerOptions.SessionIdleSeconds *float64 `json:"session_idle_seconds,omitzero"`
+field types.SessionInfoChanged.Title string `json:"title"`
+field types.SessionInfoChanged.TitleSource TitleSource `json:"title_source"`
 field types.SessionInfoResponse.CommandRules CommandRules `json:"command_rules"`
 field types.SessionInfoResponse.Config []ConfigOption `json:"config"`
 field types.SessionInfoResponse.CreatedAt string `json:"created_at"`
@@ -4121,7 +4417,7 @@ field types.SessionJobOutputResponse.NextPosition int `json:"next_position"`
 field types.SessionJobOutputResponse.Position int `json:"position"`
 field types.SessionJobOutputResponse.State JobState `json:"state"`
 field types.SessionJobOutputResponse.Text string `json:"text"`
-field types.SessionJobsResponse.Jobs []Job `json:"jobs"`
+field types.SessionJobsResponse.Jobs []JobInfo `json:"jobs"`
 field types.SessionListRequest.Cursor string `json:"cursor,omitzero"`
 field types.SessionListRequest.Cwd string `json:"cwd,omitzero"`
 field types.SessionListRequest.Limit *int `json:"limit,omitzero"`
@@ -4144,6 +4440,7 @@ field types.SessionOptionsInForce.Interactive bool `json:"interactive"`
 field types.SessionOptionsInForce.Sandbox SandboxMode `json:"sandbox"`
 field types.SessionOptionsInForce.SettingsFiles bool `json:"settings_files"`
 field types.SessionPlan.Mode *SessionMode `json:"mode,omitzero"`
+field types.SessionPlan.Reason *PlanUndecidedReason `json:"reason,omitzero"`
 field types.SessionPlan.RequestID string `json:"request_id"`
 field types.SessionPlan.Revision int `json:"revision"`
 field types.SessionPlan.State PlanState `json:"state"`
@@ -4173,12 +4470,6 @@ field types.SessionRestoreCheckpointRequest.CheckpointID string `json:"checkpoin
 field types.SessionRestoreCheckpointRequest.IncludeCommandChanges bool `json:"include_command_changes,omitzero"`
 field types.SessionRestoreCheckpointRequest.Paths *[]string `json:"paths,omitzero"`
 field types.SessionRestoreCheckpointRequest.Restore RestoreScope `json:"restore"`
-field types.SessionRestoreCheckpointResponse.CheckpointID string `json:"checkpoint_id"`
-field types.SessionRestoreCheckpointResponse.Conversation *RestoredConversation `json:"conversation,omitzero"`
-field types.SessionRestoreCheckpointResponse.Files *RestoredFiles `json:"files,omitzero"`
-field types.SessionRestoreCheckpointResponse.HeadMoved bool `json:"head_moved"`
-field types.SessionRestoreCheckpointResponse.Restore RestoreScope `json:"restore"`
-field types.SessionRestoreCheckpointResponse.UndoCheckpointID string `json:"undo_checkpoint_id"`
 field types.SessionResumeQueueResponse.Held bool `json:"held"`
 field types.SessionResumeQueueResponse.TurnID *string `json:"turn_id,omitzero"`
 field types.SessionRule.Command *string `json:"command,omitzero"`
@@ -4248,12 +4539,16 @@ field types.SessionUpdateQueuedResponse.Delivery MessageDelivery `json:"delivery
 field types.SessionUpdateQueuedResponse.MessageID string `json:"message_id"`
 field types.SessionUpdateQueuedResponse.Parts []ContentPart `json:"parts"`
 field types.SessionUpdateQueuedResponse.Position int `json:"position"`
-field types.SessionUsage.CachedTokens int `json:"cached_tokens"`
+field types.SessionUsage.CachedTokens *int `json:"cached_tokens,omitzero"`
+field types.SessionUsage.ContextEstimated bool `json:"context_estimated"`
 field types.SessionUsage.ContextUsed *int `json:"context_used,omitzero"`
 field types.SessionUsage.ContextWindow *int `json:"context_window,omitzero"`
-field types.SessionUsage.InputTokens int `json:"input_tokens"`
-field types.SessionUsage.OutputTokens int `json:"output_tokens"`
+field types.SessionUsage.InputTokens *int `json:"input_tokens,omitzero"`
+field types.SessionUsage.OutputTokens *int `json:"output_tokens,omitzero"`
 field types.SessionUsage.SessionCostUsd *float64 `json:"session_cost_usd,omitzero"`
+field types.SessionWarning.Code string `json:"code"`
+field types.SessionWarning.Message string `json:"message"`
+field types.SessionWarning.Path *string `json:"path,omitzero"`
 field types.SideEffectIntent.Arguments any `json:"arguments"`
 field types.SideEffectIntent.CapabilityTier *SideEffectCapabilityTier `json:"capability_tier,omitzero"`
 field types.SideEffectIntent.CreatedAt *float64 `json:"created_at,omitzero"`
@@ -4462,6 +4757,10 @@ field types.StreamEvent.TraceID *string `json:"trace_id,omitzero"`
 field types.StreamFailure.Extra map[string]any `json:"-"`
 field types.StreamFailure.Message string `json:"message,omitzero"`
 field types.StreamFailure.Type string `json:"type,omitzero"`
+field types.StreamRetry.Attempt int `json:"attempt"`
+field types.StreamRetry.DelayMs int `json:"delay_ms"`
+field types.StreamRetry.Reason string `json:"reason"`
+field types.StreamRetry.Status *int `json:"status,omitzero"`
 field types.Subagent.Description string `json:"description"`
 field types.Subagent.Function func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.Subagent.IsAsync bool `json:"-"`
@@ -4537,6 +4836,8 @@ field types.TagGroup.CaseIds []string `json:"case_ids"`
 field types.TagGroup.Tag string `json:"tag"`
 field types.TelemetryTags.EventClass string `json:"event_class"`
 field types.TelemetryTags.Status string `json:"status"`
+field types.TextChunk.Attempt int `json:"attempt"`
+field types.TextChunk.Text string `json:"text"`
 field types.TextPart.Text string `json:"text"`
 field types.TextPart.Type string `json:"type"`
 field types.Tool.ArgumentsField string `json:"arguments_field,omitzero"`
@@ -4574,6 +4875,19 @@ field types.ToolAcceptsSecretPathResponse.Accepted bool `json:"accepted"`
 field types.ToolCall.Arguments map[string]any `json:"arguments"`
 field types.ToolCall.ID string `json:"id"`
 field types.ToolCall.Name string `json:"name"`
+field types.ToolConfinement.Files FilesConfinement `json:"files"`
+field types.ToolConfinement.Network NetworkConfinement `json:"network"`
+field types.ToolEnd.Diff *FileDiff `json:"diff,omitzero"`
+field types.ToolEnd.ID string `json:"id"`
+field types.ToolEnd.Kind ToolKind `json:"kind"`
+field types.ToolEnd.Locations []ToolLocation `json:"locations"`
+field types.ToolEnd.Name string `json:"name"`
+field types.ToolEnd.RawOutputPath *string `json:"raw_output_path,omitzero"`
+field types.ToolEnd.Refused *RefusedBy `json:"refused,omitzero"`
+field types.ToolEnd.Result any `json:"result"`
+field types.ToolEnd.Signal *string `json:"signal,omitzero"`
+field types.ToolEnd.Status ToolCallStatus `json:"status"`
+field types.ToolEnd.TerminalID *string `json:"terminal_id,omitzero"`
 field types.ToolExecutionMetadataNormalizeRequest.Descriptor any `json:"descriptor"`
 field types.ToolExecutionMetadataNormalizeResponse.Mutates bool `json:"mutates"`
 field types.ToolExecutionMetadataNormalizeResponse.ParallelSafe *bool `json:"parallel_safe,omitzero"`
@@ -4582,6 +4896,8 @@ field types.ToolFromDescriptorsResponse.Tools []OperationToolDescriptor `json:"t
 field types.ToolInvocation.Arguments map[string]any `json:"arguments"`
 field types.ToolInvocation.ID *string `json:"id,omitzero"`
 field types.ToolInvocation.Name string `json:"name"`
+field types.ToolLocation.Line *int `json:"line,omitzero"`
+field types.ToolLocation.Path string `json:"path"`
 field types.ToolNamesValidateRequest.Names []string `json:"names,omitzero"`
 field types.ToolNamesValidateRequest.Tools []any `json:"tools,omitzero"`
 field types.ToolNamesValidateResponse.Valid bool `json:"valid"`
@@ -4597,6 +4913,9 @@ field types.ToolOperationRequestResponse.Payload any `json:"payload"`
 field types.ToolOperationResultRequest.Data any `json:"data,omitzero"`
 field types.ToolOperationResultRequest.Tool OperationResultTool `json:"tool"`
 field types.ToolOperationResultResponse.Text *string `json:"text,omitzero"`
+field types.ToolOutput.Offset int `json:"offset"`
+field types.ToolOutput.Text string `json:"text"`
+field types.ToolOutput.Truncated bool `json:"truncated"`
 field types.ToolParameters.AdditionalProperties *bool `json:"additionalProperties,omitzero"`
 field types.ToolParameters.Properties *any `json:"properties,omitzero"`
 field types.ToolParameters.Required *[]string `json:"required,omitzero"`
@@ -4609,6 +4928,14 @@ field types.ToolSchemaFromSignatureRequest.ParametersSchema any `json:"parameter
 field types.ToolSchemaFromSignatureResponse.Description *string `json:"description,omitzero"`
 field types.ToolSchemaFromSignatureResponse.Name *string `json:"name,omitzero"`
 field types.ToolSchemaFromSignatureResponse.ParametersSchema *any `json:"parameters_schema,omitzero"`
+field types.ToolStart.AllowedBy *string `json:"allowed_by,omitzero"`
+field types.ToolStart.Arguments any `json:"arguments"`
+field types.ToolStart.Confinement *ToolConfinement `json:"confinement,omitzero"`
+field types.ToolStart.ID string `json:"id"`
+field types.ToolStart.Kind ToolKind `json:"kind"`
+field types.ToolStart.Locations []ToolLocation `json:"locations"`
+field types.ToolStart.Name string `json:"name"`
+field types.ToolStart.Title string `json:"title"`
 field types.ToolToggles.Context *bool `json:"context,omitzero"`
 field types.ToolToggles.Delete *bool `json:"delete,omitzero"`
 field types.ToolToggles.EvalCode *bool `json:"eval_code,omitzero"`
@@ -4618,6 +4945,11 @@ field types.ToolToggles.Ls *bool `json:"ls,omitzero"`
 field types.ToolToggles.Planner *bool `json:"planner,omitzero"`
 field types.ToolToggles.Skills *bool `json:"skills,omitzero"`
 field types.ToolToggles.Subagents *bool `json:"subagents,omitzero"`
+field types.ToolUpdate.ID string `json:"id"`
+field types.ToolUpdate.Locations *[]ToolLocation `json:"locations,omitzero"`
+field types.ToolUpdate.Output *ToolOutput `json:"output,omitzero"`
+field types.ToolUpdate.Status *ToolCallStatus `json:"status,omitzero"`
+field types.ToolUpdate.TerminalID *string `json:"terminal_id,omitzero"`
 field types.TraceContext.Traceparent string `json:"traceparent"`
 field types.TraceContext.Tracestate *string `json:"tracestate,omitzero"`
 field types.TraceContextChildRequest.ChildSpanID *string `json:"child_span_id,omitzero"`
@@ -4662,13 +4994,32 @@ field types.TrustAsks.Files []AskedFile `json:"files"`
 field types.TrustAsks.Hooks []AskedHook `json:"hooks"`
 field types.TrustAsks.McpServers []AskedMcpServer `json:"mcp_servers"`
 field types.TrustAsks.Model *string `json:"model,omitzero"`
-field types.TrustAsks.Sandbox *map[string]any `json:"sandbox,omitzero"`
+field types.TrustAsks.Sandbox *AskedSandbox `json:"sandbox,omitzero"`
+field types.TurnEnd.Error *ErrorReport `json:"error,omitzero"`
+field types.TurnEnd.Message *string `json:"message,omitzero"`
+field types.TurnEnd.Result *map[string]any `json:"result,omitzero"`
+field types.TurnEnd.StopReason TurnStopReason `json:"stop_reason"`
+field types.TurnEnd.TurnID string `json:"turn_id"`
+field types.TurnStart.Command *string `json:"command,omitzero"`
+field types.TurnStart.MessageID *string `json:"message_id,omitzero"`
+field types.TurnStart.Prompt []ContentPart `json:"prompt"`
+field types.TurnStart.Source TurnSource `json:"source"`
+field types.TurnStart.TurnID string `json:"turn_id"`
+field types.UnconfinedAsk.Reason string `json:"reason"`
 field types.UsageCounts.CompletionTokens int `json:"completion_tokens"`
 field types.UsageCounts.CostEstimateComplete bool `json:"cost_estimate_complete"`
 field types.UsageCounts.CostUsd float64 `json:"cost_usd"`
 field types.UsageCounts.PromptTokens int `json:"prompt_tokens"`
 field types.UsageCounts.ReasoningTokens int `json:"reasoning_tokens"`
 field types.UsageCounts.TotalTokens int `json:"total_tokens"`
+field types.UsageReport.CachedTokens *int `json:"cached_tokens,omitzero"`
+field types.UsageReport.CompletionTokens *int `json:"completion_tokens,omitzero"`
+field types.UsageReport.ContextEstimated bool `json:"context_estimated"`
+field types.UsageReport.ContextUsed *int `json:"context_used,omitzero"`
+field types.UsageReport.ContextWindow *int `json:"context_window,omitzero"`
+field types.UsageReport.CostUsd *float64 `json:"cost_usd,omitzero"`
+field types.UsageReport.PromptTokens *int `json:"prompt_tokens,omitzero"`
+field types.UsageReport.SessionCostUsd *float64 `json:"session_cost_usd,omitzero"`
 field types.Warning.Code string `json:"code"`
 field types.Warning.Message string `json:"message"`
 field types.WebFetchPageRequest.AllowPrivateHosts bool `json:"allow_private_hosts,omitzero"`
@@ -5531,8 +5882,8 @@ func ish.(*AgentSession) JobOutput(jobID string) (result types.SessionJobOutputR
 func ish.(*AgentSession) JobOutputAsync(jobID string) *Future[types.SessionJobOutputResponse]
 func ish.(*AgentSession) JobOutputWith(jobID string, options types.SessionJobOutputRequest) (result types.SessionJobOutputResponse, err error)
 func ish.(*AgentSession) JobOutputWithAsync(jobID string, options types.SessionJobOutputRequest) *Future[types.SessionJobOutputResponse]
-func ish.(*AgentSession) Jobs() (result []types.Job, err error)
-func ish.(*AgentSession) JobsAsync() *Future[[]types.Job]
+func ish.(*AgentSession) Jobs() (result []types.JobInfo, err error)
+func ish.(*AgentSession) JobsAsync() *Future[[]types.JobInfo]
 func ish.(*AgentSession) PreviewCheckpoint(checkpointID string, restore types.RestoreScope) (result types.SessionPreviewCheckpointResponse, err error)
 func ish.(*AgentSession) PreviewCheckpointAsync(checkpointID string, restore types.RestoreScope) *Future[types.SessionPreviewCheckpointResponse]
 func ish.(*AgentSession) PreviewCheckpointWith(checkpointID string, restore types.RestoreScope, options types.SessionPreviewCheckpointRequest) (result types.SessionPreviewCheckpointResponse, err error)
@@ -5545,10 +5896,10 @@ func ish.(*AgentSession) Queue() (result types.SessionQueueResponse, err error)
 func ish.(*AgentSession) QueueAsync() *Future[types.SessionQueueResponse]
 func ish.(*AgentSession) RegisterFolder(path string) (result types.SessionAddFolderResponse, err error)
 func ish.(*AgentSession) RegisterFolderAsync(path string) *Future[types.SessionAddFolderResponse]
-func ish.(*AgentSession) RestoreCheckpoint(checkpointID string, restore types.RestoreScope) (result types.SessionRestoreCheckpointResponse, err error)
-func ish.(*AgentSession) RestoreCheckpointAsync(checkpointID string, restore types.RestoreScope) *Future[types.SessionRestoreCheckpointResponse]
-func ish.(*AgentSession) RestoreCheckpointWith(checkpointID string, restore types.RestoreScope, options types.SessionRestoreCheckpointRequest) (result types.SessionRestoreCheckpointResponse, err error)
-func ish.(*AgentSession) RestoreCheckpointWithAsync(checkpointID string, restore types.RestoreScope, options types.SessionRestoreCheckpointRequest) *Future[types.SessionRestoreCheckpointResponse]
+func ish.(*AgentSession) RestoreCheckpoint(checkpointID string, restore types.RestoreScope) (result types.CheckpointRestored, err error)
+func ish.(*AgentSession) RestoreCheckpointAsync(checkpointID string, restore types.RestoreScope) *Future[types.CheckpointRestored]
+func ish.(*AgentSession) RestoreCheckpointWith(checkpointID string, restore types.RestoreScope, options types.SessionRestoreCheckpointRequest) (result types.CheckpointRestored, err error)
+func ish.(*AgentSession) RestoreCheckpointWithAsync(checkpointID string, restore types.RestoreScope, options types.SessionRestoreCheckpointRequest) *Future[types.CheckpointRestored]
 func ish.(*AgentSession) ResumeQueue() (result types.SessionResumeQueueResponse, err error)
 func ish.(*AgentSession) ResumeQueueAsync() *Future[types.SessionResumeQueueResponse]
 func ish.(*AgentSession) Rules() (result []types.SessionRule, err error)
@@ -6343,8 +6694,8 @@ func ish.(*Workflow) Steps() (result types.PersistenceWorkflowStepsResponse, err
 func ish.(*Workflow) StepsAsync() *Future[types.PersistenceWorkflowStepsResponse]
 func ish.(*Workflow) Warnings() ([]types.Warning, error)
 func ish.(*Workflow) WorkflowHandle() (string, error)
-func ish.(Agent) DeleteSession(sessionID string) (err error)
-func ish.(Agent) DeleteSessionAsync(sessionID string) *Future[struct{}]
+func ish.(Agent) DeleteSession(sessionID string) (result types.SessionDeleteResponse, err error)
+func ish.(Agent) DeleteSessionAsync(sessionID string) *Future[types.SessionDeleteResponse]
 func ish.(Agent) Format(s fmt.State, verb rune)
 func ish.(Agent) LoadSession(sessionID string) (result *AgentSession, err error)
 func ish.(Agent) LoadSessionAsync(sessionID string) *Future[*AgentSession]
@@ -6957,7 +7308,7 @@ func ops.SessionQueue(request any) (types.SessionQueueResponse, error)
 func ops.SessionRemoveFolder(request any) (types.SessionRemoveFolderResponse, error)
 func ops.SessionRemoveQueued(request any) (types.SessionRemoveQueuedResponse, error)
 func ops.SessionRemoveRule(request any) (types.SessionRemoveRuleResponse, error)
-func ops.SessionRestoreCheckpoint(request any) (types.SessionRestoreCheckpointResponse, error)
+func ops.SessionRestoreCheckpoint(request any) (types.CheckpointRestored, error)
 func ops.SessionResumeQueue(request any) (types.SessionResumeQueueResponse, error)
 func ops.SessionRules(request any) (types.SessionRulesResponse, error)
 func ops.SessionSearch(request any) (types.SessionSearchResponse, error)
@@ -7055,6 +7406,7 @@ func types.(*A2aMessageSendResponse) UnmarshalJSON(raw []byte) error
 func types.(*AbiSchemaRequest) UnmarshalJSON(raw []byte) error
 func types.(*AbiSchemaResponse) UnmarshalJSON(raw []byte) error
 func types.(*AbiValidateRequest) UnmarshalJSON(raw []byte) error
+func types.(*AgentHostOpenCompletionRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentHostRunnerPrepareRequest) UnmarshalJSON(raw []byte) error
 func types.(*AgentOptionsValidateResponse) UnmarshalJSON(raw []byte) error
 func types.(*AgentRequestComposeRequest) UnmarshalJSON(raw []byte) error
@@ -7098,6 +7450,7 @@ func types.(*ApprovalResumeSettleResponse) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalSnapshotPrepareRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalSnapshotPrepareResponse) UnmarshalJSON(raw []byte) error
 func types.(*AskedMcpServer) UnmarshalJSON(raw []byte) error
+func types.(*AskedSandbox) UnmarshalJSON(raw []byte) error
 func types.(*AsyncFleetCancelResponse) UnmarshalJSON(raw []byte) error
 func types.(*AsyncFleetDrainRequest) UnmarshalJSON(raw []byte) error
 func types.(*AsyncFleetGetResponse) UnmarshalJSON(raw []byte) error
@@ -7147,6 +7500,9 @@ func types.(*CaseCapture) UnmarshalJSON(raw []byte) error
 func types.(*ChangedFile) UnmarshalJSON(raw []byte) error
 func types.(*ChangesSince) UnmarshalJSON(raw []byte) error
 func types.(*ChatMessage) UnmarshalJSON(raw []byte) error
+func types.(*CheckpointCreated) UnmarshalJSON(raw []byte) error
+func types.(*CheckpointRestored) UnmarshalJSON(raw []byte) error
+func types.(*CompactionEnded) UnmarshalJSON(raw []byte) error
 func types.(*ConditionAll) UnmarshalJSON(raw []byte) error
 func types.(*ConditionAny) UnmarshalJSON(raw []byte) error
 func types.(*ConditionCompare) UnmarshalJSON(raw []byte) error
@@ -7256,6 +7612,7 @@ func types.(*DocumentQuery) UnmarshalJSON(raw []byte) error
 func types.(*DurableStepOptions) UnmarshalJSON(raw []byte) error
 func types.(*EnvFingerprintRequest) UnmarshalJSON(raw []byte) error
 func types.(*EnvVerifyRequest) UnmarshalJSON(raw []byte) error
+func types.(*ErrorReport) UnmarshalJSON(raw []byte) error
 func types.(*EvalAggregateRequest) UnmarshalJSON(raw []byte) error
 func types.(*EvalAggregateResponse) UnmarshalJSON(raw []byte) error
 func types.(*EvalArtifactCase) UnmarshalJSON(raw []byte) error
@@ -7305,7 +7662,9 @@ func types.(*EventsToolActionRequest) UnmarshalJSON(raw []byte) error
 func types.(*EventsToolActionResponse) UnmarshalJSON(raw []byte) error
 func types.(*ExecutionClaim) UnmarshalJSON(raw []byte) error
 func types.(*ExecutorSupport) UnmarshalJSON(raw []byte) error
+func types.(*FileDiff) UnmarshalJSON(raw []byte) error
 func types.(*FolderTrust) UnmarshalJSON(raw []byte) error
+func types.(*FoldersChanged) UnmarshalJSON(raw []byte) error
 func types.(*FunctionSignature) UnmarshalJSON(raw []byte) error
 func types.(*GraphNode) UnmarshalJSON(raw []byte) error
 func types.(*GuardrailCheckAllRequest) UnmarshalJSON(raw []byte) error
@@ -7317,6 +7676,7 @@ func types.(*GuardrailRules) UnmarshalJSON(raw []byte) error
 func types.(*GuardrailSet) UnmarshalJSON(raw []byte) error
 func types.(*GuardrailViolation) UnmarshalJSON(raw []byte) error
 func types.(*HandleCloseResponse) UnmarshalJSON(raw []byte) error
+func types.(*HookRun) UnmarshalJSON(raw []byte) error
 func types.(*HostContextStore) UnmarshalJSON(raw []byte) error
 func types.(*HostDescription) UnmarshalJSON(raw []byte) error
 func types.(*HostDurableStepOptions) UnmarshalJSON(raw []byte) error
@@ -7339,6 +7699,8 @@ func types.(*HttpServerStartResponse) UnmarshalJSON(raw []byte) error
 func types.(*HttpServerStopRequest) UnmarshalJSON(raw []byte) error
 func types.(*IdGenerateRequest) UnmarshalJSON(raw []byte) error
 func types.(*Job) UnmarshalJSON(raw []byte) error
+func types.(*JobEnded) UnmarshalJSON(raw []byte) error
+func types.(*JobInfo) UnmarshalJSON(raw []byte) error
 func types.(*JsonlCase) UnmarshalJSON(raw []byte) error
 func types.(*LifecycleContext) UnmarshalJSON(raw []byte) error
 func types.(*LifecycleObserver) UnmarshalJSON(raw []byte) error
@@ -7425,6 +7787,9 @@ func types.(*OtelResolveExporterRequest) UnmarshalJSON(raw []byte) error
 func types.(*OtlpScalar) UnmarshalJSON(raw []byte) error
 func types.(*PendingAction) UnmarshalJSON(raw []byte) error
 func types.(*PendingRequests) UnmarshalJSON(raw []byte) error
+func types.(*PermissionOption) UnmarshalJSON(raw []byte) error
+func types.(*PermissionRequested) UnmarshalJSON(raw []byte) error
+func types.(*PermissionResolved) UnmarshalJSON(raw []byte) error
 func types.(*PermissionRule) UnmarshalJSON(raw []byte) error
 func types.(*PermissionsCheckRequest) UnmarshalJSON(raw []byte) error
 func types.(*PermissionsCheckResponse) UnmarshalJSON(raw []byte) error
@@ -7468,12 +7833,18 @@ func types.(*PersistenceTraceListRequest) UnmarshalJSON(raw []byte) error
 func types.(*PersistenceTraceStartRequest) UnmarshalJSON(raw []byte) error
 func types.(*PersistenceWorkflowListRequest) UnmarshalJSON(raw []byte) error
 func types.(*PersistentStateOptions) UnmarshalJSON(raw []byte) error
+func types.(*PlanPresented) UnmarshalJSON(raw []byte) error
+func types.(*PlanResolved) UnmarshalJSON(raw []byte) error
 func types.(*PlanStep) UnmarshalJSON(raw []byte) error
 func types.(*PlanStepUpdate) UnmarshalJSON(raw []byte) error
 func types.(*PolicyDecision) UnmarshalJSON(raw []byte) error
 func types.(*PreviewedFile) UnmarshalJSON(raw []byte) error
 func types.(*ProcessExecution) UnmarshalJSON(raw []byte) error
 func types.(*PromptAssembleRequest) UnmarshalJSON(raw []byte) error
+func types.(*QuestionOption) UnmarshalJSON(raw []byte) error
+func types.(*QuestionRequested) UnmarshalJSON(raw []byte) error
+func types.(*QuestionResolved) UnmarshalJSON(raw []byte) error
+func types.(*QueueChanged) UnmarshalJSON(raw []byte) error
 func types.(*QueuedMessage) UnmarshalJSON(raw []byte) error
 func types.(*ReasoningPart) UnmarshalJSON(raw []byte) error
 func types.(*RegisterAccessRule) UnmarshalJSON(raw []byte) error
@@ -7566,6 +7937,7 @@ func types.(*SessionChangesRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionCheckpoint) UnmarshalJSON(raw []byte) error
 func types.(*SessionCheckpointsResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionClearCheckpointFilesRequest) UnmarshalJSON(raw []byte) error
+func types.(*SessionCommand) UnmarshalJSON(raw []byte) error
 func types.(*SessionCompactRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionEndJobResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionEnqueueRequest) UnmarshalJSON(raw []byte) error
@@ -7574,6 +7946,7 @@ func types.(*SessionEventsAdvanceResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionEventsRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionForkRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionForkResponse) UnmarshalJSON(raw []byte) error
+func types.(*SessionForked) UnmarshalJSON(raw []byte) error
 func types.(*SessionHistoryRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionHistoryResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionHttpServerOptions) UnmarshalJSON(raw []byte) error
@@ -7591,7 +7964,6 @@ func types.(*SessionPromptPartsRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionQueueResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionRemoveFolderResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionRestoreCheckpointRequest) UnmarshalJSON(raw []byte) error
-func types.(*SessionRestoreCheckpointResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionResumeQueueResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionRule) UnmarshalJSON(raw []byte) error
 func types.(*SessionSearchMatch) UnmarshalJSON(raw []byte) error
@@ -7605,6 +7977,7 @@ func types.(*SessionStartRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionUpdateQueuedRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionUpdateQueuedResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionUsage) UnmarshalJSON(raw []byte) error
+func types.(*SessionWarning) UnmarshalJSON(raw []byte) error
 func types.(*SideEffectIntent) UnmarshalJSON(raw []byte) error
 func types.(*SignatureParameter) UnmarshalJSON(raw []byte) error
 func types.(*Skill) UnmarshalJSON(raw []byte) error
@@ -7640,6 +8013,7 @@ func types.(*StoredMessage) UnmarshalJSON(raw []byte) error
 func types.(*StoredSideEffectIntent) UnmarshalJSON(raw []byte) error
 func types.(*StreamEvent) UnmarshalJSON(raw []byte) error
 func types.(*StreamFailure) UnmarshalJSON(raw []byte) error
+func types.(*StreamRetry) UnmarshalJSON(raw []byte) error
 func types.(*SubagentDefinition) UnmarshalJSON(raw []byte) error
 func types.(*SubagentGuardCheckRequest) UnmarshalJSON(raw []byte) error
 func types.(*SubagentGuardCheckResponse) UnmarshalJSON(raw []byte) error
@@ -7654,8 +8028,10 @@ func types.(*SubagentTaskVirtualizationPlanRequest) UnmarshalJSON(raw []byte) er
 func types.(*SubagentTaskVirtualizedReferenceRequest) UnmarshalJSON(raw []byte) error
 func types.(*SubagentTaskVirtualizedReferenceResponse) UnmarshalJSON(raw []byte) error
 func types.(*ToolAcceptsSecretPathRequest) UnmarshalJSON(raw []byte) error
+func types.(*ToolEnd) UnmarshalJSON(raw []byte) error
 func types.(*ToolExecutionMetadataNormalizeResponse) UnmarshalJSON(raw []byte) error
 func types.(*ToolInvocation) UnmarshalJSON(raw []byte) error
+func types.(*ToolLocation) UnmarshalJSON(raw []byte) error
 func types.(*ToolNamesValidateRequest) UnmarshalJSON(raw []byte) error
 func types.(*ToolOpenaiToolRequest) UnmarshalJSON(raw []byte) error
 func types.(*ToolOperationRequestRequest) UnmarshalJSON(raw []byte) error
@@ -7664,7 +8040,9 @@ func types.(*ToolOperationResultResponse) UnmarshalJSON(raw []byte) error
 func types.(*ToolParameters) UnmarshalJSON(raw []byte) error
 func types.(*ToolSchemaFromSignatureRequest) UnmarshalJSON(raw []byte) error
 func types.(*ToolSchemaFromSignatureResponse) UnmarshalJSON(raw []byte) error
+func types.(*ToolStart) UnmarshalJSON(raw []byte) error
 func types.(*ToolToggles) UnmarshalJSON(raw []byte) error
+func types.(*ToolUpdate) UnmarshalJSON(raw []byte) error
 func types.(*TraceContext) UnmarshalJSON(raw []byte) error
 func types.(*TraceContextChildRequest) UnmarshalJSON(raw []byte) error
 func types.(*TraceContextChildResponse) UnmarshalJSON(raw []byte) error
@@ -7676,6 +8054,9 @@ func types.(*TraceParentFields) UnmarshalJSON(raw []byte) error
 func types.(*TraceSummary) UnmarshalJSON(raw []byte) error
 func types.(*TransactionalSideEffectRunRequest) UnmarshalJSON(raw []byte) error
 func types.(*TrustAsks) UnmarshalJSON(raw []byte) error
+func types.(*TurnEnd) UnmarshalJSON(raw []byte) error
+func types.(*TurnStart) UnmarshalJSON(raw []byte) error
+func types.(*UsageReport) UnmarshalJSON(raw []byte) error
 func types.(*WebFetchPageRequest) UnmarshalJSON(raw []byte) error
 func types.(*WorkflowCallbackStepFinishRequest) UnmarshalJSON(raw []byte) error
 func types.(*WorkflowCallbackStepFinishResponse) UnmarshalJSON(raw []byte) error
@@ -7808,6 +8189,7 @@ func types.(DocumentIndexInspectResponse) MarshalJSON() ([]byte, error)
 func types.(DocumentIndexReadResponse) MarshalJSON() ([]byte, error)
 func types.(DocumentIndexSearchResponse) MarshalJSON() ([]byte, error)
 func types.(DocumentIndexStatsResponse) MarshalJSON() ([]byte, error)
+func types.(ErrorReport) MarshalJSON() ([]byte, error)
 func types.(EvalAggregateRequest) MarshalJSON() ([]byte, error)
 func types.(EvalAssertRequest) MarshalJSON() ([]byte, error)
 func types.(EvalCaseIdRequest) MarshalJSON() ([]byte, error)
@@ -7927,6 +8309,7 @@ func types.(ServerValidateBindRequest) MarshalJSON() ([]byte, error)
 func types.(ServerValidateRequestRequest) Format(s fmt.State, verb rune)
 func types.(ServerValidateRequestRequest) MarshalJSON() ([]byte, error)
 func types.(SessionHttpServerOptions) Format(s fmt.State, verb rune)
+func types.(SessionWarning) MarshalJSON() ([]byte, error)
 func types.(SignatureParameter) MarshalJSON() ([]byte, error)
 func types.(SkillBinding) MarshalJSON() ([]byte, error)
 func types.(SkillsActivateStatelessResponse) MarshalJSON() ([]byte, error)
@@ -7943,8 +8326,10 @@ func types.(SubagentTaskVirtualizedReferenceRequest) MarshalJSON() ([]byte, erro
 func types.(SubagentTaskVirtualizedReferenceResponse) MarshalJSON() ([]byte, error)
 func types.(ToolAcceptsSecretPathRequest) MarshalJSON() ([]byte, error)
 func types.(ToolParameters) MarshalJSON() ([]byte, error)
+func types.(ToolUpdate) MarshalJSON() ([]byte, error)
 func types.(TraceContextFormatResponse) MarshalJSON() ([]byte, error)
 func types.(TraceContextParseHeadersRequest) Format(s fmt.State, verb rune)
+func types.(UsageReport) MarshalJSON() ([]byte, error)
 func types.(WorkflowPositionsCreateRequest) MarshalJSON() ([]byte, error)
 func types.(WorkflowPositionsCreateResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowPositionsNextRequest) MarshalJSON() ([]byte, error)
@@ -8171,6 +8556,8 @@ type types.AbiValidateRequest struct
 type types.AbiValidation struct
 type types.AbiVersion struct
 type types.ActionResult struct
+type types.AgentHostOpenCompletionRequest struct
+type types.AgentHostOpenCompletionResponse struct
 type types.AgentHostRunnerPrepareRequest struct
 type types.AgentHostRunnerPrepareResponse struct
 type types.AgentOptionsValidateRequest struct
@@ -8255,11 +8642,14 @@ type types.ApprovalResumeSettleRequest struct
 type types.ApprovalResumeSettleResponse struct
 type types.ApprovalSnapshotPrepareRequest struct
 type types.ApprovalSnapshotPrepareResponse struct
+type types.ApprovedPlanMode string
 type types.ArgumentKind string
 type types.ArgumentSlot string
 type types.AskedFile struct
 type types.AskedHook struct
 type types.AskedMcpServer struct
+type types.AskedMcpTransport string
+type types.AskedSandbox struct
 type types.AsyncFleetCancelRequest struct
 type types.AsyncFleetCancelResponse struct
 type types.AsyncFleetCloseRequest struct
@@ -8321,6 +8711,7 @@ type types.AsyncJobsUpdateClaimedRequest struct
 type types.AsyncJobsUpdateClaimedResponse struct
 type types.AsyncJobsUpdateRequest struct
 type types.AsyncJobsUpdateResponse struct
+type types.AvailableCommands struct
 type types.BlackboardAction string
 type types.BlobMetadata struct
 type types.Bm25AddRequest struct
@@ -8353,9 +8744,16 @@ type types.ChangeStatus string
 type types.ChangedFile struct
 type types.ChangesSince struct
 type types.ChatMessage struct
+type types.CheckpointCreated struct
+type types.CheckpointRestored struct
 type types.CheckpointSource string
+type types.CheckpointsChanged struct
 type types.CommandRules string
 type types.CompactStatus string
+type types.CompactionEnded struct
+type types.CompactionKind string
+type types.CompactionStarted struct
+type types.CompactionTrigger string
 type types.CompareOperator string
 type types.Condition interface
 type types.ConditionAll struct
@@ -8366,6 +8764,7 @@ type types.ConditionOperator string
 type types.ConditionUnary struct
 type types.ConditionalBranch struct
 type types.ConditionalEdges struct
+type types.ConfigChanged struct
 type types.ConfigOption struct
 type types.ConfigValueType string
 type types.ConnectionMode string
@@ -8527,6 +8926,7 @@ type types.DataPolicySanitizeResponse struct
 type types.DecisionAnswer struct
 type types.DecisionQuestion struct
 type types.DelegationState struct
+type types.DeliveredAs string
 type types.DeliveryGap struct
 type types.Diagnostic struct
 type types.DiffOmitted string
@@ -8551,6 +8951,7 @@ type types.EnvFingerprintRequest struct
 type types.EnvVerifyRequest struct
 type types.EnvVerifyResponse struct
 type types.EnvironmentFingerprint struct
+type types.ErrorReport struct
 type types.EvalAggregate struct
 type types.EvalAggregateByTagRequest struct
 type types.EvalAggregateByTagResponse struct
@@ -8659,11 +9060,15 @@ type types.EventsUnsubscribeRequest struct
 type types.EventsUnsubscribeResponse struct
 type types.ExecutionClaim struct
 type types.ExecutorSupport struct
+type types.FileChange struct
+type types.FileDiff struct
 type types.FileEdit struct
+type types.FilesChanged struct
 type types.FilesConfinement string
 type types.FleetSubagentRequest struct
 type types.FolderPresence string
 type types.FolderTrust struct
+type types.FoldersChanged struct
 type types.FunctionSignature struct
 type types.GraphNode struct
 type types.GraphRunStatus string
@@ -8685,6 +9090,11 @@ type types.HandleCloseResponse struct
 type types.HandleReleaseRequest struct
 type types.HandleReleaseResponse struct
 type types.HandlerOperation string
+type types.HookEvent string
+type types.HookOutcome string
+type types.HookRun struct
+type types.HookSource string
+type types.HookState string
 type types.HostCallbackOpenRequest struct
 type types.HostCallbackOpenResponse struct
 type types.HostContextStore struct
@@ -8731,11 +9141,16 @@ type types.ImagePart struct
 type types.IncompleteRestore struct
 type types.Job struct
 type types.JobAction string
+type types.JobEnded struct
+type types.JobInfo struct
+type types.JobStarted struct
 type types.JobState string
 type types.JobStatus string
 type types.JobTracking string
 type types.JobUsage struct
 type types.JsonlCase struct
+type types.LeftPath struct
+type types.LeftReason string
 type types.LifecycleContext struct
 type types.LifecycleEvent string
 type types.LifecycleObserver struct
@@ -8846,6 +9261,8 @@ type types.MetricsRecordErrorRequest struct
 type types.MetricsRecordErrorResponse struct
 type types.MetricsSnapshotRequest struct
 type types.MetricsSnapshotResponse struct
+type types.ModeChanged struct
+type types.ModeReason string
 type types.ModelArgumentCheckRequest struct
 type types.ModelArgumentCheckResponse struct
 type types.ModelArgumentField string
@@ -8910,7 +9327,12 @@ type types.ParameterKind string
 type types.PathReason struct
 type types.PendingAction struct
 type types.PendingRequests struct
+type types.PermissionOption struct
 type types.PermissionOptionId string
+type types.PermissionOptionKind string
+type types.PermissionOutcome string
+type types.PermissionRequested struct
+type types.PermissionResolved struct
 type types.PermissionRule struct
 type types.PermissionsCheckFileToolRequest struct
 type types.PermissionsCheckFileToolResponse struct
@@ -9007,15 +9429,24 @@ type types.PlanAgentToolsResponse struct
 type types.PlanCreateRequest struct
 type types.PlanCreateResponse struct
 type types.PlanDecision string
+type types.PlanEntry struct
+type types.PlanEntryStatus string
 type types.PlanMarkdownRequest struct
 type types.PlanMarkdownResponse struct
+type types.PlanOption struct
+type types.PlanOptionId string
 type types.PlanOutcome string
+type types.PlanPresented struct
+type types.PlanPriority string
+type types.PlanResolved struct
 type types.PlanState string
 type types.PlanStep struct
 type types.PlanStepStatus string
 type types.PlanStepUpdate struct
+type types.PlanSteps struct
 type types.PlanStepsRequest struct
 type types.PlanStepsResponse struct
+type types.PlanUndecidedReason string
 type types.PlanUpdateRequest struct
 type types.PlanUpdateResponse struct
 type types.PolicyCallbackAction string
@@ -9028,13 +9459,21 @@ type types.PromptAssembleResponse struct
 type types.ProviderKind string
 type types.QualityCase struct
 type types.QualityCheck struct
+type types.QuestionOption struct
 type types.QuestionOutcome string
+type types.QuestionRequested struct
+type types.QuestionResolved struct
 type types.QuestionType string
+type types.QueueChange string
+type types.QueueChanged struct
 type types.QueueHoldReason string
+type types.QueueReason string
 type types.QueuedMessage struct
 type types.ReasoningPart struct
 type types.ReconcileResolution string
+type types.RecordReason string
 type types.RecordedFiles string
+type types.RefusedBy string
 type types.RegisterAccessRule struct
 type types.RegisterScope string
 type types.RemoteAgentRunRequest struct
@@ -9050,9 +9489,11 @@ type types.ResumeFinishStatus string
 type types.ResumeOutcome string
 type types.ResumeResolution string
 type types.RouteAction string
+type types.RuleChange string
 type types.RuleEffect string
 type types.RuleKind string
 type types.RuleScope string
+type types.RulesChanged struct
 type types.RunAssignment struct
 type types.RunSpent struct
 type types.RunVerification struct
@@ -9217,6 +9658,8 @@ type types.SessionCheckpointsRequest struct
 type types.SessionCheckpointsResponse struct
 type types.SessionClearCheckpointFilesRequest struct
 type types.SessionClearCheckpointFilesResponse struct
+type types.SessionClosed struct
+type types.SessionCommand struct
 type types.SessionCompactRequest struct
 type types.SessionCompactResponse struct
 type types.SessionConfigRequest struct
@@ -9233,11 +9676,13 @@ type types.SessionEventsRequest struct
 type types.SessionEventsResponse struct
 type types.SessionForkRequest struct
 type types.SessionForkResponse struct
+type types.SessionForked struct
 type types.SessionHistoryRequest struct
 type types.SessionHistoryResponse struct
 type types.SessionHttpAddressRequest struct
 type types.SessionHttpAddressResponse struct
 type types.SessionHttpServerOptions struct
+type types.SessionInfoChanged struct
 type types.SessionInfoRequest struct
 type types.SessionInfoResponse struct
 type types.SessionJobOutputRequest struct
@@ -9266,7 +9711,6 @@ type types.SessionRemoveQueuedResponse struct
 type types.SessionRemoveRuleRequest struct
 type types.SessionRemoveRuleResponse struct
 type types.SessionRestoreCheckpointRequest struct
-type types.SessionRestoreCheckpointResponse struct
 type types.SessionResumeQueueRequest struct
 type types.SessionResumeQueueResponse struct
 type types.SessionRule struct
@@ -9295,6 +9739,7 @@ type types.SessionTrustResponse struct
 type types.SessionUpdateQueuedRequest struct
 type types.SessionUpdateQueuedResponse struct
 type types.SessionUsage struct
+type types.SessionWarning struct
 type types.SideEffectAction string
 type types.SideEffectCapabilityTier string
 type types.SideEffectIntent struct
@@ -9384,6 +9829,7 @@ type types.StreamEvent struct
 type types.StreamEventSource string
 type types.StreamFailure struct
 type types.StreamFormat string
+type types.StreamRetry struct
 type types.Subagent struct
 type types.SubagentDefinition struct
 type types.SubagentDefinitionNormalizeRequest struct
@@ -9410,17 +9856,23 @@ type types.TagGroup struct
 type types.TelemetryAction string
 type types.TelemetryTags struct
 type types.TerminalStatus string
+type types.TextChunk struct
 type types.TextPart struct
 type types.TitleSource string
 type types.Tool struct
 type types.ToolAcceptsSecretPathRequest struct
 type types.ToolAcceptsSecretPathResponse struct
 type types.ToolCall struct
+type types.ToolCallStatus string
+type types.ToolConfinement struct
+type types.ToolEnd struct
 type types.ToolErrorPolicy string
 type types.ToolExecutionMetadataNormalizeRequest struct
 type types.ToolExecutionMetadataNormalizeResponse struct
 type types.ToolFromDescriptorsResponse struct
 type types.ToolInvocation struct
+type types.ToolKind string
+type types.ToolLocation struct
 type types.ToolNamesValidateRequest struct
 type types.ToolNamesValidateResponse struct
 type types.ToolOpenaiToolRequest struct
@@ -9429,10 +9881,13 @@ type types.ToolOperationRequestRequest struct
 type types.ToolOperationRequestResponse struct
 type types.ToolOperationResultRequest struct
 type types.ToolOperationResultResponse struct
+type types.ToolOutput struct
 type types.ToolParameters struct
 type types.ToolSchemaFromSignatureRequest struct
 type types.ToolSchemaFromSignatureResponse struct
+type types.ToolStart struct
 type types.ToolToggles struct
+type types.ToolUpdate struct
 type types.TopicGrammar string
 type types.TraceContext struct
 type types.TraceContextChildRequest struct
@@ -9451,9 +9906,15 @@ type types.TransactionalSideEffectRunRequest struct
 type types.TrustAsks struct
 type types.TrustDecision string
 type types.TrustState string
+type types.TurnEnd struct
+type types.TurnSource string
+type types.TurnStart struct
+type types.TurnStopReason string
 type types.UnaryOperator string
+type types.UnconfinedAsk struct
 type types.UnfoldStrategy string
 type types.UsageCounts struct
+type types.UsageReport struct
 type types.VerificationStatus string
 type types.WalMode string
 type types.WalOverflowPolicy string

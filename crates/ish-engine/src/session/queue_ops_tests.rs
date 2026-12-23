@@ -288,6 +288,37 @@ async fn a_message_sent_again_is_answered_and_not_added_whatever_became_of_it() 
     assert_eq!(left, 2);
 }
 
+/// A message whose turn a restore hides is not in the history, does not wait again after a load, and
+/// one that is sent again under its id does not run.
+#[tokio::test]
+async fn a_message_a_restore_hides_does_not_come_back_by_the_queue() {
+    let model = Script::play(vec![says("one"), says("two")]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    prompt(&session, "the first").await;
+    let from = session.last_sequence() + 1;
+    enqueue(&session, "to be hidden", "m1").await;
+    world.quiet(&session, 2).await;
+    let range = (from, session.last_sequence());
+    let undo = session.commit::<_, UiError>(|state, _| {
+        state.undone = vec![range];
+        Ok(())
+    });
+    undo.unwrap();
+    session.close().await;
+
+    let loaded = world.host.load_session(session.id(), None).await.unwrap();
+    let session = loaded.session;
+    let view = json!(session.queue().unwrap());
+    assert_eq!(view["messages"], json!([]));
+    let again = enqueue(&session, "to be hidden", "m1").await;
+    assert_eq!(again.position, None);
+    assert!(!session.turn_running());
+    assert_eq!(model.histories().len(), 2);
+    let shown = json!(world.host.stored_history(session.id()).unwrap()).to_string();
+    assert!(shown.contains("the first") && !shown.contains("to be hidden"));
+}
+
 #[tokio::test]
 async fn a_message_the_input_check_refuses_leaves_as_blocked() {
     let model = Script::play(vec![looks("1"), says("one")]);
