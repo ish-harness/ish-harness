@@ -15,6 +15,8 @@ thing in the Rust core; the SDK names are Python's, the other five spell them in
 The members of an ACP extension request are `sessionId` and those of the HTTP body and path. A stored session that is
 not open is opened by such a request; over HTTP and ACP it stays open as after a load.
 
+The `/undo` of the `ish code` terminal is unchanged for now: it does not use these checkpoints yet.
+
 ```python
 for point in session.checkpoints().checkpoints:
     print(point.checkpoint_id, point.prompt_preview, point.changed_files)
