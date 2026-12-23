@@ -24972,37 +24972,6 @@
       }
     },
     {
-      "id": "a_sandbox_call_of_a_host_tool_is_masked_with_the_runs_secrets",
-      "kind": "sandbox_call_of_a_host_tool",
-      "level": "sdk",
-      "temperature": null,
-      "description": "A host tool's function calls the sandbox itself (it searches a file whose 100 matching lines hold a secret), so the call comes back into Rust from the host's own thread and names no run. Its output is over the limit and is stored in a file: the file named in the answer holds every line, with the secret that the run's secret_masker knows masked in place.",
-      "temporary_directory": true,
-      "fresh_storage_per_sdk": true,
-      "agent_definition": {
-        "name": "assistant",
-        "tools": [
-          {
-            "name": "look",
-            "description": "Look.",
-            "parameters": "city: string",
-            "result": "looked"
-          }
-        ]
-      },
-      "user_prompt": "hello",
-      "expected": {
-        "request_temperature": null,
-        "content": "ok",
-        "model_calls": 1,
-        "sandbox_call_of_a_host_tool_results": {
-          "content": "ok",
-          "secret_stored": false,
-          "masked_lines": 100
-        }
-      }
-    },
-    {
       "id": "optional_function_is_named_option",
       "kind": "optional_function_option",
       "level": "sdk",
@@ -29699,7 +29668,9 @@
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
           },
-          "record": false
+          "fields": [
+            "event.event_type"
+          ]
         },
         {
           "key": "e1",
@@ -30291,6 +30262,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -30494,7 +30468,9 @@
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
           },
-          "record": false
+          "fields": [
+            "event.event_type"
+          ]
         },
         {
           "key": "e1",
@@ -30717,6 +30693,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -30848,7 +30827,9 @@
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
           },
-          "record": false
+          "fields": [
+            "event.event_type"
+          ]
         },
         {
           "key": "e1",
@@ -31045,6 +31026,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -31165,7 +31149,9 @@
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
           },
-          "record": false
+          "fields": [
+            "event.event_type"
+          ]
         },
         {
           "key": "e1",
@@ -31428,6 +31414,9 @@
           "e0": {
             "event.event_type": "turn_start"
           },
+          "titled": {
+            "event.event_type": "session_info_changed"
+          },
           "e1": {
             "event.event_type": "usage"
           },
@@ -31577,7 +31566,10 @@
             "stream": "$ref:turn.stream",
             "after": "$ref:e0.sequence"
           },
-          "record": false
+          "record": false,
+          "fields": [
+            "event.event_type"
+          ]
         },
         {
           "key": "e1",
@@ -44462,6 +44454,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "check_stock",
             "lookup_order"
           ],
@@ -45598,6 +45591,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "bash",
             "http",
             "search",
@@ -45711,6 +45705,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "refund_order"
           ],
           "tool_results": [
@@ -46230,6 +46225,7 @@
           ],
           "policy": [],
           "offered": [
+            "ask_user",
             "bash"
           ],
           "tool_results": [
@@ -47005,6 +47001,37 @@
           ],
           "folder_came_back": false,
           "model_requests": 4
+        }
+      }
+    },
+    {
+      "id": "a_sandbox_call_of_a_host_tool_is_masked_with_the_runs_secrets",
+      "kind": "sandbox_call_of_a_host_tool",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A host tool's function calls the sandbox itself (it searches a file whose 100 matching lines hold a secret), so the call comes back into Rust from the host's own thread and names no run. Its output is over the limit and is stored in a file: the file named in the answer holds every line, with the secret that the run's secret_masker knows masked in place.",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "agent_definition": {
+        "name": "assistant",
+        "tools": [
+          {
+            "name": "look",
+            "description": "Look.",
+            "parameters": "city: string",
+            "result": "looked"
+          }
+        ]
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_call_of_a_host_tool_results": {
+          "content": "ok",
+          "secret_stored": false,
+          "masked_lines": 100
         }
       }
     },
@@ -48536,6 +48563,186 @@
             "error": "unknown job 'job_missing'",
             "code": "job_not_found",
             "error_type": "JobNotFound"
+          }
+        }
+      }
+    },
+    {
+      "id": "session_http_api_deletes_a_stored_session_only_where_the_host_allows_it",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "DELETE /api/sessions/{id}?stored=true is refused with 403 forbidden (details.option allow_session_delete) unless serve_http was given allow_session_delete; with it an unknown id answers 404 and a stored session is deleted (200).",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "kept",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "kept_info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "fields": [
+            "session_id"
+          ],
+          "record": false
+        },
+        {
+          "key": "kept_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "off",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "off_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "off_delete",
+          "socket_exchange": {
+            "port": "$ref:off_address.port",
+            "request": "DELETE /api/sessions/nope?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "off_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:off.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "on",
+          "operation": "session.serve_http",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "port": 0,
+              "allow_session_delete": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "on_address",
+          "operation": "session.http.address",
+          "payload": {
+            "handle": "$ref:on.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "on_delete",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": "DELETE /api/sessions/nope?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+          }
+        },
+        {
+          "key": "on_delete_kept",
+          "socket_exchange": {
+            "port": "$ref:on_address.port",
+            "request": [
+              "DELETE /api/sessions/",
+              "$ref:kept_info.session_id",
+              "?stored=true HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            ]
+          }
+        },
+        {
+          "key": "on_close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:on.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "off_delete": {
+            "response": "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 210\r\nConnection: close\r\n\r\n{\"code\":\"forbidden\",\"error\":\"the clients of this server do not delete stored sessions; the host of this server allows it with the server option allow_session_delete\",\"details\":{\"option\":\"allow_session_delete\"}}"
+          },
+          "on_delete": {
+            "response": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 61\r\nConnection: close\r\n\r\n{\"code\":\"session_not_found\",\"error\":\"unknown session 'nope'\"}"
+          },
+          "on_delete_kept": {
+            "response": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 35\r\nConnection: close\r\n\r\n{\"jobs_not_ended\":[],\"warnings\":[]}"
           }
         }
       }

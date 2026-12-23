@@ -128,6 +128,11 @@ def _str(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _joined(value: Any) -> str:
+    """A string, or a list of strings put together (so that one can name an earlier answer)."""
+    return "".join(map(_str, value)) if isinstance(value, list) else _str(value)
+
+
 def _to_string(value: Any) -> str:
     """serde_json's compact `Value::to_string()`."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
@@ -709,7 +714,7 @@ def run_operation_sequence(test_case: Any) -> Any:
             spec = sequence_ref(step["socket_exchange"], results, test_case)
             held = held_connections(int(spec.get("port") or 0), spec.get("held"))
             try:
-                answer = {"response": socket_exchange(int(spec.get("port") or 0), latin1(_str(spec.get("request"))))}
+                answer = {"response": socket_exchange(int(spec.get("port") or 0), latin1(_joined(spec.get("request"))))}
             finally:
                 for conn in held:
                     conn.close()

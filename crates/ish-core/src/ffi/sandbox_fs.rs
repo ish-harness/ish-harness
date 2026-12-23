@@ -147,8 +147,8 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
     // whoever watches what its command prints.
     let owner = crate::caps::jobs::current_job_owner();
     let run = crate::caps::jobs::current_job_run();
-    let live = crate::caps::live_output::current();
     let masker = crate::caps::jobs::current_run_masker();
+    let live = crate::caps::live_output::current();
     if tool == "read" {
         let output = super::run_on_shared_ffi_runtime_no_enter(async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {

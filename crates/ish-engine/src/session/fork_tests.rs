@@ -671,6 +671,218 @@ fn a_source_deleted_while_it_is_copied_gives_no_copy() {
     assert_eq!(rows(&path, "copy"), 0);
 }
 
+/// Without a mark, another process takes the pieces of a copy for the leftovers of a delete. The copy
+/// then fails; it does not become a session without its first events.
+#[test]
+fn a_copy_that_lost_rows_while_it_was_made_is_not_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    // the folder of the marks cannot be made
+    let marks = dir.path().join("sessions.db.open");
+    std::fs::write(&marks, "").unwrap();
+    let mut pieces = 0;
+    let other = path.clone();
+    BETWEEN.set(Some(Box::new(move |_, copy| {
+        pieces += 1;
+        if pieces == 2 {
+            assert!(OpenMark::take(&SessionStore::open(&other).unwrap(), copy)
+                .is_ok_and(|mark| mark.is_none()));
+            let finisher = SessionStore::open(&other).unwrap();
+            finisher.delete_events(copy).unwrap();
+        }
+        Ok(())
+    })));
+    let answer = log.store.fork("s", "copy", ForkPoint::Whole);
+    BETWEEN.set(None);
+    assert!(answer.is_err(), "{answer:?}");
+    assert!(!log.store.exists("copy").unwrap());
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
+#[test]
+fn a_copy_nobody_waits_for_stops_between_two_pieces() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let (gone, pieces) = (stop.clone(), std::rc::Rc::new(std::cell::Cell::new(0)));
+    let seen = pieces.clone();
+    BETWEEN.set(Some(Box::new(move |_, _| {
+        seen.set(seen.get() + 1);
+        gone.cancel();
+        Ok(())
+    })));
+    let answer = log.store.fork_until("s", "copy", ForkPoint::Whole, &stop);
+    BETWEEN.set(None);
+    assert!(answer.is_err(), "{answer:?}");
+    assert_eq!((pieces.get(), rows(&path, "copy")), (1, 0));
+}
+
+/// The operation that is dropped while its copy is written leaves none.
+#[tokio::test]
+async fn a_dropped_fork_leaves_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    drop(long_log(&path, 60, 200_000));
+    let host = host_at(&path, ScriptModel::new(Vec::new()));
+    let other = rusqlite::Connection::open(&path).unwrap();
+    let count = |sql: &str| -> i64 { other.query_row(sql, [], |row| row.get(0)).unwrap() };
+    let events = "SELECT COUNT(*) FROM ui_events WHERE session_id<>'s'";
+    {
+        let fork = host.fork("s", None);
+        tokio::pin!(fork);
+        for _ in 0..2000 {
+            tokio::select! {
+                answer = &mut fork => panic!("the copy was made before it was seen: {answer:?}"),
+                () = tokio::time::sleep(std::time::Duration::from_millis(1)) => {}
+            }
+            if count(events) > 0 {
+                break;
+            }
+        }
+        assert!(count(events) > 0);
+    }
+    for _ in 0..200 {
+        if count(events) == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(count(events), 0);
+    assert_eq!(count("SELECT COUNT(*) FROM ui_sessions"), 1);
+}
+
+/// A search while a copy is written finds the source alone.
+#[test]
+fn a_search_during_a_copy_does_not_find_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let agent = SessionState {
+        agent_name: Some("a".into()),
+        ..Default::default()
+    };
+    log.store.save_state("s", &agent, HOST).unwrap();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let kept = seen.clone();
+    BETWEEN.set(Some(Box::new(move |store, copy| {
+        let conn = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+        let texts = "SELECT COUNT(*) FROM ui_search_docs WHERE session_id=?1";
+        let texts: i64 = conn.query_row(texts, [copy], |row| row.get(0)).unwrap();
+        let query = crate::session::search::SearchQuery {
+            text: "needle".into(),
+            ..Default::default()
+        };
+        let page = store.search("a", &query, &str::to_string).unwrap().unwrap();
+        let found: Vec<String> = page.hits.into_iter().map(|hit| hit.session_id).collect();
+        kept.borrow_mut().push((texts, found));
+        Ok(())
+    })));
+    let made = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!(made, Copied::Made);
+    let seen = seen.take();
+    assert!(seen.iter().any(|(texts, _)| *texts > 0), "{seen:?}");
+    assert!(seen.iter().all(|(_, found)| found == &["s"]), "{seen:?}");
+}
+
+/// A source indexed anew while its texts were copied leaves the copy to be indexed from its own log.
+#[test]
+fn a_copy_of_a_source_whose_index_changed_is_indexed_from_its_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let agent = SessionState {
+        agent_name: Some("a".into()),
+        ..Default::default()
+    };
+    log.store.save_state("s", &agent, HOST).unwrap();
+    let gone = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = gone.clone();
+    BETWEEN.set(Some(Box::new(move |store, copy| {
+        let conn = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+        let texts = "SELECT COUNT(*) FROM ui_search_docs WHERE session_id=?1";
+        if conn
+            .query_row(texts, [copy], |row| row.get::<_, i64>(0))
+            .unwrap()
+            > 0
+            && !seen.get()
+        {
+            // as if the source had been indexed anew between two pieces: the copy missed a text, and
+            // the source has another number of them
+            let missed = "DELETE FROM ui_search_docs WHERE session_id=?1 AND sequence=1";
+            assert_eq!(conn.execute(missed, [copy]).unwrap(), 1);
+            let other = "DELETE FROM ui_search_docs WHERE session_id='s' AND sequence=2";
+            assert_eq!(conn.execute(other, []).unwrap(), 1);
+            seen.set(true);
+        }
+        Ok(())
+    })));
+    let made = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!((made, gone.get()), (Copied::Made, true));
+    let query = crate::session::search::SearchQuery {
+        text: "needle".into(),
+        ..Default::default()
+    };
+    let page = log.store.search("a", &query, &str::to_string);
+    let hits = page.unwrap().unwrap().hits;
+    assert!(
+        hits.iter()
+            .any(|hit| hit.session_id == "copy" && hit.sequence == Some(1)),
+        "{:?}",
+        hits.iter()
+            .map(|hit| (&hit.session_id, hit.sequence))
+            .collect::<Vec<_>>()
+    );
+}
+
+/// A source that is only the row of a delete that was not finished is no session to copy.
+#[test]
+fn what_is_left_of_a_deleted_session_is_not_copied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 1, 10);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let stub = "UPDATE ui_sessions SET closed_reason='deleted', state_json='{\"closed_reason\":\"deleted\"}' WHERE id='s'";
+    assert_eq!(conn.execute(stub, []).unwrap(), 1);
+    let answer = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    assert_eq!(answer, Copied::NoSession);
+    assert_eq!(rows(&path, "copy"), 0);
+}
+
+/// What compacts and takes back the source's conversation while it is copied is not the copy's.
+#[test]
+fn a_compaction_and_a_restore_between_two_pieces_stay_the_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    let log = long_log(&path, 40, 100_000);
+    let last = log.last;
+    let done = std::rc::Rc::new(std::cell::Cell::new(false));
+    let once = done.clone();
+    BETWEEN.set(Some(Box::new(move |store, _| {
+        if !once.replace(true) {
+            let conn = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+            let next = "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms)
+                SELECT 's', MAX(sequence) + 1, 'compacted', 'compaction', '{}', 1 FROM ui_events WHERE session_id='s'";
+            conn.execute(next, []).unwrap();
+            let restored = "UPDATE ui_sessions SET state_json=json_set(state_json, '$.history_epoch', 1, '$.undone', json('[[0,2]]')) WHERE id='s'";
+            assert_eq!(conn.execute(restored, []).unwrap(), 1);
+        }
+        Ok(())
+    })));
+    let made = log.store.fork("s", "copy", ForkPoint::Whole).unwrap();
+    BETWEEN.set(None);
+    assert_eq!((made, done.get()), (Copied::Made, true));
+    let copy = log.store.load_state("copy").unwrap().unwrap();
+    assert_eq!((copy.history_epoch, copy.undone.len()), (0, 0));
+    let events = log.store.all_events("copy").unwrap();
+    assert_eq!(events.len() as u64, last + 1);
+    assert!(events.iter().all(|event| event.kind != "compaction"));
+}
+
 // ----- sessions -----
 
 fn host_at(path: &std::path::Path, model: Arc<dyn ModelBackend>) -> SessionHost {

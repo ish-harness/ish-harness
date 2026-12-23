@@ -10,11 +10,11 @@
 //! [`guard_request`] is the browser guard a listener runs on each request head before reading the
 //! body (Host on a loopback bind, Origin, and a JSON `Content-Type` on a body).
 
-use crate::session::{AddressGuard, ClientOrigin, LoadOptions, Session, SessionHost, SessionState};
-use crate::sse::SseStream;
-use ish_data_plane::events::{
-    kind, ContentPart, CoreEvent, McpServerSpec, SessionOptions, SettingsChange, UiError,
+use crate::session::{
+    AddressGuard, ClientOrigin, LoadOptions, RequestNotice, Session, SessionHost, SessionState,
 };
+use crate::sse::SseStream;
+use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, SettingsChange, UiError};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -228,16 +228,14 @@ impl Drop for Reservation {
     }
 }
 
-/// Told of each `permission_requested` event of the turns the clients of a server start.
-pub type PermissionNotice = Arc<dyn Fn(CoreEvent) + Send + Sync>;
-
 #[derive(Clone)]
 pub struct SessionApi {
     host: SessionHost,
     policy: ApiPolicy,
     limits: ClientLimits,
     owned: Arc<Owned>,
-    permission_notice: Option<PermissionNotice>,
+    /// Told of every request for the user of the sessions its clients use.
+    request_notice: Option<Arc<RequestNotice>>,
     /// In place of [`ish_data_plane::net::public_addresses`] (tests: no name is resolved).
     public_addresses: Option<AddressGuard>,
 }
@@ -547,14 +545,15 @@ impl SessionApi {
             policy,
             limits,
             owned: Arc::default(),
-            permission_notice: None,
+            request_notice: None,
             public_addresses: None,
         }
     }
 
-    /// The same API, telling `notice` of every tool call that waits for a permission.
-    pub fn with_permission_notice(mut self, notice: PermissionNotice) -> Self {
-        self.permission_notice = Some(notice);
+    /// The same API, telling `notice` of every permission, question and plan that waits for the
+    /// user in a session a client of this server made, loaded or named in a request.
+    pub fn with_request_notice(mut self, notice: Arc<RequestNotice>) -> Self {
+        self.request_notice = Some(notice);
         self
     }
 
@@ -710,8 +709,16 @@ impl SessionApi {
         }
     }
 
+    /// The server's notice hears of the session's requests from now on.
+    fn follow(&self, session: &Session) {
+        if let Some(notice) = &self.request_notice {
+            session.tell_requests_to(notice);
+        }
+    }
+
     /// Record a session this server made live; it holds the slot of `reservation` from now on.
     fn adopt(&self, reservation: &Arc<Reservation>, session: &Arc<Session>) {
+        self.follow(session);
         let closed = {
             let mut state = self.owned.state.lock();
             if !state.closed {
@@ -825,6 +832,7 @@ impl SessionApi {
         // a request that names a live session is client activity (idle expiry)
         if let Some(Ok(session)) = parts.first().map(|id| self.host.session(id)) {
             session.touch();
+            self.follow(&session);
         }
         match (parts.as_slice(), method) {
             ([], "POST") => self.create(request).await,
@@ -929,19 +937,6 @@ impl SessionApi {
             (None, None) => return Err(bad("send 'text' or 'parts'")),
         };
         let turn = session.prompt(parts).await?;
-        if let Some(notice) = self.permission_notice.clone() {
-            // A cursor of its own, for as long as the turn: the client may leave its stream.
-            let mut events = session.events(Some(turn.before_start()));
-            tokio::spawn(async move {
-                while let Some(event) = events.next().await {
-                    match event.kind.as_str() {
-                        kind::PERMISSION_REQUESTED => notice(event),
-                        kind::TURN_END => return,
-                        _ => {}
-                    }
-                }
-            });
-        }
         Ok(ApiReply::Sse(SseStream::from_turn(turn)))
     }
 

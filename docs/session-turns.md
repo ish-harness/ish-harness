@@ -69,10 +69,16 @@ several of them to choose, and free text. The turn waits; `question_requested` c
 settles it with `question_resolved`. `declined` lets the model go on without an answer, and so does the time limit
 (`answer_timeout_seconds`), if one is set.
 
-Over ACP the tool is offered while at least one connected client shows forms (`elicitation.form`). When the last such
-client leaves, its open question ends as cancelled and the turn goes on. A session whose ACP clients have all left
-offers no question any more, to an SDK app neither, until a client that shows forms loads it. A session nobody answers
-for is not offered the tool, and a subagent never is.
+Who is asked depends on whether an ACP client has followed the session since it was opened in this process:
+
+- **None has:** an `interactive` session asks the application that holds it.
+- **One has:** questions belong to the ACP clients from then on. The tool is offered while at least one connected client
+  shows forms (`elicitation.form`). When the last such client leaves, its open question ends as cancelled and the turn
+  goes on, and the model is offered no question tool, not even when an application that holds the session through an
+  SDK could answer. A client that shows forms and loads the session brings the tool back.
+
+A session nobody answers for is not offered `ask_user`, and a subagent never is. The approval of a plan does not depend
+on the ACP clients: see Plan mode.
 
 ```python
 session.answer_question(request_id, selected=["o2"], text="and soon")
@@ -137,6 +143,12 @@ of `POST /api/sessions`. A command is sent like any other prompt or queued messa
 - A command that takes nothing refuses what follows it. A skill with the name of a built-in command is not offered as
   one.
 - Everything else is text for the model: an unknown `/word`, and a path such as `/usr/bin/x`.
+## Webhook
+
+`serve_http` with a `webhook_url` posts every permission, question and plan that waits for the user, however the turn
+began: with a prompt or from the queue. It does so for each session a client of the server made, loaded or named in a
+request, from then on. The body is the event's members, secrets masked, with `event`, `session_id` and `resume_url`,
+the address the answer is posted to.
 
 ## Live output
 

@@ -485,6 +485,10 @@ fn owner_runs(owner: &SessionOwner) -> bool {
     }
 }
 
+/// Told of a request for the user (`permission_requested`, `question_requested`, `plan_presented`)
+/// once it is stored. It runs under the session's locks: it must not wait nor call the session.
+pub type RequestNotice = dyn Fn(&CoreEvent) + Send + Sync;
+
 /// A server's client asked for a session's `mcp_servers` and `cwd` (in this request, or when the
 /// session was stored): what the server lets its clients choose applies to them at every open.
 #[derive(Clone)]
@@ -1236,7 +1240,7 @@ impl SessionHost {
         state.queue.hold(queue::HoldReason::Reloaded);
         if !state.open_calls().is_empty() {
             let ended = self.inner.store.results_of_last_turn(id, false);
-            state.answer_open_calls_from(&ended.map_err(ui_store_error)?, INTERRUPTED_CALL);
+            state.answer_open_calls_from(&ended.map_err(ui_store_error)?, &interrupted_call());
         }
         if let Some(servers) = mcp_servers {
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
@@ -1518,6 +1522,7 @@ impl SessionHost {
             }
         };
         let mark = session.open_mark.lock().take();
+        let rows_removed = rows.is_ok();
         if draining {
             let host = host.clone();
             let id = id.to_string();
@@ -1543,7 +1548,10 @@ impl SessionHost {
             drop(mark);
             host.give_back(id, &session.runtime);
         }
-        self.factory.session_deleted(id);
+        // (rows that are left are removed later, and the host is told then)
+        if draining || rows_removed {
+            self.factory.session_deleted(id);
+        }
         // what another delete left may be free by now
         let (host, factory, id) = (self.inner.clone(), self.factory.clone(), id.to_string());
         drop(tokio::task::spawn_blocking(move || {
@@ -1566,8 +1574,9 @@ impl SessionHost {
 }
 
 /// The result of a call whose process ended while it ran or waited, when none is stored.
-const INTERRUPTED_CALL: &str =
-    "The turn was interrupted before the result of this call was stored; it may have run.";
+fn interrupted_call() -> String {
+    crate::history_shape::unfinished_call_result("interrupted")
+}
 
 /// What the model reads for a call that needs an answer nobody can give.
 const NOT_INTERACTIVE: &str =
@@ -1655,6 +1664,8 @@ struct ActiveTurn {
     cancel: CancellationToken,
     /// Cancelled when the turn stops being the running one: whoever looks later still sees it.
     done: Arc<CancellationToken>,
+    /// A compaction on request holds the slot: no turn that a message could steer.
+    compaction: bool,
 }
 
 impl ActiveTurn {
@@ -1663,6 +1674,7 @@ impl ActiveTurn {
         let turn = Self {
             cancel: cancel.clone(),
             done: done.clone(),
+            compaction: false,
         };
         (turn, turn::Slot { cancel, done })
     }
@@ -1718,6 +1730,7 @@ async fn turn_ended(done: &CancellationToken) {
 
 /// One session.
 pub struct Session {
+    // Lock order, where more than one is held: `active`, `save`, `state`, `log`.
     pub(crate) host: Arc<HostInner>,
     /// Builds its turns: the factory of the host value that started or loaded it.
     factory: Mutex<Arc<dyn SessionFactory>>,
@@ -1741,6 +1754,9 @@ pub struct Session {
     /// The secret masker of the last turn built: what is stored of a conversation is masked with
     /// it, as the results of its tools are.
     masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
+    /// The same for what the session's calls leave in files, and what is shown of a job's output;
+    /// one that knows secrets by their form when the agent has none.
+    output_masker: Mutex<Option<Arc<ish_data_plane::masking::SecretMasker>>>,
     /// What the agents built for each sender mask with, the last one first.
     maskers: Mutex<Vec<(Option<Value>, Option<ish_data_plane::masking::SecretMasker>)>>,
     turn_owner: Mutex<queue_ops::TurnOwner>,
@@ -1748,9 +1764,6 @@ pub struct Session {
     streams: Mutex<HashMap<String, turn::ChunkStream>>,
     /// Shows what the running calls' commands print.
     live_calls: live_output::LiveCalls,
-    /// The same for what the session's calls leave in files, and what is shown of a job's output;
-    /// one that knows secrets by their form when the agent has none.
-    output_masker: Mutex<Option<Arc<ish_data_plane::masking::SecretMasker>>>,
     /// Hides secrets in everything the session stores and shows.
     redactor: Redactor,
     meter: Arc<meter::SessionMeter>,
@@ -1783,6 +1796,8 @@ pub struct Session {
     log_failure: Mutex<Option<String>>,
     /// Decides the addresses of the connections to the HTTP MCP servers a client named.
     mcp_guard: Mutex<Option<AddressGuard>>,
+    /// Told of every request for the user; one whose server is gone is told no more.
+    request_notices: Mutex<Vec<std::sync::Weak<RequestNotice>>>,
     /// Notified each time a turn has ended.
     turn_over: tokio::sync::Notify,
     cursors: AtomicUsize,
@@ -1887,11 +1902,11 @@ impl Session {
             usage_streamed: AtomicBool::new(false),
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
+            output_masker: Mutex::new(None),
             streams: Mutex::default(),
             live_calls: Default::default(),
             maskers: Mutex::default(),
             turn_owner: Mutex::default(),
-            output_masker: Mutex::new(None),
             redactor,
             meter,
             compaction: Mutex::new(None),
@@ -1907,6 +1922,7 @@ impl Session {
             state_sealed: AtomicBool::new(false),
             log_failure: Mutex::new(None),
             mcp_guard: Mutex::new(None),
+            request_notices: Mutex::default(),
             turn_over: tokio::sync::Notify::new(),
             cursors: AtomicUsize::new(0),
             holds: AtomicUsize::new(0),
@@ -2243,7 +2259,32 @@ impl Session {
             self.seq_tx.send_replace(event.sequence);
             self.touch();
         }
+        self.tell_requests(&events);
         Ok(events)
+    }
+
+    /// Tell `notice` of every request for the user from now on, however its turn began. Told once,
+    /// also when it is given more than once, and for as long as its owner keeps it.
+    pub(crate) fn tell_requests_to(&self, notice: &Arc<RequestNotice>) {
+        let mut notices = self.request_notices.lock();
+        let given = Arc::downgrade(notice);
+        notices.retain(|known| known.strong_count() > 0 && !known.ptr_eq(&given));
+        notices.push(given);
+    }
+
+    fn tell_requests(&self, events: &[CoreEvent]) {
+        for event in events {
+            if matches!(
+                event.kind.as_str(),
+                kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
+            ) {
+                for notice in self.request_notices.lock().iter() {
+                    if let Some(notice) = notice.upgrade() {
+                        notice(event);
+                    }
+                }
+            }
+        }
     }
 
     /// Why the log of this open ended before its `session_closed`: the store refused an event.
@@ -3227,7 +3268,7 @@ impl Session {
                 json!({"id": call.payload_str("id"), "name": call.payload_str("name"),
                        "status": "interrupted", "kind": call.payload.get("kind"),
                        "locations": call.payload.get("locations").cloned().unwrap_or(json!([])),
-                       "result": INTERRUPTED_CALL}),
+                       "result": interrupted_call()}),
                 call.parent_tool_call_id.clone(),
                 None,
             );
@@ -3515,11 +3556,6 @@ pub struct TurnHandle {
 }
 
 impl TurnHandle {
-    /// The sequence just before the turn's `turn_start`, on a handle nothing was read from.
-    pub(crate) fn before_start(&self) -> u64 {
-        self.cursor.after
-    }
-
     pub async fn next(&mut self) -> Option<CoreEvent> {
         self.cursor.next().await
     }

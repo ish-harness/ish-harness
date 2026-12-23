@@ -136,6 +136,10 @@ best matches, each with the `sequence` of its event and a `snippet`, whose `matc
 characters (Unicode scalar values). Go on with `next_cursor`. `indexing` says that older sessions are still being
 added, `truncated` that the search stopped at its time limit.
 
+The best match comes first, then the newest, and the pages go through them in that order: titles, then prompts, then
+replies. A session found by its title can therefore come again on a later page, with a prompt or a reply; a client that
+lists sessions joins the pages by `session_id`.
+
 ```python
 found = agent.search_sessions("login page", cwd="/work/shop")
 ```

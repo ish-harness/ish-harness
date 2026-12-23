@@ -909,7 +909,7 @@ internal static partial class Runner
                 JsonNode answer;
                 try
                 {
-                    answer = Js.Obj(("response", SocketExchange(port, Latin1(Js.Str(Js.At(spec, "request")) ?? ""))));
+                    answer = Js.Obj(("response", SocketExchange(port, Latin1(Joined(Js.At(spec, "request"))))));
                 }
                 finally
                 {

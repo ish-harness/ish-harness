@@ -157,9 +157,9 @@ fn finished_through_cancel(
     }
 }
 
-/// [`call_tool_parts_with_cancellation`] for a call of the run: a session shows what it writes while
-/// it runs.
-pub(crate) async fn call_tool_parts_watched(
+/// [`call_tool_parts_with_cancellation`] of the model's call that runs now: what it prints is shown
+/// while it runs.
+pub(crate) async fn call_tool_parts_live(
     tool: Arc<dyn ToolBackend>,
     arguments: serde_json::Value,
     source_data: Option<&HashMap<String, String>>,
@@ -167,7 +167,8 @@ pub(crate) async fn call_tool_parts_watched(
     trace_id: Option<&str>,
     parent_span_id: Option<&str>,
 ) -> ToolPartsCompletion {
-    let done = call_tool_parts_with_cancellation(
+    let live = crate::session::live_output::of_current_call();
+    let call = call_tool_parts_with_cancellation(
         tool,
         arguments,
         source_data,
@@ -175,8 +176,7 @@ pub(crate) async fn call_tool_parts_watched(
         trace_id,
         parent_span_id,
     );
-    let live = crate::session::live_output::of_current_call();
-    ish_caps::live_output::with_live_output(live, done).await
+    ish_caps::live_output::with_live_output(live, call).await
 }
 
 /// Run one tool call under the run's cancellation token. Every call of a run, alone or in a batch,
@@ -811,7 +811,7 @@ impl CoreRunner {
                             crate::subagents::CURRENT_CALL
                                 .scope(
                                     scope,
-                                    call_tool_parts_watched(
+                                    call_tool_parts_live(
                                         tool,
                                         arguments,
                                         Some(registers),

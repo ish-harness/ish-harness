@@ -3125,7 +3125,7 @@ impl CoreRunner {
                         match crate::subagents::CURRENT_CALL
                             .scope(
                                 call_scope.clone(),
-                                crate::runner::batch::call_tool_parts_watched(
+                                crate::runner::batch::call_tool_parts_live(
                                     target_tool_instance.clone(),
                                     args,
                                     Some(&source_data),

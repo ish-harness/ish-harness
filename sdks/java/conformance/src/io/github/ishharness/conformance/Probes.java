@@ -2022,7 +2022,7 @@ public final class Probes {
         java.util.List<java.net.Socket> held = Sockets.heldConnections(exchangePort, exchange.get("held"));
         ObjectNode answer;
         try {
-          answer = obj("response", Sockets.socketExchange(exchangePort, Sockets.latin1(exchange.path("request").asText(""))));
+          answer = obj("response", Sockets.socketExchange(exchangePort, Sockets.latin1(Sockets.joined(exchange.path("request")))));
         } finally {
           Sockets.closeAll(held);
         }

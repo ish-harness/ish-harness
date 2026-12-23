@@ -532,10 +532,10 @@ async fn a_call_that_waits_when_the_process_ends_is_in_the_conversation_as_inter
     assert_eq!(shape(&history), expected[..3]);
     let result: ChatMessage = serde_json::from_value(history[3].clone()).unwrap();
     assert_eq!(result.tool_call_id.as_deref(), Some("1"));
-    assert_eq!(result.text(), super::INTERRUPTED_CALL);
+    assert_eq!(result.text(), super::interrupted_call());
     prompt(&loaded.session, "go on").await;
     let last = model.histories().pop().unwrap();
-    assert!(last.contains("I look") && last.contains("it may have run"));
+    assert!(last.contains("I look") && last.contains(&super::interrupted_call()));
 }
 
 /// Rows stay as they are, also when they would be masked differently by now.

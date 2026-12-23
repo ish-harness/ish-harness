@@ -271,7 +271,15 @@ impl From<UiError> for QueueError {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread made the JSON of a message's content.
+    pub(super) static JSON_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn json(parts: &[ContentPart]) -> String {
+    #[cfg(test)]
+    JSON_MADE.with(|made| made.set(made.get() + 1));
     serde_json::to_string(parts).expect("content parts are JSON")
 }
 

@@ -453,19 +453,23 @@ fn only_the_rows_of_what_changed_are_written() {
     .unwrap();
     let mut queue = QueueState::default();
     let [a, b] = ["a", "b"].map(|word| queue.add(text(word), Queue).unwrap());
+    // The rows written, each with the one time its content was made JSON, and no other.
     let written = |queue: &QueueState| {
         let before = conn.total_changes();
+        let made = super::queue::JSON_MADE.get();
         super::queue::write_rows(&conn, "s", queue).unwrap();
+        let made = super::queue::JSON_MADE.get() - made;
         let mut stored = QueueState::default();
         super::queue::read_rows(&conn, "s", &mut stored).unwrap();
         assert_eq!(stored.messages(), queue.messages());
-        conn.total_changes() - before
+        let rows = conn.total_changes() - before;
+        (rows, made)
     };
-    assert_eq!((written(&queue), written(&queue)), (2, 0));
+    assert_eq!((written(&queue), written(&queue)), ((2, 2), (0, 0)));
     let shared = queue.clone();
     assert!(Arc::ptr_eq(&shared.messages()[0], &queue.messages()[0]));
     queue.edit(&a.id, text("a2"), None).unwrap();
-    assert_eq!((written(&queue), written(&queue)), (1, 0));
+    assert_eq!((written(&queue), written(&queue)), ((1, 1), (0, 0)));
     // The same words of someone else.
     let edit = Edit {
         parts: Some(text("a2")),
@@ -473,9 +477,33 @@ fn only_the_rows_of_what_changed_are_written() {
         ..Edit::default()
     };
     queue.change(&a.id, edit).unwrap();
-    assert_eq!(written(&queue), 1);
+    assert_eq!(written(&queue), (1, 1));
+    // A move alone.
+    let edit = Edit {
+        position: Some(1),
+        ..Edit::default()
+    };
+    queue.change(&a.id, edit).unwrap();
+    assert_eq!(written(&queue), (2, 2));
     queue.set_delivery(&b.id, Steered).unwrap();
-    assert_eq!(written(&queue), 2);
+    assert_eq!(written(&queue), (1, 1));
     queue.remove(&b.id).unwrap();
-    assert_eq!((written(&queue), written(&queue)), (2, 0));
+    assert_eq!((written(&queue), written(&queue)), ((2, 1), (0, 0)));
+}
+
+/// SQLite reads a column that lies behind a large value through all of it.
+#[test]
+fn the_content_of_a_waiting_message_is_the_last_column_of_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sessions.db");
+    drop(super::store::SessionStore::open(&path).unwrap());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let last: String = conn
+        .query_row(
+            "SELECT name FROM pragma_table_info('ui_queue') ORDER BY cid DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(last, "parts_json");
 }

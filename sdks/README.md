@@ -139,7 +139,7 @@ The optional `ish-server` binary is a separate Control Plane service rather than
 ## Sessions while a turn runs
 
 `AgentSession` queues and steers messages, answers the model's questions, decides on plans and shows live output and
-usage: see [Sessions while a turn runs](../docs/session-turns.md) for each operation in its SDK, HTTP and ACP form.
+usage: see [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md) for each operation in its SDK, HTTP and ACP form.
 
 ## Shared output helpers
 

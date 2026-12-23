@@ -2102,3 +2102,61 @@ async fn questions_and_plans_are_answered_through_the_routes() {
     );
     assert_eq!(ask("POST", &plans, path, approve()).await.0, 404);
 }
+
+/// A session an app started, once a client has named it: its requests are told to each server that
+/// lives, once, also those of a turn the app began.
+#[tokio::test]
+async fn a_server_hears_the_requests_of_a_named_session_until_it_is_gone() {
+    let question = |id: &str| {
+        let ask = json!({"question": "Which?"});
+        response(None, vec![call(id, "ask_user", ask)])
+    };
+    let done = || response(Some("done"), vec![]);
+    let model = ScriptModel::new(vec![
+        question("c1"),
+        done(),
+        question("c2"),
+        done(),
+        question("c3"),
+        done(),
+    ]);
+    let (host, _) = host_with(TestFactory::new(model, vec![]));
+    let options = SessionOptions {
+        settings: crate::session::tests::asking(),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let server = |name: &'static str| {
+        let heard = heard.clone();
+        let limits = ClientLimits::default();
+        SessionApi::new(host.clone(), server_policy(), limits).with_request_notice(Arc::new(
+            move |event: &CoreEvent| heard.lock().push(format!("{name} {}", event.kind)),
+        ))
+    };
+    let (first, second) = (server("first"), server("second"));
+    let turn = || async {
+        let mut turn = session
+            .prompt(vec![ContentPart::Text { text: "go".into() }])
+            .await
+            .unwrap();
+        while let Some(event) = turn.next().await {
+            if event.kind == "question_requested" {
+                let id = event.payload_str("request_id").unwrap();
+                let answer = json!({"text": "this"});
+                let answer = serde_json::from_value(answer).unwrap();
+                session.answer_question(id, answer).unwrap();
+            }
+        }
+        std::mem::take(&mut *heard.lock())
+    };
+    assert_eq!(turn().await, [""; 0], "no client has named it");
+    let config = format!("/api/sessions/{}/config", session.id());
+    for server in [&first, &first, &second] {
+        server.handle(request("GET", &config, None)).await;
+    }
+    let both = ["first question_requested", "second question_requested"];
+    assert_eq!(turn().await, both);
+    drop(first);
+    assert_eq!(turn().await, both[1..]);
+}

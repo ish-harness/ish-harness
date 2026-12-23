@@ -4922,6 +4922,7 @@ field ish.types.SessionHttpAddressResponse.url: String
 field ish.types.SessionHttpServerOptions.allow_private_mcp_servers: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_private_webhooks: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_session_cwd: Option<bool>
+field ish.types.SessionHttpServerOptions.allow_session_delete: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_stdio_mcp_servers: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_unconfined: Option<bool>
 field ish.types.SessionHttpServerOptions.auth_token: String
@@ -11296,6 +11297,7 @@ fn ish.types.SessionHttpAddressResponse::url(mut self, value: impl Into<String>)
 fn ish.types.SessionHttpServerOptions::allow_private_mcp_servers(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_private_webhooks(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_session_cwd(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
+fn ish.types.SessionHttpServerOptions::allow_session_delete(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_stdio_mcp_servers(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_unconfined(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::auth_token(mut self, value: impl Into<String>) -> types.SessionHttpServerOptions
