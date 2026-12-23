@@ -1,0 +1,573 @@
+"""The case kind `session_entries`: every session event and every session control, through the three ways into a session.
+
+An SDK program drives a session itself (`Agent.start_session`), serves it over HTTP (`Agent.serve_http`) or over the Agent Client
+Protocol on standard input and output (`Agent.serve_acp`). The runner of the SDK under test starts one of the three (`entry`); this
+module is the client of all of them. It runs each row of the case's `rows` in a session of its own through each entry point, and
+builds the session's log from what that entry point sent: the SDK's event stream, the frames of `GET .../events`, or the ACP messages
+(`session/update`, `session/request_permission`, `_ish/session_event`, the prompt's answer). The logs of a row have to be equal, payload
+for payload, and gapless; the case's `expected` then holds the one log there is.
+
+A row: `row` (its name), `steps`, and, only where an entry point has no such thing, `entries` with a `why`. A step is a list: `prompt`
+(text), `until` (reads events until one of that kind), `asked` (waits until the model has a request of this row with that prompt),
+`signal` (lets a scripted model answer go that waits for it), or a control (`cancel`, `answer_permission`, `set_mode`, `set_config`,
+`end_job`, `close`, `load`). `shows` names the events whose payloads the expectation holds; of the others it holds the kinds. `beside`
+names the kinds that something beside the turn writes (the watcher of background jobs), so that their place among the turn's events is
+not fixed: they are compared after the others. A new event kind or control is one more row.
+
+A case with `tools` gives the agent functions of its own (see the runners' `session_functions`). They run in the runner's process, so
+each writes its call to a file this module reads: a row then also holds the `calls` that reached a function and which of the tools
+the model was `offered`. For them there are the steps `called` (waits until that call has reached its function) and `release` (lets the
+functions return that wait for it, the behaviour `hold`), and the member `options` of a row: what its session is started with beside
+the folder. With `model` as well, a function of the agent answers in the place of the model endpoint, which then gets no request.
+
+`secret` is what a case registers with the agent's secret masker. Nothing the client or the model endpoint receives, nor the runner's
+standard error, may hold it."""
+
+from __future__ import annotations
+
+import http.client
+import itertools
+import json
+import os
+import queue
+import re
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+WAIT_SECONDS = 20
+ENTRIES = ("sdk", "http", "acp")
+ROW_OPTIONS = {"interactive"}  # the members of a row's `options` that all six runners hand on
+AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
+#: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
+VOLATILE = {"job_id": "<job>", "pid": "<pid>", "started_at": "<time>", "request_id": "<request>", "duration_ms": "<time>", "latency_ms": "<time>",
+            "trace_id": "<trace>", "log_path": "<log>", "delay_ms": "<time>"}
+
+SECRET_TOKEN = re.compile(r"\[SECRET:[0-9a-f]{6}\]")  # what ish shows in the place of a secret: another one in every run
+
+#: What `session/prompt` answers as `stopReason` for the `stop_reason` of the turn's end; any other reason answers with an error.
+ACP_STOP_REASONS = {"end_turn": "end_turn", "empty_final": "end_turn", "length_error": "max_tokens", "max_turns": "max_turn_requests",
+                    "cancelled": "cancelled", "refusal": "refusal"}
+
+
+class Entry:
+    """A session through one entry point: `log` is what this client was sent of it, in the order it came."""
+
+    def __init__(self, process, state, storage):
+        self.process, self.state, self.storage = process, state, storage
+        self.folder = os.path.join(storage, "workspace")  # what the sessions work in
+        self.log, self.read, self.session_id = [], 0, None
+        self.raw = []  # every line and body this client received, as it came
+        self.requests_before = 0  # the model requests of the rows before this one
+        self.options = {}  # what the row's session is started with beside its folder
+        self.calls_file = Path(storage) / "calls"
+
+    def until(self, kind):
+        """Take events until one of `kind` was read (each event is read once)."""
+        deadline = time.monotonic() + WAIT_SECONDS
+        while True:
+            while self.read < len(self.log):
+                self.read += 1
+                if self.log[self.read - 1]["kind"] == kind:
+                    return self.log[self.read - 1]
+            if time.monotonic() > deadline:
+                raise AssertionError(f"no {kind} within {WAIT_SECONDS} s, only {[event['kind'] for event in self.log]}")
+            self.receive()
+
+    def model_asked(self, text):
+        """Wait until the model endpoint has a request of this row that holds the string `text`: the turn is then waiting for its answer."""
+        deadline = time.monotonic() + WAIT_SECONDS
+        while True:
+            with self.state.lock:
+                if any(json.dumps(text) in json.dumps(request) for request in self.state.requests[self.requests_before:]):
+                    return
+            if time.monotonic() > deadline:
+                raise AssertionError(f"the model was not asked {text!r} within {WAIT_SECONDS} s")
+            time.sleep(0.01)
+
+    def calls(self):
+        """The calls that reached the agent's own functions in this row, in order."""
+        return self.calls_file.read_text(encoding="utf-8").splitlines() if self.calls_file.exists() else []
+
+    def called(self, call):
+        """Wait until `call` has reached its function."""
+        deadline = time.monotonic() + WAIT_SECONDS
+        while call not in self.calls():
+            if time.monotonic() > deadline:
+                raise AssertionError(f"no call {call!r} within {WAIT_SECONDS} s, only {self.calls()}")
+            time.sleep(0.01)
+
+    def release(self):
+        self.calls_file.with_suffix(".release").touch()
+
+    def forget(self):
+        self.log, self.read = [], 0
+
+    def last(self, kind, member):
+        return next(event["payload"][member] for event in reversed(self.log) if event["kind"] == kind)
+
+    def lines(self):
+        """The lines of the runner's standard output, read in a thread: reading one can time out."""
+        received = queue.Queue()
+
+        def read():
+            for line in self.process.stdout:
+                received.put(line)
+            received.put(None)
+
+        threading.Thread(target=read, daemon=True).start()
+        return received
+
+    def line(self, received):
+        line = received.get(timeout=WAIT_SECONDS)
+        if line is None:
+            raise AssertionError(f"the runner ended (exit {self.process.wait(timeout=WAIT_SECONDS)})")
+        self.raw.append(line)
+        return json.loads(line)
+
+    def write(self, value):
+        self.process.stdin.write(json.dumps(value, separators=(",", ":")).encode() + b"\n")
+        self.process.stdin.flush()
+
+    def turn_ended(self):
+        """What the turn's own channel says beside the log, once its `turn_end` was read; nothing where the log is that channel."""
+
+    def settle(self):
+        """Take what still has to come once the last step of a row is done."""
+
+
+class SdkEntry(Entry):
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        self.received = self.lines()
+
+    def call(self, what, **members):
+        self.write({"do": what, **members})
+        answer = self.line(self.received)
+        if "ok" not in answer:
+            raise AssertionError(f"{what} failed: {answer}")
+        return answer["ok"]
+
+    def receive(self):
+        event = self.call("event")
+        if event is None:
+            raise AssertionError(f"the event stream ended after {[event['kind'] for event in self.log]}")
+        self.log.append(event)
+
+    def start(self):
+        self.session_id = self.call("start", cwd=self.folder, **self.options)
+
+    def load(self):
+        self.call("load", session_id=self.session_id)
+
+    def prompt(self, text):
+        self.call("prompt", text=text)
+
+    def turn_ended(self):
+        """The turn's stream (`AgentSession.prompt`) carries the events the log has of the turn."""
+        turn = []
+        while (event := self.call("turn_event")) is not None:
+            turn.append(event)
+        first = turn[0]["sequence"] if turn else 0
+        logged = [(event["event_id"], event["kind"], event["payload"]) for event in self.log if event["sequence"] >= first][:len(turn)]
+        same_turn("the prompt's stream", [(event["event_id"], event["event_type"], event["data"]) for event in turn], logged)
+
+    def cancel(self):
+        self.call("cancel")
+
+    def answer_permission(self, option):
+        self.call("answer_permission", request_id=self.last("permission_requested", "request_id"), option_id=option)
+
+    def set_mode(self, mode):
+        self.call("set_mode", mode=mode)
+
+    def set_config(self, key, value):
+        self.call("set_config", key=key, value=value)
+
+    def end_job(self):
+        job = self.last("background_job_started", "job_id")
+        if [known["id"] for known in self.call("jobs")] != [job]:
+            raise AssertionError(f"jobs does not list {job}")
+        self.call("end_job", job_id=job)
+
+    def close(self):
+        self.call("close")
+
+
+class HttpEntry(Entry):
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        self.port = self.line(self.lines())["port"]
+        self.events = self.turn = None
+
+    def ask(self, method, path, body=None, stream=False):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT_SECONDS)
+        connection.request(method, "/api/sessions" + path, None if body is None else json.dumps(body),
+                           {"Content-Type": "application/json", "Authorization": f"Bearer {AUTH_TOKEN}"})
+        answer = connection.getresponse()
+        if answer.status not in (200, 201):
+            raise AssertionError(f"{method} {path} answered {answer.status}: {answer.read().decode()}")
+        if stream:
+            return answer
+        self.raw.append(answer.read())
+        connection.close()
+        return json.loads(self.raw[-1])
+
+    def frame(self, stream):
+        """The next Server-Sent Event of `stream` as its core event (comments are skipped), or None at the end."""
+        fields = {}
+        while line := stream.readline().decode():
+            self.raw.append(line.encode())
+            if line == "\n" and fields:
+                event = json.loads(fields["data"])
+                if (fields["event"], fields["id"]) != (event["kind"], str(event["sequence"])):
+                    raise AssertionError(f"the frame's event and id are not its data's: {fields}")
+                return event
+            if ": " in line and not line.startswith(":"):
+                name, value = line.rstrip("\n").split(": ", 1)
+                fields[name] = value
+        return None
+
+    def receive(self):
+        event = self.frame(self.events)
+        if event is None:
+            raise AssertionError(f"the event stream ended after {[event['kind'] for event in self.log]}")
+        self.log.append(event)
+
+    def follow(self):
+        self.events = self.ask("GET", f"/{self.session_id}/events?after=0", stream=True)
+
+    def start(self):
+        self.session_id = self.ask("POST", "", {"options": {"cwd": self.folder, **self.options}})["session_id"]
+        self.follow()
+
+    def load(self):
+        self.ask("POST", f"/{self.session_id}/load", {})
+        self.follow()
+
+    def prompt(self, text):
+        self.turn = self.ask("POST", f"/{self.session_id}/prompt", {"text": text}, stream=True)
+
+    def turn_ended(self):
+        """The prompt's answer is the stream of the events the log has of the turn."""
+        turn = []
+        while (event := self.frame(self.turn)) is not None:
+            turn.append(event)
+        first = turn[0]["sequence"] if turn else 0
+        same_turn("the prompt's answer", turn, [event for event in self.log if event["sequence"] >= first][:len(turn)])
+
+    def cancel(self):
+        self.ask("POST", f"/{self.session_id}/cancel")
+
+    def answer_permission(self, option):
+        self.ask("POST", f"/{self.session_id}/permissions/{self.last('permission_requested', 'request_id')}", {"option_id": option})
+
+    def set_mode(self, mode):
+        self.ask("PUT", f"/{self.session_id}/mode", {"mode": mode})
+
+    def set_config(self, key, value):
+        self.ask("PATCH", f"/{self.session_id}/config", {"key": key, "value": value})
+
+    def end_job(self):
+        job = self.last("background_job_started", "job_id")
+        if [known["job_id"] for known in self.ask("GET", f"/{self.session_id}/jobs")["jobs"]] != [job]:
+            raise AssertionError(f"GET jobs does not list {job}")
+        self.ask("DELETE", f"/{self.session_id}/jobs/{job}")
+
+    def close(self):
+        self.ask("DELETE", f"/{self.session_id}")
+
+
+class AcpEntry(Entry):
+    def __init__(self, *arguments):
+        super().__init__(*arguments)
+        self.received, self.answers, self.asked, self.count, self.prompted = self.lines(), {}, {}, 0, None
+        version = self.request("initialize", protocolVersion=1, clientCapabilities={})["protocolVersion"]
+        if version != 1:
+            raise AssertionError(f"the agent speaks version {version} of the protocol")
+
+    def send(self, method, **params):
+        self.count += 1
+        self.write({"jsonrpc": "2.0", "id": self.count, "method": method, "params": params})
+        return self.count
+
+    def request(self, method, **params):
+        sent = self.send(method, **params)
+        while sent not in self.answers:
+            self.receive()
+        answer = self.answers.pop(sent)
+        if "error" in answer:
+            raise AssertionError(f"{method} failed: {answer['error']}")
+        return answer["result"]
+
+    def receive(self):
+        message = self.line(self.received)
+        method, params = message.get("method"), message.get("params") or {}
+        if method is None:
+            self.answers[message["id"]] = message
+            if message["id"] == self.prompted:
+                # a turn that failed answers its prompt with an error: its events are in the error's data
+                error = message.get("error")
+                if error is None:
+                    check_stop_reason(message["result"])
+                self.extensions(error["data"]["details"] if error else message["result"]["_meta"]["ish"])
+        elif method == "session/update":
+            meta = params["update"].get("_meta", {}).get("ish", {})
+            self.extensions({"ext": meta.get("ext", [])})
+            self.log.append(core_event(meta["event"], params["update"], outcome=meta.get("outcome")))
+        elif method == "session/request_permission":
+            event = core_event(params["_meta"]["ish"]["event"], params["toolCall"], params["options"])
+            if "locations" not in params["_meta"]["ish"]["event"].get("extra", {}):
+                # ACP has absolute paths, and this message does not say how the event had them: relative to the session's folder
+                for location in event["payload"]["locations"]:
+                    location["path"] = os.path.relpath(location["path"], self.folder)
+            self.log.append(event)
+            self.asked[self.log[-1]["payload"]["request_id"]] = message["id"]
+        elif method == "_ish/session_event":
+            self.log.append(params["event"])
+        else:
+            raise AssertionError(f"an ACP message this client does not know: {message}")
+
+    def extensions(self, carrier):
+        self.log.extend(carrier.get("ext", []))
+        if "event" in carrier:
+            self.log.append(carrier["event"])
+
+    def start(self):
+        self.session_id = self.request("session/new", cwd=self.folder, mcpServers=[])["sessionId"]
+
+    def load(self):
+        self.request("session/load", sessionId=self.session_id, cwd=self.folder, mcpServers=[])
+
+    def prompt(self, text):
+        self.settle()
+        self.prompted = self.send("session/prompt", sessionId=self.session_id, prompt=[{"type": "text", "text": text}])
+
+    def settle(self):
+        """The prompt's answer carries events of its turn; that of a turn the close ended may come after `session_closed`."""
+        while self.prompted is not None and self.prompted not in self.answers:
+            self.receive()
+
+    def cancel(self):
+        self.write({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session_id}})
+
+    def answer_permission(self, option):
+        request = self.asked.pop(self.last("permission_requested", "request_id"))
+        self.write({"jsonrpc": "2.0", "id": request, "result": {"outcome": {"outcome": "selected", "optionId": option}}})
+
+    def set_mode(self, mode):
+        self.request("session/set_mode", sessionId=self.session_id, modeId=mode)
+
+    def set_config(self, key, value):
+        self.request("session/set_config_option", sessionId=self.session_id, configId=key, value=value)
+
+    def close(self):
+        self.request("session/close", sessionId=self.session_id)
+
+
+CLIENTS = {"sdk": SdkEntry, "http": HttpEntry, "acp": AcpEntry}
+
+
+def same_turn(channel, turn, logged):
+    if not turn or turn != logged:
+        raise AssertionError(f"{channel} is not the turn's part of the log:\n{json.dumps(turn)}\n{json.dumps(logged)}")
+
+
+def check_stop_reason(answer):
+    """What a plain ACP client reads of a turn's end says what the turn's own event says."""
+    ended = answer["_meta"]["ish"]["event"]["payload"]["stop_reason"]
+    if answer["stopReason"] != ACP_STOP_REASONS.get(ended):
+        raise AssertionError(f"a turn that ended with {ended} answers its prompt with stopReason {answer['stopReason']}")
+
+
+def check_ended_call(update, outcome):
+    """What a plain ACP client reads of a call's end: `completed` or `failed`, and the result as text."""
+    if update["status"] != ("completed" if outcome == "completed" else "failed"):
+        raise AssertionError(f"a call that ended as {outcome} has the status {update['status']}: {update}")
+    texts = [item["content"]["text"] for item in update.get("content", []) if item["type"] == "content"]
+    result = update.get("rawOutput", "")
+    if "rawOutput" in update and not isinstance(result, str):  # another value than a text is shown as its JSON
+        texts, result = [re.sub(r"\s", "", text) for text in texts], re.sub(r"\s", "", json.dumps(result, ensure_ascii=False))
+    if texts != ([result] if "rawOutput" in update else []):
+        raise AssertionError(f"the content of a call is not its result: {update}")
+
+
+def core_event(meta, update, options=None, outcome=None):
+    """The core event an ACP message stands for: what ACP has a member for is read from there, the rest from
+    `_meta.ish.event`, and how a call ended from `_meta.ish.outcome` (ACP knows only completed and failed)."""
+    kind, extra = meta["kind"], dict(meta.get("extra") or {})
+    if kind in ("token", "thought"):
+        payload = {"text": update["content"]["text"], **extra}
+    elif kind == "tool_start":
+        payload = {"id": update["toolCallId"], "name": update["name"], "kind": update["kind"], "title": update["title"],
+                   "arguments": update["rawInput"], "locations": update["locations"], **extra}
+    elif kind in ("tool_update", "tool_end"):
+        path = extra.pop("diff_path", None)
+        payload = {"id": update["toolCallId"], "locations": update["locations"], **extra}
+        if kind == "tool_end":
+            check_ended_call(update, outcome)
+            payload["status"] = outcome
+        if "rawOutput" in update:
+            payload.update(kind=update["kind"], result=update["rawOutput"])
+        for item in update.get("content", []):
+            if item["type"] == "diff":
+                payload["diff"] = {"path": path or item["path"], "old_text": item.get("oldText"), "new_text": item["newText"]}
+    elif kind == "plan":
+        payload = {"entries": update["entries"]}
+    elif kind == "mode_changed":
+        payload = {"mode": update["currentModeId"]}
+    elif kind == "turn_start":  # of a replay
+        payload = {"prompt": [update["content"]]}
+    elif kind == "permission_requested":
+        payload = {"request_id": extra["request_id"], "tool_call_id": update["toolCallId"], "tool": update["name"], "title": update["title"],
+                   "kind": update["kind"], "arguments": update["rawInput"], "locations": extra.get("locations", update["locations"]),
+                   "options": [{"option_id": option["optionId"], "name": option["name"], "kind": option["kind"]} for option in options]}
+    else:
+        raise AssertionError(f"no ACP message of ish stands for {kind}")
+    return {"event_id": meta["event_id"], "sequence": meta["sequence"], "kind": kind, "payload": payload, "time_ms": meta["time_ms"]}
+
+
+def check_log(log, session_id):
+    """The log in order: gapless from 1, each event once and under its own id, a turn's end naming the turn its start opened."""
+    log = sorted(log, key=lambda event: event["sequence"])
+    if [event["sequence"] for event in log] != list(range(1, len(log) + 1)):
+        raise AssertionError(f"the sequence has a gap or a repeat: {[(event['sequence'], event['kind']) for event in log]}")
+    turn = None
+    for event in log:
+        if event["event_id"] != f"{session_id}:{event['sequence']:016x}":
+            raise AssertionError(f"event {event['sequence']} has the id {event['event_id']}")
+        if event["kind"] == "turn_start":
+            turn = event["payload"].get("turn_id")
+        elif event["kind"] == "turn_end" and turn not in (None, event["payload"]["turn_id"]):
+            raise AssertionError(f"turn {turn} ends as {event['payload']['turn_id']}")
+    return log
+
+
+def comparable(value, storage):
+    """`value` without what is another one in every run: ids, times and the storage directory."""
+    if isinstance(value, dict):
+        return {name: VOLATILE[name] if name in VOLATILE and item is not None else comparable(item, storage)
+                for name, item in value.items() if name != "turn_id"}
+    if isinstance(value, list):
+        return [comparable(item, storage) for item in value]
+    return SECRET_TOKEN.sub("[SECRET:<token>]", value.replace(storage, "<storage>")) if isinstance(value, str) else value
+
+
+def first_difference(one, other):
+    return next(pair for pair in itertools.zip_longest(one, other) if pair[0] != pair[1])
+
+
+def check_secret(secret, places):
+    """`places`: where the bytes are from, and the bytes."""
+    for place, received in places:
+        if secret.encode() in received:
+            raise AssertionError(f"the secret is in {place}: {received.decode('utf-8', 'replace')[:500]}")
+
+
+def run_row(entry, row, case, errors):
+    """`errors` is the file of the runner's standard error."""
+    if unknown := set(row.get("options", {})) - ROW_OPTIONS:
+        raise AssertionError(f"not every runner hands on the options {sorted(unknown)}")
+    entry.forget()
+    with entry.state.lock:
+        entry.requests_before = len(entry.state.requests)
+    for left in Path(entry.folder).iterdir():  # no row finds another one's files
+        shutil.rmtree(left) if left.is_dir() else left.unlink()
+    for left in (entry.calls_file, entry.calls_file.with_suffix(".release")):
+        left.unlink(missing_ok=True)
+    entry.options = row.get("options", {})
+    entry.start()
+    for name, *arguments in row["steps"]:
+        if name == "signal":
+            entry.state.signal(*arguments).set()
+        elif name == "asked":
+            entry.model_asked(*arguments)
+        elif name == "until":
+            entry.until(*arguments)
+            if arguments == ["turn_end"]:
+                entry.turn_ended()
+        else:
+            if name == "load":
+                entry.forget()
+            getattr(entry, name)(*arguments)
+    entry.settle()
+    log = [[event["kind"], comparable(event["payload"], entry.storage)] for event in check_log(entry.log, entry.session_id)]
+    with entry.state.lock:
+        requests = entry.state.requests[entry.requests_before:]
+    if "secret" in case:
+        check_secret(case["secret"], [*(("what the entry point sent", line) for line in entry.raw),
+                                      *(("a model request", json.dumps(request).encode()) for request in requests),
+                                      ("the runner's standard error", Path(errors).read_bytes())])
+    seen = {"model_requests": len(requests)}
+    if "tools" in case:
+        seen["calls"] = entry.calls()
+        if "model" not in case:
+            offered = {tool["function"]["name"] for tool in requests[0].get("tools", [])} if requests else set()
+            seen["offered"] = [tool["name"] for tool in case["tools"] if tool["name"] in offered]
+    return sorted(log, key=lambda event: event[0] in row.get("beside", [])), seen
+
+
+def run_entry(sdk, case, name, tools):
+    """The logs of the rows of `case` that entry point `name` has, each with what the model and the agent's functions saw of it, in one
+    process of the SDK's runner."""
+    rows = [row for row in case["rows"] if name in row.get("entries", ENTRIES)]
+    if not rows:
+        return {}
+    storage = str(Path(case["storage_path"]) / name)
+    os.makedirs(os.path.join(storage, "workspace"))
+    storage = os.path.realpath(storage)
+    served = {**case, "entry": name, "storage_path": storage, "workspace": os.path.join(storage, "workspace"),
+              "calls_file": os.path.join(storage, "calls")}
+    served.pop("expected")
+    server, state, url = tools.start_mock(served)
+    env = {**os.environ, "ISH_CONFORMANCE_MOCK_URL": url, "ISH_NATIVE_LIBRARY": str(tools.case_library(case)), "DOTNET_ROLL_FORWARD": "Major",
+           "PYTHONPATH": str(tools.ROOT / "sdks" / "python" / "src"), "ISH_CONFORMANCE_CASE_JSON": json.dumps(served, separators=(",", ":"))}
+    tools.scrub_credentials(env)
+    env.pop("ISH_CONFORMANCE_CASE_FILE", None)
+    errors_path = Path(case["storage_path"]) / f"{name}.stderr"
+    errors = open(errors_path, "wb")
+    process = tools._tool_Popen(tools.command_for(sdk, case), cwd=tools.ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=errors, start_new_session=os.name != "nt")
+    row = None
+    try:
+        entry, logs = CLIENTS[name](process, state, storage), {}
+        for row in rows:
+            logs[row["row"]] = run_row(entry, row, case, errors_path)
+        row = None
+        process.stdin.close()
+        if process.wait(timeout=WAIT_SECONDS) != 0:
+            raise AssertionError(f"the runner exited {process.returncode}")
+        if "secret" in case:
+            check_secret(case["secret"], [("the runner's standard error", errors_path.read_bytes())])
+        return logs
+    except Exception as error:
+        raise AssertionError(f"{sdk}/{case['id']}: {name}{', row ' + row['row'] if row else ''}: {type(error).__name__}: {error}\n"
+                             f"{errors_path.read_text('utf-8', 'replace')[-2000:]}") from error
+    finally:
+        if process.poll() is None:
+            tools.kill_tree(process)
+        errors.close()
+        server.shutdown()
+        server.server_close()
+
+
+def run_session_entries(sdk, case, tools):
+    """Every row through its entry points. Returns the observation: for each row the kinds of its log, the payloads of the events it
+    shows, the number of requests the model received and, for an agent with functions of its own, their calls and the tools offered.
+    `tools` is run.py's module (its mock model and its way to start a runner)."""
+    logs = {name: run_entry(sdk, case, name, tools) for name in ENTRIES}
+    observed = {}
+    for row in case["rows"]:
+        name, entries = row["row"], row.get("entries", ENTRIES)
+        first, seen = logs[entries[0]][name]
+        for other in entries[1:]:
+            log, others = logs[other][name]
+            if others != seen:
+                raise AssertionError(f"{sdk}/{case['id']}: row {name}: model and functions saw {seen} through {entries[0]}, {others} through {other}")
+            if log != first:
+                raise AssertionError(f"{sdk}/{case['id']}: row {name}: {entries[0]} and {other} sent different events; the first that "
+                                     f"differs:\n" + "\n".join(json.dumps(event) for event in first_difference(first, log)))
+        observed[name] = {"kinds": [kind for kind, _ in first], "shown": [event for event in first if event[0] in row["shows"]], **seen}
+    return observed

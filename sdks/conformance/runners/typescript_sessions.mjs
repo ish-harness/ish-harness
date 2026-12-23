@@ -1,19 +1,16 @@
 // The case kind `session_functions`: an agent's own functions in its sessions, through the public surface of the SDK (`Agent.startSession`,
-// `loadSession`, `serveHttp`, `serveAcp`). The member `session` of a case says what the agent has, what its model answers and how the
-// session is driven; every runner reports the same observation.
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// `loadSession`; `serveHttp` and `serveAcp` with them are the case kind `session_entries`). The member `session` of a case
+// says what the agent has, what its model answers and how the session is driven; every runner reports the same observation.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
-import { setImmediate as nextRound } from "node:timers/promises";
+import { setImmediate as nextRound, setTimeout as sleep } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { Agent, AsyncTool, Persistence, Sandbox, SecretMasker, Subagent, Tool } from "../../typescript/dist/index.js";
 import { IshError } from "../../typescript/dist/errors.js";
 
 const WAIT = 30; // seconds: the longest any wait takes before the case fails
-export const ACP_CHILD = "ISH_CONFORMANCE_ACP_CHILD";
-const BEHAVIOURS = ["answer", "meet", "wait_for_cancel", "throw", "call_session"]; // what a function of the case does; `answer` when it names none
+const BEHAVIOURS = ["answer", "meet", "wait_for_cancel", "throw", "call_session", "hold"]; // what a function of the case does; `answer` when it names none
 
 /** A promise that is resolved from outside; `reached` waits for it, 30 seconds at most. */
 class Latch {
@@ -33,7 +30,7 @@ class Latch {
 }
 
 /** The functions of one agent and what they saw. */
-class Observed {
+export class Observed {
   constructor(spec) {
     this.spec = spec;
     this.calls = [];
@@ -52,6 +49,7 @@ class Observed {
   record(item, args) {
     const given = args.order ?? args.prompt;
     this.calls.push(`${item.name} ${given}`);
+    if (this.spec.calls_file !== undefined) appendFileSync(this.spec.calls_file, `${item.name} ${given}\n`); // a session_entries case: run.py reads the calls there
     return item.result ?? `${item.name} handled ${given}`;
   }
 
@@ -76,6 +74,18 @@ class Observed {
     this.started.open();
     this.cancelled = await cancellation.wait(WAIT);
     this.cancelSeen.open();
+    return answer;
+  }
+
+  /** Outlasts the cancellation of its call, until run.py lets it go. */
+  async hold(item, args, cancellation) {
+    const answer = this.record(item, args);
+    if (!await cancellation.wait(WAIT)) throw new Error("the call was never cancelled");
+    const end = Date.now() + WAIT * 1000;
+    while (!existsSync(`${this.spec.calls_file}.release`)) {
+      if (Date.now() > end) throw new Error("the call was never released");
+      await sleep(10);
+    }
     return answer;
   }
 
@@ -138,6 +148,9 @@ class Observed {
     }
     if (item.behaviour === "wait_for_cancel") {
       return new AsyncTool(item.name, item.description, "order: string", (args, cancellation) => this.waitForCancel(item, args, cancellation), options);
+    }
+    if (item.behaviour === "hold") {
+      return new AsyncTool(item.name, item.description, "order: string", (args, cancellation) => this.hold(item, args, cancellation), options);
     }
     return new Tool(item.name, item.description, "order: string", (args) => this.answer(item, args), options);
   }
@@ -321,7 +334,16 @@ function driveSecret(spec, folder) {
     masker.close();
     store.close();
   }
-  const places = { events, file: [readFileSync(path, "latin1")], history: observed.requests.map(({ messages }) => JSON.stringify(messages)), log, questions };
+  // the store's files: a committed row is in the write-ahead log until a checkpoint moves it, so the log is read first
+  const files = [];
+  for (const name of [`${path}-wal`, path]) {
+    try {
+      files.push(readFileSync(name, "latin1"));
+    } catch (error) {
+      if (name === path || error.code !== "ENOENT") throw error; // only the log may be gone: the last connection to close removes it
+    }
+  }
+  const places = { events, file: files, history: observed.requests.map(({ messages }) => JSON.stringify(messages)), log, questions };
   const shown = (text) => Object.keys(places).filter((place) => places[place].some((item) => item.includes(text)));
   return { turn: answered, calls: observed.calls, secret_in: shown(spec.secret), token_in: shown(observed.token) };
 }
@@ -394,7 +416,7 @@ function driveMovedFolder(spec, folder) {
         session = load.cwd === undefined ? agent.loadSession(started) : agent.loadSession(started, { cwd: load.cwd });
       } catch (error) {
         if (!(error instanceof IshError)) throw error;
-        loads.push({ refused: error.code, says_why: error.message.startsWith(load.refusal) && error.message.endsWith(load.advice ?? "") });
+        loads.push({ refused: error.code, message_as_expected: error.message.startsWith(refusalOf(load)) && error.message.endsWith(load.advice ?? "") });
         continue;
       }
       try {
@@ -411,6 +433,12 @@ function driveMovedFolder(spec, folder) {
   return { loads, folder_came_back: existsSync(join(root, spec.cwd)), model_requests: observed.requests.length };
 }
 
+/** The beginning the message of a refusal has to have; a case that states none for a refusal is an error, not a match. */
+function refusalOf(stated) {
+  if (typeof stated.refusal !== "string") throw new Error("the case states no refusal for a refused session");
+  return stated.refusal;
+}
+
 /** An agent with a sandbox that holds `files`; for each of `cwds` a session with that folder and the prompt, or the refusal of its start. */
 function driveFolders(spec, folder) {
   const observed = new Observed(spec);
@@ -421,13 +449,14 @@ function driveFolders(spec, folder) {
   try {
     const agent = observed.agent(store);
     agent.sandbox = sandbox;
-    for (const cwd of spec.cwds) {
+    for (const start of spec.cwds) {
+      const { cwd } = start;
       let session;
       try {
         session = agent.startSession({ cwd });
       } catch (error) {
         if (!(error instanceof IshError)) throw error;
-        sessions.push({ refused: error.code, names_the_cwd: error.message.startsWith(`cwd '${cwd}' `) });
+        sessions.push({ refused: error.code, message_as_expected: error.message.startsWith(refusalOf(start)) });
         continue;
       }
       try {
@@ -443,97 +472,10 @@ function driveFolders(spec, folder) {
   return { sessions, files: readFiles(spec, root), model_requests: observed.requests.length, tool_results: observed.report().tool_results };
 }
 
-/** The session API of `serveHttp`, driven by a plain HTTP client. */
-async function driveHttp(spec, store) {
-  const observed = new Observed(spec);
-  const server = observed.agent(store).serveHttp({ port: 0, auth_token: "conformance" });
-  const address = server.address();
-  const post = async (path, body) => {
-    const response = await fetch(`http://${address.host}:${address.port}${path}`, {
-      method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(WAIT * 1000),
-      headers: { "Content-Type": "application/json", Authorization: "Bearer conformance" },
-    });
-    return { status: response.status, text: await response.text() };
-  };
-  let created, prompted;
-  try {
-    created = await post("/api/sessions", {});
-    prompted = await post(`/api/sessions/${JSON.parse(created.text).session_id}/prompt`, { text: spec.prompts[0] });
-  } finally {
-    await server.closeAsync();
-  }
-  const events = sseEvents(prompted.text);
-  const of = (kind) => events.filter((event) => event.kind === kind).map((event) => event.payload);
-  return {
-    status: [created.status, prompted.status], calls: observed.calls,
-    tool_results: of("tool_end").map(({ name, status, result }) => ({ name, status, result })),
-    text: of("token").map((payload) => payload.text).join(""), stop_reason: of("turn_end").map((payload) => payload.stop_reason),
-  };
-}
-
-/** Every event of a Server-Sent Events reply. */
-function sseEvents(text) {
-  return text.split("\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice("data: ".length)));
-}
-
-/** A client of the Agent Client Protocol over a child process's standard input and output, one JSON-RPC message per line. */
-class AcpClient {
-  constructor() {
-    this.child = spawn(process.execPath, process.argv.slice(1), {
-      stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, [ACP_CHILD]: "1" },
-    });
-    this.exited = new Promise((resolve) => this.child.on("exit", resolve));
-    this.watchdog = setTimeout(() => this.child.kill("SIGKILL"), 2 * WAIT * 1000); // a child that never answers ends the reads below
-    this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
-    this.nextId = 0;
-    this.updates = [];
-  }
-
-  async request(method, params) {
-    this.nextId += 1;
-    this.child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: this.nextId, method, params })}\n`);
-    for (;;) {
-      const { value: line, done } = await this.lines.next();
-      if (done) throw new Error(`the ACP server ended before it answered ${method}`);
-      const message = JSON.parse(line);
-      if (message.method === "session/update") this.updates.push(message.params.update);
-      else if (message.id === this.nextId && message.method === undefined) return message;
-    }
-  }
-
-  async close() {
-    this.child.stdin.end();
-    const code = await this.exited;
-    clearTimeout(this.watchdog);
-    return code;
-  }
-}
-
-/** The child process of `driveAcp`: the agent of the case, served on standard input and output until the client closes them. */
-export function acpChild(spec) {
-  new Observed(spec).agent(undefined).serveAcp();
-}
-
-async function driveAcp(spec, folder) {
-  const client = new AcpClient();
-  const initialized = await client.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
-  const created = await client.request("session/new", { cwd: folder, mcpServers: [] });
-  const answered = await client.request("session/prompt", { sessionId: created.result.sessionId, prompt: [{ type: "text", text: spec.prompts[0] }] });
-  const exitCode = await client.close();
-  const of = (kind) => client.updates.filter((update) => update.sessionUpdate === kind);
-  return {
-    protocol_version: initialized.result.protocolVersion,
-    tool_results: of("tool_call_update").map((update) => ({ status: update.status, result: update.rawOutput })),
-    text: of("agent_message_chunk").map((update) => update.content.text).join(""),
-    stop_reason: answered.result?.stopReason ?? null, error: answered.error?.message ?? null, exit_code: exitCode,
-  };
-}
-
-const DRIVES = { session: driveSession, cancel: driveStopped, close: driveStopped, two_sessions: driveTwoSessions, http: driveHttp };
+const DRIVES = { session: driveSession, cancel: driveStopped, close: driveStopped, two_sessions: driveTwoSessions };
 
 async function drive(spec, folder) {
   const path = join(folder, "sessions.db");
-  if (spec.drive === "acp") return driveAcp(spec, folder);
   if (spec.drive === "load") return driveLoad(spec, path);
   if (spec.drive === "folders") return driveFolders(spec, folder);
   if (spec.drive === "secret") return driveSecret(spec, folder);

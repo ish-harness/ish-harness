@@ -23,6 +23,11 @@ internal static partial class Runner
     public static JsonNode? RunCase()
     {
         var c = Ctx.Load();
+        if (c.Kind == "session_entries")
+        {
+            SessionEntries.Run(c.TestCase!);
+            return null; // it answered run.py on standard output itself
+        }
         try
         {
             Phase1(c);
@@ -63,11 +68,6 @@ public static class Program
         JsonNode? output;
         try
         {
-            if (Environment.GetEnvironmentVariable(SessionCases.AcpChild) is not null)
-            {
-                SessionCases.ServeAcp(); // the child process of a session_functions case serves the case's agent and prints nothing itself
-                return 0;
-            }
             output = Runner.RunCase();
         }
         catch (InvokeError err)
@@ -81,7 +81,7 @@ public static class Program
             return 1;
         }
         var stdout = Console.Out;
-        stdout.WriteLine(Js.Dump(output));
+        if (output is not null) stdout.WriteLine(Js.Dump(output));
         stdout.Flush();
         Environment.Exit(0);
         return 0;

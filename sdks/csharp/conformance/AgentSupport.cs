@@ -864,6 +864,13 @@ internal static partial class Runner
         return (fleet, Js.Obj(("handle", fleet.HandleId())));
     }
 
+    /// <summary>A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+    /// (operation_exercise.py counts them as one call).</summary>
+    private static void MarkPoll(string mark, JsonObject note)
+    {
+        if (Environment.GetEnvironmentVariable("ISH_ABI_TRACE_FILE") is { Length: > 0 } path) File.AppendAllText(path, $"{mark}\t{note.ToJsonString()}\n");
+    }
+
     /// <summary>Calls each operation_sequence step through the ABI and records its answer. `expect_error`
     /// true records the error message; a string records `error_contains` when the message contains
     /// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s. An
@@ -903,13 +910,25 @@ internal static partial class Runner
             if (Js.At(step, "socket_exchange") is { } exchangeSpec)
             {
                 // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new one and the answer read until the server closes it.
+                // A `request` that is a list is its parts joined (so a part can be a `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
                 var spec = SequenceRef(exchangeSpec, results, testCase);
                 var port = Js.U64(Js.At(spec, "port")) ?? 0UL;
                 var held = HeldConnections(port, Js.At(spec, "held"));
                 JsonNode answer;
                 try
                 {
-                    answer = Js.Obj(("response", SocketExchange(port, Latin1(Js.Str(Js.At(spec, "request")) ?? ""))));
+                    var request = Js.AsArray(Js.At(spec, "request")) is { } parts
+                        ? string.Concat(parts.Select(part => Js.Str(part) ?? ""))
+                        : Js.Str(Js.At(spec, "request")) ?? "";
+                    if (Js.AsArray(Js.At(spec, "body")) is { } bodyParts)
+                    {
+                        var body = string.Concat(bodyParts.Select(part => Js.Str(part) ?? ""));
+                        request += $"Content-Length: {Latin1(body).Length}\r\n\r\n{body}";
+                    }
+                    var response = SocketExchange(port, Latin1(request));
+                    answer = Js.AsArray(Js.At(spec, "contains")) is { } wanted
+                        ? Js.Obj(("contains", new JsonArray(wanted.Where(text => response.Contains(Js.Str(text) ?? "", StringComparison.Ordinal)).Select(text => Js.Clone(text)).ToArray())))
+                        : Js.Obj(("response", response));
                 }
                 finally
                 {
@@ -944,6 +963,7 @@ internal static partial class Runner
             // `poll_seconds`: an outcome that does not match the step's expectation yet is tried again every 20 ms until that many seconds have passed.
             var pollSeconds = Js.At(step, "poll_seconds") is JsonValue pollNode && pollNode.TryGetValue<double>(out var pollValue) ? pollValue : 0.0;
             var deadline = System.Diagnostics.Stopwatch.StartNew();
+            if (pollSeconds > 0) MarkPoll("~poll", Js.Obj(("step", key)));
             while (true)
             {
                 invoked = null;
@@ -961,6 +981,7 @@ internal static partial class Runner
                 if ((invokeError is null) == (expect is null) || deadline.Elapsed.TotalSeconds >= pollSeconds) break;
                 Thread.Sleep(20);
             }
+            if (pollSeconds > 0) MarkPoll("~polled", Js.Obj(("answered", (invokeError is null) == (expect is null)), ("step", key)));
             if (invokeError is null && expect is null)
             {
                 value = invoked;

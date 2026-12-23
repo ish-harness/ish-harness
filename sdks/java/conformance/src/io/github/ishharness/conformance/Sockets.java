@@ -237,12 +237,21 @@ public final class Sockets {
       // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
       int beforeCancel = cancelledCount();
       byte[] disconnect = latin1(s(at(spec, "disconnect")));
-      try (Socket socket = new Socket("127.0.0.1", (int) port)) {
-        socket.getOutputStream().write(disconnect);
-        socket.getOutputStream().flush();
-        sleep(200);
-      } catch (IOException error) {
-        throw new UncheckedIOException(error);
+      // Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+      long admittedBy = System.nanoTime() + 5_000_000_000L;
+      for (boolean silent = false; !silent && System.nanoTime() < admittedBy;) {
+        try (Socket socket = new Socket("127.0.0.1", (int) port)) {
+          socket.setSoTimeout(200);
+          socket.getOutputStream().write(disconnect);
+          socket.getOutputStream().flush();
+          socket.getInputStream().read();
+        } catch (java.net.SocketTimeoutException error) {
+          silent = true;
+        } catch (java.net.SocketException refused) {
+          // the server closed it: the next one is tried
+        } catch (IOException error) {
+          throw new UncheckedIOException(error);
+        }
       }
       long deadline = System.nanoTime() + 5_000_000_000L;
       while (cancelledCount() == beforeCancel && System.nanoTime() < deadline) {
