@@ -6,11 +6,14 @@ use crate::agent::{create_coding_agent, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
-use ish_data_plane::events::{ConfigOption, McpServerSpec, Mode, UiError, UiErrorCode};
+use ish_caps::confine::SandboxMode;
+use ish_data_plane::events::{
+    ConfigOption, McpServerSpec, Mode, SessionSettings, UiError, UiErrorCode,
+};
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::{
-    SessionContext, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SignIn,
-    SupervisedJobs, TurnAgent, TurnBuild,
+    sandbox_option, CommandPlaces, SessionContext, SessionFactory, SessionHost, SessionHostConfig,
+    SessionStore, SignIn, SupervisedJobs, TurnAgent, TurnBuild,
 };
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -29,6 +32,8 @@ struct CodingSessionFactory {
     mode: Mode,
     /// The model every turn uses in place of the provider model the settings name (tests).
     model: Option<Arc<dyn ish_models::ModelBackend>>,
+    /// Where the folder of each open session lay when it opened.
+    folders: std::sync::Mutex<std::collections::HashMap<String, PathBuf>>,
     /// The key the last turn was built with, which may come from the credential store.
     turn_key: std::sync::Mutex<Option<crate::credentials::Secret>>,
     /// Set once the key was asked for ahead of the turns: one time only, whatever came of it.
@@ -43,6 +48,19 @@ fn start_mode(options: &Options) -> Result<Mode, String> {
             options.mode
         )
     })
+}
+
+/// A feature a session has on or off.
+fn feature(key: &str, name: &str, description: &str, on: bool) -> ConfigOption {
+    ConfigOption {
+        key: key.into(),
+        name: name.into(),
+        description: description.into(),
+        value_type: "bool".into(),
+        value: json!(on),
+        allowed_values: Vec::new(),
+        category: None,
+    }
 }
 
 fn invalid(message: impl Into<String>) -> UiError {
@@ -135,6 +153,36 @@ impl CodingSessionFactory {
     }
 }
 
+impl CodingSessionFactory {
+    /// What `--sandbox` or `ISH_SANDBOX` says for a session that chose nothing. Where the settings cannot be read no
+    /// turn runs.
+    fn sandbox(&self, settings: Option<&RunSettings>) -> SandboxMode {
+        settings.map_or(SandboxMode::Workspace, |settings| {
+            crate::cli::sandbox_mode(&self.options, settings)
+        })
+    }
+
+    fn named_folder(&self, cwd: Option<&str>) -> PathBuf {
+        cwd.map_or_else(|| self.options.workspace.clone(), PathBuf::from)
+    }
+
+    /// The folder session `id` works in, where it lay when the session opened. Refused when something else, such as
+    /// a link a command made, has taken its place.
+    fn settled_folder(&self, id: &str, cwd: Option<&str>) -> Result<PathBuf, UiError> {
+        let settled = self.folders.lock().unwrap().get(id).cloned();
+        let folder = settled.unwrap_or_else(|| ish_caps::confine::settled(&self.named_folder(cwd)));
+        let now = ish_caps::confine::settled(&folder);
+        if now != folder {
+            return Err(invalid(format!(
+                "the session's folder {} is no longer the folder it was: it leads to {}",
+                folder.display(),
+                now.display()
+            )));
+        }
+        Ok(folder)
+    }
+}
+
 impl SessionFactory for CodingSessionFactory {
     /// Reads the key before the session's MCP servers start: what was read is kept out of the
     /// environment a server gets, whatever variable has a copy of it. A key that cannot be read
@@ -193,13 +241,66 @@ impl SessionFactory for CodingSessionFactory {
         }))
     }
 
-    fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
         let current = self.started();
+        let sandbox = context
+            .sandbox
+            .unwrap_or_else(|| self.sandbox(current.as_ref()));
         let mut options: Vec<ConfigOption> =
             self.model_option(current.as_ref()).into_iter().collect();
         let effort = current.and_then(|s| s.effort);
         options.push(ConfigOption::effort(effort.as_deref().unwrap_or("default")));
+        let (planner, subagents, skills) = (
+            self.options.planner,
+            self.options.subagents,
+            self.options.skills,
+        );
+        options.push(sandbox_option(sandbox));
+        options.extend([
+            feature("planner", "Planner", "The agent keeps a task list", planner),
+            feature(
+                "subagents",
+                "Subagents",
+                "The agent can give work to subagents",
+                subagents,
+            ),
+            feature(
+                "skills",
+                "Skills",
+                "The skills of the workspace are offered",
+                skills,
+            ),
+        ]);
         options
+    }
+
+    /// The settings files are read, and hold unless a flag or a variable says otherwise.
+    fn default_settings(&self) -> SessionSettings {
+        SessionSettings {
+            settings_files: true,
+            ..SessionSettings::default()
+        }
+    }
+
+    fn given(&self, key: &str) -> bool {
+        let set = |name: &str| (self.env)(name).is_some_and(|value| !value.is_empty());
+        match key {
+            "mode" => self.options.mode_given,
+            "model" => self.options.flags.model.is_some() || set("ISH_MODEL"),
+            "effort" => self.options.flags.effort.is_some() || set("ISH_EFFORT"),
+            "planner" => self.options.planner,
+            "subagents" => self.options.subagents,
+            "skills" => self.options.skills,
+            _ => false,
+        }
+    }
+
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        let workspace = || self.options.workspace.clone();
+        let root = cwd.map(PathBuf::from).unwrap_or_else(workspace);
+        std::path::absolute(&root)
+            .map(Some)
+            .map_err(|e| e.to_string())
     }
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
@@ -211,10 +312,7 @@ impl SessionFactory for CodingSessionFactory {
         if let Some(effort) = settings.effort.as_deref() {
             validate_effort(settings.provider_api, effort).map_err(invalid)?;
         }
-        let workspace = build
-            .cwd
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.options.workspace.clone());
+        let workspace = self.settled_folder(build.session_id, build.cwd)?;
         // The session wraps the tools itself (mode availability and the `ask` permission pause), so the agent is
         // built as `auto`, or `readonly` which mounts only `read`, `grep` and `glob`.
         let mut options: CodingAgentOptions = agent_options(&self.options, &settings);
@@ -224,8 +322,15 @@ impl SessionFactory for CodingSessionFactory {
             "auto"
         }
         .into();
+        let on = |key: &str| build.config.get(key).and_then(Value::as_bool);
+        options.planner = on("planner").unwrap_or(options.planner);
+        options.subagents = on("subagents").unwrap_or(options.subagents);
+        options.skills = on("skills").unwrap_or(options.skills);
         options.session_id = Some(build.session_id.to_string());
         options.job_controller = self.jobs.clone();
+        // The session confines its commands itself, as it says at each of them.
+        options.sandbox = SandboxMode::Off;
+        options.confined_by_session = true;
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
         let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
         let runner = agent.runner();
@@ -238,6 +343,22 @@ impl SessionFactory for CodingSessionFactory {
             system_prompt: Some(agent.system_prompt().to_string()),
             host: None,
         })
+    }
+
+    fn command_places(&self, context: &SessionContext) -> CommandPlaces {
+        let settings = self.started();
+        let folders = match context.cwd {
+            Some(_) => Vec::new(),
+            None => vec![self.options.workspace.clone()],
+        };
+        CommandPlaces {
+            folders,
+            own: settings
+                .as_ref()
+                .map(|settings| crate::cli::own_folders(&self.options, settings))
+                .unwrap_or_default(),
+            sandbox: self.sandbox(settings.as_ref()),
+        }
     }
 
     fn auth_env_names(&self) -> Vec<String> {
@@ -284,6 +405,23 @@ impl SessionFactory for CodingSessionFactory {
         )
     }
 
+    fn session_opened(&self, id: &str, cwd: Option<&str>) {
+        let folder = ish_caps::confine::settled(&self.named_folder(cwd));
+        self.folders.lock().unwrap().insert(id.to_owned(), folder);
+    }
+
+    /// Removes the temporary folder the closed session's commands used, unless its background jobs outlive it.
+    fn session_closed(&self, id: &str) {
+        self.folders.lock().unwrap().remove(id);
+        if self.end_jobs_on_close() {
+            if let Err(error) = ish_caps::LocalSandbox::remove_session_temp_dir(id) {
+                eprintln!(
+                    "ish code: could not remove the temporary folder of session {id}: {error}"
+                );
+            }
+        }
+    }
+
     /// Removes the deleted session's stored tool-output folder. Kept when the session's
     /// background jobs outlive it (isolated), since their logs live there.
     fn session_deleted(&self, id: &str) {
@@ -321,6 +459,7 @@ fn host(
     Ok(SessionHost::new(SessionHostConfig {
         store: Arc::new(store),
         factory: Arc::new(CodingSessionFactory {
+            folders: Default::default(),
             options: options.clone(),
             env,
             jobs: Some(controller),
@@ -331,6 +470,21 @@ fn host(
         }),
         jobs,
     }))
+}
+
+/// Says once, as the server starts, how the sessions' commands are confined, or that they run without the sandbox
+/// they were to have.
+fn say_sandbox(options: &Options, env: &EnvFn) {
+    let root = std::path::Path::new("/");
+    if let Ok(settings) = RunSettings::resolve(&options.flags, &|name| env(name), root, false) {
+        let mode = crate::cli::sandbox_mode(options, &settings);
+        if let (_, Some(warning)) = ish_caps::confine::for_mode(mode, "") {
+            eprintln!("ish code: warning: {warning}");
+        }
+        if let Some(notice) = ish_caps::confine::notice(mode, crate::agent::SANDBOX_SETTING) {
+            eprintln!("ish code: {notice}");
+        }
+    }
 }
 
 fn open_store(options: &Options) -> Result<SessionStore, String> {
@@ -368,6 +522,7 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
+    say_sandbox(options, &env);
     let host = host(options, Arc::clone(&env), store, model)?;
     serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
 }
@@ -452,6 +607,126 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A session's folder is looked up when it opens: a link put in its place later is not followed.
+    #[cfg(unix)]
+    #[test]
+    fn a_session_works_in_the_folder_it_was_opened_in() {
+        let factory = CodingSessionFactory {
+            asked: Default::default(),
+            options: crate::cli::parse_options_from(["serve-acp".to_string()].into_iter()).unwrap(),
+            env: Arc::new(|_| None),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            folders: Default::default(),
+            turn_key: Default::default(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().canonicalize().unwrap();
+        for name in ["work", "other"] {
+            std::fs::create_dir(at.join(name)).unwrap();
+        }
+        std::os::unix::fs::symlink(at.join("work"), at.join("named")).unwrap();
+        let named = at.join("named");
+        let cwd = named.to_str();
+        factory.session_opened("one", cwd);
+        // The name leads elsewhere now, the folder is still there.
+        std::fs::remove_file(&named).unwrap();
+        std::os::unix::fs::symlink(at.join("other"), &named).unwrap();
+        assert_eq!(factory.settled_folder("one", cwd).unwrap(), at.join("work"));
+        std::fs::rename(at.join("work"), at.join("moved")).unwrap();
+        std::os::unix::fs::symlink(at.join("other"), at.join("work")).unwrap();
+        let error = factory.settled_folder("one", cwd).unwrap_err();
+        assert!(error.message.contains("no longer the folder"), "{error:?}");
+        // Opened again, it is what the name says then.
+        factory.session_closed("one");
+        factory.session_opened("one", cwd);
+        assert_eq!(
+            factory.settled_folder("one", cwd).unwrap(),
+            at.join("other")
+        );
+    }
+
+    /// The session host says where a session works when it opens, when it moves, and when it is loaded again.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sessions_folder_is_settled_before_its_first_turn() {
+        let factory = Arc::new(CodingSessionFactory {
+            asked: Default::default(),
+            options: crate::cli::parse_options_from(["serve-acp".to_string()].into_iter()).unwrap(),
+            env: Arc::new(|_| None),
+            jobs: None,
+            mode: Mode::Auto,
+            model: None,
+            folders: Default::default(),
+            turn_key: Default::default(),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().canonicalize().unwrap();
+        for name in ["one", "two"] {
+            std::fs::create_dir(at.join(name)).unwrap();
+            std::os::unix::fs::symlink(at.join(name), at.join(format!("to-{name}"))).unwrap();
+        }
+        let named = |name: &str| Some(at.join(name).to_str().unwrap().to_owned());
+        let host = SessionHost::new(SessionHostConfig {
+            store: Arc::new(SessionStore::open_in_memory().unwrap()),
+            factory: factory.clone(),
+            jobs: Arc::new(ish_engine::session::NoJobs),
+        });
+        let session = host
+            .start_session(ish_data_plane::events::SessionOptions {
+                cwd: named("to-one"),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let id = session.id().to_owned();
+        let settled = || factory.folders.lock().unwrap().get(&id).cloned();
+        assert_eq!(settled(), Some(at.join("one")));
+        let moved = ish_engine::session::LoadOptions {
+            cwd: named("to-two"),
+            ..Default::default()
+        };
+        host.load_session_with(&id, moved).await.unwrap();
+        assert_eq!(settled(), Some(at.join("two")));
+        session.close().await;
+        assert_eq!(settled(), None);
+        host.load_session(&id, None).await.unwrap();
+        assert_eq!(settled(), Some(at.join("two")));
+    }
+
+    /// A closed session leaves no temporary folder of its commands, unless its background jobs go on in it.
+    #[test]
+    fn a_closed_session_has_its_temporary_folder_removed() {
+        for (args, kept) in [
+            (&["serve-acp"][..], false),
+            (&["serve-acp", "--isolated=force"], true),
+        ] {
+            let args = args.iter().map(|arg| arg.to_string());
+            let factory = CodingSessionFactory {
+                asked: Default::default(),
+                folders: Default::default(),
+                turn_key: Default::default(),
+                options: crate::cli::parse_options_from(args).unwrap(),
+                env: Arc::new(|_| None),
+                jobs: None,
+                mode: Mode::Auto,
+                model: None,
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let id = format!("test-close-{}-{kept}", std::process::id());
+            let sandbox = ish_caps::LocalSandbox::new(dir.path().to_str().unwrap())
+                .with_session_output_dir(&id);
+            let folder = sandbox.output_folder().unwrap();
+            std::fs::create_dir(folder.join("tmp")).unwrap();
+            std::fs::write(folder.join("bash-1.out"), "x").unwrap();
+            factory.session_closed(&id);
+            assert_eq!(folder.join("tmp").exists(), kept);
+            assert!(folder.join("bash-1.out").exists());
+            ish_caps::LocalSandbox::remove_session_output_dir(&id).unwrap();
+        }
+    }
     use crate::cli::parse_options_from;
 
     fn env_of(pairs: &[(&str, &str)]) -> EnvFn {
@@ -650,6 +925,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            folders: Default::default(),
             asked: Default::default(),
         };
         let known = factory.secrets();
@@ -669,6 +945,7 @@ mod tests {
         let arguments = ["serve-acp", "--config-dir", &dir.to_string_lossy()];
         let options = parse_options_from(arguments.into_iter().map(str::to_string)).unwrap();
         let factory = CodingSessionFactory {
+            folders: Default::default(),
             options,
             env: env_of(&[]),
             jobs: None,
@@ -698,6 +975,7 @@ mod tests {
         let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = reads.clone();
         let factory = Arc::new(CodingSessionFactory {
+            folders: Default::default(),
             options,
             env: Arc::new(move |name| match name {
                 "HOME" => Some("/nowhere".into()),
@@ -745,6 +1023,7 @@ mod tests {
         )
         .unwrap();
         let factory = CodingSessionFactory {
+            folders: Default::default(),
             options,
             env: env_of(&[]),
             jobs: None,
@@ -760,6 +1039,7 @@ mod tests {
         let default_options =
             parse_options_from(["serve-acp"].into_iter().map(str::to_string)).unwrap();
         let default_factory = CodingSessionFactory {
+            folders: Default::default(),
             options: default_options,
             env: env_of(&[("ISH_API_KEY_ENV", "ENV_CUSTOM_KEY")]),
             jobs: None,
@@ -779,6 +1059,66 @@ mod tests {
         );
     }
 
+    /// Planner, subagents and skills are options of the session; what a flag or a variable says counts before the
+    /// settings files.
+    #[test]
+    fn features_are_switched_per_session_and_flags_count_before_the_files() {
+        let dir = std::env::temp_dir().join(format!("ish-acp-features-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap();
+        let factory = |args: &[&str], env: &[(&'static str, &'static str)]| {
+            let args = ["serve-acp"].iter().chain(args).map(|arg| arg.to_string());
+            CodingSessionFactory {
+                folders: Default::default(),
+                options: parse_options_from(args).unwrap(),
+                env: env_of(env),
+                jobs: None,
+                mode: Mode::Auto,
+                model: None,
+                turn_key: Default::default(),
+                asked: Default::default(),
+            }
+        };
+        let key = [("OPENAI_API_KEY", "fake-key-for-the-test")];
+        let plain = factory(&[], &key);
+        assert!(plain.default_settings().settings_files);
+        let values = |factory: &CodingSessionFactory| {
+            let all = factory.config_options(&SessionContext::default());
+            let feature = |key: &str| all.iter().find(|o| o.key == key).unwrap().value.clone();
+            json!([feature("planner"), feature("subagents"), feature("skills")])
+        };
+        assert_eq!(values(&plain), json!([false, false, false]));
+        let tools = |config: Value| {
+            let config = serde_json::from_value(config).unwrap();
+            let build = TurnBuild {
+                cwd: Some(cwd),
+                ..TurnBuild::new("features-test", Mode::Auto, &config)
+            };
+            let agent = plain.build_turn(&build).unwrap();
+            let names = agent.tools.iter().map(|tool| tool.name().to_string());
+            names.collect::<std::collections::BTreeSet<_>>()
+        };
+        let off = tools(json!({}));
+        let on = tools(json!({"planner": true, "subagents": true}));
+        let added: Vec<_> = on.difference(&off).map(String::as_str).collect();
+        assert!(
+            added.contains(&"task") && added.contains(&"update_plan"),
+            "{added:?}"
+        );
+        for key in ["mode", "model", "effort", "planner"] {
+            assert!(!plain.given(key), "{key}");
+        }
+        let given = factory(
+            &["--mode", "ask", "--planner", "--model", "m"],
+            &[("ISH_EFFORT", "low")],
+        );
+        for key in ["mode", "model", "effort", "planner"] {
+            assert!(given.given(key), "{key}");
+        }
+        assert_eq!(values(&given), json!([true, false, false]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn settings_reports_invalid_request_on_bad_effort_not_auth_required() {
         let options = parse_options_from(
@@ -788,6 +1128,7 @@ mod tests {
         )
         .unwrap();
         let factory = CodingSessionFactory {
+            folders: Default::default(),
             options,
             env: env_of(&[]),
             jobs: None,
@@ -830,6 +1171,7 @@ mod tests {
         std::fs::write(workspace.join("wide.txt"), wide.join("\n") + "\n").unwrap();
         let options = parse_options_from(["serve-acp"].into_iter().map(str::to_string)).unwrap();
         let factory = CodingSessionFactory {
+            folders: Default::default(),
             options,
             env: env_of(&[("OPENAI_API_KEY", "fake-key-for-the-test")]),
             jobs: None,

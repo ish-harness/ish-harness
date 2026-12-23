@@ -732,6 +732,14 @@ pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T,
     tokio::task::spawn_blocking(work).await.map_err(|e| unfinished(Some(Box::new(e)))).and_then(|result| result)
 }
 
+/// The members of an object that are given: an unset member is absent on the wire, never null.
+pub(crate) fn present(value: Json) -> Json {
+    match value {
+        Json::Object(members) => Json::Object(members.into_iter().filter(|(_, member)| !member.is_null()).collect()),
+        other => other,
+    }
+}
+
 /// The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what the
 /// core needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).
 pub(crate) struct Pulls {
@@ -776,7 +784,7 @@ impl Pulls {
     }
 
     fn request(id: &str, turn: &Option<Turn<'_>>) -> Json {
-        serde_json::json!({"stream": id, "after": turn.as_ref().and_then(|after| **after)})
+        present(serde_json::json!({"stream": id, "after": turn.as_ref().and_then(|after| **after)}))
     }
 
     /// The event of an answer; none at the end. It is handed out even when it cannot be decoded: its error is raised once, and the next pull

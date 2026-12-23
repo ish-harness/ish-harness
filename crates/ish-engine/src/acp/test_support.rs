@@ -9,10 +9,10 @@ use super::{serve_acp, AcpError, AcpServerConfig, EnvLookup};
 use crate::models::ModelBackend;
 use crate::session::tests::{host_with, ScriptModel, TestFactory};
 use crate::session::{
-    ProcessJobs, SessionContext, SessionFactory, SessionHost, TurnAgent, TurnBuild,
+    CommandPlaces, ProcessJobs, SessionContext, SessionFactory, SessionHost, TurnAgent, TurnBuild,
 };
 use ish_data_plane::acp::schema::{Direction, Validator};
-use ish_data_plane::events::{ConfigOption, UiError};
+use ish_data_plane::events::{ConfigOption, SandboxMode, UiError};
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -423,6 +423,8 @@ pub(crate) struct AcpFactory {
     inner: Arc<TestFactory>,
     pub auth: Vec<String>,
     pub commands: Vec<Value>,
+    /// What holds for a session that names none.
+    pub sandbox: SandboxMode,
 }
 
 impl SessionFactory for AcpFactory {
@@ -441,6 +443,12 @@ impl SessionFactory for AcpFactory {
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         self.inner.build_turn(build)
+    }
+    fn command_places(&self, _context: &SessionContext) -> CommandPlaces {
+        CommandPlaces {
+            sandbox: self.sandbox,
+            ..CommandPlaces::default()
+        }
     }
     fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
         self.commands.clone()
@@ -462,6 +470,7 @@ pub(crate) struct Options {
     pub commands: Vec<Value>,
     pub env: HashMap<String, String>,
     pub max_turns: usize,
+    pub sandbox: SandboxMode,
 }
 
 impl Default for Options {
@@ -471,6 +480,7 @@ impl Default for Options {
             commands: Vec::new(),
             env: HashMap::new(),
             max_turns: 8,
+            sandbox: SandboxMode::Workspace,
         }
     }
 }
@@ -492,6 +502,7 @@ pub(crate) fn setup(
         inner,
         auth: options.auth,
         commands: options.commands,
+        sandbox: options.sandbox,
     });
     let (host, jobs) = host_with(factory);
     let client = serve(&host, options.env);

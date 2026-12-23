@@ -150,7 +150,7 @@ fn a_session_runs_turns_and_reports_its_log() {
     let opened = data("session.start", json!({"agent": agent}));
     let handle = opened["handle"].as_str().unwrap().to_string();
     assert!(handle.starts_with("agent_session_"));
-    assert_eq!(opened["last_sequence"], 0);
+    assert_eq!(opened["last_sequence"], 1, "what confines its commands");
     let session_id = opened["session_id"].as_str().unwrap().to_string();
 
     // a turn: its stream carries the session events and its result is the run response
@@ -185,7 +185,13 @@ fn a_session_runs_turns_and_reports_its_log() {
         .clone();
     assert_eq!(first["sequence"], 1);
     assert_eq!(first["session_id"], session_id.as_str());
-    assert_eq!(first["kind"], "turn_start");
+    assert_eq!(first["kind"], "sandbox_state");
+    let second = data(
+        "session.events.advance",
+        crate::ffi::stream::behind(log.clone()),
+    )["event"]
+        .clone();
+    assert_eq!(second["kind"], "turn_start");
 
     // prompt parts are the same turn with typed parts; a reasoning part is not a prompt part
     let turn = data(
@@ -510,24 +516,7 @@ fn a_waiting_permission_is_posted_to_the_servers_webhook() {
     let prompt = format!("/api/sessions/{id}/prompt");
     let turn = std::thread::spawn(move || ask("POST", &prompt, r#"{"text":"go"}"#));
 
-    let (mut socket, _) = hook.accept().unwrap();
-    let mut raw = Vec::new();
-    let posted: Value = loop {
-        let mut buffer = [0u8; 4096];
-        let read = socket.read(&mut buffer).unwrap();
-        assert!(read > 0, "the webhook ended early");
-        raw.extend_from_slice(&buffer[..read]);
-        let text = String::from_utf8_lossy(&raw);
-        if let Some(body) = text.split_once("\r\n\r\n").map(|(_, body)| body) {
-            if let Ok(body) = serde_json::from_str(body) {
-                break body;
-            }
-        }
-    };
-    socket
-        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
-        .unwrap();
-    let raw = String::from_utf8_lossy(&raw);
+    let (raw, posted) = next_webhook(&hook);
     assert!(raw.starts_with("POST /hook?key=k1 "), "{raw}");
     assert!(
         !raw.contains(secret) && !raw.contains("server-token"),
@@ -549,6 +538,104 @@ fn a_waiting_permission_is_posted_to_the_servers_webhook() {
     assert!(turn.join().unwrap().contains("turn_end"));
     let made = std::fs::read_to_string(root.path().join("made.txt")).unwrap();
     assert_eq!(made.trim(), secret, "the call itself has the real value");
+    for handle in [&served["handle"], &json!(persistence), &sandbox["handle"]] {
+        data("handle.close", json!({"handle": handle}));
+    }
+}
+
+/// The next request `hook` gets, whole and its JSON body, answered with 200.
+fn next_webhook(hook: &std::net::TcpListener) -> (String, Value) {
+    let (mut socket, _) = hook.accept().unwrap();
+    let mut raw = Vec::new();
+    let posted: Value = loop {
+        let mut buffer = [0u8; 4096];
+        let read = socket.read(&mut buffer).unwrap();
+        assert!(read > 0, "the webhook ended early");
+        raw.extend_from_slice(&buffer[..read]);
+        let text = String::from_utf8_lossy(&raw);
+        if let Some(body) = text.split_once("\r\n\r\n").map(|(_, body)| body) {
+            if let Ok(body) = serde_json::from_str(body) {
+                break body;
+            }
+        }
+    };
+    socket
+        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+        .unwrap();
+    (String::from_utf8_lossy(&raw).into_owned(), posted)
+}
+
+/// Turns that begin from the queue, one at once and one after the turn before it: each permission,
+/// question and plan they wait for is posted once, with the address that takes its answer.
+#[test]
+fn every_request_of_a_turn_from_the_queue_is_posted_to_the_webhook() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let root_dir = root.path().to_str().unwrap();
+    let sandbox = data("sandbox.create", json!({"root_dir": root_dir}));
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("bash", &json!({"command": "echo a > made.txt"})),
+        chat_reply("done", 3, 2),
+        chat_tool_call_reply("ask_user", &json!({"question": "Which?"})),
+        chat_reply("done", 3, 2),
+        chat_tool_call_reply("present_plan", &json!({"plan": "1. look"})),
+        chat_reply("done", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = data("sandbox.tools", json!({"handle": sandbox["handle"]}))["tools"].clone();
+    let hook = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let options = json!({"auth_token": "server-token", "allow_private_webhooks": true,
+                         "webhook_url": format!("http://{}/hook", hook.local_addr().unwrap())});
+    let served = data(
+        "session.serve_http",
+        json!({"agent": agent, "options": options}),
+    );
+    let port = served["port"].as_u64().unwrap();
+    let ask = |method: &str, path: &str, body: Value| -> Value {
+        let answer = authorized_request(port, "server-token", method, path, &body.to_string());
+        let answer = answer.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200"), "{path}: {answer}");
+        serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    let options = json!({"options": {"mode": "ask", "interactive": true}});
+    let id = ask("POST", "/api/sessions", options)["session_id"].clone();
+    let session = format!("/api/sessions/{}", id.as_str().unwrap());
+    let queue = format!("{session}/queue");
+    let message = |text: &str| json!({"parts": [{"type": "text", "text": text}]});
+
+    // A test server that is told of nothing fails here, not at the end of the test run's time.
+    let (told, requests) = std::sync::mpsc::channel();
+    std::thread::spawn(move || while told.send(next_webhook(&hook).1).is_ok() {});
+    let next = |kind: &str, route: &str| -> String {
+        let posted = requests.recv_timeout(std::time::Duration::from_secs(30));
+        let posted = posted.unwrap_or_else(|_| panic!("no webhook of {kind}"));
+        assert_eq!(
+            (&posted["event"], &posted["session_id"]),
+            (&json!(kind), &id)
+        );
+        let path = format!(
+            "{session}/{route}/{}",
+            posted["request_id"].as_str().unwrap()
+        );
+        let url = format!("{}{path}", served["url"].as_str().unwrap());
+        assert_eq!(posted["resume_url"], url);
+        path
+    };
+
+    assert_eq!(ask("POST", &queue, message("one"))["state"], "started");
+    let permission = next("permission_requested", "permissions");
+    assert_eq!(ask("POST", &queue, message("two"))["state"], "waiting");
+    ask("POST", &permission, json!({"option_id": "allow_once"}));
+    let question = next("question_requested", "questions");
+    ask("PUT", &format!("{session}/mode"), json!({"mode": "plan"}));
+    ask("POST", &queue, message("three"));
+    ask("POST", &question, json!({"text": "this"}));
+    let plan = next("plan_presented", "plans");
+    ask("POST", &plan, json!({"decision": "rejected"}));
+    ask("DELETE", &session, json!({}));
+    assert!(requests.try_recv().is_err(), "a request was posted twice");
     for handle in [&served["handle"], &json!(persistence), &sandbox["handle"]] {
         data("handle.close", json!({"handle": handle}));
     }
@@ -775,6 +862,78 @@ fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
     data("handle.close", json!({"handle": handle}));
     data("handle.close", json!({"handle": persistence}));
     data("handle.close", json!({"handle": sandbox}));
+}
+
+/// The `bash` of an agent's sandbox runs confined in a session, though the sandbox itself was made without: the
+/// session says so, a load can turn it off, and two sessions of one agent are each confined as they say.
+#[test]
+fn an_agents_bash_is_confined_as_its_session_says() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let place = tempfile::tempdir().unwrap();
+    let top = place.path().canonicalize().unwrap();
+    let (root, beside) = (top.join("root"), top.join("beside"));
+    for folder in [&root, &beside] {
+        std::fs::create_dir(folder).unwrap();
+    }
+    let made = json!({"root_dir": root.to_str().unwrap()});
+    let sandbox = data("sandbox.create", made)["handle"].clone();
+    let catalog = data("sandbox.tools", json!({"handle": sandbox}));
+    let tools = catalog["tools"].as_array().unwrap().iter();
+    let tools: Vec<Value> = tools.filter(|t| t["name"] == "bash").cloned().collect();
+    let out = beside.join("out");
+    let command = json!({"command": format!("echo x > '{}'", out.display())});
+    let turn = || {
+        [
+            chat_tool_call_reply("bash", &command),
+            chat_reply("done", 3, 2),
+        ]
+    };
+    let model = Model::scripted((0..3).flat_map(|_| turn()).collect());
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = json!(tools);
+    // What the session says, and that its next command meets just that.
+    let check = |handle: &Value, mode: &str| {
+        let info = data("session.info", json!({"handle": handle}));
+        assert_eq!(info["sandbox"]["mode"], mode, "{info}");
+        let options = data("session.config", json!({"handle": handle}))["options"].clone();
+        let option = options.as_array().unwrap().iter();
+        let option = option.into_iter().find(|option| option["key"] == "sandbox");
+        assert_eq!(option.unwrap()["value"], mode, "{options}");
+        let prompt = json!({"handle": handle, "text": "go"});
+        let events = drain(data("session.prompt", prompt)["stream"].as_str().unwrap());
+        let started = events.iter().find(|e| e["event_type"] == "tool_start");
+        let started = started.unwrap_or_else(|| panic!("{events:?}")).to_string();
+        let files = info["sandbox"]["files"].as_str().unwrap();
+        assert!(
+            started.contains(&format!("\"files\":\"{files}\"")),
+            "{started}"
+        );
+        assert_eq!(out.exists(), files != "enforced", "{info}");
+        let _ = std::fs::remove_file(&out);
+        files.to_owned()
+    };
+    let first = data("session.start", json!({"agent": agent}));
+    let off = json!({"agent": agent, "options": {"sandbox": "off"}});
+    let second = data("session.start", off);
+    let files = check(&first["handle"], "workspace");
+    let machine = crate::caps::confine::status().files;
+    let expected = if machine { "enforced" } else { "not_enforced" };
+    assert_eq!(files, expected);
+    assert_eq!(check(&second["handle"], "off"), "off");
+    data("handle.close", json!({"handle": first["handle"]}));
+    let load = json!({"agent": agent, "session_id": first["session_id"], "sandbox": "off"});
+    let loaded = data("session.load", load);
+    assert_eq!(check(&loaded["handle"], "off"), "off");
+    for handle in [
+        &loaded["handle"],
+        &second["handle"],
+        &json!(persistence),
+        &sandbox,
+    ] {
+        data("handle.close", json!({"handle": handle}));
+    }
 }
 
 /// Closing a session ends the background jobs its `bash` calls left, except those of an isolated sandbox, which
@@ -1014,7 +1173,7 @@ fn an_event_stream_keeps_its_released_session_open_until_it_is_released() {
     data("handle.close", json!({"handle": turn}));
     let log = data(
         "session.events",
-        json!({"handle": handle, "after_sequence": 0}),
+        json!({"handle": handle, "after_sequence": 1}),
     )["stream"]
         .as_str()
         .unwrap()
@@ -1163,7 +1322,7 @@ fn an_event_of_the_log_is_answered_until_a_pull_names_it() {
     });
     super::test_pause::clear(&log);
     let taken = data("session.events.advance", first.clone());
-    assert_eq!(taken["event"]["kind"], "turn_start", "{taken}");
+    assert_eq!(taken["event"]["kind"], "sandbox_state", "{taken}");
     assert_eq!(taken["sequence"], taken["event"]["sequence"], "{taken}");
     assert_eq!(data("session.events.advance", first), taken);
     let mut ahead = super::stream::behind(log.clone());
@@ -1208,7 +1367,7 @@ fn an_event_stream_of_a_released_idle_session_ends_after_the_logged_events() {
     run_turn(&handle, "hi");
     let log = data(
         "session.events",
-        json!({"handle": handle, "after_sequence": 0}),
+        json!({"handle": handle, "after_sequence": 1}),
     )["stream"]
         .as_str()
         .unwrap()
@@ -1558,6 +1717,56 @@ fn sessions_closed_during_a_sandbox_bash_call_leave_nothing_running() {
     data("handle.close", json!({"handle": persistence}));
     data("handle.close", json!({"handle": sandbox}));
     drop(model);
+}
+
+/// The sandbox's `bash` runs on a task of its own: what it prints is shown all the same, while it runs.
+#[test]
+fn a_command_of_an_sdk_sandbox_shows_its_output_while_it_runs() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let shell = crate::caps::shell::resolve_shell();
+    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
+        assert!(std::env::var_os("CI").is_none(), "bash is missing");
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .clone();
+    let command = "echo one; until [ -f go ]; do sleep 0.1; done; echo two";
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("bash", &json!({"command": command, "timeout": 20})),
+        chat_reply("done", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = data("sandbox.tools", json!({"handle": sandbox}))["tools"].clone();
+    let handle = data("session.start", json!({"agent": agent}))["handle"].clone();
+    let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+    let mut shown = String::new();
+    loop {
+        let stream = turn["stream"].as_str().unwrap();
+        let next = data("agent.stream.advance", crate::ffi::stream::behind(stream));
+        let event = &next["event"];
+        assert!(
+            !event.is_null(),
+            "the turn ended without the end of the call"
+        );
+        if event["event_type"] == "tool_update" {
+            shown.push_str(event["data"]["output"]["text"].as_str().unwrap());
+            // The command waits for this file, so the line was shown while it ran.
+            std::fs::write(root.path().join("go"), "").unwrap();
+        }
+        if event["event_type"] == "tool_end" {
+            break;
+        }
+    }
+    assert_eq!(shown, "one\ntwo\n");
+    for open in [&handle, &persistence.into(), &sandbox] {
+        data("handle.close", json!({"handle": open}));
+    }
 }
 
 #[test]
@@ -2362,7 +2571,10 @@ fn a_waiting_event_stream_looks_at_its_session_only_when_something_changed() {
         .as_str()
         .unwrap()
         .to_string();
-    let log = data("session.events", json!({"handle": handle}))["stream"]
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 1}),
+    )["stream"]
         .as_str()
         .unwrap()
         .to_string();
@@ -2859,7 +3071,8 @@ fn closing_a_session_leaves_the_closing_token_of_another_with_the_same_id() {
     data("handle.close", json!({"handle": persistence}));
 }
 
-/// The answers of the operations that name an item the session does not have: one for each kind.
+/// The answers of the operations that name an item the session does not have, one for each kind,
+/// and of one that names files nobody recorded.
 /// An operation that is not built yet says so, and that is its answer here.
 pub(super) fn answers_for_missing_items() -> Vec<Value> {
     let model = Model::new("never asked");
@@ -2936,6 +3149,16 @@ pub(super) fn answers_for_missing_items() -> Vec<Value> {
         );
         answers.push(answer);
     }
+    // without a folder there are no files to go back
+    let turn = data("session.prompt", json!({"handle": handle, "text": "hi"}));
+    drain(turn["stream"].as_str().unwrap());
+    let answer = failure(
+        "session.restore_checkpoint",
+        json!({"handle": handle, "checkpoint_id": "cp-1", "restore": "files"}),
+    );
+    assert_eq!(answer["code"], "unavailable", "{answer}");
+    assert_eq!(answer["details"], json!({"reason": "folder_missing"}));
+    answers.push(answer);
     data("handle.close", json!({"handle": handle}));
     data("handle.close", json!({"handle": persistence}));
     answers
@@ -3165,6 +3388,54 @@ fn agent_at(model: &Model, persistence: &str, root: &std::path::Path) -> Value {
     let mut agent = agent(model, persistence);
     agent["tools"] = data("sandbox.tools", json!({"handle": created["handle"]}))["tools"].clone();
     agent
+}
+
+#[test]
+fn a_sessions_tools_reach_a_folder_that_was_added() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let root = tempfile::tempdir().unwrap();
+    let added = tempfile::tempdir().unwrap();
+    std::fs::write(added.path().join("a.txt"), "beside\n").unwrap();
+    let file = added.path().join("a.txt").to_str().unwrap().to_string();
+    let call = || chat_tool_call_reply("read", &json!({"path": file}));
+    // A read outside the folders ends its turn, so the first turn asks the model once.
+    let new = added.path().join("b.txt");
+    let write = json!({"path": new.to_str().unwrap(), "content": "there\n"});
+    let replies = [
+        call(),
+        call(),
+        chat_reply("done", 3, 2),
+        chat_tool_call_reply("write", &write),
+        chat_reply("done", 3, 2),
+    ];
+    let model = Model::scripted(replies.into());
+    let dir = tempfile::tempdir().unwrap();
+    let agent = agent_at(&model, &store(&dir), root.path());
+    let cwd = root.path().to_str().unwrap();
+    let opened = data(
+        "session.start",
+        json!({"agent": agent, "options": {"mode": "auto", "cwd": cwd}}),
+    );
+    let handle = &opened["handle"];
+    let read = || {
+        let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+        let events = drain(turn["stream"].as_str().unwrap());
+        let end = events
+            .iter()
+            .find(|event| event["event_type"] == "tool_end");
+        end.unwrap_or_else(|| panic!("{events:?}"))["data"]["result"].to_string()
+    };
+    assert!(!read().contains("beside"));
+    let added = added.path().to_str().unwrap();
+    data(
+        "session.add_folder",
+        json!({"handle": handle, "path": added}),
+    );
+    let after = read();
+    assert!(after.contains("beside"), "{after}");
+    read();
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "there\n");
+    data("handle.close", json!({"handle": handle}));
 }
 
 #[test]

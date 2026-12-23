@@ -150,6 +150,11 @@ pub(super) struct Told {
     omitted_chars: u64,
 }
 
+/// The session the running work belongs to.
+fn current_session() -> Option<String> {
+    crate::jobs::current_job_owner().map(|owner| owner.id)
+}
+
 impl SeparateSandbox {
     pub fn new(places: Arc<dyn SandboxPlaces>, settings: SeparateSettings) -> Result<Self, String> {
         let working_dir = super::path::checked("working_dir", &settings.working_dir)?;
@@ -186,7 +191,7 @@ impl SeparateSandbox {
             old_text,
             new_text: new_text.to_string(),
         };
-        changes.push_back((crate::jobs::current_job_owner(), change));
+        changes.push_back((current_session(), change));
     }
 
     /// The change the last finished `write` or `edit` of `path` (from the folder `cwd`) made in `session`. It is known
@@ -269,6 +274,15 @@ impl SeparateSandbox {
         self.places.confinement(session)
     }
 
+    /// What confines each of its commands.
+    pub fn own_confinement(&self) -> ish_data_plane::events::CallConfinement {
+        let state = self.confinement(current_session().as_deref());
+        ish_data_plane::events::CallConfinement {
+            files: state.files,
+            network: state.network,
+        }
+    }
+
     /// Whether each session has a sandbox of its own.
     pub fn per_session(&self) -> bool {
         self.places.per_session()
@@ -348,10 +362,7 @@ impl SeparateSandbox {
             "Your commands and file tools run in a sandbox, apart from the user's machine. Its working folder is `{}`.",
             self.working_dir()
         );
-        for sentence in self
-            .places
-            .about(crate::jobs::current_job_owner().as_deref())
-        {
+        for sentence in self.places.about(current_session().as_deref()) {
             note.push(' ');
             note.push_str(&sentence);
         }
@@ -366,8 +377,7 @@ impl SeparateSandbox {
 
     /// The sandbox of the session this work belongs to.
     pub(super) fn place(&self) -> Arc<dyn SandboxBackend> {
-        self.places
-            .place(crate::jobs::current_job_owner().as_deref())
+        self.places.place(current_session().as_deref())
     }
 
     fn reader(&self) -> &str {
@@ -1372,6 +1382,10 @@ impl SeparateTool {
 
 #[async_trait]
 impl ToolBackend for SeparateTool {
+    fn own_confinement(&self) -> Option<ish_data_plane::events::CallConfinement> {
+        Some(self.sandbox.own_confinement())
+    }
+
     fn name(&self) -> &str {
         self.name_str()
     }

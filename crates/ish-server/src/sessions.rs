@@ -27,7 +27,7 @@ use ish_engine::sse::{SseNext, SseStream, KEEPALIVE_COMMENT};
 use ish_engine::{ModelBackend, RunnerConfig};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -358,9 +358,6 @@ pub struct ServerSessionFactory {
     settings: ResolvedSettings,
     /// Scripted models of `mock` sessions, so a script continues across the session's turns.
     scripts: Mutex<HashMap<String, Arc<ScriptedModel>>>,
-    /// The sessions whose latest prompt came from a caller that may use the server's provider
-    /// key ([`crate::may_use_server_key`]); a turn of any other session is refused that key.
-    server_key_sessions: Mutex<HashSet<String>>,
 }
 
 impl ServerSessionFactory {
@@ -370,18 +367,6 @@ impl ServerSessionFactory {
             db_path,
             settings,
             scripts: Mutex::new(HashMap::new()),
-            server_key_sessions: Mutex::new(HashSet::new()),
-        }
-    }
-
-    /// Record, for the turn a prompt to session `id` starts, whether the prompt's caller may use
-    /// the server's provider key.
-    pub(crate) fn note_prompt_caller(&self, id: &str, may_use_server_key: bool) {
-        let mut sessions = self.server_key_sessions.lock();
-        if may_use_server_key {
-            sessions.insert(id.to_string());
-        } else {
-            sessions.remove(id);
         }
     }
 
@@ -404,8 +389,11 @@ impl ServerSessionFactory {
             return Ok(model);
         }
         // a session's agent carries no key member (`admit` refuses one): its key is the server's,
-        // for a turn whose prompt came from a caller that may use it
-        let may_use_server_key = self.server_key_sessions.lock().contains(build.session_id);
+        // for a turn whose message came from a caller that may use it
+        let may_use_server_key = build
+            .origin
+            .and_then(crate::AuthIdentity::from_origin)
+            .is_some_and(|sender| crate::may_use_server_key(&sender));
         let key = match self.settings.model_key(
             &options.provider,
             None,
@@ -458,19 +446,15 @@ impl ServerSessionFactory {
             .map_err(|error| invalid(format!("model configuration: {error}")))
     }
 
-    /// Drop what the factory keeps for session `id` (its mock script, its prompt caller's
-    /// permission) once it is closed.
+    /// Drop what the factory keeps for session `id` (its mock script) once it is closed.
     pub(crate) fn forget_session(&self, id: &str) {
         self.scripts.lock().remove(id);
-        self.server_key_sessions.lock().remove(id);
     }
 
     /// How many sessions the factory keeps something for.
     #[cfg(test)]
     pub(crate) fn kept_sessions(&self) -> usize {
-        let mut ids: HashSet<String> = self.scripts.lock().keys().cloned().collect();
-        ids.extend(self.server_key_sessions.lock().iter().cloned());
-        ids.len()
+        self.scripts.lock().len()
     }
 
     fn tools_for(
@@ -489,6 +473,7 @@ impl ServerSessionFactory {
                 tools.push(Arc::new(crate::WorkspaceTool {
                     name,
                     sandbox: sandbox.clone(),
+                    workspace: self.workspace.clone(),
                 }));
             }
         }
@@ -497,6 +482,11 @@ impl ServerSessionFactory {
         }
         Ok(tools)
     }
+}
+
+/// Whether `folder` (canonical) is a directory of the workspace now.
+pub(crate) fn in_workspace(workspace: &Path, folder: &Path) -> bool {
+    resolve_cwd(workspace, &folder.to_string_lossy()).is_ok_and(|resolved| resolved == folder)
 }
 
 /// `cwd` as a folder of the workspace (a relative path is relative to it).
@@ -558,6 +548,17 @@ impl SessionFactory for ServerSessionFactory {
             resolve_cwd(&self.workspace, cwd).map(|folder| folder.to_string_lossy().into_owned())
         })
         .transpose()
+    }
+
+    /// Where the workspace tools of a session read.
+    fn tools_root(&self, cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
+        let root = match cwd {
+            None => self.workspace.clone(),
+            Some(cwd) => resolve_cwd(&self.workspace, cwd).map_err(|error| error.message)?,
+        };
+        std::path::absolute(&root)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     /// Inside the workspace, like a session's working directory.
@@ -715,6 +716,8 @@ pub(crate) async fn handle(
             })
             .collect(),
         body,
+        // A turn is built for who sent its message (the server's provider key).
+        origin: Some(auth.origin()),
     };
     // An event stream takes a slot before its request runs (a prompt's turn is not run without
     // one): streams are long-lived, and some connections stay for the short requests that
@@ -730,15 +733,9 @@ pub(crate) async fn handle(
     } else {
         None
     };
-    // A turn uses the server's provider key only when the caller of its prompt may use it.
-    if is_prompt(&state.sessions, method, path) {
-        if let Some(id) = session_segments(path).first() {
-            state
-                .session_factory
-                .note_prompt_caller(id, crate::may_use_server_key(auth));
-        }
-    }
-    let audited = audit_event(method, path, request.query.as_deref(), &Value::Null).is_some();
+    let kept = kept_for_project(&request.body);
+    let query = request.query.as_deref();
+    let audited = audit_event(method, path, query, kept, &Value::Null).is_some();
     let call = SessionCall {
         state: Arc::clone(state),
         auth: auth.clone(),
@@ -790,6 +787,7 @@ impl SessionCall {
         } = self;
         let (state, auth, method, path) = (&state, &auth, &method, path.as_str());
         let query = request.query.clone();
+        let kept = kept_for_project(&request.body);
         match state.sessions.handle(request).await {
             ApiReply::NotMine => None,
             ApiReply::Sse(stream) => Some(sse_response(stream, SSE_KEEPALIVE, stream_slot)),
@@ -797,19 +795,13 @@ impl SessionCall {
                 status,
                 body: reply,
             } => {
-                // A prompt to a session that does not exist leaves nothing behind.
-                if status == 404 && is_prompt(&state.sessions, method, path) {
-                    if let Some(id) = session_segments(path).first() {
-                        state.session_factory.forget_session(id);
-                    }
-                }
                 if status == 200 {
                     if let ("DELETE", [id]) = (method.as_str(), session_segments(path).as_slice()) {
                         state.session_factory.forget_session(id);
                     }
                     // The session API has acted. An audit entry that cannot be written is never
                     // dropped silently: the caller is told, with the result of what was done.
-                    if !audit(state, auth, method, path, query.as_deref(), &reply).await {
+                    if !audit(state, auth, method, path, (query.as_deref(), kept), &reply).await {
                         return Some(json_response(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             json!({
@@ -832,8 +824,8 @@ impl SessionCall {
 /// The key under which the session calls still running are counted.
 pub(crate) const SESSION_CALLS: &str = "session-calls";
 
-/// Whether a request sends a session a message to run (`POST /api/sessions/{id}/prompt` or
-/// `/queue`), in any spelling of the path the session API routes there.
+/// Whether a request carries a message for a session (a prompt, a queued message or a change of
+/// one), in any spelling of the path the session API routes there.
 pub(crate) fn is_prompt(
     api: &ish_engine::http_api::SessionApi,
     method: &Method,
@@ -844,7 +836,7 @@ pub(crate) fn is_prompt(
         path: path.to_string(),
         ..ApiRequest::default()
     };
-    *method == Method::POST && (api.opens_stream(&request) || api.enqueues(&request))
+    api.carries_message(&request)
 }
 
 /// The path segments after `/api/sessions`, percent-decoded as the session API reads them.
@@ -857,11 +849,20 @@ fn session_segments(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// The audit event of a session route and its details, for a route that has one.
+/// The option a request answers a permission request with, when it keeps a rule for the project.
+fn kept_for_project(body: &[u8]) -> Option<&'static str> {
+    const KEEPS: &str = ish_data_plane::events::PermissionOption::ALLOW_PROJECT;
+    let body: Value = serde_json::from_slice(body).ok()?;
+    (body["option_id"] == KEEPS).then_some(KEEPS)
+}
+
+/// The audit event of a session route and its details, for a route that has one. `kept`: see
+/// [`kept_for_project`].
 fn audit_event(
     method: &Method,
     path: &str,
     query: Option<&str>,
+    kept: Option<&str>,
     reply: &Value,
 ) -> Option<(&'static str, Value)> {
     let segments = session_segments(path);
@@ -891,6 +892,15 @@ fn audit_event(
             "SESSION_FOLDER_CHANGED",
             json!({"session_id": id, "folders": reply.get("folders")}),
         )),
+        ("DELETE", [id, "rules", rule]) => Some((
+            "SESSION_RULE_REMOVED",
+            json!({"session_id": id, "rule_id": rule}),
+        )),
+        // A rule for the project counts in every session of the folder.
+        ("POST", [id, "permissions", request]) if kept.is_some() => Some((
+            "SESSION_RULE_KEPT",
+            json!({"session_id": id, "request_id": request, "option_id": kept}),
+        )),
         ("POST", [id, "checkpoints", checkpoint, "restore"]) => Some((
             "SESSION_RESTORED",
             json!({"session_id": id, "checkpoint_id": checkpoint}),
@@ -906,10 +916,10 @@ async fn audit(
     auth: &AuthIdentity,
     method: &Method,
     path: &str,
-    query: Option<&str>,
+    (query, kept): (Option<&str>, Option<&str>),
     reply: &Value,
 ) -> bool {
-    let Some((name, mut details)) = audit_event(method, path, query, reply) else {
+    let Some((name, mut details)) = audit_event(method, path, query, kept, reply) else {
         return true;
     };
     details["tenant"] = json!(auth.tenant);

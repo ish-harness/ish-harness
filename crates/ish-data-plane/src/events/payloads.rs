@@ -119,6 +119,9 @@ pub struct QuestionRequested {
     pub request_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// The subagent that asks. None: the session's own agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     pub question: String,
     pub options: Vec<QuestionOption>,
     pub multiple: bool,
@@ -157,6 +160,9 @@ pub struct PlanPresented {
     pub request_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// The subagent that asks. None: the session's own agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     pub revision: u64,
     pub text: String,
     pub options: Vec<PlanOption>,
@@ -196,6 +202,9 @@ pub struct PermissionRequested {
     pub request_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// The subagent that asks. None: the session's own agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     #[serde(flatten)]
     pub ask: PermissionAsk,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -381,7 +390,8 @@ pub struct ToolStartExtras {
     /// The rule that allowed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_by: Option<String>,
-    /// What confines this one `bash` call.
+    /// What confines this one `bash` call. A call that asks to run outside and may ask shows `off`, also when it is
+    /// then refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confinement: Option<ToolConfinement>,
 }

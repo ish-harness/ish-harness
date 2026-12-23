@@ -94,10 +94,10 @@ internal static partial class Core
         return members;
     }
 
-    /// <summary>Sets a request member that is given: an unset member (null) is absent on the wire, never null.</summary>
+    /// <summary>Sets a request member that is given: an unset member (see `Codec.IsSet`) is absent on the wire, never null.</summary>
     internal static void Put(Dictionary<string, object?> body, string key, object? value)
     {
-        if (value is not null) body[key] = value;
+        if (Codec.IsSet(value)) body[key] = value;
     }
 
     /// <summary>Serves a function of the application under `route` when it is given.</summary>
@@ -112,7 +112,7 @@ internal static partial class Core
     /// <summary>Sets a member of the object a request holds under `parent` when it is given; the object exists once one member is.</summary>
     internal static void PutIn(Dictionary<string, object?> body, string parent, string key, object? value)
     {
-        if (value is null) return;
+        if (!Codec.IsSet(value)) return;
         if (!body.TryGetValue(parent, out var nested)) body[parent] = nested = new Dictionary<string, object?>();
         ((Dictionary<string, object?>)nested!)[key] = value;
     }
@@ -216,7 +216,7 @@ internal sealed class Pulls(string operation, HandleCell stream)
         try
         {
             turn.Wait(cancellation);
-            var answer = Core.Call<JsonElement>(operation, new Dictionary<string, object?> { ["stream"] = stream.OpenStream(), ["after"] = After }, cancellation);
+            var answer = Core.Call<JsonElement>(operation, Core.Present(("stream", stream.OpenStream()), ("after", After)), cancellation);
             After = Member(answer, "sequence")?.GetInt64();
             var item = Member(answer, "event");
             return item is null ? null : Codec.Decode<T>(item.Value);

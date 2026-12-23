@@ -59,6 +59,13 @@ def test_differential_reports_key_set_differences_only():
     assert operation_exercise.differential(same) == {}
 
 
+def test_a_null_member_one_sdk_states_and_another_leaves_out_fails_the_run_as_it_is_recorded():
+    traces = {("case", "go"): [("agent.stream.advance", '{"stream": 1, "after": null}')],
+              ("case", "python"): [("agent.stream.advance", '{"stream": 1}')]}
+    assert operation_exercise.differential(traces)["case"]["agent.stream.advance"] == {"go": ["after", "stream"], "python": ["stream"]}
+    assert operation_exercise.differential_errors(traces) == ["request keys differ between SDKs: case/agent.stream.advance: go=['after', 'stream']; python=['stream']"]
+
+
 def test_an_operation_that_loses_its_sdks_fails_whoever_calls_it():
     matrix = json.loads(operation_exercise.MATRIX.read_text())
     internal = json.loads((HERE / "operation_exposure.json").read_text())["rust_internal"]

@@ -380,6 +380,28 @@ class GlueTest {
     System.out.println(loop + "; " + result);
   }
 
+  /** The first pull of a stream names no event (`after` is not sent), the next one the event handed out. The requests are read from the core's trace, which a process opens once: a child JVM streams. */
+  @Test
+  void theFirstPullOfAStreamNamesNoEvent(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
+    java.nio.file.Path trace = folder.resolve("abi.txt");
+    ProcessBuilder builder = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--enable-native-access=ALL-UNNAMED", "-cp",
+        System.getProperty("java.class.path"), PullChild.class.getName());
+    builder.environment().put("ISH_ABI_TRACE_FILE", trace.toString());
+    Process child = builder.redirectErrorStream(true).start();
+    String output = new String(child.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    assertEquals(0, child.waitFor(), output);
+    List<String> pulls = java.nio.file.Files.readAllLines(trace).stream().filter(line -> line.startsWith("agent.stream.advance\t")).toList();
+    assertTrue(pulls.size() > 1 && !pulls.get(0).contains("\"after\"") && pulls.get(1).contains("\"after\":"), pulls::toString);
+  }
+
+  /** The child's part. */
+  public static final class PullChild {
+    public static void main(String[] args) {
+      agentAnswering("a").stream("x").forEach(event -> {});
+      System.exit(0);
+    }
+  }
+
   /** The jobs of a fleet go on when the call that waits for them is cancelled: that call fails with stream_cancelled and a later one waits for them again. The core says when it runs the drain: it writes each operation it starts to the file ISH_ABI_TRACE_FILE names, which it reads once per process, so the test runs in a child JVM. */
   @Test
   void aCancelledDrainLeavesTheJobsRunning(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {

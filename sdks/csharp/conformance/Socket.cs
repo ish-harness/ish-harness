@@ -221,12 +221,23 @@ internal static partial class Runner
         // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
         int beforeCancel;
         lock (SocketHost().Gate) beforeCancel = SocketHost().Cancelled.Count;
+        // Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+        var admittedBy = Stopwatch.StartNew();
+        for (var silent = false; !silent && admittedBy.Elapsed < TimeSpan.FromSeconds(5);)
         {
             var raw = Latin1(Js.Str(Js.At(spec, "disconnect")) ?? "");
             using var socket = new TcpClient();
             socket.Connect("127.0.0.1", (ushort)port);
-            socket.GetStream().Write(raw, 0, raw.Length);
-            Thread.Sleep(TimeSpan.FromMilliseconds(200));
+            socket.ReceiveTimeout = 200;
+            try
+            {
+                socket.GetStream().Write(raw, 0, raw.Length);
+                socket.GetStream().ReadByte();
+            }
+            catch (IOException error)
+            {
+                silent = error.InnerException is SocketException { SocketErrorCode: SocketError.TimedOut or SocketError.WouldBlock };
+            }
         }
         var deadline = Stopwatch.StartNew();
         while (true)

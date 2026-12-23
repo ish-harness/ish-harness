@@ -671,7 +671,11 @@ const ish.types.DeliveredAs::PROMPT: DeliveredAs
 const ish.types.DeliveredAs::STEER: DeliveredAs
 const ish.types.DiffOmitted::BINARY: DiffOmitted
 const ish.types.DiffOmitted::CLEARED: DiffOmitted
+const ish.types.DiffOmitted::DAMAGED: DiffOmitted
+const ish.types.DiffOmitted::DISK_FULL: DiffOmitted
+const ish.types.DiffOmitted::SECRET: DiffOmitted
 const ish.types.DiffOmitted::TOO_LARGE: DiffOmitted
+const ish.types.DiffOmitted::UNREADABLE: DiffOmitted
 const ish.types.DriftPolicy::IGNORE: DriftPolicy
 const ish.types.DriftPolicy::RAISE: DriftPolicy
 const ish.types.DriftPolicy::WARN: DriftPolicy
@@ -768,6 +772,7 @@ const ish.types.JobTracking::SESSION: JobTracking
 const ish.types.JobTracking::SUBREAPER: JobTracking
 const ish.types.LeftReason::CLEARED: LeftReason
 const ish.types.LeftReason::CONFLICT: LeftReason
+const ish.types.LeftReason::DAMAGED: LeftReason
 const ish.types.LeftReason::DISK_FULL: LeftReason
 const ish.types.LeftReason::FOLDER_MISSING: LeftReason
 const ish.types.LeftReason::FORKED: LeftReason
@@ -775,8 +780,10 @@ const ish.types.LeftReason::GIT_FAILED: LeftReason
 const ish.types.LeftReason::IGNORED: LeftReason
 const ish.types.LeftReason::INTERRUPTED: LeftReason
 const ish.types.LeftReason::NESTED_REPOSITORY: LeftReason
+const ish.types.LeftReason::OUTSIDE_FOLDERS: LeftReason
 const ish.types.LeftReason::PERMISSION: LeftReason
 const ish.types.LeftReason::READ_ONLY: LeftReason
+const ish.types.LeftReason::SANDBOX: LeftReason
 const ish.types.LeftReason::SECRET: LeftReason
 const ish.types.LeftReason::SPECIAL_FILE: LeftReason
 const ish.types.LeftReason::TOO_LARGE: LeftReason
@@ -947,6 +954,7 @@ const ish.types.QueueReason::TURN_FAILED: QueueReason
 const ish.types.ReconcileResolution::COMPLETED: ReconcileResolution
 const ish.types.ReconcileResolution::RETRY: ReconcileResolution
 const ish.types.RecordReason::CLEARED: RecordReason
+const ish.types.RecordReason::DAMAGED: RecordReason
 const ish.types.RecordReason::DISK_FULL: RecordReason
 const ish.types.RecordReason::FOLDER_MISSING: RecordReason
 const ish.types.RecordReason::FORKED: RecordReason
@@ -954,8 +962,10 @@ const ish.types.RecordReason::GIT_FAILED: RecordReason
 const ish.types.RecordReason::IGNORED: RecordReason
 const ish.types.RecordReason::INTERRUPTED: RecordReason
 const ish.types.RecordReason::NESTED_REPOSITORY: RecordReason
+const ish.types.RecordReason::OUTSIDE_FOLDERS: RecordReason
 const ish.types.RecordReason::PERMISSION: RecordReason
 const ish.types.RecordReason::READ_ONLY: RecordReason
+const ish.types.RecordReason::SANDBOX: RecordReason
 const ish.types.RecordReason::SECRET: RecordReason
 const ish.types.RecordReason::SPECIAL_FILE: RecordReason
 const ish.types.RecordReason::TOO_LARGE: RecordReason
@@ -1020,6 +1030,7 @@ const ish.types.RuleChange::REMOVED: RuleChange
 const ish.types.RuleEffect::ALLOW: RuleEffect
 const ish.types.RuleEffect::ASK: RuleEffect
 const ish.types.RuleEffect::REJECT: RuleEffect
+const ish.types.RuleKind::APP_TOOL: RuleKind
 const ish.types.RuleKind::COMMAND_EXACT: RuleKind
 const ish.types.RuleKind::COMMAND_PREFIX: RuleKind
 const ish.types.RuleKind::EDIT: RuleKind
@@ -1629,6 +1640,7 @@ field ish.errors.InterruptedDetails.event: BTreeMap<String, Json>
 field ish.errors.InterruptedDetails.ext: Vec<Json>
 field ish.errors.InterruptedDetails.stop_reason: String
 field ish.errors.InterruptedError.details: InterruptedDetails
+field ish.errors.InvalidArgumentDetails.allowed: BTreeMap<String, Json>
 field ish.errors.InvalidArgumentDetails.event: BTreeMap<String, Json>
 field ish.errors.InvalidArgumentDetails.ext: Vec<Json>
 field ish.errors.InvalidArgumentDetails.index: i64
@@ -1636,6 +1648,7 @@ field ish.errors.InvalidArgumentDetails.kind: String
 field ish.errors.InvalidArgumentDetails.max_characters: i64
 field ish.errors.InvalidArgumentDetails.message: String
 field ish.errors.InvalidArgumentDetails.reason: String
+field ish.errors.InvalidArgumentDetails.request_id: String
 field ish.errors.InvalidArgumentDetails.stop_reason: String
 field ish.errors.InvalidArgumentError.details: InvalidArgumentDetails
 field ish.errors.InvalidDelegationDetails.chain: Vec<Json>
@@ -2224,6 +2237,7 @@ field ish.types.AskedFile.covered: bool
 field ish.types.AskedFile.path: String
 field ish.types.AskedHook.command: Vec<String>
 field ish.types.AskedHook.event: HookEvent
+field ish.types.AskedHook.tools: Option<Vec<String>>
 field ish.types.AskedMcpServer.command: Option<Vec<String>>
 field ish.types.AskedMcpServer.env_from: Vec<String>
 field ish.types.AskedMcpServer.headers_from: Vec<String>
@@ -2429,6 +2443,7 @@ field ish.types.ChangedFile.deletions: Option<i64>
 field ish.types.ChangedFile.diff: Option<String>
 field ish.types.ChangedFile.diff_omitted: Option<DiffOmitted>
 field ish.types.ChangedFile.folder: String
+field ish.types.ChangedFile.masked: bool
 field ish.types.ChangedFile.path: String
 field ish.types.ChangedFile.status: ChangeStatus
 field ish.types.ChangesSince.checkpoint_id: Option<String>
@@ -2449,6 +2464,7 @@ field ish.types.CheckpointRestored.checkpoint_id: String
 field ish.types.CheckpointRestored.conversation: Option<RestoredConversation>
 field ish.types.CheckpointRestored.files: Option<RestoredFiles>
 field ish.types.CheckpointRestored.head_moved: bool
+field ish.types.CheckpointRestored.notes: Vec<String>
 field ish.types.CheckpointRestored.restore: RestoreScope
 field ish.types.CheckpointRestored.undo_checkpoint_id: String
 field ish.types.CheckpointsChanged.cleared_through: i64
@@ -4151,6 +4167,7 @@ field ish.types.PermissionRequested.arguments: Json
 field ish.types.PermissionRequested.diff: Option<FileDiff>
 field ish.types.PermissionRequested.diff_omitted: Option<DiffOmitted>
 field ish.types.PermissionRequested.expires_at: Option<String>
+field ish.types.PermissionRequested.from: Option<String>
 field ish.types.PermissionRequested.kind: ToolKind
 field ish.types.PermissionRequested.locations: Vec<ToolLocation>
 field ish.types.PermissionRequested.masked: Option<bool>
@@ -4378,6 +4395,7 @@ field ish.types.PlanMarkdownResponse.tools: Vec<OperationToolDescriptor>
 field ish.types.PlanOption.name: String
 field ish.types.PlanOption.option_id: PlanOptionId
 field ish.types.PlanPresented.expires_at: Option<String>
+field ish.types.PlanPresented.from: Option<String>
 field ish.types.PlanPresented.options: Vec<PlanOption>
 field ish.types.PlanPresented.request_id: String
 field ish.types.PlanPresented.revision: i64
@@ -4441,6 +4459,7 @@ field ish.types.QuestionOption.id: String
 field ish.types.QuestionOption.label: String
 field ish.types.QuestionRequested.allow_text: bool
 field ish.types.QuestionRequested.expires_at: Option<String>
+field ish.types.QuestionRequested.from: Option<String>
 field ish.types.QuestionRequested.multiple: bool
 field ish.types.QuestionRequested.options: Vec<QuestionOption>
 field ish.types.QuestionRequested.question: String
@@ -4478,12 +4497,19 @@ field ish.types.RemoteAgentRunRequest.timeout: Option<f64>
 field ish.types.RemoteAgentRunRequest.url: String
 field ish.types.RemoteAgentRunResponse.result: Json
 field ish.types.RestoredConversation.from_sequence: i64
+field ish.types.RestoredConversation.hidden: Vec<Vec<i64>>
 field ish.types.RestoredConversation.prompt: Vec<ContentPart>
 field ish.types.RestoredConversation.turns: i64
+field ish.types.RestoredCounts.deleted: i64
+field ish.types.RestoredCounts.failed: i64
+field ish.types.RestoredCounts.left: i64
+field ish.types.RestoredCounts.restored: i64
+field ish.types.RestoredFiles.counts: RestoredCounts
 field ish.types.RestoredFiles.deleted: Vec<String>
 field ish.types.RestoredFiles.failed: Vec<PathReason>
 field ish.types.RestoredFiles.left: Vec<LeftPath>
 field ish.types.RestoredFiles.restored: Vec<String>
+field ish.types.RestoredFiles.truncated: bool
 field ish.types.ResumeClaim.status: String
 field ish.types.ResumeClaim.updated_at: f64
 field ish.types.RulesChanged.change: RuleChange
@@ -4936,6 +4962,7 @@ field ish.types.SessionCheckpoint.changed_files: i64
 field ish.types.SessionCheckpoint.checkpoint_id: String
 field ish.types.SessionCheckpoint.created_at: String
 field ish.types.SessionCheckpoint.files: RecordedFiles
+field ish.types.SessionCheckpoint.interrupted: Vec<String>
 field ish.types.SessionCheckpoint.number: i64
 field ish.types.SessionCheckpoint.prompt_preview: String
 field ish.types.SessionCheckpoint.reason: Option<RecordReason>
@@ -5026,6 +5053,7 @@ field ish.types.SessionInfoResponse.cwd: Option<String>
 field ish.types.SessionInfoResponse.excluded: Vec<String>
 field ish.types.SessionInfoResponse.files_bytes: i64
 field ish.types.SessionInfoResponse.folders: Vec<WorkspaceFolder>
+field ish.types.SessionInfoResponse.hidden: Vec<Vec<i64>>
 field ish.types.SessionInfoResponse.last_sequence: i64
 field ish.types.SessionInfoResponse.mode: SessionMode
 field ish.types.SessionInfoResponse.options: SessionOptionsInForce
@@ -5088,6 +5116,7 @@ field ish.types.SessionPreviewCheckpointResponse.checkpoint_id: String
 field ish.types.SessionPreviewCheckpointResponse.conversation: Option<PreviewedConversation>
 field ish.types.SessionPreviewCheckpointResponse.files: Vec<PreviewedFile>
 field ish.types.SessionPreviewCheckpointResponse.jobs_running: bool
+field ish.types.SessionPreviewCheckpointResponse.notes: Vec<String>
 field ish.types.SessionPreviewCheckpointResponse.restore: RestoreScope
 field ish.types.SessionPromptPartsRequest.parts: Vec<ContentPart>
 field ish.types.SessionPromptPartsResponse.stream: String
@@ -7686,6 +7715,7 @@ fn ish.types.AskedFile::path(mut self, value: impl Into<String>) -> types.AskedF
 fn ish.types.AskedHook::command(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedHook
 fn ish.types.AskedHook::event(mut self, value: impl Into<HookEvent>) -> types.AskedHook
 fn ish.types.AskedHook::new() -> types.AskedHook
+fn ish.types.AskedHook::tools(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedHook
 fn ish.types.AskedMcpServer::command(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedMcpServer
 fn ish.types.AskedMcpServer::env_from(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedMcpServer
 fn ish.types.AskedMcpServer::headers_from(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.AskedMcpServer
@@ -7982,6 +8012,7 @@ fn ish.types.ChangedFile::deletions(mut self, value: impl Into<i64>) -> types.Ch
 fn ish.types.ChangedFile::diff(mut self, value: impl Into<String>) -> types.ChangedFile
 fn ish.types.ChangedFile::diff_omitted(mut self, value: impl Into<DiffOmitted>) -> types.ChangedFile
 fn ish.types.ChangedFile::folder(mut self, value: impl Into<String>) -> types.ChangedFile
+fn ish.types.ChangedFile::masked(mut self, value: impl Into<bool>) -> types.ChangedFile
 fn ish.types.ChangedFile::new() -> types.ChangedFile
 fn ish.types.ChangedFile::path(mut self, value: impl Into<String>) -> types.ChangedFile
 fn ish.types.ChangedFile::status(mut self, value: impl Into<ChangeStatus>) -> types.ChangedFile
@@ -8007,6 +8038,7 @@ fn ish.types.CheckpointRestored::conversation(mut self, value: impl Into<Restore
 fn ish.types.CheckpointRestored::files(mut self, value: impl Into<RestoredFiles>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::head_moved(mut self, value: impl Into<bool>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::new() -> types.CheckpointRestored
+fn ish.types.CheckpointRestored::notes(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::restore(mut self, value: impl Into<RestoreScope>) -> types.CheckpointRestored
 fn ish.types.CheckpointRestored::undo_checkpoint_id(mut self, value: impl Into<String>) -> types.CheckpointRestored
 fn ish.types.CheckpointSource::as_str(&self) -> &str
@@ -10268,6 +10300,7 @@ fn ish.types.PermissionRequested::arguments(mut self, value: impl Into<Json>) ->
 fn ish.types.PermissionRequested::diff(mut self, value: impl Into<FileDiff>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::diff_omitted(mut self, value: impl Into<DiffOmitted>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::expires_at(mut self, value: impl Into<String>) -> types.PermissionRequested
+fn ish.types.PermissionRequested::from_(mut self, value: impl Into<String>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::kind(mut self, value: impl Into<ToolKind>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::locations(mut self, value: impl IntoIterator<Item = impl Into<ToolLocation>>) -> types.PermissionRequested
 fn ish.types.PermissionRequested::masked(mut self, value: impl Into<bool>) -> types.PermissionRequested
@@ -10598,6 +10631,7 @@ fn ish.types.PlanOption::option_id(mut self, value: impl Into<PlanOptionId>) -> 
 fn ish.types.PlanOptionId::as_str(&self) -> &str
 fn ish.types.PlanOutcome::as_str(&self) -> &str
 fn ish.types.PlanPresented::expires_at(mut self, value: impl Into<String>) -> types.PlanPresented
+fn ish.types.PlanPresented::from_(mut self, value: impl Into<String>) -> types.PlanPresented
 fn ish.types.PlanPresented::new() -> types.PlanPresented
 fn ish.types.PlanPresented::options(mut self, value: impl IntoIterator<Item = impl Into<PlanOption>>) -> types.PlanPresented
 fn ish.types.PlanPresented::request_id(mut self, value: impl Into<String>) -> types.PlanPresented
@@ -10685,6 +10719,7 @@ fn ish.types.QuestionOption::new() -> types.QuestionOption
 fn ish.types.QuestionOutcome::as_str(&self) -> &str
 fn ish.types.QuestionRequested::allow_text(mut self, value: impl Into<bool>) -> types.QuestionRequested
 fn ish.types.QuestionRequested::expires_at(mut self, value: impl Into<String>) -> types.QuestionRequested
+fn ish.types.QuestionRequested::from_(mut self, value: impl Into<String>) -> types.QuestionRequested
 fn ish.types.QuestionRequested::multiple(mut self, value: impl Into<bool>) -> types.QuestionRequested
 fn ish.types.QuestionRequested::new() -> types.QuestionRequested
 fn ish.types.QuestionRequested::options(mut self, value: impl IntoIterator<Item = impl Into<QuestionOption>>) -> types.QuestionRequested
@@ -10743,14 +10778,22 @@ fn ish.types.RestoreAction::as_str(&self) -> &str
 fn ish.types.RestoreReadiness::as_str(&self) -> &str
 fn ish.types.RestoreScope::as_str(&self) -> &str
 fn ish.types.RestoredConversation::from_sequence(mut self, value: impl Into<i64>) -> types.RestoredConversation
+fn ish.types.RestoredConversation::hidden(mut self, value: impl IntoIterator<Item = impl Into<Vec<i64>>>) -> types.RestoredConversation
 fn ish.types.RestoredConversation::new() -> types.RestoredConversation
 fn ish.types.RestoredConversation::prompt(mut self, value: impl IntoIterator<Item = impl Into<ContentPart>>) -> types.RestoredConversation
 fn ish.types.RestoredConversation::turns(mut self, value: impl Into<i64>) -> types.RestoredConversation
+fn ish.types.RestoredCounts::deleted(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredCounts::failed(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredCounts::left(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredCounts::new() -> types.RestoredCounts
+fn ish.types.RestoredCounts::restored(mut self, value: impl Into<i64>) -> types.RestoredCounts
+fn ish.types.RestoredFiles::counts(mut self, value: impl Into<RestoredCounts>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::deleted(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::failed(mut self, value: impl IntoIterator<Item = impl Into<PathReason>>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::left(mut self, value: impl IntoIterator<Item = impl Into<LeftPath>>) -> types.RestoredFiles
 fn ish.types.RestoredFiles::new() -> types.RestoredFiles
 fn ish.types.RestoredFiles::restored(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.RestoredFiles
+fn ish.types.RestoredFiles::truncated(mut self, value: impl Into<bool>) -> types.RestoredFiles
 fn ish.types.ResumeClaim::new() -> types.ResumeClaim
 fn ish.types.ResumeClaim::status(mut self, value: impl Into<String>) -> types.ResumeClaim
 fn ish.types.ResumeClaim::updated_at(mut self, value: impl Into<f64>) -> types.ResumeClaim
@@ -11374,6 +11417,7 @@ fn ish.types.SessionCheckpoint::changed_files(mut self, value: impl Into<i64>) -
 fn ish.types.SessionCheckpoint::checkpoint_id(mut self, value: impl Into<String>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::created_at(mut self, value: impl Into<String>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::files(mut self, value: impl Into<RecordedFiles>) -> types.SessionCheckpoint
+fn ish.types.SessionCheckpoint::interrupted(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::new() -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::number(mut self, value: impl Into<i64>) -> types.SessionCheckpoint
 fn ish.types.SessionCheckpoint::prompt_preview(mut self, value: impl Into<String>) -> types.SessionCheckpoint
@@ -11495,6 +11539,7 @@ fn ish.types.SessionInfoResponse::cwd(mut self, value: impl Into<String>) -> typ
 fn ish.types.SessionInfoResponse::excluded(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::files_bytes(mut self, value: impl Into<i64>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::folders(mut self, value: impl IntoIterator<Item = impl Into<WorkspaceFolder>>) -> types.SessionInfoResponse
+fn ish.types.SessionInfoResponse::hidden(mut self, value: impl IntoIterator<Item = impl Into<Vec<i64>>>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::last_sequence(mut self, value: impl Into<i64>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::mode(mut self, value: impl Into<SessionMode>) -> types.SessionInfoResponse
 fn ish.types.SessionInfoResponse::new() -> types.SessionInfoResponse
@@ -11571,6 +11616,7 @@ fn ish.types.SessionPreviewCheckpointResponse::conversation(mut self, value: imp
 fn ish.types.SessionPreviewCheckpointResponse::files(mut self, value: impl IntoIterator<Item = impl Into<PreviewedFile>>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPreviewCheckpointResponse::jobs_running(mut self, value: impl Into<bool>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPreviewCheckpointResponse::new() -> types.SessionPreviewCheckpointResponse
+fn ish.types.SessionPreviewCheckpointResponse::notes(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPreviewCheckpointResponse::restore(mut self, value: impl Into<RestoreScope>) -> types.SessionPreviewCheckpointResponse
 fn ish.types.SessionPromptPartsRequest::new() -> types.SessionPromptPartsRequest
 fn ish.types.SessionPromptPartsRequest::parts(mut self, value: impl IntoIterator<Item = impl Into<ContentPart>>) -> types.SessionPromptPartsRequest
@@ -13657,6 +13703,7 @@ impl ish.types.RestoreAction: Default
 impl ish.types.RestoreReadiness: Default
 impl ish.types.RestoreScope: Default
 impl ish.types.RestoredConversation: Default
+impl ish.types.RestoredCounts: Default
 impl ish.types.RestoredFiles: Default
 impl ish.types.ResumeClaim: Default
 impl ish.types.ResumeFinishStatus: Default
@@ -15334,6 +15381,7 @@ struct ish.types.RestoreAction(Cow<'static, str>)
 struct ish.types.RestoreReadiness(Cow<'static, str>)
 struct ish.types.RestoreScope(Cow<'static, str>)
 struct ish.types.RestoredConversation
+struct ish.types.RestoredCounts
 struct ish.types.RestoredFiles
 struct ish.types.ResumeClaim
 struct ish.types.ResumeFinishStatus(Cow<'static, str>)

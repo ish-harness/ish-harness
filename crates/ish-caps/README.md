@@ -12,7 +12,7 @@ cargo add ish-caps
 
 ## Features
 
-- **OS Sandbox**: Kernel-backed process profiles using macOS Seatbelt (`sandbox-exec`) or Linux Bubblewrap (`bwrap`). Network access is opt-in and shell children receive a reduced environment. Current profiles restrict writes but still allow host filesystem reads, so they are not a secret boundary; use WASI or a container/VM with minimal mounts for untrusted code.
+- **Confined commands** (`confine`): a `bash` call and everything it starts under Landlock and seccomp (Linux 5.19 and later, x86_64 and aarch64) or Seatbelt (macOS), with no installed tool. Off unless a sandbox asks for it (`LocalSandbox::with_confinement`, or `kernel_isolation` of `sandbox.create`); `execute_process` is held to the same. Files change only in the named folders, the user's keys (`~/.ssh`, `~/.aws` and the like) and ish's own files are not read, git's settings and hooks and `.ish` stay as they are where the system can keep them, no Unix socket is opened, and there is no network, `localhost` included, unless it is allowed. `confine::status()` says what this machine enforces and what stays open. On Windows nothing is enforced, and a command asked to be confined does not run.
 - **Agent tools**: `LocalSandbox::agent_tools` exposes the built-in tools (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`) as `ToolBackend`s; `agent_tools_with_eval` adds the restricted expression evaluator.
 - **WASM Engine**: High-performance Wasmtime execution engine with SHA-256 compiled module caching and epoch interruption timers.
 - **MCP Transports**: Pure async stdio and streamable HTTP framing for the Model Context Protocol.

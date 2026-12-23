@@ -118,17 +118,12 @@ fn a_deleted_session_leaves_nothing() {
         tracker.tool(&space, "a.txt", session);
         drop(tracker);
     }
-    let copies = || {
-        std::fs::read_dir(space.store.join("copies"))
-            .unwrap()
-            .count()
-    };
+    let copies = || std::fs::read_dir(space.copies()).unwrap().count();
     assert_eq!(copies(), 2);
-    remove_session(&space.store, "Other/../s").unwrap();
+    remove_session(&space, "Other/../s").unwrap();
     assert_eq!(copies(), 1);
-    sweep_sessions(&space.store, |id| id == "s").unwrap();
     assert_eq!(space.tracker("s").checkpoints().unwrap().len(), 1);
-    sweep_sessions(&space.store, |_| false).unwrap();
+    remove_session(&space, "s").unwrap();
     assert_eq!(copies(), 0);
     assert!(space.tracker("s").checkpoints().unwrap().is_empty());
 }

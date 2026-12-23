@@ -1290,6 +1290,7 @@ Errors.g/InterruptedDetails: public string? StopReason { get; set; }
 Errors.g/InterruptedError: public InterruptedError(string message, InterruptedDetails details)
 Errors.g/InterruptedError: public new InterruptedDetails? Details
 Errors.g/InterruptedError: public override string Type
+Errors.g/InvalidArgumentDetails: public IReadOnlyDictionary<string, JsonElement>? Allowed { get; set; }
 Errors.g/InvalidArgumentDetails: public IReadOnlyDictionary<string, JsonElement>? Event { get; set; }
 Errors.g/InvalidArgumentDetails: public IReadOnlyList<JsonElement>? Ext { get; set; }
 Errors.g/InvalidArgumentDetails: public long? Index { get; set; }
@@ -1297,6 +1298,7 @@ Errors.g/InvalidArgumentDetails: public long? MaxCharacters { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Kind { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Message { get; set; }
 Errors.g/InvalidArgumentDetails: public string? Reason { get; set; }
+Errors.g/InvalidArgumentDetails: public string? RequestId { get; set; }
 Errors.g/InvalidArgumentDetails: public string? StopReason { get; set; }
 Errors.g/InvalidArgumentError: public InvalidArgumentError(string message, InvalidArgumentDetails details)
 Errors.g/InvalidArgumentError: public new InvalidArgumentDetails? Details
@@ -2236,6 +2238,7 @@ Types.g/ArgumentSlot: public string Value { get; }
 Types.g/AskedFile: public bool Covered { get; set; }
 Types.g/AskedFile: public string Path { get; set; } = default!
 Types.g/AskedHook: public IReadOnlyList<string> Command { get; set; } = default!
+Types.g/AskedHook: public IReadOnlyList<string>? Tools { get; set; }
 Types.g/AskedHook: public Ish.Harness.Types.HookEvent Event { get; set; } = default!
 Types.g/AskedMcpServer: public IReadOnlyList<string> EnvFrom { get; set; } = default!
 Types.g/AskedMcpServer: public IReadOnlyList<string> HeadersFrom { get; set; } = default!
@@ -2540,6 +2543,7 @@ Types.g/ChangedFile: public Ish.Harness.Types.DiffOmitted? DiffOmitted { get; se
 Types.g/ChangedFile: public bool Binary { get; set; }
 Types.g/ChangedFile: public bool Certain { get; set; }
 Types.g/ChangedFile: public bool Current { get; set; }
+Types.g/ChangedFile: public bool Masked { get; set; }
 Types.g/ChangedFile: public long? Additions { get; set; }
 Types.g/ChangedFile: public long? Deletions { get; set; }
 Types.g/ChangedFile: public string Folder { get; set; } = default!
@@ -2559,6 +2563,7 @@ Types.g/CheckpointCreated: public Ish.Harness.Types.RecordedFiles Files { get; s
 Types.g/CheckpointCreated: public long Number { get; set; }
 Types.g/CheckpointCreated: public string CheckpointId { get; set; } = default!
 Types.g/CheckpointCreated: public string? TurnId { get; set; }
+Types.g/CheckpointRestored: public IReadOnlyList<string> Notes { get; set; } = default!
 Types.g/CheckpointRestored: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
 Types.g/CheckpointRestored: public Ish.Harness.Types.RestoredConversation? Conversation { get; set; }
 Types.g/CheckpointRestored: public Ish.Harness.Types.RestoredFiles? Files { get; set; }
@@ -3214,7 +3219,11 @@ Types.g/DiffOmitted: public static bool operator ==(DiffOmitted left, DiffOmitte
 Types.g/DiffOmitted: public static implicit operator DiffOmitted(string value)
 Types.g/DiffOmitted: public static readonly DiffOmitted Binary
 Types.g/DiffOmitted: public static readonly DiffOmitted Cleared
+Types.g/DiffOmitted: public static readonly DiffOmitted Damaged
+Types.g/DiffOmitted: public static readonly DiffOmitted DiskFull
+Types.g/DiffOmitted: public static readonly DiffOmitted Secret
 Types.g/DiffOmitted: public static readonly DiffOmitted TooLarge
+Types.g/DiffOmitted: public static readonly DiffOmitted Unreadable
 Types.g/DiffOmitted: public string Value { get; }
 Types.g/DocumentIndexCompareRequest: public IReadOnlyList<Ish.Harness.Types.DocumentQuery> Queries { get; set; } = default!
 Types.g/DocumentIndexCompareRequest: public long? LimitEach { get; set; }
@@ -4196,6 +4205,7 @@ Types.g/LeftReason: public static bool operator ==(LeftReason left, LeftReason r
 Types.g/LeftReason: public static implicit operator LeftReason(string value)
 Types.g/LeftReason: public static readonly LeftReason Cleared
 Types.g/LeftReason: public static readonly LeftReason Conflict
+Types.g/LeftReason: public static readonly LeftReason Damaged
 Types.g/LeftReason: public static readonly LeftReason DiskFull
 Types.g/LeftReason: public static readonly LeftReason FolderMissing
 Types.g/LeftReason: public static readonly LeftReason Forked
@@ -4203,8 +4213,10 @@ Types.g/LeftReason: public static readonly LeftReason GitFailed
 Types.g/LeftReason: public static readonly LeftReason Ignored
 Types.g/LeftReason: public static readonly LeftReason Interrupted
 Types.g/LeftReason: public static readonly LeftReason NestedRepository
+Types.g/LeftReason: public static readonly LeftReason OutsideFolders
 Types.g/LeftReason: public static readonly LeftReason Permission
 Types.g/LeftReason: public static readonly LeftReason ReadOnly
+Types.g/LeftReason: public static readonly LeftReason Sandbox
 Types.g/LeftReason: public static readonly LeftReason Secret
 Types.g/LeftReason: public static readonly LeftReason SpecialFile
 Types.g/LeftReason: public static readonly LeftReason TooLarge
@@ -5131,6 +5143,7 @@ Types.g/PermissionRequested: public string RequestId { get; set; } = default!
 Types.g/PermissionRequested: public string Title { get; set; } = default!
 Types.g/PermissionRequested: public string Tool { get; set; } = default!
 Types.g/PermissionRequested: public string? ExpiresAt { get; set; }
+Types.g/PermissionRequested: public string? From { get; set; }
 Types.g/PermissionRequested: public string? ToolCallId { get; set; }
 Types.g/PermissionResolved: public Ish.Harness.Types.PermissionOutcome Outcome { get; set; } = default!
 Types.g/PermissionResolved: public string? HookId { get; set; }
@@ -5422,6 +5435,7 @@ Types.g/PlanPresented: public long Revision { get; set; }
 Types.g/PlanPresented: public string RequestId { get; set; } = default!
 Types.g/PlanPresented: public string Text { get; set; } = default!
 Types.g/PlanPresented: public string? ExpiresAt { get; set; }
+Types.g/PlanPresented: public string? From { get; set; }
 Types.g/PlanPresented: public string? ToolCallId { get; set; }
 Types.g/PlanPriority: public PlanPriority(string value)
 Types.g/PlanPriority: public bool Equals(PlanPriority other)
@@ -5560,6 +5574,7 @@ Types.g/QuestionRequested: public bool Multiple { get; set; }
 Types.g/QuestionRequested: public string Question { get; set; } = default!
 Types.g/QuestionRequested: public string RequestId { get; set; } = default!
 Types.g/QuestionRequested: public string? ExpiresAt { get; set; }
+Types.g/QuestionRequested: public string? From { get; set; }
 Types.g/QuestionRequested: public string? ToolCallId { get; set; }
 Types.g/QuestionResolved: public IReadOnlyList<string>? Selected { get; set; }
 Types.g/QuestionResolved: public Ish.Harness.Types.QuestionOutcome Outcome { get; set; } = default!
@@ -5656,6 +5671,7 @@ Types.g/RecordReason: public static bool operator !=(RecordReason left, RecordRe
 Types.g/RecordReason: public static bool operator ==(RecordReason left, RecordReason right)
 Types.g/RecordReason: public static implicit operator RecordReason(string value)
 Types.g/RecordReason: public static readonly RecordReason Cleared
+Types.g/RecordReason: public static readonly RecordReason Damaged
 Types.g/RecordReason: public static readonly RecordReason DiskFull
 Types.g/RecordReason: public static readonly RecordReason FolderMissing
 Types.g/RecordReason: public static readonly RecordReason Forked
@@ -5663,8 +5679,10 @@ Types.g/RecordReason: public static readonly RecordReason GitFailed
 Types.g/RecordReason: public static readonly RecordReason Ignored
 Types.g/RecordReason: public static readonly RecordReason Interrupted
 Types.g/RecordReason: public static readonly RecordReason NestedRepository
+Types.g/RecordReason: public static readonly RecordReason OutsideFolders
 Types.g/RecordReason: public static readonly RecordReason Permission
 Types.g/RecordReason: public static readonly RecordReason ReadOnly
+Types.g/RecordReason: public static readonly RecordReason Sandbox
 Types.g/RecordReason: public static readonly RecordReason Secret
 Types.g/RecordReason: public static readonly RecordReason SpecialFile
 Types.g/RecordReason: public static readonly RecordReason TooLarge
@@ -5784,13 +5802,20 @@ Types.g/RestoreScope: public static readonly RestoreScope Both
 Types.g/RestoreScope: public static readonly RestoreScope Conversation
 Types.g/RestoreScope: public static readonly RestoreScope Files
 Types.g/RestoreScope: public string Value { get; }
+Types.g/RestoredConversation: public IReadOnlyList<IReadOnlyList<long>> Hidden { get; set; } = default!
 Types.g/RestoredConversation: public IReadOnlyList<Ish.Harness.Types.ContentPart> Prompt { get; set; } = default!
 Types.g/RestoredConversation: public long FromSequence { get; set; }
 Types.g/RestoredConversation: public long Turns { get; set; }
+Types.g/RestoredCounts: public long Deleted { get; set; }
+Types.g/RestoredCounts: public long Failed { get; set; }
+Types.g/RestoredCounts: public long Left { get; set; }
+Types.g/RestoredCounts: public long Restored { get; set; }
 Types.g/RestoredFiles: public IReadOnlyList<Ish.Harness.Types.LeftPath> Left { get; set; } = default!
 Types.g/RestoredFiles: public IReadOnlyList<Ish.Harness.Types.PathReason> Failed { get; set; } = default!
 Types.g/RestoredFiles: public IReadOnlyList<string> Deleted { get; set; } = default!
 Types.g/RestoredFiles: public IReadOnlyList<string> Restored { get; set; } = default!
+Types.g/RestoredFiles: public Ish.Harness.Types.RestoredCounts Counts { get; set; } = default!
+Types.g/RestoredFiles: public bool Truncated { get; set; }
 Types.g/ResumeClaim: public double UpdatedAt { get; set; }
 Types.g/ResumeClaim: public string Status { get; set; } = default!
 Types.g/ResumeFinishStatus: public ResumeFinishStatus(string value)
@@ -5874,6 +5899,7 @@ Types.g/RuleKind: public override string ToString()
 Types.g/RuleKind: public static bool operator !=(RuleKind left, RuleKind right)
 Types.g/RuleKind: public static bool operator ==(RuleKind left, RuleKind right)
 Types.g/RuleKind: public static implicit operator RuleKind(string value)
+Types.g/RuleKind: public static readonly RuleKind AppTool
 Types.g/RuleKind: public static readonly RuleKind CommandExact
 Types.g/RuleKind: public static readonly RuleKind CommandPrefix
 Types.g/RuleKind: public static readonly RuleKind Edit
@@ -6470,6 +6496,7 @@ Types.g/SessionChangesResponse: public IReadOnlyList<Ish.Harness.Types.ChangedFi
 Types.g/SessionChangesResponse: public IReadOnlyList<Ish.Harness.Types.PathReason> NotRecorded { get; set; } = default!
 Types.g/SessionChangesResponse: public Ish.Harness.Types.ChangesSince Since { get; set; } = default!
 Types.g/SessionChangesResponse: public bool Truncated { get; set; }
+Types.g/SessionCheckpoint: public IReadOnlyList<string> Interrupted { get; set; } = default!
 Types.g/SessionCheckpoint: public Ish.Harness.Types.CheckpointSource Source { get; set; } = default!
 Types.g/SessionCheckpoint: public Ish.Harness.Types.IncompleteRestore? RestoreIncomplete { get; set; }
 Types.g/SessionCheckpoint: public Ish.Harness.Types.RecordReason? Reason { get; set; }
@@ -6558,6 +6585,7 @@ Types.g/SessionHttpServerOptions: public string? PublicBaseUrl { get; set; }
 Types.g/SessionHttpServerOptions: public string? WebhookUrl { get; set; }
 Types.g/SessionInfoChanged: public Ish.Harness.Types.TitleSource TitleSource { get; set; } = default!
 Types.g/SessionInfoChanged: public string Title { get; set; } = default!
+Types.g/SessionInfoResponse: public IReadOnlyList<IReadOnlyList<long>> Hidden { get; set; } = default!
 Types.g/SessionInfoResponse: public IReadOnlyList<Ish.Harness.Types.ConfigOption> Config { get; set; } = default!
 Types.g/SessionInfoResponse: public IReadOnlyList<Ish.Harness.Types.FolderTrust> Trust { get; set; } = default!
 Types.g/SessionInfoResponse: public IReadOnlyList<Ish.Harness.Types.WorkspaceFolder> Folders { get; set; } = default!
@@ -6639,6 +6667,7 @@ Types.g/SessionPreviewCheckpointRequest: public IReadOnlyList<string>? Paths { g
 Types.g/SessionPreviewCheckpointRequest: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
 Types.g/SessionPreviewCheckpointRequest: public string CheckpointId { get; set; } = default!
 Types.g/SessionPreviewCheckpointResponse: public IReadOnlyList<Ish.Harness.Types.PreviewedFile> Files { get; set; } = default!
+Types.g/SessionPreviewCheckpointResponse: public IReadOnlyList<string> Notes { get; set; } = default!
 Types.g/SessionPreviewCheckpointResponse: public Ish.Harness.Types.PreviewedConversation? Conversation { get; set; }
 Types.g/SessionPreviewCheckpointResponse: public Ish.Harness.Types.RestoreScope Restore { get; set; } = default!
 Types.g/SessionPreviewCheckpointResponse: public bool JobsRunning { get; set; }
@@ -8802,6 +8831,7 @@ Types.g: public sealed record RegisterAccessRule
 Types.g: public sealed record RemoteAgentRunRequest
 Types.g: public sealed record RemoteAgentRunResponse
 Types.g: public sealed record RestoredConversation
+Types.g: public sealed record RestoredCounts
 Types.g: public sealed record RestoredFiles
 Types.g: public sealed record ResumeClaim
 Types.g: public sealed record RulesChanged

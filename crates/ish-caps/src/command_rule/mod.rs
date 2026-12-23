@@ -43,6 +43,11 @@ pub struct CommandScope<'a> {
     pub path: &'a str,
 }
 
+/// Whether the lines of this shell are read here: where not, each command is asked about.
+pub fn reads_lines_of(shell: &Path) -> bool {
+    readable(shell, cfg!(windows)).is_ok()
+}
+
 /// Whether lines for this shell are read at all: `bash`, `sh` and `dash`, not on Windows (where `bash` rewrites
 /// arguments and `cmd` and PowerShell read them in ways of their own).
 fn readable(shell: &Path, windows: bool) -> Result<(), Refusal> {

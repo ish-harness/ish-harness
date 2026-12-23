@@ -41,23 +41,6 @@ const PROXY_VARIABLES: [&str; 5] = [
     "NO_PROXY",
     "ALL_PROXY",
 ];
-/// What the user's logins and keys lie in, in the home folder.
-const KEYS: [&str; 14] = [
-    ".ssh",
-    ".gnupg",
-    ".aws",
-    ".azure",
-    ".config/gcloud",
-    ".kube",
-    ".config/gh",
-    ".docker/config.json",
-    ".netrc",
-    ".git-credentials",
-    ".cargo/credentials.toml",
-    ".cargo/credentials",
-    ".pypirc",
-    ".gem/credentials",
-];
 /// What a writable folder keeps read-only: settings and programs that something on this machine runs later.
 const PROTECTED: [&str; 4] = [".ish", ".git/config", ".git/config.worktree", ".git/hooks"];
 
@@ -288,6 +271,9 @@ fn refused_sources(private: &[PathBuf]) -> Vec<Refused> {
     if let Some(data) = super::records::data_dir() {
         add(data, "the files ish keeps for you", true);
     }
+    for keys in crate::confine::key_paths(&crate::shell::process_environment()) {
+        add(keys, "your keys and logins", true);
+    }
     let mut homes: Vec<PathBuf> = ["HOME", "USERPROFILE"]
         .iter()
         .filter_map(std::env::var_os)
@@ -296,9 +282,6 @@ fn refused_sources(private: &[PathBuf]) -> Vec<Refused> {
         .collect();
     homes.dedup();
     for home in &homes {
-        for name in KEYS {
-            add(home.join(name), "your keys and logins", true);
-        }
         add(home.join(".ish"), "the settings of ish", true);
         for socket in [".docker/run/docker.sock", ".docker/desktop/docker.sock"] {
             add(home.join(socket), "the container engine's socket", true);
@@ -840,7 +823,7 @@ impl SandboxPlaces for ContainerPlaces {
     fn mounts(&self, session: Option<&str>) -> Vec<Mount> {
         self.made(session)
             .map(|made| made.options.mounts.clone())
-            .unwrap_or_default()
+            .unwrap_or_else(|_| self.shared.base.options.mounts.clone())
     }
 
     fn knows_session(&self, session: &str) -> bool {

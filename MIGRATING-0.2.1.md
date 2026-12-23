@@ -17,6 +17,12 @@ The summary lists every change. Section 2 shows the construction call of each la
 
 ## Summary
 
+- **The `bash` of a session is confined by default.** Agents gain sessions, and in every session `bash` runs under the OS sandbox of Linux (5.19 or later) and macOS:
+  it writes only in the session's folders and the sandbox's root, and has no network, `localhost` included. `sandbox` at start or load, or the config option `sandbox`,
+  changes that (`workspace`, `workspace_network`, `off`); a client of `serve_http` or `ish-server` may choose `off` only where the host allows it. Where the system has no
+  sandbox (Windows, older Linux) commands run unconfined, and `sandbox_state`, `info().sandbox` and `tool_start.confinement` say so. `Agent.run` is unchanged.
+  The sandbox limits what commands can do by accident or by simple means.
+  It was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code.
 - **Handles are built eagerly.** The constructor of every handle a caller constructs directly (`Context`, `DocumentIndex`, `Sandbox`, `Memory`, ...) runs the
   Rust creator and raises the Rust error at construction. There is no lazy first-use creation and no `open` step; the first call after construction runs no create
   operation. Handles that a call returns (`AgentStream`, `AgentSession`, `AgentHttpServer`, `SessionEventStream`) keep their factories. `close()` is idempotent, and every
@@ -73,6 +79,8 @@ The summary lists every change. Section 2 shows the construction call of each la
   session, stream, eval run, fleet, server or call uses it (the internal operation `handle.release`). `close()` is unchanged.
 - **New error codes:** `job_not_ended` (HTTP 409, JSON-RPC -32603) and `chunk_refused` (a host model
   function's stream chunk was refused: `reason` `unknown_request`, `request_finished` or `invalid_text`).
+- **`SessionFactory::build_turn` has no side effects** (Rust hosts that write their own factory): it may be called without a turn that follows. The first message of
+  a sender the session does not know builds an agent once, only to learn which secrets to hide in the message, and an approved plan builds the turn's agent again.
 - **Session errors have twelve codes:** `session_not_found` (JSON-RPC -32002, HTTP 404), `job_not_found` (404), `unknown_option`, `invalid_option_value`,
   `unknown_permission_option` and `invalid_argument` (-32602, HTTP 400; `invalid_argument` is a value that cannot be used, such as a prompt image), `invalid_request`
   (-32600, HTTP 400, or the status of the refusal: see the next item), `auth_required` (-32000, HTTP 401), `context_overflow` (-32603, HTTP 422), `job_not_ended` and `interrupted` (-32603, HTTP 409) and
@@ -250,6 +258,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `Context.storage_directory` | Property (Python, TypeScript) | Method in all six SDKs |
 | Context management options | Seven separate options | `compaction`, `compaction_ceiling` |
 | Cancelled agent run | Raises `stream_cancelled` | Returns a result with `stop_reason` `cancelled` |
+| `bash` in a session | — | Runs under the OS sandbox where the system has one (`sandbox`: `workspace`, `workspace_network`, `off`); `Agent.run` is unchanged |
 | ACP | `AcpServer` | `Agent.serve_acp()`, `AgentSession` |
 | `McpClient.call_tool` | Returns `str` | Returns `McpTransportCallToolResponse` (`text`, `parts`) |
 | `stream_retry` event | — | `attempt` counted from 1: the first retry is 2 |
@@ -298,7 +307,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | Unknown `preset` | Ignored | `invalid_argument` |
 | Misspelled choice (mailbox `overflow_policy` and `message_class`, event bus `grammar`, exporter `preset`, `trace_export_data` and `mode`, permission and data-policy `mode`) | A default was used | `invalid_argument` that lists the accepted names |
 | `context_overflow` error | Names the failure | Also names the size of the request, its fixed part, the window and the reply limit |
-| Permission request of a `serve_http` turn that a client started | — | Posted to `webhook_url`, when set, whether or not a client is connected |
+| Permission, question or plan that waits for the user in a session a `serve_http` client uses | — | Posted to `webhook_url`, when set, however the turn began (a prompt or the queue) and whether or not a client is connected |
 
 - **`preset: "coding"`** gives every SDK what `ish code` gets: its prompt, the workspace's instructions (`AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`), its tools, shell settings and
   no turn cap of its own. Without a sandbox the agent works in the current folder: it can run commands and change files there, so pass a `Sandbox` to choose another.
@@ -345,6 +354,12 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **`fetch_page` limits the host name lookup** to its `timeout_seconds` too.
 - **A read-only sandbox refuses its direct calls as well**: `Sandbox.write_file`, `edit_file`, `delete`, `execute` and process execution fail with `permission_denied`
   when the sandbox was created with `read_only`, like the tools.
+- **`Sandbox.execute` leaves nothing running behind a closed sandbox.** Its command runs under the job supervisor, as `Sandbox.bash`'s does. It returns when the
+  command ends; before, a background process that kept the output open held the call until its timeout. `Sandbox.close()` ends what a command left running (a
+  process in a session of its own too, and on Windows), names what it could not end in `close_warnings()`, and ends a command that still runs, whose call then
+  returns its exit code (`-9` on Unix). With `isolated`, background processes outlive the sandbox, as those of `bash` do. The form of the output is unchanged.
+  On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close.
+  On Windows `execute` now needs the job supervisor and fails where that cannot start.
 - **`sandbox.read` of an image** also returns `parts` (the description line and the image), which an agent's `read` call gives to the model. An image over
   20 MiB is refused.
 - **`Sandbox.grep`** searches a file you name even when it is a dotfile, searches dotfiles in folders, skips binary files and `.git`, `.hg` and `.svn` folders, and stops at 20,000 files, 256 MiB or

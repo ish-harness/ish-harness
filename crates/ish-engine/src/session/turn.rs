@@ -1,8 +1,10 @@
 //! One turn of a session: build the agent, run the loop with the session's cancellation token,
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
+use super::checkpoints::{Before, TurnCheckpoint};
 use super::gate::GatedTool;
-use super::queue::{Delivery, HoldReason, QueueError, QueueState, QueuedMessage};
+use super::queue::{HoldReason, QueueError, QueueState, QueuedMessage};
+use super::queue_ops::TurnOwner;
 use super::store::SessionState;
 use super::{ActiveTurn, InFlightCall, Session, SessionFiles, TurnAgent, TurnBuild, TurnHooks};
 use crate::steering::{Continue, SafePoint, SafePoints, Steer};
@@ -11,11 +13,11 @@ use crate::CoreRunner;
 use futures::FutureExt;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
-    kind, payload, tool_locations, ContentPart, ForkedFiles, Mode, PermissionResolved, RefusedBy,
+    kind, payload, tool_locations, ContentPart, ForkedFiles, PermissionResolved, RefusedBy,
     SessionMeter, StopReason, ToolKind, TurnSource, TurnStart, UiError,
 };
 use ish_data_plane::masking::SecretMasker;
-use ish_data_plane::redact::Redactor;
+use ish_data_plane::redact::{Redactor, StreamRedactor};
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -41,20 +43,27 @@ pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> boo
 /// The current turn's session, captured so a spawned task can keep forwarding child events:
 /// `let scope = current_scope(); tokio::spawn(async move { match scope { Some(s) => s.run(work).await, None => work.await } })`.
 #[derive(Clone)]
-pub struct SessionScope(Arc<Session>);
+pub struct SessionScope {
+    session: Arc<Session>,
+    /// The call the work is part of ([`ish_caps::jobs::JobOwner::call`]).
+    call: Vec<String>,
+}
 
 impl SessionScope {
     pub(crate) fn session(&self) -> &Arc<Session> {
-        &self.0
+        &self.session
     }
 
     pub async fn run<F: std::future::Future>(&self, future: F) -> F::Output {
-        let owner = Some(self.0.id.clone());
-        let access = Some(super::plan::access(&self.0));
+        let owner = Some(self.session.job_owner(self.call.clone()));
+        let access = Some(super::plan::access(&self.session));
         CURRENT_SESSION
             .scope(
-                self.0.clone(),
-                ish_caps::jobs::with_job_owner(owner, crate::access::within(access, future)),
+                self.session.clone(),
+                self.session.reaching(ish_caps::jobs::with_job_owner(
+                    owner,
+                    crate::access::within(access, future),
+                )),
             )
             .await
     }
@@ -62,7 +71,10 @@ impl SessionScope {
 
 pub fn current_scope() -> Option<SessionScope> {
     CURRENT_SESSION
-        .try_with(|session| SessionScope(session.clone()))
+        .try_with(|session| SessionScope {
+            session: session.clone(),
+            call: ish_caps::jobs::current_job_owner().map_or_else(Vec::new, |owner| owner.call),
+        })
         .ok()
 }
 
@@ -93,6 +105,44 @@ pub(super) struct Slot {
     pub done: Arc<CancellationToken>,
 }
 
+/// The slot of a turn that is being prepared. A prompt that is refused or whose caller goes away
+/// (its future is dropped) lets go of it, and what waits behind it runs.
+pub(super) struct Preparing {
+    session: Arc<Session>,
+    slot: Option<Slot>,
+}
+
+impl Preparing {
+    pub(super) fn new(session: &Arc<Session>, slot: Slot) -> Self {
+        Self {
+            session: session.clone(),
+            slot: Some(slot),
+        }
+    }
+
+    /// The turn has started: its end lets go of the slot.
+    pub(super) fn started(mut self) -> Slot {
+        self.slot.take().expect("held until here")
+    }
+}
+
+impl std::ops::Deref for Preparing {
+    type Target = Slot;
+    fn deref(&self) -> &Slot {
+        self.slot.as_ref().expect("held until it is started")
+    }
+}
+
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        if let Some(slot) = self.slot.take() {
+            self.session.finish_turn(&slot.done);
+            // Someone may have left a message behind it.
+            self.session.run_waiting();
+        }
+    }
+}
+
 /// What a turn starts with.
 pub(super) enum Message {
     /// A prompt whose start is recorded.
@@ -102,10 +152,24 @@ pub(super) enum Message {
 }
 
 /// What building an agent gave. A factory that panics fails its turn like any panic in it.
-type Built = std::thread::Result<Result<TurnAgent, UiError>>;
+pub(super) type Built = std::thread::Result<Result<TurnAgent, UiError>>;
+
+/// What a session is set to when a turn starts. The whole turn runs with it; only the mode is read
+/// again when the turn is built again.
+pub(super) struct TurnSettings {
+    config: BTreeMap<String, Value>,
+    cwd: Option<String>,
+    options: Option<Value>,
+    folders: Vec<String>,
+    settings: ish_data_plane::events::SessionSettings,
+    sandbox: Option<ish_data_plane::events::SandboxMode>,
+    unconfined_allowed: bool,
+    client: Option<Arc<dyn super::ClientBackend>>,
+}
 
 pub(super) struct StartedTurn {
     turn_id: String,
+    settings: TurnSettings,
     /// The message is the last one of the stored conversation; otherwise why it cannot be.
     stored: Result<(), crate::CoreRunnerError>,
     agent: Built,
@@ -140,6 +204,34 @@ impl Default for TurnOrigin {
             command: None,
         }
     }
+}
+
+/// The most files the line of [`told_of`] names.
+const NAMED_FILES: usize = 50;
+
+/// `message`, with a line before it that names the files the user took back since the last one.
+fn told_of(restored: &[String], message: &ChatMessage) -> ChatMessage {
+    let mut message = message.clone();
+    if !restored.is_empty() {
+        // a name cannot end the line, or add one
+        let plain = |name: &String| {
+            name.replace(
+                |c: char| c.is_control() || "]\u{2028}\u{2029}".contains(c),
+                "?",
+            )
+        };
+        let named = restored.iter().take(NAMED_FILES).map(plain);
+        let mut names = named.collect::<Vec<_>>().join(", ");
+        if restored.len() > NAMED_FILES {
+            names.push_str(&format!(" and {} more", restored.len() - NAMED_FILES));
+        }
+        let line = format!(
+            "[The user took these files back to an earlier state since your last message; read \
+             them again before you rely on what they held: {names}]"
+        );
+        message.content.insert(0, MessagePart::text(line));
+    }
+    message
 }
 
 impl Opening {
@@ -196,7 +288,16 @@ impl Opening {
     }
 
     /// Start the turn in `state`: the message is in the conversation as the turn starts.
-    fn record(&self, state: &mut SessionState, events: &mut Vec<(String, Value)>) {
+    fn record(
+        &self,
+        state: &mut SessionState,
+        events: &mut Vec<(String, Value)>,
+        checkpoint: Option<&TurnCheckpoint>,
+    ) {
+        let before = Before::of(state);
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.end_restores(state);
+        }
         if let Ok(message) = &self.message {
             let first = state.history.first();
             let first = first.and_then(|first| serde_json::from_value(first.clone()).ok());
@@ -211,18 +312,17 @@ impl Opening {
                     state.rewrite_history(std::iter::once(system).chain(rest).collect());
                 }
             }
+            let restored = std::mem::take(&mut state.restored_files);
+            let mut message = told_of(&restored, message);
             let copied = state.forked_from.as_ref().map(|from| &from.session_id);
             if self.files_stay_behind && copied != state.told_of_files.as_ref() {
                 state.told_of_files = copied.cloned();
-                let mut message = message.clone();
                 let note = MessagePart::Text {
                     text: super::apart::FORK_NOTE.into(),
                 };
                 message.content.insert(0, note);
-                state.history.push(json!(message));
-            } else {
-                state.history.push(json!(message));
             }
+            state.history.push(json!(message));
         }
         events.push((
             kind::TURN_START.to_string(),
@@ -234,11 +334,15 @@ impl Opening {
                 command: self.origin.command.clone(),
             }),
         ));
+        if let Some(checkpoint) = checkpoint {
+            checkpoint.record(&self.turn_id, &self.parts, before, state, events);
+        }
     }
 
-    fn started(self, agent: Built) -> StartedTurn {
+    fn started(self, agent: Built, settings: TurnSettings) -> StartedTurn {
         StartedTurn {
             turn_id: self.turn_id,
+            settings,
             stored: self.message.map(drop),
             agent,
         }
@@ -267,6 +371,16 @@ impl TurnOutcome {
     }
 }
 
+/// What one run of the loop starts from.
+struct LegStart {
+    /// The conversation; its messages are stored, in these positions.
+    history: Vec<ChatMessage>,
+    /// Its last message is the prompt.
+    prompted: bool,
+    spent: Option<RunSpent>,
+    cwd: Option<String>,
+}
+
 /// How one run of the loop ended.
 struct Leg {
     outcome: Result<AgentResult, crate::CoreRunnerError>,
@@ -280,6 +394,82 @@ struct Leg {
     _runner: CoreRunner,
 }
 
+/// The key of the session's own run among its [`ChunkStream`]s; a subagent's is its parent call.
+const OWN_STREAM: &str = "";
+
+/// The text a run streams, in chunks.
+#[derive(Default)]
+pub(super) struct ChunkStream {
+    open: Option<OpenChunks>,
+    /// The number of the last event a subagent's run sent.
+    seen: Option<u64>,
+    /// The number its next recorded event gets: a chunk may be held back, or show as two.
+    next: Option<u64>,
+}
+
+/// An event of a subagent: its kind, its payload and its number in the run.
+type ChildEvent = (String, Value, Option<u64>);
+
+/// Chunks of one text: of one kind and one attempt, with nothing between them.
+struct OpenChunks {
+    kind: &'static str,
+    attempt: Value,
+    redactor: StreamRedactor,
+}
+
+impl ChunkStream {
+    /// What can be shown now that `chunk` came.
+    fn push(
+        &mut self,
+        kind: &'static str,
+        chunk: &Value,
+        redactor: &Redactor,
+    ) -> Vec<(&'static str, Value)> {
+        let attempt = &chunk["attempt"];
+        let same = |open: &OpenChunks| open.kind == kind && open.attempt == *attempt;
+        let mut shown = Vec::new();
+        if !self.open.as_ref().is_some_and(same) {
+            shown.extend(self.rest());
+        }
+        let open = self.open.get_or_insert_with(|| OpenChunks {
+            kind,
+            attempt: attempt.clone(),
+            redactor: StreamRedactor::new(redactor),
+        });
+        let text = open
+            .redactor
+            .push(chunk["text"].as_str().unwrap_or_default());
+        shown.extend(open.shown(text));
+        shown
+    }
+
+    fn numbered(&mut self, kind: String, payload: Value) -> ChildEvent {
+        let number = self.next;
+        self.next = number.map(|number| number + 1);
+        (kind, payload, number)
+    }
+
+    /// [`Self::rest`] of a subagent's text.
+    fn end(&mut self) -> Option<ChildEvent> {
+        let (kind, payload) = self.rest()?;
+        Some(self.numbered(kind.to_string(), payload))
+    }
+
+    /// The text ended: what was held back of it.
+    fn rest(&mut self) -> Option<(&'static str, Value)> {
+        let mut open = self.open.take()?;
+        let text = open.redactor.finish();
+        open.shown(text)
+    }
+}
+
+impl OpenChunks {
+    fn shown(&self, text: String) -> Option<(&'static str, Value)> {
+        let payload = || json!({"text": text, "attempt": self.attempt});
+        (!text.is_empty()).then(|| (self.kind, payload()))
+    }
+}
+
 /// The safe points of a session's run: each stores the conversation so far.
 struct TurnPoints {
     session: Arc<Session>,
@@ -288,7 +478,7 @@ struct TurnPoints {
     archives: Arc<Mutex<BTreeMap<String, String>>>,
     kept: Mutex<Kept>,
     /// The steered messages as the loop was given them.
-    seen: Mutex<Vec<QueuedMessage>>,
+    seen: Mutex<Vec<Arc<QueuedMessage>>>,
     rebuild: Mutex<Option<RunSpent>>,
 }
 
@@ -308,6 +498,11 @@ impl TurnPoints {
         let from = self.stored(history.len());
         for message in &mut history[from..] {
             mask_message(message, &self.masker);
+            for part in &mut message.content {
+                if holds_secret(part, &self.masker) {
+                    mark_secret(part);
+                }
+            }
         }
     }
 
@@ -346,7 +541,10 @@ impl TurnPoints {
 
 impl SafePoints for TurnPoints {
     fn waiting(&self) -> Vec<Steer> {
-        let steers = self.session.state.lock().queue.steers().to_vec();
+        // The turn runs with what its owner may use; a message of someone else gets its own.
+        let owner = self.session.turn_owner.lock().origin.clone();
+        let mut steers = self.session.state.lock().queue.steers().to_vec();
+        steers.retain(|message| message.origin == owner);
         let messages = steers.iter().map(|message| Steer {
             id: message.id.clone(),
             parts: message_parts(&message.parts),
@@ -362,8 +560,8 @@ impl SafePoints for TurnPoints {
         let SafePoint {
             history,
             mut steers,
+            refused,
             spent,
-            ..
         } = point;
         self.mask_new(history);
         for (_, message) in &mut steers {
@@ -376,6 +574,10 @@ impl SafePoints for TurnPoints {
             // (A turn that is built again takes them right after.)
             if !rebuild {
                 for message in &seen {
+                    if refused.iter().any(|(id, _)| id == &message.id) {
+                        state.queue.block(message);
+                        continue;
+                    }
                     let steer = steers.iter().find(|(id, _)| id == &message.id);
                     // One that was changed or removed meanwhile is not the one that was checked.
                     if !state.queue.take(message) {
@@ -387,7 +589,6 @@ impl SafePoints for TurnPoints {
                     }
                 }
             }
-            state.set_meter(session.meter.read());
             Ok(given)
         });
         // Not stored: nothing was given, and the run goes on as it is.
@@ -407,7 +608,6 @@ impl SafePoints for TurnPoints {
         self.mask_new(history);
         let stored = self.session.commit::<_, UiError>(|state, _events| {
             self.keep(history, state);
-            state.set_meter(self.session.meter.read());
             Ok(())
         });
         if stored.is_ok() {
@@ -458,36 +658,36 @@ fn mask_message(message: &mut ChatMessage, masker: &Hider) {
         }
     }
     for call in message.tool_calls.iter_mut().flatten() {
-        mask_value(&mut call.arguments, masker);
+        crate::runner::batch::mask_texts(&mut call.arguments, &|text| masker.mask(text));
     }
 }
 
 /// Leave out reasoning that holds a secret: a provider refuses reasoning that was changed.
 fn drop_secret_reasoning(message: &mut ChatMessage, masker: &Hider) {
-    let clean = |text: &str| masker.mask(text) == text;
-    message.content.retain(|part| match part {
-        MessagePart::Reasoning {
-            text,
-            provider_data,
-            ..
-        } => {
-            text.as_deref().is_none_or(clean)
-                && provider_data
-                    .as_ref()
-                    .is_none_or(|data| clean(&data.to_string()))
-        }
-        _ => true,
-    });
+    message.content.retain(|part| !holds_secret(part, masker));
 }
 
-fn mask_value(value: &mut Value, masker: &Hider) {
-    match value {
-        Value::String(text) => *text = masker.mask(text),
-        Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
-        Value::Object(members) => members
-            .values_mut()
-            .for_each(|member| mask_value(member, masker)),
-        _ => {}
+/// Whether `part` is reasoning with a secret in it.
+fn holds_secret(part: &MessagePart, masker: &Hider) -> bool {
+    let secret = |text: &str| masker.mask(text) != text;
+    let MessagePart::Reasoning {
+        text,
+        provider_data,
+        ..
+    } = part
+    else {
+        return false;
+    };
+    let data = provider_data.as_ref();
+    text.as_deref().is_some_and(secret) || data.is_some_and(|data| secret(&data.to_string()))
+}
+
+fn mark_secret(part: &mut MessagePart) {
+    if let MessagePart::Reasoning { provider_data, .. } = part {
+        let data = provider_data.get_or_insert_with(|| json!({}));
+        if let Some(data) = data.as_object_mut() {
+            data.insert(ish_models::HOLDS_SECRET.into(), json!(true));
+        }
     }
 }
 
@@ -523,6 +723,9 @@ fn input_refusal(agent: &Built, parts: &[ContentPart]) -> Option<UiError> {
         .with_details(details),
     )
 }
+
+/// Senders whose secrets are remembered for the messages they leave (the last ones a turn was built for).
+const MASKERS: usize = 16;
 
 const DIFF_FILE_CAP: u64 = 1024 * 1024;
 
@@ -721,22 +924,95 @@ impl ChildEdits {
 
 impl Session {
     pub(crate) fn forward_child_event(&self, parent_tool_call_id: &str, event: StreamEvent) {
-        let child_sequence = event.sequence;
-        for (kind, payload) in self.translate(event, false) {
-            self.emit_with(
-                &kind,
-                payload,
-                Some(parent_tool_call_id.to_string()),
-                child_sequence,
-            );
+        let (last, number) = (event.event_type == "done", event.sequence);
+        if event.event_type == "tool_end" {
+            let call = event.data["id"].as_str().unwrap_or_default();
+            self.live_calls.end(Some(parent_tool_call_id), call);
+        }
+        let events = {
+            let mut streams = self.streams.lock();
+            let mut stream = streams.remove(parent_tool_call_id).unwrap_or_default();
+            let mut events = Vec::new();
+            // Another run under the same call: its numbers begin again.
+            if stream
+                .seen
+                .is_none_or(|seen| number.is_some_and(|number| number <= seen))
+            {
+                events.extend(stream.end());
+                stream.next = number;
+            }
+            stream.seen = number;
+            for (kind, payload) in self.translate_masked(&mut stream, event, false) {
+                events.push(stream.numbered(kind, payload));
+            }
+            if last {
+                events.extend(stream.end());
+            } else {
+                streams.insert(parent_tool_call_id.to_string(), stream);
+            }
+            events
+        };
+        self.emit_child(parent_tool_call_id, events);
+    }
+
+    fn emit_child(&self, parent_tool_call_id: &str, events: Vec<ChildEvent>) {
+        for (kind, payload, sequence) in events {
+            let parent = Some(parent_tool_call_id.to_string());
+            self.emit_with(&kind, payload, parent, sequence);
         }
     }
 
     /// Record an event of the running loop.
     pub(crate) fn ingest(&self, event: StreamEvent) {
-        for (kind, payload) in self.translate(event, true) {
+        if event.event_type == "tool_end" {
+            let call = event.data["id"].as_str().unwrap_or_default();
+            self.live_calls.end(None, call);
+            // A run that ended without saying so, inside this call.
+            let child = self.streams.lock().remove(call);
+            let rest = child.and_then(|mut stream| stream.end());
+            self.emit_child(call, rest.into_iter().collect());
+        }
+        let mut stream = self.streams.lock().remove(OWN_STREAM).unwrap_or_default();
+        for (kind, payload) in self.translate_masked(&mut stream, event, true) {
             self.emit(&kind, payload);
         }
+        self.streams.lock().insert(OWN_STREAM.to_string(), stream);
+    }
+
+    /// The run is over: show what was held back of its last chunk.
+    fn end_of_chunks(&self) {
+        let own = self.streams.lock().remove(OWN_STREAM);
+        self.streams.lock().clear();
+        for (kind, payload) in own.and_then(|mut stream| stream.rest()).into_iter() {
+            self.emit(kind, payload);
+        }
+    }
+
+    /// [`Self::translate`], with the chunks of a text masked as one text: a secret that arrives in
+    /// two of them is hidden too.
+    fn translate_masked(
+        &self,
+        stream: &mut ChunkStream,
+        event: StreamEvent,
+        track: bool,
+    ) -> Vec<(String, Value)> {
+        let mut out = Vec::new();
+        for (kind, payload) in self.translate(event, track) {
+            let chunk = [kind::TOKEN, kind::THOUGHT]
+                .into_iter()
+                .find(|k| *k == kind);
+            let shown = match chunk {
+                Some(kind) => stream.push(kind, &payload, &self.redactor),
+                // It comes in the middle of a text.
+                None if kind == kind::WARNING => Vec::new(),
+                None => stream.rest().into_iter().collect(),
+            };
+            out.extend(shown.into_iter().map(|(kind, p)| (kind.to_string(), p)));
+            if chunk.is_none() {
+                out.push((kind, payload));
+            }
+        }
+        out
     }
 
     /// Loop event → core events `(kind, payload)`. `track` records the call for diffs and the
@@ -801,14 +1077,18 @@ impl Session {
                         unfinished: false,
                     });
                 }
-                vec![(
-                    kind::TOOL_START.to_string(),
-                    json!({
-                        "id": id, "name": name, "kind": tool_kind.as_str(),
-                        "title": tool_title(&name, &arguments),
-                        "arguments": arguments, "locations": locations,
-                    }),
-                )]
+                let confinement = track
+                    .then(|| self.call_confinement(&id, &name, &arguments))
+                    .flatten();
+                let mut started = json!({
+                    "id": id, "name": name, "kind": tool_kind.as_str(),
+                    "title": tool_title(&name, &arguments),
+                    "arguments": arguments, "locations": locations,
+                });
+                if let Some(confinement) = confinement {
+                    started["confinement"] = json!(confinement);
+                }
+                vec![(kind::TOOL_START.to_string(), started)]
             }
             "tool_end" => {
                 let name = data
@@ -823,6 +1103,7 @@ impl Session {
                     .to_string();
                 let result = data.get("result").cloned().unwrap_or(Value::Null);
                 let call = if track {
+                    self.call_confinement_ends(&id);
                     let mut calls = self.in_flight.lock();
                     calls
                         .iter()
@@ -831,13 +1112,16 @@ impl Session {
                 } else {
                     None
                 };
+                let refused = match &call {
+                    Some(call) => call.refused,
+                    None => self.call_hooks.refused_children.lock().remove(&id),
+                };
                 let status = match data.get("status").and_then(Value::as_str) {
                     Some(status) => status.to_string(),
                     // The loop marks a call whose tool returned an error; a result's text
                     // (a grep hit, a compiler line) never makes a call failed.
-                    None if call
-                        .as_ref()
-                        .is_some_and(|c| c.refused.is_some() || c.unfinished)
+                    None if call.as_ref().is_some_and(|c| c.unfinished)
+                        || refused.is_some()
                         || data.get("failed").and_then(Value::as_bool) == Some(true) =>
                     {
                         "failed".to_string()
@@ -870,7 +1154,7 @@ impl Session {
                 // refused by the loop, or by the session, which has said so itself
                 let by_loop = data.get("refused").and_then(Value::as_str);
                 let by_loop = by_loop.and_then(RefusedBy::parse);
-                let refused = by_loop.or(call.as_ref().and_then(|c| c.refused));
+                let refused = by_loop.or(refused);
                 if let Some(refused) = refused {
                     payload.insert("refused".into(), json!(refused));
                 }
@@ -944,8 +1228,7 @@ impl Session {
         let now = self.meter.read();
         let stands = json!(SessionMeter {
             context_used: now.used,
-            // the number is the one the model reported
-            context_estimated: false,
+            context_estimated: now.estimated,
             context_window: now.window,
             session_cost_usd: now.cost_usd(),
         });
@@ -1001,6 +1284,9 @@ impl Session {
     pub(crate) fn run_waiting(self: &Arc<Self>) {
         let slot = {
             let mut active = self.active.lock();
+            if active.is_none() {
+                self.no_turn_to_steer();
+            }
             if active.is_some()
                 || self.refuse_closed().is_err()
                 || self.state.lock().queue.next().is_none()
@@ -1021,29 +1307,41 @@ impl Session {
         parts: Vec<ContentPart>,
         cancel: &CancellationToken,
         turn_id: String,
+        origin: Option<Value>,
     ) -> Result<(Message, u64), UiError> {
-        let agent = self.scoped(async { self.build_agent_caught(cancel) }).await;
+        let ready = Box::pin(self.ready_agent(origin.as_ref(), cancel));
+        let (settings, agent) = self.scoped(ready).await;
+        self.turn_owner.lock().origin = origin;
+        let masker = self.hider();
+        // As a message that waited is checked: what is hidden is hidden from the check too.
+        let parts = masked_parts(parts, &masker);
         if let Some(refused) = input_refusal(&agent, &parts) {
             return Err(refused);
         }
-        let masker = self.hider();
         let mut opening = Opening::new(&agent, &parts, masker).await;
         opening.turn_id = turn_id;
+        let checkpoint = self.prepare_checkpoint(&agent).await;
         let (_, events) = self.commit(|state, events| {
             if cancel.is_cancelled() {
                 return Err(prompt_cancelled());
             }
-            opening.record(state, events);
+            opening.record(state, events, checkpoint.as_ref());
             Ok(())
         })?;
-        let started = Box::new(opening.started(agent));
+        self.checkpoint_begun(checkpoint.as_ref()).await;
+        let started = Box::new(opening.started(agent, settings));
         Ok((Message::Started(started), events[0].sequence))
     }
 
     /// `future` as part of a turn of this session: its events, background jobs (listed, ended and
     /// found again after a restart by the session's job host) and tool access are the session's.
     async fn scoped<F: std::future::Future>(self: &Arc<Self>, future: F) -> F::Output {
-        SessionScope(self.clone()).run(future).await
+        SessionScope {
+            session: self.clone(),
+            call: Vec::new(),
+        }
+        .run(future)
+        .await
     }
 
     async fn turn(self: &Arc<Self>, slot: &Slot, message: Message, begun: &Mutex<Option<String>>) {
@@ -1054,26 +1352,45 @@ impl Session {
             }
             Message::Waiting => {
                 while let Some(message) = self.next_waiting(slot) {
-                    let agent = self.build_agent_caught(&slot.cancel);
-                    let refused = input_refusal(&agent, &message.parts);
+                    self.turn_owner.lock().origin = message.origin.clone();
+                    let origin = message.origin.as_ref();
+                    let ready = Box::pin(self.ready_agent(origin, &slot.cancel));
+                    let (settings, agent) = ready.await;
                     let masker = self.hider();
-                    let opening = Opening::new(&agent, &message.parts, masker).await;
+                    let parts = masked_parts(message.parts.clone(), &masker);
+                    let refused = input_refusal(&agent, &parts);
+                    let mut opening = Opening::new(&agent, &parts, masker).await;
+                    opening.origin = TurnOrigin {
+                        source: TurnSource::Queue,
+                        message_id: Some(message.id.clone()),
+                        command: None,
+                    };
+                    // a message the guardrails refuse starts no turn
+                    let checkpoint = match &refused {
+                        Some(_) => None,
+                        None => self.prepare_checkpoint(&agent).await,
+                    };
                     let start = self.commit::<_, UiError>(|state, events| {
                         // Changed, removed or cancelled meanwhile: look again.
-                        if slot.cancel.is_cancelled() || !state.queue.take(&message) {
+                        if slot.cancel.is_cancelled() {
                             return Ok(false);
                         }
                         if refused.is_some() {
+                            state.queue.block(&message);
                             return Ok(false);
                         }
-                        opening.record(state, events);
+                        if !state.queue.take(&message) {
+                            return Ok(false);
+                        }
+                        opening.record(state, events, checkpoint.as_ref());
                         Ok(true)
                     });
                     match start {
                         Ok((false, _)) => continue,
                         Ok((true, _)) => {
                             *begun.lock() = Some(opening.turn_id.clone());
-                            self.run_turn(opening.started(agent), slot).await;
+                            self.checkpoint_begun(checkpoint.as_ref()).await;
+                            self.run_turn(opening.started(agent, settings), slot).await;
                         }
                         Err(_) => {}
                     }
@@ -1084,7 +1401,7 @@ impl Session {
     }
 
     /// The message to start with. A cancel that came before any started holds the queue.
-    fn next_waiting(&self, slot: &Slot) -> Option<QueuedMessage> {
+    fn next_waiting(&self, slot: &Slot) -> Option<Arc<QueuedMessage>> {
         if slot.cancel.is_cancelled() {
             let _ = self.commit::<_, UiError>(|state, _| {
                 state.queue.hold(HoldReason::Cancelled);
@@ -1092,43 +1409,72 @@ impl Session {
             });
         }
         self.refuse_closed().ok()?;
+        self.no_turn_to_steer();
         self.state.lock().queue.next().cloned()
+    }
+
+    /// No running turn can take a message (any more): the steered ones are queued.
+    fn no_turn_to_steer(&self) {
+        if !self.state.lock().queue.steers().is_empty() {
+            let _ = self.commit::<_, UiError>(|state, _| {
+                state.queue.no_turn();
+                Ok(())
+            });
+        }
     }
 
     // ----- the queue -----
 
-    /// Leave a message for the running turn or for after it. Without a running turn it starts one,
-    /// unless the queue is held.
-    #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
-    pub(crate) async fn send_message(
+    /// `parts` as a message of `origin` is kept: images checked, and masked with what the turns
+    /// built for `origin` know. Before the first one an agent is built to say what there is to
+    /// hide.
+    pub(super) async fn accepted_parts(
         self: &Arc<Self>,
         parts: Vec<ContentPart>,
-        delivery: Delivery,
-    ) -> Result<QueuedMessage, QueueError> {
-        let parts = masked_parts(decodable_prompt(parts).await?, &self.hider());
-        self.change_queue(|queue| queue.add(parts, delivery))
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
-    pub(crate) async fn edit_message(
-        self: &Arc<Self>,
-        id: &str,
-        parts: Vec<ContentPart>,
-        seen: Option<&str>,
-    ) -> Result<QueuedMessage, QueueError> {
-        let parts = masked_parts(decodable_prompt(parts).await?, &self.hider());
-        self.change_queue(|queue| queue.edit(id, parts, seen))
+        origin: Option<&Value>,
+    ) -> Result<Vec<ContentPart>, UiError> {
+        let parts = decodable_prompt(parts).await?;
+        let known = |session: &Self| {
+            let maskers = session.maskers.lock();
+            let mut of = maskers.iter().filter(|(who, _)| who.as_ref() == origin);
+            of.next().map(|(_, masker)| masker.clone())
+        };
+        let masker = match known(self) {
+            Some(masker) => masker,
+            None => {
+                let (settings, cancel) = (self.turn_settings(), CancellationToken::new());
+                let build = async { self.build_agent_caught(&settings, origin, &cancel) };
+                built(self.scoped(build).await)?.config.secret_masker
+            }
+        };
+        let masker = Hider {
+            masker,
+            redactor: self.redactor.clone(),
+        };
+        Ok(masked_parts(parts, &masker))
     }
 
     /// Change the queue; the change is stored, or did not happen. Then the next message runs, if
     /// one may.
-    #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
     pub(crate) fn change_queue<T>(
         self: &Arc<Self>,
         change: impl FnOnce(&mut QueueState) -> Result<T, QueueError>,
     ) -> Result<T, QueueError> {
+        self.change_queue_of(|queue, _| change(queue))
+    }
+
+    /// `change` is told whose turn runs, if one does, which stays so until the change is stored.
+    pub(super) fn change_queue_of<T>(
+        self: &Arc<Self>,
+        change: impl FnOnce(&mut QueueState, Option<&TurnOwner>) -> Result<T, QueueError>,
+    ) -> Result<T, QueueError> {
         self.refuse_closed()?;
-        let (out, _) = self.commit(|state, _| change(&mut state.queue))?;
+        let out = {
+            let active = self.active.lock();
+            let owner = active.is_some().then(|| self.turn_owner.lock().clone());
+            self.commit(|state, _| change(&mut state.queue, owner.as_ref()))?
+                .0
+        };
         self.run_waiting();
         Ok(out)
     }
@@ -1138,7 +1484,6 @@ impl Session {
     /// Build the running turn again at its next safe point: the mode it was built for changed in a
     /// way that gives it other tools (an approved plan). It goes on as the same turn, from the
     /// same conversation, with what is left of its limits.
-    #[cfg_attr(not(test), allow(dead_code))] // no operation calls it yet
     pub(crate) fn rebuild_turn(&self) {
         self.rebuild.store(true, Ordering::SeqCst);
     }
@@ -1150,46 +1495,93 @@ impl Session {
         }
     }
 
-    fn build_agent_caught(&self, cancel: &CancellationToken) -> Built {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.build_agent(cancel)))
+    /// `text` as the session stores it.
+    pub(super) fn mask(&self, text: &str) -> String {
+        self.hider().mask(text)
     }
 
-    /// The agent for a turn that starts, or goes on, now.
-    fn build_agent(&self, cancel: &CancellationToken) -> Result<TurnAgent, UiError> {
+    pub(super) fn turn_settings(&self) -> TurnSettings {
+        let client = self.client_backend();
+        let state = self.state.lock();
+        TurnSettings {
+            config: state.config.clone(),
+            cwd: state.cwd.clone(),
+            options: state.agent.clone(),
+            folders: state.folders.clone(),
+            settings: state.options.clone(),
+            sandbox: state.sandbox,
+            unconfined_allowed: state.unconfined_allowed,
+            client,
+        }
+    }
+
+    /// The agent for a turn that starts, or goes on, now. What the session stores is masked with
+    /// what it knows from here on.
+    pub(super) fn build_turn_agent(
+        &self,
+        settings: &TurnSettings,
+        origin: Option<&Value>,
+        cancel: &CancellationToken,
+    ) -> Built {
         self.rebuild.store(false, Ordering::SeqCst);
-        let (mode, config, cwd, options, folders, settings, sandbox, unconfined_allowed) = {
-            let state = self.state.lock();
-            (
-                Mode::parse(&state.mode).unwrap_or(Mode::Auto),
-                state.config.clone(),
-                state.cwd.clone(),
-                state.agent.clone(),
-                state.folders.clone(),
-                state.options.clone(),
-                state.sandbox,
-                state.unconfined_allowed,
-            )
-        };
+        let agent = self
+            .build_agent_caught(settings, origin, cancel)
+            .map(|built| {
+                built.map(|mut agent| {
+                    self.name_folders(&mut agent);
+                    agent
+                })
+            });
+        if let Ok(Ok(agent)) = &agent {
+            *self.masker.lock() = agent.config.secret_masker.clone();
+        }
+        agent
+    }
+
+    fn build_agent_caught(
+        &self,
+        settings: &TurnSettings,
+        origin: Option<&Value>,
+        cancel: &CancellationToken,
+    ) -> Built {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.build_agent(settings, origin, cancel)
+        }))
+    }
+
+    fn build_agent(
+        &self,
+        settings: &TurnSettings,
+        origin: Option<&Value>,
+        cancel: &CancellationToken,
+    ) -> Result<TurnAgent, UiError> {
+        let folders = self.factory().files().present(&settings.folders);
         let build = TurnBuild {
             session_id: &self.id,
-            mode,
-            config: &config,
-            cwd: cwd.as_deref(),
+            mode: self.mode(),
+            config: &settings.config,
+            cwd: settings.cwd.as_deref(),
             folders: &folders,
-            settings,
-            sandbox,
-            unconfined_allowed,
-            agent: options.as_ref(),
-            client: self.client_backend(),
+            settings: settings.settings.clone(),
+            sandbox: settings
+                .sandbox
+                .or_else(|| self.sandbox_of_settings(settings.unconfined_allowed)),
+            unconfined_allowed: settings.unconfined_allowed,
+            agent: settings.options.as_ref(),
+            client: settings.client.clone(),
             closing: self.closing.clone(),
             cancel: cancel.clone(),
+            origin,
         };
         let agent = self.factory().build_turn(&build)?;
         let masker = agent.config.secret_masker.clone();
         self.redactor.learn(self.factory().secrets());
         self.redactor
             .learn(masker.iter().flat_map(SecretMasker::known_secrets));
-        *self.masker.lock() = masker;
+        let mut maskers = self.maskers.lock();
+        maskers.retain(|(who, _)| who.as_ref() != origin);
+        maskers.insert(0, (origin.cloned(), masker));
+        maskers.truncate(MASKERS);
         Ok(agent)
     }
 
@@ -1197,24 +1589,35 @@ impl Session {
     async fn run_turn(self: &Arc<Self>, started: StartedTurn, slot: &Slot) {
         let StartedTurn {
             turn_id,
+            settings,
             stored,
             agent,
         } = started;
+        *self.settings.turn_id.lock() = Some(turn_id.clone());
+        self.sandbox_turn_starts(settings.cwd.clone(), settings.folders.clone());
+        Box::pin(self.prompt_hooks(&slot.cancel)).await;
         let mut agent = built(agent);
-        if let Err(error) = stored {
-            let failure = error.event_payload();
+        let conversation = stored
+            .map_err(|error| error.event_payload())
+            .and_then(|()| self.conversation().map_err(|error| json!(error)));
+        let mut history = Vec::new();
+        if let Err(failure) = conversation.map(|stored| history = stored) {
             self.emit(kind::ERROR, failure.clone());
-            self.end_turn(
+            self.end_with_hooks(
                 &turn_id,
                 TurnOutcome {
                     failure: Some(failure),
                     ..TurnOutcome::new(StopReason::Error)
                 },
-            );
+            )
+            .await;
             return;
         }
+        // What a folder holds may have changed since the last look.
+        self.sandbox_look();
         // The first run gets the message as its prompt, a later one goes on from the conversation.
         let mut prompted = true;
+        let origin = self.turn_owner.lock().origin.clone();
         let mut spent = None;
         // What the legs of a rebuilt turn before the last one say in their results.
         let mut earlier: Vec<AgentResult> = Vec::new();
@@ -1225,37 +1628,49 @@ impl Session {
                     let mut failure = json!(error);
                     failure["code"] = json!(error.code.as_str());
                     self.emit(kind::ERROR, failure.clone());
-                    self.end_turn(
+                    self.end_with_hooks(
                         &turn_id,
                         TurnOutcome {
                             failure: Some(failure),
                             ..TurnOutcome::new(StopReason::Error)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
             };
             // (Boxed: the loop's future is large, and a turn is several layers of calls.)
-            let leg = Box::pin(self.run_leg(built, prompted, spent.take(), slot)).await;
+            let from = LegStart {
+                history: std::mem::take(&mut history),
+                prompted,
+                spent: spent.take(),
+                cwd: settings.cwd.clone(),
+            };
+            let leg = Box::pin(self.run_leg(built, from, slot)).await;
             if let Some(failure) = leg.host.as_ref().and_then(|host| host.failure()) {
                 self.end_open_calls("failed");
                 self.emit(kind::ERROR, failure.clone());
-                self.end_turn(
+                self.end_with_hooks(
                     &turn_id,
                     TurnOutcome {
                         failure: Some(failure),
                         partial_text: leg.text,
                         ..TurnOutcome::new(StopReason::Error)
                     },
-                );
+                )
+                .await;
                 return;
             }
             match (leg.outcome, leg.rebuild) {
-                (Ok(result), Some(so_far)) => {
+                (Ok(mut result), Some(so_far)) => {
+                    // From what the run has, not from the store: that is masked, and has no
+                    // reasoning which holds a secret, though the provider wants it back.
+                    history = std::mem::take(&mut result.history);
                     earlier.push(result);
                     spent = Some(so_far);
                     prompted = false;
-                    agent = self.build_agent(&slot.cancel);
+                    let again = self.build_turn_agent(&settings, origin.as_ref(), &slot.cancel);
+                    agent = again.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
                 }
                 (Ok(mut result), None) => {
                     let mut usages = Vec::new();
@@ -1281,7 +1696,7 @@ impl Session {
                         .and_then(Value::as_str)
                         .and_then(StopReason::parse)
                         .unwrap_or(StopReason::EndTurn);
-                    self.end_turn(
+                    self.end_with_hooks(
                         &turn_id,
                         TurnOutcome {
                             result: Some(json),
@@ -1289,7 +1704,8 @@ impl Session {
                             conversation: Some((history, leg.points)),
                             ..TurnOutcome::new(reason)
                         },
-                    );
+                    )
+                    .await;
                     return;
                 }
                 (Err(error), _) => {
@@ -1309,37 +1725,58 @@ impl Session {
                         outcome.failure = Some(failure);
                     }
                     outcome.partial_text = leg.text;
-                    self.end_turn(&turn_id, outcome);
+                    self.end_with_hooks(&turn_id, outcome).await;
                     return;
                 }
             }
         }
     }
 
-    /// One run of the loop from the stored conversation.
-    async fn run_leg(
-        self: &Arc<Self>,
-        agent: TurnAgent,
-        prompted: bool,
-        spent: Option<RunSpent>,
-        slot: &Slot,
-    ) -> Leg {
-        let (cwd, history_values, stored_archives) = {
-            let state = self.state.lock();
-            (
-                state.cwd.clone(),
-                state.history.clone(),
-                state.context_archives.clone(),
-            )
-        };
-        let mut history: Vec<ChatMessage> = history_values
-            .into_iter()
-            .filter_map(|value| serde_json::from_value(value).ok())
-            .collect();
+    /// Runs the hooks for the end of a turn, then ends it.
+    async fn end_with_hooks(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
+        Box::pin(self.turn_end_hooks(outcome.reason.as_str())).await;
+        self.settings_turn_over();
+        self.end_turn(turn_id, outcome).await;
+    }
+
+    /// The stored conversation. A message that cannot be read fails the turn: without it the agent
+    /// would go on from something that was never said.
+    fn conversation(&self) -> Result<Vec<ChatMessage>, UiError> {
+        let stored = self.state.lock().history.clone();
+        let read = stored.into_iter().enumerate().map(|(index, message)| {
+            serde_json::from_value(message).map_err(|error| {
+                super::ui_store_error_text(format!(
+                    "message {index} of the stored conversation cannot be read: {error}"
+                ))
+            })
+        });
+        read.collect()
+    }
+
+    /// One run of the loop.
+    async fn run_leg(self: &Arc<Self>, agent: TurnAgent, from: LegStart, slot: &Slot) -> Leg {
+        let LegStart {
+            mut history,
+            prompted,
+            spent,
+            cwd,
+        } = from;
+        let stored_archives = self.state.lock().context_archives.clone();
         let mut tools: Vec<Arc<dyn ToolBackend>> = agent.tools;
+        for asking in super::plan::asking_tools(self) {
+            // (A tool the host brought under this name is the one it wants.)
+            if !tools.iter().any(|tool| tool.name() == asking.name()) {
+                tools.push(asking);
+            }
+        }
+        self.turn_has_tools(&tools);
         // MCP tools get names that are unique and short enough for every provider
         let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
-        tools.extend(super::mcp::session_tools(&self.mcp.lock().await, &taken));
+        let servers: BTreeMap<_, _> = {
+            let connections = self.mcp.lock().await;
+            tools.extend(super::mcp::session_tools(&connections, &taken));
+            connections.iter().flat_map(|c| c.calls()).collect()
+        };
         let delegation = if self.factory().wraps_client_tools() {
             self.client_backend()
                 .map(|client| super::delegate::Delegation {
@@ -1353,8 +1790,9 @@ impl Session {
         let gated: Vec<Arc<dyn ToolBackend>> = tools
             .into_iter()
             .map(|inner| {
-                Arc::new(GatedTool::new(inner, self.clone(), delegation.clone()))
-                    as Arc<dyn ToolBackend>
+                let server = servers.get(inner.name());
+                let gated = GatedTool::new(inner, self.clone(), delegation.clone());
+                Arc::new(gated.of_server(server)) as Arc<dyn ToolBackend>
             })
             .collect();
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
@@ -1441,6 +1879,7 @@ impl Session {
         ));
         let outcome = Box::pin(self.meter.measure(usage_scope.as_deref(), run)).await;
         let text = partial.lock().clone();
+        self.end_of_chunks();
         // What the turn still asked of the host is over before its end is logged.
         if let Some(host) = &host {
             host.finish();
@@ -1459,6 +1898,7 @@ impl Session {
     /// Calls the loop started and never ended (a cancel aborted them): end them.
     pub(super) fn end_open_calls(&self, status: &str) {
         self.call_hooks.clear();
+        self.live_calls.end_all();
         let open: Vec<InFlightCall> = self.in_flight.lock().drain(..).collect();
         let result = crate::history_shape::unfinished_call_result(status);
         for call in open {
@@ -1485,8 +1925,8 @@ impl Session {
     }
 
     /// Record how a turn ended. In one write: its conversation, what it cost, what the end does to
-    /// the queue, and `turn_end`.
-    fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
+    /// the queue, the files it changed, and `turn_end`.
+    async fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
         let TurnOutcome {
             reason,
             failure,
@@ -1494,6 +1934,8 @@ impl Session {
             partial_text,
             conversation,
         } = outcome;
+        self.sandbox_turn_ended();
+        let files = self.files_changed(turn_id).await;
         let had_result = result.is_some();
         let mut result = result.unwrap_or_else(|| {
             json!({"content": partial_text, "stop_reason": reason.as_str(), "tool_calls_count": 0})
@@ -1564,8 +2006,10 @@ impl Session {
                 }
                 state
                     .answer_open_calls_from(&settled, crate::history_shape::UNFINISHED_CALL_RESULT);
-                state.set_meter(self.meter.read());
                 state.queue.turn_ended(reason);
+                if let Some(files) = files {
+                    files.record(state, events);
+                }
                 events.push((kind::TURN_END.to_string(), payload));
                 Ok(state.queue.next().is_some())
             });
@@ -1706,8 +2150,19 @@ mod attempt_tests {
                 (e.kind, value)
             })
             .collect();
+        // The end of a chunk that a secret can begin with shows with what comes after it.
+        let mut joined: Vec<(String, Value)> = Vec::new();
+        for (kind, value) in log {
+            match joined.last_mut() {
+                Some((last, text)) if *last == kind && value.is_array() && text[1] == value[1] => {
+                    let all = [&text[0], &value[0]].map(|t| t.as_str().unwrap()).concat();
+                    text[0] = json!(all);
+                }
+                _ => joined.push((kind, value)),
+            }
+        }
         assert_eq!(
-            log,
+            joined,
             vec![
                 ("thought".to_string(), json!(["thinking", 1])),
                 ("token".to_string(), json!(["half an ans", 1])),

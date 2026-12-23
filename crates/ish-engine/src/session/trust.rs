@@ -1,4 +1,4 @@
-//! The folders the user trusts, and the rules the user keeps for a folder.
+//! The folders the user trusts, and the rules the user keeps for a project, in the session store.
 //!
 //! Trust is an answer about one folder with what it brings ([`ProjectState::content`]): it holds for the folder at that
 //! path (not for another one put there later, nor for a folder inside it) and for exactly the content the user was
@@ -6,438 +6,291 @@
 //! answers and rules: content once answered about is known in each of them, other content (another branch with another
 //! hook) is asked about.
 //!
-//! A store that cannot be relied on (unreadable, changed by another user) is an error: nothing is trusted by it, and
-//! it is left as it is.
+//! An answer or a rule that cannot be read is an error: nothing is trusted by it.
 
 pub mod project;
 
 use crate::session::rules::{Effect, Rule, RuleSource, Subject};
+use crate::session::store::{FolderWrite, SessionStore, StoreError};
 use crate::session::trust::project::{main_repository, ProjectState};
 use crate::settings::ContentHash;
-use ish_caps::workspace::{Folder, FolderIdentity};
+use ish_caps::workspace::Folder;
+use ish_data_plane::events::{self, TrustDecision};
 use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::io::{ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 
-/// The most answers kept for one folder; an older one is asked again.
-const MAX_ANSWERS: usize = 100;
-/// The most rules kept for one folder.
+/// The most rules kept for one project.
 pub const MAX_FOLDER_RULES: usize = 500;
-/// A larger store is not read.
-const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
-const VERSION: u32 = 1;
 
 /// Why a folder is not trusted now, or that it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrustStatus {
     /// The user trusted this folder with exactly this content.
     Trusted,
     /// The user said no to exactly this content: it is not asked again.
     Declined,
-    /// Never asked.
+    /// Never asked about this folder with this content.
     New,
-    /// The settings file, or a program it starts, is another one than the user answered about.
-    Changed,
-    /// Another folder is at the path now.
-    Replaced,
     /// The folder holds ish's own data: it cannot be trusted ([`FolderStore::lies_in`]).
     Impossible,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Answer {
-    Trusted,
-    Declined,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Answered {
-    content: ContentHash,
-    answer: Answer,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Record {
-    path: String,
-    identity: FolderIdentity,
-    /// The latest last, each content once; none: only rules are kept.
-    answers: Vec<Answered>,
-    /// As [`Rule::to_json`] writes them.
-    rules: Vec<Value>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Contents {
-    version: u32,
-    folders: Vec<Record>,
-}
-
-/// The user's answers about folders, and the rules kept for them: `folders.json` in ish's data folder.
-#[derive(Clone, Debug)]
+/// The user's answers about folders, and the rules kept for them.
+#[derive(Clone)]
 pub struct FolderStore {
-    path: PathBuf,
+    store: Arc<SessionStore>,
+    /// Whose functions the rules about an application's functions are of.
+    agent: String,
+}
+
+fn failed(error: StoreError) -> String {
+    error.to_string()
 }
 
 impl FolderStore {
-    pub fn new(path: &Path) -> Self {
-        Self {
-            path: path.to_path_buf(),
-        }
+    pub fn new(store: Arc<SessionStore>, agent: String) -> Self {
+        Self { store, agent }
+    }
+
+    /// Where the rules about this agent's application's functions are kept for `project`: two applications that share
+    /// a store and a folder have functions of the same name that do different things.
+    fn of_functions(&self, project: &str) -> String {
+        format!("{project}\n{}", self.agent)
+    }
+
+    /// Every rule kept for `project` that holds for this agent.
+    fn kept_for(&self, project: &str) -> Result<Vec<events::Rule>, String> {
+        let mut kept = self.store.project_rules(project).map_err(failed)?;
+        let own = self.store.project_rules(&self.of_functions(project));
+        // Under each key, only what is kept there: a folder's name may spell the other key.
+        kept.retain(|rule| rule.kind != events::RuleKind::AppTool);
+        let own = own.map_err(failed)?.into_iter();
+        kept.extend(own.filter(|rule| rule.kind == events::RuleKind::AppTool));
+        Ok(kept)
     }
 
     /// Whether the user trusts this folder with this content.
     pub fn status(&self, folder: &Folder, content: &ContentHash) -> Result<TrustStatus, String> {
-        self.name_of(folder)?;
+        if self.lies_in(folder)? {
+            return Ok(TrustStatus::Impossible);
+        }
         if !folder.in_place() {
-            return Ok(TrustStatus::Replaced);
-        }
-        let (home, path) = self.home_of(folder)?;
-        let contents = self.read()?;
-        let Some(record) = contents.folders.iter().find(|r| r.path == path) else {
             return Ok(TrustStatus::New);
-        };
-        if record.identity != home.identity() {
-            return Ok(TrustStatus::Replaced);
         }
-        let known = record.answers.iter().find(|a| a.content == *content);
-        Ok(match known.map(|known| known.answer) {
-            Some(Answer::Trusted) => TrustStatus::Trusted,
-            Some(Answer::Declined) => TrustStatus::Declined,
-            None if record.answers.is_empty() => TrustStatus::New,
-            None => TrustStatus::Changed,
+        let project = self.project_of(folder)?;
+        let said = self.store.trust_decision(&project, content.as_str());
+        Ok(match said.map_err(failed)? {
+            Some(TrustDecision::Trusted) => TrustStatus::Trusted,
+            Some(TrustDecision::Declined) => TrustStatus::Declined,
+            None => TrustStatus::New,
         })
     }
 
-    /// The folder whose record speaks for `folder`, and its name there: the main repository of a linked worktree, else
-    /// the folder itself.
-    fn home_of(&self, folder: &Folder) -> Result<(Folder, String), String> {
+    /// The name of the folder's project: the path of the folder and what tells it from another one put there. For a
+    /// linked worktree it is that of its main repository.
+    fn project_of(&self, folder: &Folder) -> Result<String, String> {
         let main = main_repository(folder)
             .and_then(|main| Folder::open(&main).ok())
-            .and_then(|main| self.name_of(&main).ok().map(|name| (main, name)));
-        match main {
-            Some(found) => Ok(found),
-            None => Ok((folder.clone(), self.name_of(folder)?)),
-        }
+            .and_then(|main| self.name_of(&main).ok());
+        main.map_or_else(|| self.name_of(folder), Ok)
     }
 
-    /// Records the user's answer about the folder with the content they were shown. Refused when it is another one by
-    /// now. Another answer about the same content is replaced; those about other content stay.
-    pub fn answer(
+    /// The user's answer about the folder with the content they were shown, to be stored. Refused when it is another one
+    /// by now.
+    pub(crate) fn answering(
         &self,
         folder: &Folder,
         shown: &ContentHash,
-        trusted: bool,
-    ) -> Result<(), String> {
-        self.change_folder(folder, |record| {
-            if ProjectState::read(folder)?.content != *shown {
-                return Err(format!(
-                    "the settings of '{}', or a program they start, changed since they were shown; look at them again",
-                    folder.path().display()
-                ));
-            }
-            record.answers.retain(|known| known.content != *shown);
-            if record.answers.len() >= MAX_ANSWERS {
-                record.answers.remove(0);
-            }
-            record.answers.push(Answered {
-                content: shown.clone(),
-                answer: if trusted {
-                    Answer::Trusted
-                } else {
-                    Answer::Declined
-                },
-            });
-            Ok(((), true))
+        decision: TrustDecision,
+    ) -> Result<FolderWrite, String> {
+        let project = self.project_to_change(folder)?;
+        if ProjectState::read(folder)?.content != *shown {
+            return Err(format!(
+                "the settings of '{}', or a program they start, changed since they were shown; look at them again",
+                folder.path().display()
+            ));
+        }
+        Ok(FolderWrite::Trust {
+            project,
+            content: shown.as_str().to_string(),
+            decision,
         })
     }
 
-    /// Forgets everything kept for a folder, answers and rules, by path (it may be gone); for a worktree what is kept
-    /// for its repository. `Ok(false)`: there was nothing.
-    pub fn forget(&self, path: &Path) -> Result<bool, String> {
-        let canonical = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let home = Folder::open(&canonical)
-            .and_then(|folder| self.home_of(&folder))
-            .map_or(canonical, |(home, _)| home.path().to_path_buf());
-        self.change(|contents| {
-            let before = contents.folders.len();
-            contents.folders.retain(|record| {
-                let named = Path::new(&record.path);
-                named != path && named != home
-            });
-            let found = contents.folders.len() < before;
-            Ok((found, found))
-        })
-    }
-
-    /// The rules the user kept for this folder's project. One that holds in a single folder is left out in the other
-    /// worktrees.
-    pub fn rules(&self, folder: &Folder) -> Result<Vec<Rule>, String> {
-        self.name_of(folder)?;
-        if !folder.in_place() {
+    /// The rules the user kept for this folder's project, as they are stored. One that holds in a single folder is left
+    /// out in the other worktrees.
+    pub fn stored_rules(&self, folder: &Folder) -> Result<Vec<events::Rule>, String> {
+        if self.lies_in(folder)? || !folder.in_place() {
             return Ok(Vec::new());
         }
-        let (home, path) = self.home_of(folder)?;
-        let contents = self.read()?;
-        let record = contents
-            .folders
-            .iter()
-            .find(|r| r.path == path && r.identity == home.identity());
-        record
-            .map_or(&[][..], |record| &record.rules)
-            .iter()
-            .filter(|kept| {
-                let bound = kept.get("folder").and_then(Value::as_str);
-                bound.is_none_or(|bound| Path::new(bound).starts_with(folder.path()))
-            })
-            .map(|kept| {
-                Rule::from_json(kept, RuleSource::Folder(folder.path().to_path_buf()))
-                    .map_err(|why| self.unusable(&format!("a rule cannot be read: {why}")))
-            })
-            .collect()
+        let mut kept = self.kept_for(&self.project_of(folder)?)?;
+        kept.retain(|rule| {
+            let bound = rule.cwd.iter().chain(&rule.folder);
+            bound
+                .into_iter()
+                .all(|at| Path::new(at).starts_with(folder.path()))
+        });
+        Ok(kept)
     }
 
-    /// Keeps a rule for the folder. `Ok(false)`: it is kept already.
-    pub fn add_rule(&self, folder: &Folder, rule: &Rule) -> Result<bool, String> {
-        let kept = kept_rule(folder, rule)?;
-        self.change_folder(folder, |record| {
-            if record.rules.contains(&kept) {
-                return Ok((false, false));
-            }
-            if record.rules.len() >= MAX_FOLDER_RULES {
-                return Err(format!("a folder keeps at most {MAX_FOLDER_RULES} rules"));
-            }
-            record.rules.push(kept.clone());
-            Ok((true, true))
+    /// [`Self::stored_rules`], to decide by.
+    pub fn rules(&self, folder: &Folder) -> Result<Vec<Rule>, String> {
+        let source = RuleSource::Folder(folder.path().to_path_buf());
+        let kept = self.stored_rules(folder)?;
+        let kept = kept
+            .iter()
+            .map(|rule| Rule::from_wire(rule, source.clone()));
+        kept.collect()
+    }
+
+    /// The rule as it is offered for the folder's project and kept. The same rule has one id in a project, whichever
+    /// worktree it was kept from. `Err`: why it cannot be kept.
+    pub fn as_kept(&self, folder: &Folder, rule: &Rule) -> Result<events::Rule, String> {
+        let source = RuleSource::Folder(folder.path().to_path_buf());
+        let mut project = self.project_to_change(folder)?;
+        if matches!(rule.subject, Subject::AppTool(_)) {
+            project = self.of_functions(&project);
+        }
+        let what = serde_json::json!([project, rule.to_json()]).to_string();
+        let id = crate::crypto::hash_sha256(what.as_bytes())[..16].to_string();
+        let rule = Rule {
+            source,
+            stored_id: Some(id),
+            ..rule.clone()
+        }
+        .to_wire(events::rfc3339(SessionStore::now_ms()));
+        may_be_kept(folder, &rule)?;
+        Ok(rule)
+    }
+
+    /// Rules to be kept for the folder's project, all or none: those that are not kept already.
+    pub(crate) fn adding(
+        &self,
+        folder: &Folder,
+        rules: &[events::Rule],
+    ) -> Result<(Vec<events::Rule>, FolderWrite), String> {
+        for rule in rules {
+            may_be_kept(folder, rule)?;
+        }
+        let mut project = self.project_to_change(folder)?;
+        // the rules of one answer are of one kind
+        if rules
+            .iter()
+            .any(|rule| rule.kind == events::RuleKind::AppTool)
+        {
+            project = self.of_functions(&project);
+        }
+        let kept = self.store.project_rules(&project).map_err(failed)?;
+        let known = |rule: &events::Rule| kept.iter().any(|known| known.rule_id == rule.rule_id);
+        let new: Vec<events::Rule> = rules.iter().filter(|rule| !known(rule)).cloned().collect();
+        if !new.is_empty() && kept.len() + new.len() > MAX_FOLDER_RULES {
+            return Err(format!("a project keeps at most {MAX_FOLDER_RULES} rules"));
+        }
+        let rows = new.iter().map(|rule| {
+            let json = serde_json::to_string(rule).map_err(|error| error.to_string())?;
+            Ok((rule.rule_id.clone(), json))
+        });
+        let write = FolderWrite::AddRules {
+            project,
+            rows: rows.collect::<Result<_, String>>()?,
+            most: MAX_FOLDER_RULES,
+        };
+        Ok((new, write))
+    }
+
+    /// A kept rule to be taken out.
+    pub(crate) fn removing(&self, folder: &Folder, rule_id: &str) -> Result<FolderWrite, String> {
+        let mut project = self.project_to_change(folder)?;
+        let own = self.of_functions(&project);
+        let of_own = self.store.project_rules(&own).map_err(failed)?;
+        if of_own.iter().any(|rule| rule.rule_id == rule_id) {
+            project = own;
+        }
+        Ok(FolderWrite::RemoveRule {
+            project,
+            rule_id: rule_id.to_string(),
         })
     }
 
-    /// Takes a kept rule out. `Ok(false)`: it is not kept.
-    pub fn remove_rule(&self, folder: &Folder, rule: &Rule) -> Result<bool, String> {
-        let kept = kept_rule(folder, rule)?;
-        self.change_folder(folder, |record| {
-            match record.rules.iter().position(|r| *r == kept) {
-                Some(at) => {
-                    record.rules.remove(at);
-                    Ok((true, true))
-                }
-                None => Ok((false, false)),
-            }
-        })
-    }
-
-    fn unusable(&self, why: &str) -> String {
-        format!(
-            "the folder store '{}' cannot be used: {why}; no folder is trusted until it is repaired or removed",
-            self.path.display()
-        )
+    /// Stores it on its own, for tests of what is kept.
+    #[cfg(test)]
+    pub(crate) fn write(&self, write: &FolderWrite) -> Result<bool, String> {
+        self.store.write_folder(write).map_err(failed)
     }
 
     /// Whether the store lies in the folder, as it does in the user's home folder. Such a folder cannot be trusted, and
     /// nothing is kept for it.
     pub fn lies_in(&self, folder: &Folder) -> Result<bool, String> {
-        // As far as it exists, with links resolved: the store may not have been written yet.
-        let mut head = std::path::absolute(&self.path)
-            .map_err(|e| self.unusable(&format!("its path is not known: {e}")))?;
-        let mut tail = Vec::new();
-        let place = loop {
-            if let Ok(mut found) = canonicalize(&head) {
-                found.extend(tail.iter().rev());
-                break found;
-            }
-            let (Some(name), Some(parent)) = (head.file_name(), head.parent()) else {
-                return Err(self.unusable("its folder cannot be found"));
-            };
-            tail.push(name.to_os_string());
-            head = parent.to_path_buf();
+        let Some(path) = self.store.path() else {
+            return Ok(false);
         };
+        let place = canonicalize(path).map_err(|e| {
+            format!(
+                "the session store '{}' cannot be found: {e}",
+                path.display()
+            )
+        })?;
         Ok(strip_canonical_prefix(&place, folder.path()).is_some())
     }
 
     /// The name the folder is recorded under, once it is sure that the store is not inside it.
     fn name_of(&self, folder: &Folder) -> Result<String, String> {
         if self.lies_in(folder)? {
-            return Err(format!(
-                "'{}' holds ish's own data ('{}'); its settings cannot be trusted and no rule can be kept for it",
-                folder.path().display(),
-                self.path.display()
-            ));
+            return Err(format!("'{}': {HOLDS_ISHS_DATA}", folder.path().display()));
         }
-        folder
+        let path = folder
             .path()
             .to_str()
-            .map(str::to_string)
-            .ok_or_else(|| "a folder whose path is not Unicode cannot be trusted".to_string())
+            .ok_or("a folder whose path is not Unicode cannot be trusted")?;
+        let identity = folder.identity();
+        Ok(format!(
+            "{path}#{:x}-{:x}",
+            identity.file_id, identity.created_ns
+        ))
     }
 
-    fn read(&self) -> Result<Contents, String> {
-        let empty = Contents {
-            version: VERSION,
-            folders: Vec::new(),
-        };
-        let metadata = match std::fs::symlink_metadata(&self.path) {
-            Ok(metadata) => metadata,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(empty),
-            Err(e) => return Err(self.unusable(&e.to_string())),
-        };
-        if !metadata.is_file() {
-            return Err(self.unusable("it is not a regular file"));
+    /// [`Self::project_of`] a folder that is there.
+    fn project_to_change(&self, folder: &Folder) -> Result<String, String> {
+        let project = self.project_of(folder)?;
+        if !folder.in_place() {
+            return Err(format!(
+                "the folder '{}' was removed or replaced",
+                folder.path().display()
+            ));
         }
-        let file = std::fs::File::open(&self.path).map_err(|e| self.unusable(&e.to_string()))?;
-        // Of the file that is read, not of one that was at the path before.
-        let metadata = file.metadata().map_err(|e| self.unusable(&e.to_string()))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            // SAFETY: the call has no preconditions and cannot fail.
-            if metadata.uid() != unsafe { libc::geteuid() } {
-                return Err(self.unusable("it belongs to another user"));
-            }
-            if metadata.mode() & 0o022 != 0 {
-                return Err(self.unusable("other users can write to it"));
-            }
-        }
-        if metadata.len() > MAX_STORE_BYTES {
-            return Err(self.unusable("it is too large"));
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_STORE_BYTES)
-            .read_to_end(&mut bytes)
-            .map_err(|e| self.unusable(&e.to_string()))?;
-        // Not the parser's own message: it may quote the file.
-        let contents: Contents = serde_json::from_slice(&bytes).map_err(|e| {
-            self.unusable(&format!("line {} is not what ish writes", e.line().max(1)))
-        })?;
-        if contents.version != VERSION {
-            return Err(self.unusable("another version of ish wrote it"));
-        }
-        let mut paths: Vec<&str> = contents.folders.iter().map(|r| r.path.as_str()).collect();
-        paths.sort_unstable();
-        if paths.windows(2).any(|pair| pair[0] == pair[1]) {
-            return Err(self.unusable("it names a folder twice"));
-        }
-        Ok(contents)
-    }
-
-    /// Changes the store under its lock. `edit` says whether there is something to write.
-    fn change<T>(
-        &self,
-        edit: impl FnOnce(&mut Contents) -> Result<(T, bool), String>,
-    ) -> Result<T, String> {
-        let failed = |e: std::io::Error| format!("the folder store '{}': {e}", self.path.display());
-        let dir = match self.path.parent() {
-            Some(dir) if !dir.as_os_str().is_empty() => dir,
-            _ => Path::new("."),
-        };
-        ish_data_plane::private_fs::create_private_dir_all(dir).map_err(failed)?;
-        let mut lock_path = self.path.clone().into_os_string();
-        lock_path.push(".lock");
-        let lock = private_file(false)
-            .open(PathBuf::from(lock_path))
-            .map_err(failed)?;
-        lock.lock().map_err(failed)?;
-        let mut contents = self.read()?;
-        let (answer, changed) = edit(&mut contents)?;
-        if changed {
-            contents
-                .folders
-                .retain(|record| !record.answers.is_empty() || !record.rules.is_empty());
-            let mut bytes =
-                serde_json::to_vec_pretty(&contents).map_err(|e| self.unusable(&e.to_string()))?;
-            bytes.push(b'\n');
-            let mut temporary = self.path.clone().into_os_string();
-            temporary.push(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
-            let temporary = PathBuf::from(temporary);
-            let written = (|| {
-                let mut file = private_file(true).open(&temporary)?;
-                file.write_all(&bytes)?;
-                file.sync_all()?;
-                drop(file);
-                std::fs::rename(&temporary, &self.path)?;
-                #[cfg(unix)]
-                let _ = std::fs::File::open(dir).and_then(|dir| dir.sync_all());
-                Ok(())
-            })();
-            if let Err(error) = written {
-                let _ = std::fs::remove_file(&temporary);
-                return Err(failed(error));
-            }
-        }
-        // The lock ends with its file.
-        drop(lock);
-        Ok(answer)
-    }
-
-    /// [`Self::change`] of the folder's record. A record of another folder that was at the path is left behind.
-    fn change_folder<T>(
-        &self,
-        folder: &Folder,
-        edit: impl FnOnce(&mut Record) -> Result<(T, bool), String>,
-    ) -> Result<T, String> {
-        self.name_of(folder)?;
-        let (home, path) = self.home_of(folder)?;
-        self.change(|contents| {
-            if !folder.in_place() {
-                return Err(format!(
-                    "the folder '{}' was removed or replaced",
-                    folder.path().display()
-                ));
-            }
-            contents
-                .folders
-                .retain(|r| r.path != path || r.identity == home.identity());
-            let at = match contents.folders.iter().position(|r| r.path == path) {
-                Some(at) => at,
-                None => {
-                    contents.folders.push(Record {
-                        path,
-                        identity: home.identity(),
-                        answers: Vec::new(),
-                        rules: Vec::new(),
-                    });
-                    contents.folders.len() - 1
-                }
-            };
-            edit(&mut contents.folders[at])
-        })
+        Ok(project)
     }
 }
 
-fn kept_rule(folder: &Folder, rule: &Rule) -> Result<Value, String> {
-    if rule.effect == Effect::Ask {
+pub(crate) const HOLDS_ISHS_DATA: &str =
+    "the folder holds ish's own data; its settings cannot be trusted and no rule can be kept for it";
+
+/// Whether the rule may hold for a project in every later session.
+fn may_be_kept(folder: &Folder, rule: &events::Rule) -> Result<(), String> {
+    let read = Rule::from_wire(rule, RuleSource::Folder(folder.path().into()))?;
+    if read.unconfined {
+        return Err("a rule kept for a project does not end the confinement".into());
+    }
+    if read.effect == Effect::Ask {
         return Err("a rule kept for a project allows or rejects".into());
     }
-    if rule.subject == Subject::Tool("bash".into()) {
+    // Nor does an app's function of that name get one.
+    if matches!(&read.subject, Subject::Tool(name) | Subject::AppTool(name) if name == "bash") {
         return Err("a rule kept for a project names the command".into());
     }
-    let value = rule.to_json();
-    // One that could not be read back would make the whole store unusable.
-    Rule::from_json(&value, RuleSource::Folder(folder.path().into()))?;
-    Ok(value)
-}
-
-/// Options to open a file for writing that only its owner can read; `new`: it must not exist.
-fn private_file(new: bool) -> std::fs::OpenOptions {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(!new).create_new(new);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    let mut bound = rule.cwd.iter().chain(&rule.folder);
+    if !bound.all(|at| Path::new(at).starts_with(folder.path())) {
+        return Err("a rule kept for a project stays in its folder".into());
     }
-    options
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
+    use std::path::PathBuf;
 
     struct Work {
         dir: tempfile::TempDir,
@@ -456,11 +309,14 @@ mod tests {
             canonicalize(self.dir.path()).unwrap().join(name)
         }
         fn file(&self) -> PathBuf {
-            self.path("data/ish/folders.json")
+            self.path("data/ish/sessions.db")
         }
         /// A new store object each time: everything it knows comes from the disk.
         fn store(&self) -> FolderStore {
-            FolderStore::new(&self.file())
+            FolderStore::new(
+                Arc::new(SessionStore::open(&self.file()).unwrap()),
+                "ish".into(),
+            )
         }
         fn folder(&self, name: &str) -> Folder {
             Folder::open(&self.path(name)).unwrap()
@@ -486,7 +342,33 @@ mod tests {
     impl FolderStore {
         /// An answer about what is there now.
         fn say(&self, folder: &Folder, trusted: bool) -> Result<(), String> {
-            self.answer(folder, &content(folder)?, trusted)
+            let decision = if trusted {
+                TrustDecision::Trusted
+            } else {
+                TrustDecision::Declined
+            };
+            let answer = self.answering(folder, &content(folder)?, decision)?;
+            self.write(&answer).map(drop)
+        }
+
+        /// Keeps one rule; whether it is new.
+        fn keep(&self, folder: &Folder, rule: &Rule) -> Result<bool, String> {
+            let rule = self.as_kept(folder, rule)?;
+            let (new, write) = self.adding(folder, &[rule])?;
+            assert!(self.write(&write)?);
+            Ok(!new.is_empty())
+        }
+
+        fn drop_rule(&self, folder: &Folder, rule: &Rule) -> Result<bool, String> {
+            self.write(&self.removing(folder, &self.as_kept(folder, rule)?.rule_id)?)
+        }
+
+        /// The kept rules as an answer states them.
+        fn kept(&self, folder: &Folder) -> Vec<Value> {
+            let rules = self.rules(folder).unwrap();
+            let own = RuleSource::Folder(folder.path().to_path_buf());
+            assert!(rules.iter().all(|rule| rule.source == own));
+            rules.iter().map(Rule::to_json).collect()
         }
     }
 
@@ -507,12 +389,11 @@ mod tests {
         );
         work.settings(one);
         assert_eq!(work.status("project"), TrustStatus::New);
-        assert!(!work.file().exists());
         let folder = work.folder("project");
         work.store().say(&folder, true).unwrap();
         assert_eq!(work.status("project"), TrustStatus::Trusted);
         work.settings(two);
-        assert_eq!(work.status("project"), TrustStatus::Changed);
+        assert_eq!(work.status("project"), TrustStatus::New);
         work.store().say(&folder, false).unwrap();
         assert_eq!(work.status("project"), TrustStatus::Declined);
         // Content that was answered about before is known: a no about other content took nothing back.
@@ -521,12 +402,6 @@ mod tests {
         // A no about the trusted content does, for that content.
         work.store().say(&folder, false).unwrap();
         assert_eq!(work.status("project"), TrustStatus::Declined);
-        assert!(!std::fs::read_to_string(work.file())
-            .unwrap()
-            .contains("trusted"));
-        assert!(work.store().forget(&work.path("project")).unwrap());
-        assert!(!work.store().forget(&work.path("project")).unwrap());
-        assert_eq!(work.status("project"), TrustStatus::New);
     }
 
     #[test]
@@ -535,7 +410,7 @@ mod tests {
         work.store().say(&work.folder("project"), true).unwrap();
         assert_eq!(work.status("project"), TrustStatus::Trusted);
         work.settings("{}");
-        assert_eq!(work.status("project"), TrustStatus::Changed);
+        assert_eq!(work.status("project"), TrustStatus::New);
     }
 
     #[test]
@@ -544,12 +419,15 @@ mod tests {
         let folder = work.folder("project");
         let none = work.content("project");
         let shown = work.settings("{}");
-        work.settings("{\"hooks\": {}}");
+        work.settings("{\"hooks\": []}");
         for shown in [shown, none] {
-            let error = work.store().answer(&folder, &shown, true).unwrap_err();
+            let error = work
+                .store()
+                .answering(&folder, &shown, TrustDecision::Trusted)
+                .err()
+                .unwrap();
             assert!(error.contains("changed since they were shown"), "{error}");
         }
-        assert!(!work.file().exists());
         assert_eq!(work.status("project"), TrustStatus::New);
     }
 
@@ -572,7 +450,7 @@ mod tests {
     impl Work {
         /// A branch whose settings run the hook `check.sh` with this text.
         fn branch(&self, name: &str, hook: &str) {
-            let settings = json!({"hooks": {"before_tool": [{"command": ["./check.sh"]}]}});
+            let settings = json!({"hooks": [{"event": "before_tool", "command": ["./check.sh"]}]});
             std::fs::create_dir_all(self.path(name).join(".ish")).unwrap();
             std::fs::write(
                 self.path(name).join(".ish/settings.json"),
@@ -594,7 +472,7 @@ mod tests {
         assert_eq!(work.status("w"), TrustStatus::Trusted);
         // The settings file is the same; the script is not.
         work.branch("w", "two");
-        assert_eq!(work.status("w"), TrustStatus::Changed);
+        assert_eq!(work.status("w"), TrustStatus::New);
         work.store().say(&work.folder("w"), true).unwrap();
         assert_eq!(work.status("w"), TrustStatus::Trusted);
         // The answer is the repository's: it is known in every worktree with that content, and nothing else changed.
@@ -602,7 +480,7 @@ mod tests {
         work.branch("v", "two");
         assert_eq!(work.status("v"), TrustStatus::Trusted);
         work.branch("v", "three");
-        assert_eq!(work.status("v"), TrustStatus::Changed);
+        assert_eq!(work.status("v"), TrustStatus::New);
     }
 
     #[test]
@@ -613,14 +491,14 @@ mod tests {
         }
         let project = work.folder("project");
         work.store().say(&project, true).unwrap();
-        work.store().add_rule(&project, &fetch_page()).unwrap();
+        work.store().keep(&project, &fetch_page()).unwrap();
         assert_eq!(work.status("clone"), TrustStatus::New);
         assert_eq!(work.store().rules(&work.folder("clone")).unwrap(), []);
         // Nor does its answer reach the repository it names.
         work.branch("clone", "two");
         work.store().say(&work.folder("clone"), true).unwrap();
         work.branch("project", "two");
-        assert_eq!(work.status("project"), TrustStatus::Changed);
+        assert_eq!(work.status("project"), TrustStatus::New);
     }
 
     #[test]
@@ -631,20 +509,16 @@ mod tests {
             "folder": work.path("w")}),
         );
         let store = work.store();
-        assert!(store.add_rule(&work.folder("w"), &fetch_page()).unwrap());
-        assert!(store.add_rule(&work.folder("w"), &bound).unwrap());
+        assert!(store.keep(&work.folder("w"), &fetch_page()).unwrap());
+        assert!(store.keep(&work.folder("w"), &bound).unwrap());
+        // Kept once, from whichever worktree.
+        assert!(!store.keep(&work.folder("v"), &fetch_page()).unwrap());
         for (name, rules) in [("project", 1), ("v", 1), ("w", 2)] {
-            let kept = store.rules(&work.folder(name)).unwrap();
-            assert_eq!(kept.len(), rules, "{name}");
-            assert!(kept
-                .iter()
-                .all(|rule| rule.source == RuleSource::Folder(work.path(name))));
+            assert_eq!(store.kept(&work.folder(name)).len(), rules, "{name}");
         }
-        assert!(store.remove_rule(&work.folder("v"), &fetch_page()).unwrap());
+        assert!(store.drop_rule(&work.folder("v"), &fetch_page()).unwrap());
         assert_eq!(store.rules(&work.folder("project")).unwrap(), []);
-        // Taking back what is kept, from a worktree.
-        assert!(store.forget(&work.path("v")).unwrap());
-        assert_eq!(store.rules(&work.folder("w")).unwrap(), []);
+        assert_eq!(store.kept(&work.folder("w")), [bound.to_json()]);
     }
 
     #[test]
@@ -652,11 +526,7 @@ mod tests {
         let work = work();
         work.store().say(&work.folder("project"), true).unwrap();
         assert_eq!(work.status("project/inner"), TrustStatus::New);
-        let error = work
-            .store()
-            .status(&work.folder("."), &work.content("."))
-            .unwrap_err();
-        assert!(error.contains("ish's own data"), "{error}");
+        assert_eq!(work.status("."), TrustStatus::Impossible);
     }
 
     #[test]
@@ -666,30 +536,26 @@ mod tests {
         let folder = work.folder("project");
         let allow = fetch_page();
         work.store().say(&folder, true).unwrap();
-        assert!(work.store().add_rule(&folder, &allow).unwrap());
+        assert!(work.store().keep(&folder, &allow).unwrap());
         std::fs::rename(work.path("project"), work.path("moved")).unwrap();
         assert_eq!(work.status("moved"), TrustStatus::New);
         assert_eq!(work.store().rules(&work.folder("moved")).unwrap(), []);
         // The handle opened before the move.
         assert_eq!(
             work.store().status(&folder, &nothing).unwrap(),
-            TrustStatus::Replaced
+            TrustStatus::New
         );
         assert!(work.store().say(&folder, true).is_err());
         std::fs::create_dir(work.path("project")).unwrap();
         // Windows may give a new folder the creation time of the one that had its name just before.
         #[cfg(unix)]
         {
-            assert_eq!(work.status("project"), TrustStatus::Replaced);
+            assert_eq!(work.status("project"), TrustStatus::New);
             let new = work.folder("project");
             assert_eq!(work.store().rules(&new).unwrap(), []);
-            // The old record goes when the new folder gets one: its rules do not come back.
             work.store().say(&new, true).unwrap();
             assert_eq!(work.status("project"), TrustStatus::Trusted);
             assert_eq!(work.store().rules(&new).unwrap(), []);
-            assert!(!std::fs::read_to_string(work.file())
-                .unwrap()
-                .contains("fetch_page"));
         }
     }
 
@@ -708,90 +574,63 @@ mod tests {
     }
 
     #[test]
-    fn a_store_that_cannot_be_relied_on_trusts_nothing_and_stays_as_it_is() {
+    fn what_cannot_be_read_trusts_nothing_and_drops_no_rule_in_silence() {
         let work = work();
-        let nothing = work.content("project/inner");
         let folder = work.folder("project");
         work.store().say(&folder, true).unwrap();
-        let good = std::fs::read_to_string(work.file()).unwrap();
-        let twice: Value = {
-            let mut contents: Value = serde_json::from_str(&good).unwrap();
-            let first = contents["folders"][0].clone();
-            contents["folders"].as_array_mut().unwrap().push(first);
-            contents
+        work.store().keep(&folder, &fetch_page()).unwrap();
+        let change = |sql: &str| {
+            let conn = rusqlite::Connection::open(work.file()).unwrap();
+            assert_eq!(conn.execute(sql, []).unwrap(), 1);
         };
-        for bad in [
-            String::new(),
-            "{".into(),
-            "[]".into(),
-            good.replace("\"version\": 1", "\"version\": 2"),
-            good.replace("\"trusted\"", "\"yes sk-value\""),
-            good.replace("\"rules\"", "\"other\""),
-            good[..good.len() / 2].into(),
-            twice.to_string(),
-        ] {
-            assert_ne!(bad, good);
-            std::fs::write(work.file(), &bad).unwrap();
-            let store = work.store();
-            let error = store.status(&folder, &nothing).unwrap_err();
-            assert!(!error.contains("sk-value"), "{error}");
-            assert!(store.say(&folder, true).is_err(), "{bad}");
-            assert!(store.forget(folder.path()).is_err());
-            assert!(store.rules(&folder).is_err());
-            assert_eq!(std::fs::read_to_string(work.file()).unwrap(), bad);
+        change("UPDATE ui_trusted_folders SET decision='yes'");
+        assert_eq!(work.status("project"), TrustStatus::New);
+        // It reads as a rule, and lacks what its kind needs.
+        change("UPDATE ui_project_rules SET rule_json=json_remove(rule_json, '$.tool')");
+        assert!(work.store().rules(&folder).is_err());
+        // one that reads as a rule and lacks what its kind needs
+        for bad in ["{", "{}", r#"{"kind": "newer"}"#] {
+            change(&format!("UPDATE ui_project_rules SET rule_json='{bad}'"));
+            assert!(work.store().rules(&folder).is_err(), "{bad}");
         }
-        std::fs::write(work.file(), &good).unwrap();
-        assert_eq!(work.status("project"), TrustStatus::Trusted);
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn the_store_is_its_owners_alone() {
-        use std::os::unix::fs::PermissionsExt;
-        let work = work();
-        let nothing = work.content("project/inner");
-        let folder = work.folder("project");
-        work.store().say(&folder, true).unwrap();
-        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&work.file()), 0o600);
-        assert_eq!(mode(work.file().parent().unwrap()), 0o700);
-        // No temporary file is left.
-        let names = std::fs::read_dir(work.file().parent().unwrap()).unwrap();
-        assert_eq!(names.count(), 2);
-        for open in [0o620, 0o602] {
-            let permissions = std::fs::Permissions::from_mode(open);
-            std::fs::set_permissions(work.file(), permissions).unwrap();
-            let error = work.store().status(&folder, &nothing).unwrap_err();
-            assert!(error.contains("other users can write"), "{error}");
-            assert!(work.store().say(&folder, true).is_err());
-        }
-        // A link in the store's place, to a store that would be fine.
-        std::fs::set_permissions(work.file(), std::fs::Permissions::from_mode(0o600)).unwrap();
-        std::fs::rename(work.file(), work.path("real.json")).unwrap();
-        std::os::unix::fs::symlink(work.path("real.json"), work.file()).unwrap();
-        assert!(work.store().status(&folder, &nothing).is_err());
-    }
-
-    #[test]
-    fn a_store_inside_the_project_is_refused() {
-        let work = work();
-        let nothing = work.content("project/inner");
-        let folder = work.folder("project");
-        for place in ["project/folders.json", "project/new/deep/folders.json"] {
-            let store = FolderStore::new(&work.path(place));
-            assert!(store.status(&folder, &nothing).is_err());
-            assert!(store.say(&folder, true).is_err());
-            assert!(store.rules(&folder).is_err());
-            let allow = fetch_page();
-            assert!(store.add_rule(&folder, &allow).is_err());
-            assert!(!work.path(place).exists());
-        }
-        // Through a link, too.
+    /// `link` leads to the folder `to`: a symbolic link, on Windows a junction, which needs no rights.
+    fn link_folder(to: &Path, link: &Path) {
         #[cfg(unix)]
+        std::os::unix::fs::symlink(to, link).unwrap();
+        #[cfg(windows)]
         {
-            std::os::unix::fs::symlink(work.path("project"), work.path("alias")).unwrap();
-            let store = FolderStore::new(&work.path("alias/folders.json"));
-            assert!(store.status(&folder, &nothing).is_err());
+            let made = std::process::Command::new("cmd")
+                .args(["/d", "/c", "mklink", "/J"])
+                .args([link, to])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_that_holds_the_store_is_not_trusted() {
+        let work = work();
+        let folder = work.folder("project");
+        let within = |path: &Path| {
+            let store = Arc::new(SessionStore::open(path).unwrap());
+            FolderStore::new(store, "ish".into())
+        };
+        // Through a link, too.
+        link_folder(&work.path("project"), &work.path("alias"));
+        for path in ["project/new/deep/s.db", "alias/s.db"] {
+            let store = within(&work.path(path));
+            let content = content(&folder).unwrap();
+            let status = store.status(&folder, &content);
+            assert_eq!(status, Ok(TrustStatus::Impossible));
+            assert!(store
+                .say(&folder, true)
+                .unwrap_err()
+                .contains("ish's own data"));
+            assert_eq!(store.rules(&folder), Ok(vec![]));
+            assert!(store.keep(&folder, &fetch_page()).is_err());
         }
     }
 
@@ -803,33 +642,19 @@ mod tests {
             rule(json!({"kind": "command_prefix", "words": ["cargo", "test"], "effect": effect}))
         };
         let (allow, deny) = (command("allow"), command("reject"));
-        assert!(work.store().add_rule(&folder, &allow).unwrap());
-        assert!(!work.store().add_rule(&folder, &allow).unwrap());
-        assert!(work.store().add_rule(&folder, &deny).unwrap());
+        assert!(work.store().keep(&folder, &allow).unwrap());
+        assert!(!work.store().keep(&folder, &allow).unwrap());
+        assert!(work.store().keep(&folder, &deny).unwrap());
         // A kept rule is no trust, and an answer keeps the rules.
         assert_eq!(work.status("project"), TrustStatus::New);
         work.store().say(&folder, true).unwrap();
-        let source = RuleSource::Folder(folder.path().to_path_buf());
-        let kept = |rule: &Rule| Rule {
-            source: source.clone(),
-            ..rule.clone()
-        };
-        assert_eq!(
-            work.store().rules(&folder).unwrap(),
-            [kept(&allow), kept(&deny)]
-        );
-        assert_eq!(
-            work.store().rules(&work.folder("project/inner")).unwrap(),
-            []
-        );
-        assert!(work.store().remove_rule(&folder, &kept(&allow)).unwrap());
-        assert!(!work.store().remove_rule(&folder, &allow).unwrap());
-        assert!(work.store().forget(folder.path()).unwrap());
-        assert_eq!(work.store().rules(&folder).unwrap(), []);
-        assert_eq!(work.status("project"), TrustStatus::New);
-        assert!(work.store().add_rule(&folder, &deny).unwrap());
-        assert!(work.store().forget(folder.path()).unwrap(), "rules alone");
-        assert!(work.store().add_rule(&folder, &deny).unwrap());
+        let (allow, deny) = (&allow, &deny);
+        let mut kept = work.store().kept(&folder);
+        kept.sort_by_key(|rule| rule["effect"].to_string());
+        assert_eq!(kept, [allow.to_json(), deny.to_json()]);
+        assert_eq!(work.store().kept(&work.folder("project/inner")).len(), 0);
+        assert!(work.store().drop_rule(&folder, allow).unwrap());
+        assert!(!work.store().drop_rule(&folder, allow).unwrap());
         for refused in [
             rule(json!({"kind": "tool", "tool": "fetch_page", "effect": "ask"})),
             rule(json!({"kind": "tool", "tool": "bash", "effect": "reject"})),
@@ -843,9 +668,9 @@ mod tests {
                 json!({"kind": "command_prefix", "words": ["mytool"], "effect": "allow", "unconfined": true, "folder": folder.path()}),
             ),
         ] {
-            assert!(work.store().add_rule(&folder, &refused).is_err());
+            assert!(work.store().keep(&folder, &refused).is_err(), "{refused:?}");
         }
-        assert_eq!(work.store().rules(&folder).unwrap(), [kept(&deny)]);
+        assert_eq!(work.store().kept(&folder), [deny.to_json()]);
     }
 
     #[test]
@@ -854,16 +679,39 @@ mod tests {
         let folder = work.folder("project");
         let numbered =
             |n: usize| rule(json!({"kind": "tool", "tool": format!("t{n}"), "effect": "allow"}));
-        assert!(work.store().add_rule(&folder, &numbered(0)).unwrap());
-        let mut contents: Value =
-            serde_json::from_slice(&std::fs::read(work.file()).unwrap()).unwrap();
-        contents["folders"][0]["rules"] = (1..=MAX_FOLDER_RULES)
-            .map(|n| numbered(n).to_json())
+        let store = work.store();
+        let many: Vec<events::Rule> = (1..=MAX_FOLDER_RULES)
+            .map(|n| store.as_kept(&folder, &numbered(n)).unwrap())
             .collect();
-        std::fs::write(work.file(), contents.to_string()).unwrap();
-        assert!(work.store().add_rule(&folder, &numbered(0)).is_err());
-        assert!(work.store().remove_rule(&folder, &numbered(7)).unwrap());
-        assert!(work.store().add_rule(&folder, &numbered(0)).unwrap());
+        // All or none.
+        let one_more = [&many[..], &[store.as_kept(&folder, &numbered(0)).unwrap()]].concat();
+        assert!(store.adding(&folder, &one_more).is_err());
+        assert_eq!(store.rules(&folder), Ok(vec![]));
+        let (new, write) = store.adding(&folder, &many).unwrap();
+        assert_eq!(new, many);
+        assert_eq!(store.write(&write), Ok(true));
+        // Made for what was kept before: refused whole.
+        assert_eq!(store.write(&write), Ok(false));
+        assert!(store.keep(&folder, &numbered(0)).is_err());
+        assert_eq!(store.keep(&folder, &numbered(7)), Ok(false));
+        assert!(store.drop_rule(&folder, &numbered(7)).unwrap());
+        assert!(store.keep(&folder, &numbered(0)).unwrap());
+    }
+
+    /// The oldest answers go, and with them only what they said yes or no to.
+    #[test]
+    fn a_folder_keeps_a_bounded_number_of_answers() {
+        let work = work();
+        let store = work.store();
+        for n in 0..=crate::session::store::MAX_ANSWERS {
+            work.settings(&json!({"models": [format!("m{n}")]}).to_string());
+            store.say(&work.folder("project"), true).unwrap();
+        }
+        assert_eq!(work.status("project"), TrustStatus::Trusted);
+        let conn = rusqlite::Connection::open(work.file()).unwrap();
+        let count = "SELECT COUNT(*) FROM ui_trusted_folders";
+        let kept: i64 = conn.query_row(count, [], |row| row.get(0)).unwrap();
+        assert_eq!(kept, crate::session::store::MAX_ANSWERS);
     }
 
     #[test]
@@ -894,5 +742,80 @@ mod tests {
                 TrustStatus::Trusted
             );
         }
+        // Two answers about one folder at once: each is stored whole, and one of them holds.
+        let one = &folders[0];
+        for _ in 0..20 {
+            std::thread::scope(|scope| {
+                for trusted in [true, false] {
+                    let work = &work;
+                    scope.spawn(move || work.store().say(one, trusted).unwrap());
+                }
+            });
+            let status = work.store().status(one, &nothing).unwrap();
+            assert!(
+                matches!(status, TrustStatus::Trusted | TrustStatus::Declined),
+                "{status:?}"
+            );
+            // and the next answer holds over both
+            work.store().say(one, true).unwrap();
+            let status = work.store().status(one, &nothing).unwrap();
+            assert_eq!(status, TrustStatus::Trusted);
+        }
+    }
+
+    #[test]
+    fn a_rule_about_an_applications_function_is_found_by_its_application_only() {
+        let work = work();
+        let folder = work.folder("project");
+        let of = |agent: &str| {
+            let store = Arc::new(SessionStore::open(&work.file()).unwrap());
+            FolderStore::new(store, agent.into())
+        };
+        let function = rule(json!({"kind": "app_tool", "tool": "deploy", "effect": "allow"}));
+        let command = rule(json!({"kind": "command_prefix", "words": ["ls"], "effect": "allow"}));
+        of("one").keep(&folder, &function).unwrap();
+        of("one").keep(&folder, &command).unwrap();
+        let kinds = |agent: &str| {
+            let kept = of(agent).stored_rules(&folder).unwrap();
+            let kinds = kept.iter().map(|rule| rule.kind);
+            (kinds.collect::<Vec<_>>(), kept)
+        };
+        assert_eq!(
+            kinds("one").0,
+            [events::RuleKind::CommandPrefix, events::RuleKind::AppTool]
+        );
+        // a command is the same whoever's session asks to run it
+        assert_eq!(kinds("another").0, [events::RuleKind::CommandPrefix]);
+        // the same answer of another application is a rule of its own, and each can be taken out
+        of("another").keep(&folder, &function).unwrap();
+        let (_, theirs) = kinds("another");
+        let (_, ours) = kinds("one");
+        assert_ne!(theirs[1].rule_id, ours[1].rule_id);
+        let gone = of("another").removing(&folder, &theirs[1].rule_id).unwrap();
+        assert!(of("another").write(&gone).unwrap());
+        assert_eq!(kinds("another").0, [events::RuleKind::CommandPrefix]);
+        assert_eq!(kinds("one").0.len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_named_like_an_applications_key_has_its_rules_to_itself() {
+        let work = work();
+        let project = work.folder("project");
+        let key = work.store().project_of(&project).unwrap();
+        // the folder whose own key starts as the key of an agent's functions does
+        let identity = key.rsplit_once('#').unwrap().1;
+        let spelled = format!("project#{identity}\nx");
+        std::fs::create_dir(work.path(&spelled)).unwrap();
+        let other = work.folder(&spelled);
+        let command = rule(json!({"kind": "command_prefix", "words": ["ls"], "effect": "allow"}));
+        work.store().keep(&other, &command).unwrap();
+        let identity = other.identity();
+        let agent = format!("x#{:x}-{:x}", identity.file_id, identity.created_ns);
+        let store = Arc::new(SessionStore::open(&work.file()).unwrap());
+        let kept = FolderStore::new(store, agent).stored_rules(&project);
+        let kept = kept.unwrap();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert_eq!(work.store().stored_rules(&other).unwrap().len(), 1);
     }
 }

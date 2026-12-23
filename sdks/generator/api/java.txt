@@ -2295,9 +2295,11 @@ AskedFile: public int hashCode()
 AskedHook: public AskedHook withCommand(List<String> value)
 AskedHook: public AskedHook withEvent(HookEvent value)
 AskedHook: public AskedHook withEvent(String value)
+AskedHook: public AskedHook withTools(List<String> value)
 AskedHook: public AskedHook()
 AskedHook: public HookEvent getEvent()
 AskedHook: public List<String> getCommand()
+AskedHook: public List<String> getTools()
 AskedHook: public String toString()
 AskedHook: public boolean equals(Object other)
 AskedHook: public final class AskedHook
@@ -3345,6 +3347,7 @@ ChangeStatus: record-component ChangeStatus: String value
 ChangedFile: public Boolean getBinary()
 ChangedFile: public Boolean getCertain()
 ChangedFile: public Boolean getCurrent()
+ChangedFile: public Boolean getMasked()
 ChangedFile: public ChangeAttribution getAttribution()
 ChangedFile: public ChangeStatus getStatus()
 ChangedFile: public ChangedFile withAdditions(Long value)
@@ -3363,6 +3366,8 @@ ChangedFile: public ChangedFile withDiff(String value)
 ChangedFile: public ChangedFile withDiffOmitted(DiffOmitted value)
 ChangedFile: public ChangedFile withDiffOmitted(String value)
 ChangedFile: public ChangedFile withFolder(String value)
+ChangedFile: public ChangedFile withMasked(Boolean value)
+ChangedFile: public ChangedFile withMasked(boolean value)
 ChangedFile: public ChangedFile withPath(String value)
 ChangedFile: public ChangedFile withStatus(ChangeStatus value)
 ChangedFile: public ChangedFile withStatus(String value)
@@ -3444,10 +3449,12 @@ CheckpointRestored: public CheckpointRestored withConversation(RestoredConversat
 CheckpointRestored: public CheckpointRestored withFiles(RestoredFiles value)
 CheckpointRestored: public CheckpointRestored withHeadMoved(Boolean value)
 CheckpointRestored: public CheckpointRestored withHeadMoved(boolean value)
+CheckpointRestored: public CheckpointRestored withNotes(List<String> value)
 CheckpointRestored: public CheckpointRestored withRestore(RestoreScope value)
 CheckpointRestored: public CheckpointRestored withRestore(String value)
 CheckpointRestored: public CheckpointRestored withUndoCheckpointId(String value)
 CheckpointRestored: public CheckpointRestored()
+CheckpointRestored: public List<String> getNotes()
 CheckpointRestored: public RestoreScope getRestore()
 CheckpointRestored: public RestoredConversation getConversation()
 CheckpointRestored: public RestoredFiles getFiles()
@@ -5813,7 +5820,11 @@ DiffOmitted: public record DiffOmitted
 DiffOmitted: public static DiffOmitted of(String text)
 DiffOmitted: public static final DiffOmitted BINARY
 DiffOmitted: public static final DiffOmitted CLEARED
+DiffOmitted: public static final DiffOmitted DAMAGED
+DiffOmitted: public static final DiffOmitted DISK_FULL
+DiffOmitted: public static final DiffOmitted SECRET
 DiffOmitted: public static final DiffOmitted TOO_LARGE
+DiffOmitted: public static final DiffOmitted UNREADABLE
 DiffOmitted: record-component DiffOmitted: String value
 DocumentIndex: public CompletableFuture<DocumentIndexStatsResponse> statsAsync()
 DocumentIndex: public CompletableFuture<String> compareAsync(List<DocumentQuery> queries)
@@ -8815,6 +8826,7 @@ InterruptedDetails: public int hashCode()
 InterruptedError: public InterruptedDetails getDetails()
 InterruptedError: public InterruptedError(String message, InterruptedDetails details)
 InterruptedError: public final class InterruptedError extends IshError
+InvalidArgumentDetails: public InvalidArgumentDetails withAllowed(Map<String, JsonNode> value)
 InvalidArgumentDetails: public InvalidArgumentDetails withEvent(Map<String, JsonNode> value)
 InvalidArgumentDetails: public InvalidArgumentDetails withExt(List<JsonNode> value)
 InvalidArgumentDetails: public InvalidArgumentDetails withIndex(Long value)
@@ -8824,15 +8836,18 @@ InvalidArgumentDetails: public InvalidArgumentDetails withMaxCharacters(Long val
 InvalidArgumentDetails: public InvalidArgumentDetails withMaxCharacters(long value)
 InvalidArgumentDetails: public InvalidArgumentDetails withMessage(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails withReason(String value)
+InvalidArgumentDetails: public InvalidArgumentDetails withRequestId(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails withStopReason(String value)
 InvalidArgumentDetails: public InvalidArgumentDetails()
 InvalidArgumentDetails: public List<JsonNode> getExt()
 InvalidArgumentDetails: public Long getIndex()
 InvalidArgumentDetails: public Long getMaxCharacters()
+InvalidArgumentDetails: public Map<String, JsonNode> getAllowed()
 InvalidArgumentDetails: public Map<String, JsonNode> getEvent()
 InvalidArgumentDetails: public String getKind()
 InvalidArgumentDetails: public String getMessage()
 InvalidArgumentDetails: public String getReason()
+InvalidArgumentDetails: public String getRequestId()
 InvalidArgumentDetails: public String getStopReason()
 InvalidArgumentDetails: public String toString()
 InvalidArgumentDetails: public boolean equals(Object other)
@@ -9100,6 +9115,7 @@ LeftReason: public record LeftReason
 LeftReason: public static LeftReason of(String text)
 LeftReason: public static final LeftReason CLEARED
 LeftReason: public static final LeftReason CONFLICT
+LeftReason: public static final LeftReason DAMAGED
 LeftReason: public static final LeftReason DISK_FULL
 LeftReason: public static final LeftReason FOLDER_MISSING
 LeftReason: public static final LeftReason FORKED
@@ -9107,8 +9123,10 @@ LeftReason: public static final LeftReason GIT_FAILED
 LeftReason: public static final LeftReason IGNORED
 LeftReason: public static final LeftReason INTERRUPTED
 LeftReason: public static final LeftReason NESTED_REPOSITORY
+LeftReason: public static final LeftReason OUTSIDE_FOLDERS
 LeftReason: public static final LeftReason PERMISSION
 LeftReason: public static final LeftReason READ_ONLY
+LeftReason: public static final LeftReason SANDBOX
 LeftReason: public static final LeftReason SECRET
 LeftReason: public static final LeftReason SPECIAL_FILE
 LeftReason: public static final LeftReason TOO_LARGE
@@ -12020,6 +12038,7 @@ PermissionRequested: public PermissionRequested withDiff(FileDiff value)
 PermissionRequested: public PermissionRequested withDiffOmitted(DiffOmitted value)
 PermissionRequested: public PermissionRequested withDiffOmitted(String value)
 PermissionRequested: public PermissionRequested withExpiresAt(String value)
+PermissionRequested: public PermissionRequested withFrom(String value)
 PermissionRequested: public PermissionRequested withKind(String value)
 PermissionRequested: public PermissionRequested withKind(ToolKind value)
 PermissionRequested: public PermissionRequested withLocations(List<ToolLocation> value)
@@ -12033,6 +12052,7 @@ PermissionRequested: public PermissionRequested withToolCallId(String value)
 PermissionRequested: public PermissionRequested withUnconfined(UnconfinedAsk value)
 PermissionRequested: public PermissionRequested()
 PermissionRequested: public String getExpiresAt()
+PermissionRequested: public String getFrom()
 PermissionRequested: public String getRequestId()
 PermissionRequested: public String getTitle()
 PermissionRequested: public String getTool()
@@ -13251,6 +13271,7 @@ PlanOutcome: record-component PlanOutcome: String value
 PlanPresented: public List<PlanOption> getOptions()
 PlanPresented: public Long getRevision()
 PlanPresented: public PlanPresented withExpiresAt(String value)
+PlanPresented: public PlanPresented withFrom(String value)
 PlanPresented: public PlanPresented withOptions(List<PlanOption> value)
 PlanPresented: public PlanPresented withRequestId(String value)
 PlanPresented: public PlanPresented withRevision(Long value)
@@ -13259,6 +13280,7 @@ PlanPresented: public PlanPresented withText(String value)
 PlanPresented: public PlanPresented withToolCallId(String value)
 PlanPresented: public PlanPresented()
 PlanPresented: public String getExpiresAt()
+PlanPresented: public String getFrom()
 PlanPresented: public String getRequestId()
 PlanPresented: public String getText()
 PlanPresented: public String getToolCallId()
@@ -13539,6 +13561,7 @@ QuestionRequested: public List<QuestionOption> getOptions()
 QuestionRequested: public QuestionRequested withAllowText(Boolean value)
 QuestionRequested: public QuestionRequested withAllowText(boolean value)
 QuestionRequested: public QuestionRequested withExpiresAt(String value)
+QuestionRequested: public QuestionRequested withFrom(String value)
 QuestionRequested: public QuestionRequested withMultiple(Boolean value)
 QuestionRequested: public QuestionRequested withMultiple(boolean value)
 QuestionRequested: public QuestionRequested withOptions(List<QuestionOption> value)
@@ -13547,6 +13570,7 @@ QuestionRequested: public QuestionRequested withRequestId(String value)
 QuestionRequested: public QuestionRequested withToolCallId(String value)
 QuestionRequested: public QuestionRequested()
 QuestionRequested: public String getExpiresAt()
+QuestionRequested: public String getFrom()
 QuestionRequested: public String getQuestion()
 QuestionRequested: public String getRequestId()
 QuestionRequested: public String getToolCallId()
@@ -13667,6 +13691,7 @@ RecordReason: public RecordReason(String value)
 RecordReason: public record RecordReason
 RecordReason: public static RecordReason of(String text)
 RecordReason: public static final RecordReason CLEARED
+RecordReason: public static final RecordReason DAMAGED
 RecordReason: public static final RecordReason DISK_FULL
 RecordReason: public static final RecordReason FOLDER_MISSING
 RecordReason: public static final RecordReason FORKED
@@ -13674,8 +13699,10 @@ RecordReason: public static final RecordReason GIT_FAILED
 RecordReason: public static final RecordReason IGNORED
 RecordReason: public static final RecordReason INTERRUPTED
 RecordReason: public static final RecordReason NESTED_REPOSITORY
+RecordReason: public static final RecordReason OUTSIDE_FOLDERS
 RecordReason: public static final RecordReason PERMISSION
 RecordReason: public static final RecordReason READ_ONLY
+RecordReason: public static final RecordReason SANDBOX
 RecordReason: public static final RecordReason SECRET
 RecordReason: public static final RecordReason SPECIAL_FILE
 RecordReason: public static final RecordReason TOO_LARGE
@@ -13821,10 +13848,12 @@ RestoreScope: public static final RestoreScope CONVERSATION
 RestoreScope: public static final RestoreScope FILES
 RestoreScope: record-component RestoreScope: String value
 RestoredConversation: public List<ContentPart> getPrompt()
+RestoredConversation: public List<List<Long>> getHidden()
 RestoredConversation: public Long getFromSequence()
 RestoredConversation: public Long getTurns()
 RestoredConversation: public RestoredConversation withFromSequence(Long value)
 RestoredConversation: public RestoredConversation withFromSequence(long value)
+RestoredConversation: public RestoredConversation withHidden(List<List<Long>> value)
 RestoredConversation: public RestoredConversation withPrompt(List<ContentPart> value)
 RestoredConversation: public RestoredConversation withTurns(Long value)
 RestoredConversation: public RestoredConversation withTurns(long value)
@@ -13833,14 +13862,36 @@ RestoredConversation: public String toString()
 RestoredConversation: public boolean equals(Object other)
 RestoredConversation: public final class RestoredConversation
 RestoredConversation: public int hashCode()
+RestoredCounts: public Long getDeleted()
+RestoredCounts: public Long getFailed()
+RestoredCounts: public Long getLeft()
+RestoredCounts: public Long getRestored()
+RestoredCounts: public RestoredCounts withDeleted(Long value)
+RestoredCounts: public RestoredCounts withDeleted(long value)
+RestoredCounts: public RestoredCounts withFailed(Long value)
+RestoredCounts: public RestoredCounts withFailed(long value)
+RestoredCounts: public RestoredCounts withLeft(Long value)
+RestoredCounts: public RestoredCounts withLeft(long value)
+RestoredCounts: public RestoredCounts withRestored(Long value)
+RestoredCounts: public RestoredCounts withRestored(long value)
+RestoredCounts: public RestoredCounts()
+RestoredCounts: public String toString()
+RestoredCounts: public boolean equals(Object other)
+RestoredCounts: public final class RestoredCounts
+RestoredCounts: public int hashCode()
+RestoredFiles: public Boolean getTruncated()
 RestoredFiles: public List<LeftPath> getLeft()
 RestoredFiles: public List<PathReason> getFailed()
 RestoredFiles: public List<String> getDeleted()
 RestoredFiles: public List<String> getRestored()
+RestoredFiles: public RestoredCounts getCounts()
+RestoredFiles: public RestoredFiles withCounts(RestoredCounts value)
 RestoredFiles: public RestoredFiles withDeleted(List<String> value)
 RestoredFiles: public RestoredFiles withFailed(List<PathReason> value)
 RestoredFiles: public RestoredFiles withLeft(List<LeftPath> value)
 RestoredFiles: public RestoredFiles withRestored(List<String> value)
+RestoredFiles: public RestoredFiles withTruncated(Boolean value)
+RestoredFiles: public RestoredFiles withTruncated(boolean value)
 RestoredFiles: public RestoredFiles()
 RestoredFiles: public String toString()
 RestoredFiles: public boolean equals(Object other)
@@ -13904,6 +13955,7 @@ RuleEffect: record-component RuleEffect: String value
 RuleKind: public RuleKind(String value)
 RuleKind: public record RuleKind
 RuleKind: public static RuleKind of(String text)
+RuleKind: public static final RuleKind APP_TOOL
 RuleKind: public static final RuleKind COMMAND_EXACT
 RuleKind: public static final RuleKind COMMAND_PREFIX
 RuleKind: public static final RuleKind EDIT
@@ -16152,6 +16204,7 @@ SessionChangesResponse: public final class SessionChangesResponse
 SessionChangesResponse: public int hashCode()
 SessionCheckpoint: public CheckpointSource getSource()
 SessionCheckpoint: public IncompleteRestore getRestoreIncomplete()
+SessionCheckpoint: public List<String> getInterrupted()
 SessionCheckpoint: public Long getChangedFiles()
 SessionCheckpoint: public Long getNumber()
 SessionCheckpoint: public RecordReason getReason()
@@ -16162,6 +16215,7 @@ SessionCheckpoint: public SessionCheckpoint withCheckpointId(String value)
 SessionCheckpoint: public SessionCheckpoint withCreatedAt(String value)
 SessionCheckpoint: public SessionCheckpoint withFiles(RecordedFiles value)
 SessionCheckpoint: public SessionCheckpoint withFiles(String value)
+SessionCheckpoint: public SessionCheckpoint withInterrupted(List<String> value)
 SessionCheckpoint: public SessionCheckpoint withNumber(Long value)
 SessionCheckpoint: public SessionCheckpoint withNumber(long value)
 SessionCheckpoint: public SessionCheckpoint withPromptPreview(String value)
@@ -16538,6 +16592,7 @@ SessionInfoResponse: public Boolean getTurnRunning()
 SessionInfoResponse: public CommandRules getCommandRules()
 SessionInfoResponse: public List<ConfigOption> getConfig()
 SessionInfoResponse: public List<FolderTrust> getTrust()
+SessionInfoResponse: public List<List<Long>> getHidden()
 SessionInfoResponse: public List<String> getExcluded()
 SessionInfoResponse: public List<WorkspaceFolder> getFolders()
 SessionInfoResponse: public Long getFilesBytes()
@@ -16554,6 +16609,7 @@ SessionInfoResponse: public SessionInfoResponse withExcluded(List<String> value)
 SessionInfoResponse: public SessionInfoResponse withFilesBytes(Long value)
 SessionInfoResponse: public SessionInfoResponse withFilesBytes(long value)
 SessionInfoResponse: public SessionInfoResponse withFolders(List<WorkspaceFolder> value)
+SessionInfoResponse: public SessionInfoResponse withHidden(List<List<Long>> value)
 SessionInfoResponse: public SessionInfoResponse withLastSequence(Long value)
 SessionInfoResponse: public SessionInfoResponse withLastSequence(long value)
 SessionInfoResponse: public SessionInfoResponse withMode(SessionMode value)
@@ -16780,6 +16836,7 @@ SessionPreviewCheckpointRequest: public final class SessionPreviewCheckpointRequ
 SessionPreviewCheckpointRequest: public int hashCode()
 SessionPreviewCheckpointResponse: public Boolean getJobsRunning()
 SessionPreviewCheckpointResponse: public List<PreviewedFile> getFiles()
+SessionPreviewCheckpointResponse: public List<String> getNotes()
 SessionPreviewCheckpointResponse: public PreviewedConversation getConversation()
 SessionPreviewCheckpointResponse: public RestoreScope getRestore()
 SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withCheckpointId(String value)
@@ -16787,6 +16844,7 @@ SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withCo
 SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withFiles(List<PreviewedFile> value)
 SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withJobsRunning(Boolean value)
 SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withJobsRunning(boolean value)
+SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withNotes(List<String> value)
 SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withRestore(RestoreScope value)
 SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse withRestore(String value)
 SessionPreviewCheckpointResponse: public SessionPreviewCheckpointResponse()

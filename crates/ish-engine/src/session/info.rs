@@ -4,9 +4,8 @@ use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
 use super::{ui_store_error, Session, SessionContext, SessionFiles, SessionHost};
 use ish_data_plane::events::{
-    rfc3339, CommandRules, FolderTrust, ListRequest, ListedSession, Mode, OptionsInForce,
-    PendingRequests, SandboxMode, SandboxReason, SandboxState, SessionInfo, SessionPage,
-    SessionUsage, UiError,
+    rfc3339, CommandRules, FolderTrust, FoldersView, ListRequest, ListedSession, Mode,
+    OptionsInForce, PendingRequests, SandboxState, SessionInfo, SessionPage, SessionUsage, UiError,
 };
 use std::sync::Arc;
 
@@ -18,6 +17,11 @@ pub(crate) const LIST_PAGE: u64 = 100;
 struct Live {
     turn_running: bool,
     pending: PendingRequests,
+    trust: Vec<FolderTrust>,
+    /// ish's own files that lie in a workspace folder.
+    excluded: Vec<String>,
+    /// ish reads the commands of the session's shell.
+    reads_commands: bool,
 }
 
 impl Session {
@@ -31,9 +35,13 @@ impl Session {
                 Ask::Plan(_) => pending.plan = Some(payload),
             }
         }
+        let read = self.settings_read();
         Live {
             turn_running: self.turn_running(),
             pending,
+            trust: read.iter().flat_map(|read| read.trust()).collect(),
+            excluded: self.own_files_in(&self.state.lock().clone()),
+            reads_commands: read.is_some_and(|read| read.reads_commands()),
         }
     }
 
@@ -51,7 +59,7 @@ pub(super) fn context(
     SessionContext {
         session_id: id.map(str::to_string),
         cwd: state.cwd.clone(),
-        folders: state.folders.clone(),
+        folders: super::in_force::present_folders(&state.folders),
         config: state.config.clone(),
         settings: state.options.clone(),
         sandbox: state.sandbox,
@@ -60,28 +68,23 @@ pub(super) fn context(
     }
 }
 
-/// What confines the commands of session `id`.
-fn sandbox(files: &SessionFiles, id: &str, state: &SessionState) -> SandboxState {
-    files.confinement(Some(id)).unwrap_or_else(|| {
-        let mode = state.sandbox.unwrap_or(SandboxMode::Workspace);
-        SandboxState::without_backend(mode, SandboxReason::NoBackend)
-    })
-}
-
-fn usage(state: &SessionState) -> SessionUsage {
-    SessionUsage {
-        session_cost_usd: state.meter().cost_usd(),
-        context_used: state.meter().used,
-        // the number is the one the model reported
-        context_estimated: false,
-        context_window: state.meter().window,
-        ..SessionUsage::default()
+pub(super) fn folders_view(files: &SessionFiles, id: &str, state: &SessionState) -> FoldersView {
+    let folders = state.folders.iter();
+    FoldersView {
+        cwd: state.cwd.clone(),
+        folders: folders.map(|path| files.folder(Some(id), path)).collect(),
     }
 }
 
-/// ish's own folders that lie in a workspace folder.
-fn excluded(_state: &SessionState) -> Vec<String> {
-    Vec::new()
+fn usage(state: &SessionState) -> SessionUsage {
+    let meter = state.meter();
+    SessionUsage {
+        session_cost_usd: meter.cost_usd(),
+        context_used: meter.used,
+        context_estimated: meter.estimated,
+        context_window: meter.window,
+        ..SessionUsage::default()
+    }
 }
 
 fn files_bytes(files: CheckpointFiles) -> u64 {
@@ -93,23 +96,40 @@ fn outputs_bytes(_id: &str) -> u64 {
     0
 }
 
-fn command_rules() -> CommandRules {
-    CommandRules::Asked
-}
-
-fn trust(_state: &SessionState) -> Vec<FolderTrust> {
-    Vec::new()
-}
-
 impl SessionHost {
+    /// What the settings files would give the sandbox of the stored session `id`.
+    fn sandbox_of_stored(
+        &self,
+        id: &str,
+        state: &SessionState,
+    ) -> Option<ish_data_plane::events::SandboxMode> {
+        let factory = self.factory();
+        if !matches!(factory.files(), SessionFiles::Machine) {
+            return None;
+        }
+        let read = crate::session::in_force::InForce::read(
+            id,
+            &**factory,
+            self.store(),
+            state,
+            None,
+            None,
+        )
+        .ok()?;
+        read.sandbox_mode(state.unconfined_allowed)
+    }
+
     /// `session.info` of a session, open here or only stored.
     pub fn info(&self, id: &str) -> Result<SessionInfo, UiError> {
         let session = self.session(id).ok();
         let summary = self.summary(id)?;
-        let (state, live, options) = match &session {
+        let (state, live, options, sandbox) = match &session {
             Some(session) => {
-                let state = session.state.lock().clone();
-                (state, session.live(), session.config())
+                let mut state = session.state.lock().clone();
+                // what is stored leaves out what a running turn may still add
+                state.set_meter(session.meter.read());
+                let sandbox = session.sandbox_state();
+                (state, session.live(), session.config(), sandbox)
             }
             None => {
                 let stored = self.store().load_state(id).map_err(ui_store_error)?;
@@ -121,11 +141,18 @@ impl SessionHost {
                 options
                     .iter_mut()
                     .for_each(|option| files.fix_option(option));
-                (state, Live::default(), options)
+                // what this machine can confine may be tried out here for the first time, by a process
+                let of_settings = off_the_worker(|| {
+                    ish_caps::confine::status();
+                    self.sandbox_of_stored(id, &state)
+                });
+                let sandbox =
+                    super::sandbox::of_stored(&**self.factory(), &context, &state, of_settings);
+                (state, Live::default(), options, sandbox)
             }
         };
         let files = self.factory().files();
-        Ok(described(&files, summary, &state, live, options))
+        Ok(described(&files, summary, &state, live, options, sandbox))
     }
 
     /// The stored sessions, the most recently used first.
@@ -187,11 +214,10 @@ fn described(
     state: &SessionState,
     live: Live,
     config: Vec<ish_data_plane::events::ConfigOption>,
+    sandbox: SandboxState,
 ) -> SessionInfo {
     let id = &summary.session_id;
-    let sandbox = sandbox(files, id, state);
-    let folders = state.folders.iter();
-    let folders = folders.map(|path| files.folder(Some(id), path)).collect();
+    let folders = folders_view(files, id, state).folders;
     SessionInfo {
         title: state.title.clone(),
         title_source: state.title_source,
@@ -199,10 +225,11 @@ fn described(
         config,
         cwd: state.cwd.clone(),
         folders,
-        excluded: excluded(state),
+        excluded: live.excluded,
         created_at: rfc3339(summary.created_ms),
         updated_at: rfc3339(summary.updated_ms),
         last_sequence: summary.last_sequence,
+        hidden: state.undone.clone(),
         turn_running: live.turn_running,
         queue_held: state.queue.held().is_some(),
         pending: live.pending,
@@ -210,8 +237,12 @@ fn described(
         usage: usage(state),
         files_bytes: files_bytes(state.checkpoint_files),
         outputs_bytes: outputs_bytes(&summary.session_id),
-        command_rules: command_rules(),
-        trust: trust(state),
+        command_rules: if live.reads_commands {
+            CommandRules::Matched
+        } else {
+            CommandRules::Asked
+        },
+        trust: live.trust,
         options: OptionsInForce {
             settings: state.options.clone(),
             additional_folders: state.folders.clone(),
@@ -219,5 +250,30 @@ fn described(
         },
         sandbox,
         session_id: summary.session_id,
+    }
+}
+
+/// Runs `work`, which blocks, without holding up a runtime's worker: the other tasks move to another one. A runtime
+/// of one thread has none to move them to.
+fn off_the_worker<T>(work: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current() {
+        Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(work)
+        }
+        _ => work(),
+    }
+}
+
+#[cfg(test)]
+mod off_the_worker_tests {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn the_only_worker_goes_on_while_the_work_blocks() {
+        let on_the_worker = tokio::spawn(async {
+            let (ran, seen) = std::sync::mpsc::channel();
+            tokio::spawn(async move { ran.send(()) });
+            super::off_the_worker(|| seen.recv_timeout(std::time::Duration::from_secs(5)))
+        });
+        assert_eq!(on_the_worker.await.unwrap(), Ok(()));
     }
 }

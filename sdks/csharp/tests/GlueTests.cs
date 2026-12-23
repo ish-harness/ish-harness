@@ -389,6 +389,79 @@ public static class GlueTests
         Check.Equal("stream_closed", Check.Throws<IshException>(() => later.Result(), "the result after the failing async loop").Code, "code");
     }
 
+    private const string RequestsChild = "ISH_TEST_REQUESTS_CHILD";
+
+    /// <summary>A member that is not set is not sent, whatever form "not set" has in C#: the first pull of a stream names no `after`, and an open enum
+    /// that holds null is like a missing one. The requests are read from the core's trace, which a process opens once.</summary>
+    [Test]
+    public static void WhatIsNotSetIsNotSent()
+    {
+        var folder = Directory.CreateTempSubdirectory("ish-requests-");
+        try
+        {
+            var trace = Path.Combine(folder.FullName, "abi.txt");
+            InChild(nameof(SendWhatIsNotSet), RequestsChild, trace);
+            var sent = File.ReadAllLines(trace);
+            string[] Requests(string operation) => sent.Where(line => line.StartsWith(operation + "\t", StringComparison.Ordinal)).ToArray();
+            var pulls = Requests("agent.stream.advance");
+            Check.That(pulls.Length > 1 && !pulls[0].Contains("\"after\"", StringComparison.Ordinal), "the first pull names no event: " + pulls[0]);
+            Check.That(pulls[1].Contains("\"after\":", StringComparison.Ordinal), "the second pull names the first event: " + pulls[1]);
+            var start = Requests("session.start").Single();
+            Check.That(!start.Contains("\"options\"", StringComparison.Ordinal), "a session mode that holds null: " + start);
+            var mode = Requests("session.set_mode").Single();
+            Check.That(!mode.Contains("\"mode\"", StringComparison.Ordinal), "a mode that holds null: " + mode);
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
+    /// <summary>The child's part.</summary>
+    [Test]
+    public static void SendWhatIsNotSet()
+    {
+        if (Environment.GetEnvironmentVariable(RequestsChild) != "1") return;
+        var agent = new Agent(modelHandler: (_, _) => new ModelResponse { Content = "done" });
+        using (var stream = agent.Stream("x"))
+        {
+            foreach (var _ in stream)
+            {
+            }
+        }
+        string? given = null;
+        using var session = agent.StartSession(mode: given is not null ? new SessionMode(given) : null!);
+        Check.Throws<IshException>(() => session.SetMode(new SessionMode(given!)), "no mode");
+    }
+
+    /// <summary>An agent reports its host members in the order of the runtime's description, as every SDK does.</summary>
+    [Test]
+    public static void AnAgentReportsItsHostMembersInTheOrderOfEverySdk()
+    {
+        var agent = new Agent(
+            subagents: [new Subagent("helper", "Helps.", (_, _) => "ok")],
+            workflows: [new Tool("flow", "Flows.", "", (_, _) => "ok")],
+            tools: [new Tool("tool", "Works.", "", (_, _) => "ok")]);
+        Check.Equal("tools workflows subagents", string.Join(" ", agent.Hosts().Members.Select(member => member.Name)), "the host members");
+    }
+
+    /// <summary>Runs one test of this program in a child process whose core writes its trace to `trace`.</summary>
+    private static void InChild(string test, string marker, string trace)
+    {
+        var self = Environment.ProcessPath!;
+        var start = new ProcessStartInfo(self) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(GlueTests).Assembly.Location);
+        start.ArgumentList.Add(test);
+        start.Environment[marker] = "1";
+        start.Environment["ISH_ABI_TRACE_FILE"] = trace;
+        using var child = Process.Start(start)!;
+        var output = child.StandardOutput.ReadToEndAsync();
+        var errors = child.StandardError.ReadToEndAsync();
+        Check.That(child.WaitForExit(120_000), "the child process did not finish");
+        Check.That(child.ExitCode == 0 && output.Result.Contains("1/1 tests passed", StringComparison.Ordinal),
+            $"{test} (exit {child.ExitCode}): {output.Result} {errors.Result}");
+    }
+
     private const string DrainChild = "ISH_TEST_DRAIN_CHILD";
 
     /// <summary>
@@ -402,18 +475,7 @@ public static class GlueTests
         var folder = Directory.CreateTempSubdirectory("ish-drain-");
         try
         {
-            var self = Environment.ProcessPath!;
-            var start = new ProcessStartInfo(self) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-            if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(GlueTests).Assembly.Location);
-            start.ArgumentList.Add(nameof(CancelADrainOnceTheCoreRunsIt));
-            start.Environment[DrainChild] = "1";
-            start.Environment["ISH_ABI_TRACE_FILE"] = Path.Combine(folder.FullName, "abi.txt");
-            using var child = Process.Start(start)!;
-            var output = child.StandardOutput.ReadToEndAsync();
-            var errors = child.StandardError.ReadToEndAsync();
-            Check.That(child.WaitForExit(120_000), "the child process did not finish");
-            Check.That(child.ExitCode == 0 && output.Result.Contains("1/1 tests passed", StringComparison.Ordinal),
-                $"the cancelled drain (exit {child.ExitCode}): {output.Result} {errors.Result}");
+            InChild(nameof(CancelADrainOnceTheCoreRunsIt), DrainChild, Path.Combine(folder.FullName, "abi.txt"));
         }
         finally
         {

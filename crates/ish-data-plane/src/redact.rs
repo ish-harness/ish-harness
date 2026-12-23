@@ -32,6 +32,9 @@ pub const MAX_HELD: usize = 64 * 1024;
 /// A known value this long tells a file that holds it from one that holds the same word.
 const TELLING: usize = 16;
 
+/// Which of [`open_patterns`] begins with a name that is not secret itself.
+const NAMED: usize = 4;
+
 /// The unfinished forms of the masker's patterns: text up to the end that more text could turn
 /// into a match, or make a longer one.
 fn open_patterns() -> &'static [Regex] {
@@ -351,7 +354,11 @@ fn settled(known: &[String], text: &str) -> usize {
             cut = cut.min(open);
         }
     }
-    // A finished secret is never cut in two.
+    outside(&replaced, cut)
+}
+
+/// `cut`, or the start of the finished secret it would cut in two.
+fn outside(replaced: &Replaced, mut cut: usize) -> usize {
     let mut whole: Vec<(usize, usize)> = replaced
         .shifts
         .iter()
@@ -371,11 +378,53 @@ fn settled(known: &[String], text: &str) -> usize {
     cut
 }
 
+/// The longest prefix of `text` in which no secret has begun. Unlike in [`settled`], the name before
+/// a secret (`token = "`) is no part of it.
+fn begins(known: &[String], text: &str) -> usize {
+    static VALUE: OnceLock<Regex> = OnceLock::new();
+    let value = VALUE.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)(?:api[_-]?key|secret|password|token)",
+            r#"\s*[:=]\s*['"]([^'"]+)\z"#
+        ))
+        .expect("a constant pattern")
+    });
+    // Where a form has begun in `text`. The others are secret from their first letter.
+    let form = |text: &str| {
+        let replaced = Replaced::new(text, known);
+        let text = &replaced.text;
+        let value = value.captures(text).and_then(|found| found.get(1));
+        let others = open_patterns().iter().enumerate();
+        others
+            .filter(|(index, _)| *index != NAMED)
+            .filter_map(|(_, open)| open.find(text))
+            .chain(value)
+            .map(|begun| replaced.original(begun.start(), false))
+            .min()
+    };
+    let mut cut = form(text).unwrap_or(text.len());
+    for secret in known {
+        let sizes = secret.char_indices().map(|(at, _)| at).skip(1);
+        for size in sizes.filter(|size| *size <= text.len()) {
+            if text.ends_with(&secret[..size]) {
+                cut = cut.min(text.len() - size);
+            }
+        }
+    }
+    // A form may go on over the start of a known value.
+    while let Some(earlier) = form(&text[..cut]) {
+        cut = earlier;
+    }
+    outside(&Replaced::new(text, known), cut)
+}
+
 /// Masks one stream of text.
 pub struct StreamRedactor {
     /// Its own: it also learns what the forms showed in this stream.
     redactor: Redactor,
     held: String,
+    /// The bytes at the start of `held` that [`Self::overdue`] let through.
+    early: usize,
     /// More than [`MAX_HELD`] had to be held back: nothing more is let through.
     stopped: bool,
 }
@@ -385,6 +434,7 @@ impl StreamRedactor {
         Self {
             redactor: redactor.detached(),
             held: String::new(),
+            early: 0,
             stopped: false,
         }
     }
@@ -393,6 +443,14 @@ impl StreamRedactor {
         let (masked, values) = self.redactor.replaced(text);
         self.redactor.learn(values);
         masked.into_owned()
+    }
+
+    /// `ready`, the settled start of what was held, masked and without what was let through early.
+    fn let_go(&mut self, ready: &str) -> String {
+        let early = self.early.min(ready.len());
+        self.early -= early;
+        // (Masking leaves the early part as it is: no secret begins in it.)
+        self.mask(ready).split_off(early)
     }
 
     /// Take the next piece and return what can be shown now, masked.
@@ -408,23 +466,36 @@ impl StreamRedactor {
             self.held = String::new();
             self.stopped = true;
         }
-        self.mask(&ready)
+        self.let_go(&ready)
+    }
+
+    /// The text has stood still: the start of what is held back that no later text can turn into
+    /// a part of a secret, such as `Password: `. What follows is masked as if it still were held.
+    pub fn overdue(&mut self) -> String {
+        let known = self.redactor.known.read().clone();
+        let cut = begins(&known, &self.held);
+        if cut <= self.early || self.redactor.finds(&self.held[..cut]) {
+            return String::new();
+        }
+        let text = self.held[self.early..cut].to_string();
+        self.early = cut;
+        text
     }
 
     /// The text ended here: the rest of it, masked.
     pub fn finish(&mut self) -> String {
         let rest = std::mem::take(&mut self.held);
-        self.mask(&rest)
+        self.let_go(&rest)
     }
 
     /// Forget what is held, because the text goes on elsewhere. Returns how many bytes that was.
     pub fn discard(&mut self) -> usize {
-        std::mem::take(&mut self.held).len()
+        std::mem::take(&mut self.held).len() - std::mem::take(&mut self.early)
     }
 
     /// Bytes held back.
     pub fn held(&self) -> usize {
-        self.held.len()
+        self.held.len() - self.early
     }
 
     /// More than [`MAX_HELD`] had to be held back: nothing more is let through.
@@ -520,6 +591,34 @@ mod tests {
             out += &stream.finish();
             assert!(!out.contains(secret), "{out}");
             assert!(out.contains(REDACTED) && out.ends_with(" end"), "{out}");
+        }
+    }
+
+    /// Whatever was let through early, all of it together is what masking the whole text gives.
+    #[test]
+    fn what_is_let_through_early_is_no_part_of_a_secret() {
+        for text in TEXTS {
+            let redactor = redactor();
+            let whole = redactor.mask(text);
+            for at in (0..=text.len()).filter(|at| text.is_char_boundary(*at)) {
+                let mut stream = StreamRedactor::new(&redactor);
+                let mut out = stream.push(&text[..at]);
+                out += &stream.overdue();
+                assert_eq!(stream.overdue(), "", "once");
+                out += &stream.push(&text[at..]);
+                out += &stream.finish();
+                assert_eq!(out, whole, "cut at {at}");
+            }
+        }
+        let mut stream = StreamRedactor::new(&Redactor::default());
+        for (text, early) in [
+            ("Password: ", "Password: "),
+            ("'", "'"),
+            ("open", ""),
+            ("' API_KEY", "API_KEY"),
+        ] {
+            stream.push(text);
+            assert_eq!(stream.overdue(), early, "{text}");
         }
     }
 

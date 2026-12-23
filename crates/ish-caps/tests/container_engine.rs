@@ -218,10 +218,7 @@ async fn ending(bench: &Bench) {
 async fn sessions(bench: &Bench) {
     let sandbox = bench.sandbox(|options| options.idle_timeout = Duration::from_secs(4));
     let owned = |who: &'static str, command: &'static str| {
-        with_job_owner(
-            Some(who.to_string()),
-            sandbox.tool_bash(command, None, None),
-        )
+        with_job_owner(Some(who.into()), sandbox.tool_bash(command, None, None))
     };
     let (one, two) = tokio::join!(owned("one", "echo 1 >a"), owned("two", "echo 2 >a"));
     one.unwrap();

@@ -31,6 +31,8 @@ pub mod limits {
     pub const QUEUED_MESSAGES: usize = 32;
     /// Paths a `files_changed` event names.
     pub const CHANGED_FILES: usize = 200;
+    /// Paths of each list a `checkpoint_restored` event names.
+    pub const RESTORED_PATHS: usize = 200;
 }
 
 /// An enum whose JSON form is one word of a closed list.
@@ -283,8 +285,10 @@ words! {
         CommandExact = "command_exact",
         /// `folder`: `write` and `edit` of files in that folder and below.
         Edit = "edit",
-        /// `tool`: any other tool by name.
+        /// `tool`: any other of ish's tools by name.
         Tool = "tool",
+        /// `tool`: a function of the application, by name.
+        AppTool = "app_tool",
         /// `server` and `tool`: one tool of one MCP server.
         McpTool = "mcp_tool",
     }
@@ -413,6 +417,9 @@ pub struct AskedMcpServer {
 pub struct AskedHook {
     pub event: HookEvent,
     pub command: Vec<String>,
+    /// The tools it runs for; absent: every tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
 }
 
 /// A program or script of a workspace folder that a project's settings start.
@@ -708,13 +715,18 @@ words! {
         /// The files belong to the session this one was copied from.
         Forked = "forked",
         Cleared = "cleared",
+        /// The copy of its earlier content is not what was written.
+        Damaged = "damaged",
         FolderMissing = "folder_missing",
+        OutsideFolders = "outside_folders",
         Ignored = "ignored",
         Secret = "secret",
         NestedRepository = "nested_repository",
         SpecialFile = "special_file",
         Permission = "permission",
         Interrupted = "interrupted",
+        /// The files are in the session's sandbox, not on this machine.
+        Sandbox = "sandbox",
     }
 }
 
@@ -729,13 +741,17 @@ words! {
         ReadOnly = "read_only",
         Forked = "forked",
         Cleared = "cleared",
+        /// The copy of its earlier content is not what was written.
+        Damaged = "damaged",
         FolderMissing = "folder_missing",
+        OutsideFolders = "outside_folders",
         Ignored = "ignored",
         Secret = "secret",
         NestedRepository = "nested_repository",
         SpecialFile = "special_file",
         Permission = "permission",
         Interrupted = "interrupted",
+        Sandbox = "sandbox",
         /// Something else changed it since.
         Conflict = "conflict",
         /// It is not known who changed it.
@@ -781,6 +797,8 @@ pub struct Checkpoint {
     pub reason: Option<RecordReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restore_incomplete: Option<IncompleteRestore>,
+    /// Of a restore that was cut short and then given up: the files it did not get to.
+    pub interrupted: Vec<String>,
 }
 
 /// `session.checkpoints`.
@@ -845,6 +863,8 @@ pub struct CheckpointPreview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<PreviewedConversation>,
     pub jobs_running: bool,
+    /// What a restore would not cover.
+    pub notes: Vec<String>,
 }
 
 /// `session.restore_checkpoint`.
@@ -864,12 +884,30 @@ pub struct RestoredFiles {
     pub deleted: Vec<String>,
     pub left: Vec<LeftPath>,
     pub failed: Vec<PathReason>,
+    /// How many there are of each, also where a list is cut.
+    pub counts: RestoredCounts,
+    /// The lists are cut: an event holds [`super::limits::RESTORED_PATHS`] of each.
+    pub truncated: bool,
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoredCounts {
+    pub restored: u64,
+    pub deleted: u64,
+    pub left: u64,
+    pub failed: u64,
+}
+
+/// The first and the last sequence of events a restore of the conversation hides.
+pub type HiddenEvents = (u64, u64);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RestoredConversation {
     pub turns: u64,
+    /// The first event after the point the conversation went back to. It is shown again where the
+    /// restore undid another one: `hidden` says what is not.
     pub from_sequence: u64,
+    pub hidden: Vec<HiddenEvents>,
     /// The prompt the conversation now stands before.
     pub prompt: Vec<ContentPart>,
 }
@@ -884,6 +922,8 @@ pub struct CheckpointRestored {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation: Option<RestoredConversation>,
     pub head_moved: bool,
+    /// What the restore did not cover, or gave up.
+    pub notes: Vec<String>,
 }
 
 /// `session.clear_checkpoint_files`.
@@ -926,6 +966,11 @@ words! {
         TooLarge = "too_large",
         Binary = "binary",
         Cleared = "cleared",
+        Secret = "secret",
+        DiskFull = "disk_full",
+        /// The copy of its earlier content is not what was written.
+        Damaged = "damaged",
+        Unreadable = "unreadable",
     }
 }
 
@@ -946,6 +991,8 @@ pub struct ChangedFile {
     pub deletions: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff: Option<String>,
+    /// A secret in the diff is masked: it cannot be applied.
+    pub masked: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff_omitted: Option<DiffOmitted>,
 }
@@ -1100,6 +1147,7 @@ pub struct SessionInfo {
     pub created_at: String,
     pub updated_at: String,
     pub last_sequence: u64,
+    pub hidden: Vec<HiddenEvents>,
     pub turn_running: bool,
     pub queue_held: bool,
     pub pending: PendingRequests,

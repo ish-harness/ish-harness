@@ -1230,9 +1230,20 @@ def _http_server_socket_results(case: dict) -> dict:
         before_cancel = len(socket_host().cancelled)
     disconnect = spec.get("disconnect")
     raw = latin1(disconnect if isinstance(disconnect, str) else "")
-    with socket.create_connection(("127.0.0.1", port)) as conn:
-        conn.sendall(raw)
-        time.sleep(0.2)
+    # Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+    admitted_by = time.monotonic() + 5
+    while True:
+        with socket.create_connection(("127.0.0.1", port)) as conn:
+            conn.sendall(raw)
+            conn.settimeout(0.2)
+            try:
+                conn.recv(1)
+            except TimeoutError:
+                break
+            except ConnectionError:
+                pass
+        if time.monotonic() > admitted_by:
+            break
 
     def cancelled_count() -> int:
         with socket_host().lock:

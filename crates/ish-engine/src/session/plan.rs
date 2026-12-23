@@ -3,25 +3,31 @@
 //!
 //! In plan mode nothing may be changed. The agent reads, writes a plan and presents it; the call
 //! waits for the user like a question does. Only the user's approval changes the mode, to the one
-//! the user names. A rejection or a wish for changes leaves the session in plan mode.
+//! the user names. A rejection ends the turn; it and a wish for changes leave the session in plan
+//! mode.
 //!
 //! This plan is one text the user decides on. The checklist of `update_plan` is another thing:
 //! the agent's own view of its progress, in every mode, with nothing to approve.
 
+use super::gate::admit_subagent;
+use super::in_force::TurnMark;
 use super::pause::{
-    no_answer, within, Answer, Ask, PauseRequest, Pauses, PlanAsk, PlanDecision, Settled,
-    StartMode, MAX_PLAN_BYTES,
+    in_subagent, no_answer, within, Answer, AnswerLimit, Ask, PauseError, PauseRequest, Pauses,
+    PlanAsk, PlanDecision, Settled, StartMode, MAX_PLAN_BYTES,
 };
+use super::questions::AskUserTool;
 use super::Session;
-use crate::access::{reads_only, ToolAccess};
+use crate::access::{reads_only, Admitted, ToolAccess};
 use async_trait::async_trait;
-use ish_data_plane::events::Mode;
+use ish_data_plane::events::{
+    rfc3339, ItemKind, Mode, PlanAnswer, PlanDecision as Decision, PlanOutcome, PlanReason,
+    PlanState, QuestionAnswer, QuestionOutcome, SessionPlan, UiError,
+};
 use ish_data_plane::tool_arguments::own_tool_arguments;
 use ish_data_plane::tool_backend::ToolBackend;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
 
 /// The limits a mode sets on tools (`ask` sets none: it asks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,19 +67,48 @@ impl Limits {
 }
 
 /// The session's mode, read each time it is asked.
-struct SessionAccess(Weak<Session>);
+struct SessionAccess {
+    session: Weak<Session>,
+    /// Work beside a turn: the turn that started it.
+    turn: Option<TurnMark>,
+}
 
+#[async_trait]
 impl ToolAccess for SessionAccess {
     fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
         // A job that outlived its session keeps to the strictest rule.
-        let session = self.0.upgrade();
+        let session = self.session.upgrade();
         let limits = session.map_or(Limits::ReadOnly, |session| Limits::of(session.mode()));
         limits.refusal(tool)
+    }
+
+    async fn admit(
+        &self,
+        tool: &Arc<dyn ToolBackend>,
+        arguments: &Value,
+    ) -> Result<Option<Box<dyn Admitted>>, String> {
+        let Some(session) = self.session.upgrade() else {
+            return Ok(None);
+        };
+        let turn = self.turn.as_ref();
+        let can_ask = turn.is_none_or(|turn| session.runs_turn(turn));
+        admit_subagent(session, can_ask, turn.is_some(), tool, arguments).await
+    }
+
+    fn detached(&self) -> Option<Arc<dyn ToolAccess>> {
+        let turn = self.session.upgrade().map(|session| session.turn_mark());
+        Some(Arc::new(Self {
+            session: self.session.clone(),
+            turn,
+        }))
     }
 }
 
 pub(crate) fn access(session: &Arc<Session>) -> Arc<dyn ToolAccess> {
-    Arc::new(SessionAccess(Arc::downgrade(session)))
+    Arc::new(SessionAccess {
+        session: Arc::downgrade(session),
+        turn: None,
+    })
 }
 
 // ----- presenting a plan -----
@@ -84,59 +119,38 @@ const DESCRIPTION: &str = "Present your finished plan to the user and ask to sta
 Nothing may be changed before the user approves. Call it alone, with no other tool call beside it. Write the whole plan in Markdown: what you will \
 change, in which files, in which order, and how you will check it. Settle open questions first.";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum PlanStatus {
-    /// The user is asked.
-    Presented,
-    Approved,
-    Rejected,
-    ChangesRequested,
-    /// Taken back before the user decided: a cancel, a close, a restart, or nobody to ask.
-    Withdrawn,
+/// The plan that `request` puts to the user, as it is stored with the session.
+pub(super) fn presented(request: &PauseRequest, ask: &PlanAsk) -> SessionPlan {
+    SessionPlan {
+        request_id: request.id.clone(),
+        revision: ask.revision,
+        text: ask.text.clone(),
+        state: PlanState::Presented,
+        reason: None,
+        mode: None,
+        updated_at: rfc3339(super::SessionStore::now_ms()),
+    }
 }
 
-/// The last plan the agent presented, as it is stored with the session.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct StoredPlan {
-    /// The same for every revision of a plan, up to its approval.
-    pub id: String,
-    pub revision: u64,
-    /// Markdown.
-    pub plan: String,
-    pub status: PlanStatus,
-    /// The mode an approved plan was started in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<StartMode>,
-    /// What the user wrote with a rejection or a wish for changes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-}
-
-impl StoredPlan {
-    /// `plan` as the revision that follows `last`.
-    fn after(last: Option<StoredPlan>, plan: String) -> Self {
-        let (id, revision) = match last {
-            Some(last) if last.status != PlanStatus::Approved => (last.id, last.revision + 1),
-            _ => (uuid::Uuid::new_v4().to_string(), 1),
-        };
-        Self {
-            id,
-            revision,
-            plan,
-            status: PlanStatus::Presented,
-            mode: None,
-            text: None,
+/// Store with `plan` how the request for it ended.
+pub(super) fn decided(plan: &mut SessionPlan, how: &Settled) {
+    let undecided = |reason| (PlanState::Undecided, Some(reason), None);
+    let (state, reason, mode) = match how {
+        Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => {
+            (PlanState::Approved, None, Some(Mode::from(*mode)))
         }
-    }
-
-    /// After a restart nobody waits for the decision any more.
-    pub(crate) fn recovered(mut self) -> Self {
-        if self.status == PlanStatus::Presented {
-            self.status = PlanStatus::Withdrawn;
+        Settled::Answered(Answer::Plan(PlanDecision::Rejected { .. })) => {
+            (PlanState::Rejected, None, None)
         }
-        self
-    }
+        Settled::Answered(Answer::Plan(PlanDecision::Changes { .. })) => {
+            (PlanState::ChangesRequested, None, None)
+        }
+        Settled::TimedOut => undecided(PlanReason::TimedOut),
+        Settled::Closed => undecided(PlanReason::Interrupted),
+        _ => undecided(PlanReason::Cancelled),
+    };
+    (plan.state, plan.reason, plan.mode) = (state, reason, mode);
+    plan.updated_at = rfc3339(super::SessionStore::now_ms());
 }
 
 /// The session as the tool needs it.
@@ -145,57 +159,27 @@ pub(crate) trait PlanHost: Send + Sync {
     fn planning(&self) -> bool;
     /// Whether someone can decide on a plan now.
     fn can_ask(&self) -> bool;
-    fn last_plan(&self) -> Option<StoredPlan>;
-    /// Store the plan and report it; false when it is not stored.
-    fn keep_plan(&self, plan: &StoredPlan) -> bool;
-    /// Switch to `mode`, and have the turn built again for it at its next safe point
-    /// ([`super::Session::rebuild_turn`]). When this fails the session is still in plan mode.
-    fn start(&self, mode: StartMode) -> Result<(), String>;
+    fn last_plan(&self) -> Option<SessionPlan>;
 }
 
+/// The plan is stored, and an approval changes the mode, where the request is recorded
+/// ([`super::pause::PauseObserver`]): each in one write with its event.
 pub(crate) struct PresentPlanTool {
     pauses: Arc<Pauses>,
     host: Arc<dyn PlanHost>,
-    /// How long a plan waits for its decision; `None`: until it is decided or taken back.
-    limit: Option<Duration>,
+    limit: AnswerLimit,
+    /// The user rejected the plan of the last call: its result ends the turn.
+    rejected: AtomicBool,
 }
 
 impl PresentPlanTool {
-    pub(crate) fn new(
-        pauses: Arc<Pauses>,
-        host: Arc<dyn PlanHost>,
-        limit: Option<Duration>,
-    ) -> Self {
+    pub(crate) fn new(pauses: Arc<Pauses>, host: Arc<dyn PlanHost>, limit: AnswerLimit) -> Self {
         Self {
             pauses,
             host,
             limit,
+            rejected: AtomicBool::new(false),
         }
-    }
-}
-
-/// A presented plan nobody decided on is withdrawn, also when the waiting call is dropped.
-struct Undecided<'a> {
-    host: &'a dyn PlanHost,
-    plan: Option<StoredPlan>,
-}
-
-impl Undecided<'_> {
-    fn decided(&mut self, status: PlanStatus, mode: Option<StartMode>, text: Option<String>) {
-        if let Some(plan) = self.plan.take() {
-            self.host.keep_plan(&StoredPlan {
-                status,
-                mode,
-                text,
-                ..plan
-            });
-        }
-    }
-}
-
-impl Drop for Undecided<'_> {
-    fn drop(&mut self) {
-        self.decided(PlanStatus::Withdrawn, None, None);
     }
 }
 
@@ -221,6 +205,7 @@ impl ToolBackend for PresentPlanTool {
         DESCRIPTION
     }
     async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.rejected.store(false, Ordering::SeqCst);
         let arguments = own_tool_arguments(PRESENT_PLAN, &parameters(), arguments)?;
         let text = arguments["plan"].as_str().unwrap_or_default().trim();
         if text.is_empty() {
@@ -239,63 +224,45 @@ impl ToolBackend for PresentPlanTool {
         if !self.host.can_ask() {
             return Err("Nobody can approve a plan right now: give it as your answer.".into());
         }
-        let plan = StoredPlan::after(self.host.last_plan(), text.to_string());
-        let request = PauseRequest::here(Ask::Plan(PlanAsk {
-            revision: plan.revision,
-            text: plan.plan.clone(),
-        }));
-        if request.from.is_some() {
+        if in_subagent() {
             return Err("Only the session's own agent presents a plan, not a subagent.".into());
         }
-        if !self.host.keep_plan(&plan) {
-            return Err("the plan could not be stored".into());
-        }
-        let mut undecided = Undecided {
-            host: &*self.host,
-            plan: Some(plan),
-        };
+        // Counted up to the approval: what comes after it is another plan.
+        let last = self.host.last_plan();
+        let revised = last.filter(|plan| plan.state != PlanState::Approved);
+        let limit = (self.limit)();
+        let request = PauseRequest::here(Ask::Plan(PlanAsk {
+            revision: revised.map_or(1, |plan| plan.revision + 1),
+            text: text.to_string(),
+        }))
+        .for_at_most(limit);
         let waiter = self
             .pauses
             .open(request)
             .map_err(|error| error.to_string())?;
-        match waiter.wait(self.limit).await {
-            Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => {
-                // The mode first: a plan is not called approved in a session that still plans.
-                self.host.start(mode)?;
-                undecided.decided(PlanStatus::Approved, Some(mode), None);
-                Ok(match mode {
-                    StartMode::Auto => "The user approved the plan. Carry it out now.",
-                    StartMode::Ask => {
-                        "The user approved the plan. Carry it out now; the user is asked before \
-                         each change."
-                    }
+        match waiter.wait(limit).await {
+            Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => Ok(match mode {
+                StartMode::Auto => "The user approved the plan. Carry it out now.",
+                StartMode::Ask => {
+                    "The user approved the plan. Carry it out now; the user is asked before each \
+                     change."
                 }
-                .into())
             }
-            Settled::Answered(Answer::Plan(PlanDecision::Changes { text })) => {
-                let result = format!(
-                    "The user wants changes to the plan:\n{text}\nRevise it and present it again. \
-                     You are still in plan mode."
-                );
-                undecided.decided(PlanStatus::ChangesRequested, None, Some(text));
-                Ok(result)
-            }
+            .into()),
+            Settled::Answered(Answer::Plan(PlanDecision::Changes { text })) => Ok(format!(
+                "The user wants changes to the plan:\n{text}\nRevise it and present it again. \
+                 You are still in plan mode."
+            )),
             Settled::Answered(Answer::Plan(PlanDecision::Rejected { text })) => {
-                let why = text
-                    .as_deref()
-                    .map_or(".".to_string(), |t| format!(":\n{t}\n"));
-                undecided.decided(PlanStatus::Rejected, None, text);
-                Ok(format!(
-                    "The user rejected the plan{why} You are still in plan mode: do not present \
-                     it again unchanged; end your turn and let the user say how to go on."
-                ))
+                self.rejected.store(true, Ordering::SeqCst);
+                let why = text.map_or(".".to_string(), |text| format!(":\n{text}"));
+                Ok(format!("The user rejected the plan{why}"))
             }
             Settled::Answered(_) => Err("the answer does not belong to a plan".into()),
-            Settled::TimedOut => Ok(format!("{} {UNDECIDED}", no_answer(self.limit))),
-            Settled::Declined | Settled::Unanswerable => {
-                Ok(format!("The user did not decide on the plan. {UNDECIDED}"))
+            Settled::TimedOut => Ok(format!("{} {UNDECIDED}", no_answer(limit))),
+            Settled::Declined | Settled::Cancelled => {
+                Err("The plan was taken back: the turn was cancelled.".into())
             }
-            Settled::Cancelled => Err("The plan was taken back: the turn was cancelled.".into()),
             Settled::Closed => Err("The plan was taken back: the session closed.".into()),
         }
     }
@@ -303,7 +270,11 @@ impl ToolBackend for PresentPlanTool {
         Some(parameters())
     }
     fn available_to_model(&self) -> bool {
-        self.host.planning() && self.host.can_ask()
+        !in_subagent() && self.host.planning() && self.host.can_ask()
+    }
+    /// A rejection is the end of the turn: the user says how to go on.
+    fn return_direct(&self) -> bool {
+        self.rejected.load(Ordering::SeqCst)
     }
     /// It changes nothing itself; what changes the mode is the user's answer.
     fn read_only(&self) -> bool {
@@ -315,5 +286,128 @@ impl ToolBackend for PresentPlanTool {
     }
     fn own_tool(&self) -> bool {
         true
+    }
+}
+
+// ----- the session's side -----
+
+impl PlanHost for SessionAccess {
+    fn planning(&self) -> bool {
+        let session = self.session.upgrade();
+        session.is_some_and(|session| session.mode() == Mode::Plan)
+    }
+    fn can_ask(&self) -> bool {
+        let session = self.session.upgrade();
+        session.is_some_and(|session| session.state.lock().options.interactive)
+    }
+    fn last_plan(&self) -> Option<SessionPlan> {
+        self.session.upgrade()?.state.lock().plan.clone()
+    }
+}
+
+/// The tools with which the session's agent waits for the user. Each hides itself while it cannot
+/// be used.
+pub(super) fn asking_tools(session: &Arc<Session>) -> [Arc<dyn ToolBackend>; 2] {
+    let weak = Arc::downgrade(session);
+    let limit: AnswerLimit = Arc::new({
+        let session = weak.clone();
+        move || session.upgrade().and_then(|session| session.answer_limit())
+    });
+    let can_ask = Arc::new({
+        let session = weak.clone();
+        move || {
+            session
+                .upgrade()
+                .is_some_and(|session| session.can_ask_questions())
+        }
+    });
+    let pauses = &session.pauses;
+    [
+        Arc::new(AskUserTool::new(pauses.clone(), can_ask, limit.clone())),
+        Arc::new(PresentPlanTool::new(
+            pauses.clone(),
+            Arc::new(SessionAccess {
+                session: weak,
+                turn: None,
+            }),
+            limit,
+        )),
+    ]
+}
+
+impl Session {
+    pub(super) fn settle_question(
+        &self,
+        request_id: &str,
+        answer: QuestionAnswer,
+    ) -> Result<QuestionOutcome, UiError> {
+        self.open_request(ItemKind::Question, request_id, |ask| {
+            matches!(ask, Ask::Question(_))
+        })?;
+        let QuestionAnswer {
+            selected,
+            text,
+            declined,
+        } = answer;
+        if declined == Some(true) {
+            if selected.is_some() || text.is_some() {
+                return Err(UiError::invalid_argument(
+                    "a question is answered or declined, not both",
+                ));
+            }
+            let declined = self.pauses.decline(request_id);
+            self.told(ItemKind::Question, request_id, declined)?;
+            return Ok(QuestionOutcome::Declined);
+        }
+        let answer = json!({"selected": selected.unwrap_or_default(), "text": text});
+        let answered = self.pauses.answer(request_id, &answer);
+        self.told(ItemKind::Question, request_id, answered)?;
+        Ok(QuestionOutcome::Answered)
+    }
+
+    pub(super) fn settle_plan(
+        &self,
+        request_id: &str,
+        answer: &PlanAnswer,
+    ) -> Result<PlanOutcome, UiError> {
+        self.open_request(ItemKind::Plan, request_id, |ask| {
+            matches!(ask, Ask::Plan(_))
+        })?;
+        let answered = self.pauses.answer(request_id, &json!(answer));
+        self.told(ItemKind::Plan, request_id, answered)?;
+        Ok(match answer.decision {
+            Decision::Approved => PlanOutcome::Approved,
+            Decision::Rejected => PlanOutcome::Rejected,
+            Decision::ChangesRequested => PlanOutcome::ChangesRequested,
+        })
+    }
+
+    /// Whether `request_id` is an open request of this kind.
+    fn open_request(
+        &self,
+        kind: ItemKind,
+        request_id: &str,
+        is: impl Fn(&Ask) -> bool,
+    ) -> Result<(), UiError> {
+        let open = self.pauses.pending();
+        if open.iter().any(|r| r.id == request_id && is(&r.ask)) {
+            return Ok(());
+        }
+        Err(UiError::item_not_found(kind, request_id))
+    }
+
+    fn told(
+        &self,
+        kind: ItemKind,
+        request_id: &str,
+        how: Result<(), PauseError>,
+    ) -> Result<(), UiError> {
+        how.map_err(|error| match error {
+            PauseError::InvalidAnswer { message, allowed } => UiError::invalid_argument(message)
+                .with_details(json!({"request_id": request_id, "allowed": allowed})),
+            PauseError::Unstored => self.unstored_error(),
+            // settled just now by someone else
+            _ => UiError::item_not_found(kind, request_id),
+        })
     }
 }

@@ -71,6 +71,9 @@ pub struct RunnerConfig {
     pub prompt_cost_per_million_tokens: f64,
     /// Estimated USD per million completion tokens, used for budgets and result accounting.
     pub completion_cost_per_million_tokens: f64,
+    /// Whether the configuration this was read from gave both rates; `None` when it was not read
+    /// from one. A rate that was not given is a guess, and so is a cost made with it.
+    pub rates_given: Option<bool>,
     /// Optional USD per million prompt-cache read tokens for fallback pricing.
     pub cached_prompt_cost_per_million_tokens: Option<f64>,
     /// Optional USD per million prompt-cache write tokens for fallback pricing.
@@ -1019,6 +1022,7 @@ impl Default for RunnerConfig {
             max_cost_usd: None,
             prompt_cost_per_million_tokens: 5.0,
             completion_cost_per_million_tokens: 15.0,
+            rates_given: None,
             cached_prompt_cost_per_million_tokens: None,
             cache_write_cost_per_million_tokens: None,
             cost_rate_provenance: None,
@@ -1301,6 +1305,14 @@ impl RunnerConfig {
                     .and_then(|v| v.as_f64())
                     .filter(|v| v.is_finite() && *v >= 0.0)
                     .unwrap_or(15.0),
+                rates_given: Some(
+                    [
+                        "prompt_cost_per_million_tokens",
+                        "completion_cost_per_million_tokens",
+                    ]
+                    .iter()
+                    .all(|rate| val.get(rate).is_some_and(serde_json::Value::is_number)),
+                ),
                 cached_prompt_cost_per_million_tokens: val
                     .get("cached_prompt_cost_per_million_tokens")
                     .and_then(|v| v.as_f64())

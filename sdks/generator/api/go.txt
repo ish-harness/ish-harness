@@ -161,7 +161,11 @@ const types.DeliveredAsPrompt DeliveredAs = "prompt"
 const types.DeliveredAsSteer DeliveredAs = "steer"
 const types.DiffOmittedBinary DiffOmitted = "binary"
 const types.DiffOmittedCleared DiffOmitted = "cleared"
+const types.DiffOmittedDamaged DiffOmitted = "damaged"
+const types.DiffOmittedDiskFull DiffOmitted = "disk_full"
+const types.DiffOmittedSecret DiffOmitted = "secret"
 const types.DiffOmittedTooLarge DiffOmitted = "too_large"
+const types.DiffOmittedUnreadable DiffOmitted = "unreadable"
 const types.DriftPolicyIgnore DriftPolicy = "ignore"
 const types.DriftPolicyRaise DriftPolicy = "raise"
 const types.DriftPolicyWarn DriftPolicy = "warn"
@@ -258,6 +262,7 @@ const types.JobTrackingSession JobTracking = "session"
 const types.JobTrackingSubreaper JobTracking = "subreaper"
 const types.LeftReasonCleared LeftReason = "cleared"
 const types.LeftReasonConflict LeftReason = "conflict"
+const types.LeftReasonDamaged LeftReason = "damaged"
 const types.LeftReasonDiskFull LeftReason = "disk_full"
 const types.LeftReasonFolderMissing LeftReason = "folder_missing"
 const types.LeftReasonForked LeftReason = "forked"
@@ -265,8 +270,10 @@ const types.LeftReasonGitFailed LeftReason = "git_failed"
 const types.LeftReasonIgnored LeftReason = "ignored"
 const types.LeftReasonInterrupted LeftReason = "interrupted"
 const types.LeftReasonNestedRepository LeftReason = "nested_repository"
+const types.LeftReasonOutsideFolders LeftReason = "outside_folders"
 const types.LeftReasonPermission LeftReason = "permission"
 const types.LeftReasonReadOnly LeftReason = "read_only"
+const types.LeftReasonSandbox LeftReason = "sandbox"
 const types.LeftReasonSecret LeftReason = "secret"
 const types.LeftReasonSpecialFile LeftReason = "special_file"
 const types.LeftReasonTooLarge LeftReason = "too_large"
@@ -437,6 +444,7 @@ const types.QueueReasonTurnFailed QueueReason = "turn_failed"
 const types.ReconcileResolutionCompleted ReconcileResolution = "completed"
 const types.ReconcileResolutionRetry ReconcileResolution = "retry"
 const types.RecordReasonCleared RecordReason = "cleared"
+const types.RecordReasonDamaged RecordReason = "damaged"
 const types.RecordReasonDiskFull RecordReason = "disk_full"
 const types.RecordReasonFolderMissing RecordReason = "folder_missing"
 const types.RecordReasonForked RecordReason = "forked"
@@ -444,8 +452,10 @@ const types.RecordReasonGitFailed RecordReason = "git_failed"
 const types.RecordReasonIgnored RecordReason = "ignored"
 const types.RecordReasonInterrupted RecordReason = "interrupted"
 const types.RecordReasonNestedRepository RecordReason = "nested_repository"
+const types.RecordReasonOutsideFolders RecordReason = "outside_folders"
 const types.RecordReasonPermission RecordReason = "permission"
 const types.RecordReasonReadOnly RecordReason = "read_only"
+const types.RecordReasonSandbox RecordReason = "sandbox"
 const types.RecordReasonSecret RecordReason = "secret"
 const types.RecordReasonSpecialFile RecordReason = "special_file"
 const types.RecordReasonTooLarge RecordReason = "too_large"
@@ -510,6 +520,7 @@ const types.RuleChangeRemoved RuleChange = "removed"
 const types.RuleEffectAllow RuleEffect = "allow"
 const types.RuleEffectAsk RuleEffect = "ask"
 const types.RuleEffectReject RuleEffect = "reject"
+const types.RuleKindAppTool RuleKind = "app_tool"
 const types.RuleKindCommandExact RuleKind = "command_exact"
 const types.RuleKindCommandPrefix RuleKind = "command_prefix"
 const types.RuleKindEdit RuleKind = "edit"
@@ -794,6 +805,7 @@ field errors.InterruptedDetails.Event map[string]any `json:"event,omitzero"`
 field errors.InterruptedDetails.Ext []any `json:"ext,omitzero"`
 field errors.InterruptedDetails.StopReason *string `json:"stop_reason,omitzero"`
 field errors.InterruptedError.Details *InterruptedDetails
+field errors.InvalidArgumentDetails.Allowed map[string]any `json:"allowed,omitzero"`
 field errors.InvalidArgumentDetails.Event map[string]any `json:"event,omitzero"`
 field errors.InvalidArgumentDetails.Ext []any `json:"ext,omitzero"`
 field errors.InvalidArgumentDetails.Index *int64 `json:"index,omitzero"`
@@ -801,6 +813,7 @@ field errors.InvalidArgumentDetails.Kind *string `json:"kind,omitzero"`
 field errors.InvalidArgumentDetails.MaxCharacters *int64 `json:"max_characters,omitzero"`
 field errors.InvalidArgumentDetails.Message *string `json:"message,omitzero"`
 field errors.InvalidArgumentDetails.Reason *string `json:"reason,omitzero"`
+field errors.InvalidArgumentDetails.RequestID *string `json:"request_id,omitzero"`
 field errors.InvalidArgumentDetails.StopReason *string `json:"stop_reason,omitzero"`
 field errors.InvalidArgumentError.Details *InvalidArgumentDetails
 field errors.InvalidDelegationDetails.Chain []any `json:"chain"`
@@ -1787,6 +1800,7 @@ field types.AskedFile.Covered bool `json:"covered"`
 field types.AskedFile.Path string `json:"path"`
 field types.AskedHook.Command []string `json:"command"`
 field types.AskedHook.Event HookEvent `json:"event"`
+field types.AskedHook.Tools *[]string `json:"tools,omitzero"`
 field types.AskedMcpServer.Command *[]string `json:"command,omitzero"`
 field types.AskedMcpServer.EnvFrom []string `json:"env_from"`
 field types.AskedMcpServer.HeadersFrom []string `json:"headers_from"`
@@ -1992,6 +2006,7 @@ field types.ChangedFile.Deletions *int `json:"deletions,omitzero"`
 field types.ChangedFile.Diff *string `json:"diff,omitzero"`
 field types.ChangedFile.DiffOmitted *DiffOmitted `json:"diff_omitted,omitzero"`
 field types.ChangedFile.Folder string `json:"folder"`
+field types.ChangedFile.Masked bool `json:"masked"`
 field types.ChangedFile.Path string `json:"path"`
 field types.ChangedFile.Status ChangeStatus `json:"status"`
 field types.ChangesSince.CheckpointID *string `json:"checkpoint_id,omitzero"`
@@ -2012,6 +2027,7 @@ field types.CheckpointRestored.CheckpointID string `json:"checkpoint_id"`
 field types.CheckpointRestored.Conversation *RestoredConversation `json:"conversation,omitzero"`
 field types.CheckpointRestored.Files *RestoredFiles `json:"files,omitzero"`
 field types.CheckpointRestored.HeadMoved bool `json:"head_moved"`
+field types.CheckpointRestored.Notes []string `json:"notes"`
 field types.CheckpointRestored.Restore RestoreScope `json:"restore"`
 field types.CheckpointRestored.UndoCheckpointID string `json:"undo_checkpoint_id"`
 field types.CheckpointsChanged.ClearedThrough int `json:"cleared_through"`
@@ -3714,6 +3730,7 @@ field types.PermissionRequested.Arguments any `json:"arguments"`
 field types.PermissionRequested.Diff *FileDiff `json:"diff,omitzero"`
 field types.PermissionRequested.DiffOmitted *DiffOmitted `json:"diff_omitted,omitzero"`
 field types.PermissionRequested.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.PermissionRequested.From *string `json:"from,omitzero"`
 field types.PermissionRequested.Kind ToolKind `json:"kind"`
 field types.PermissionRequested.Locations []ToolLocation `json:"locations"`
 field types.PermissionRequested.Masked *bool `json:"masked,omitzero"`
@@ -3941,6 +3958,7 @@ field types.PlanMarkdownResponse.Tools []OperationToolDescriptor `json:"tools"`
 field types.PlanOption.Name string `json:"name"`
 field types.PlanOption.OptionID PlanOptionId `json:"option_id"`
 field types.PlanPresented.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.PlanPresented.From *string `json:"from,omitzero"`
 field types.PlanPresented.Options []PlanOption `json:"options"`
 field types.PlanPresented.RequestID string `json:"request_id"`
 field types.PlanPresented.Revision int `json:"revision"`
@@ -4004,6 +4022,7 @@ field types.QuestionOption.ID string `json:"id"`
 field types.QuestionOption.Label string `json:"label"`
 field types.QuestionRequested.AllowText bool `json:"allow_text"`
 field types.QuestionRequested.ExpiresAt *string `json:"expires_at,omitzero"`
+field types.QuestionRequested.From *string `json:"from,omitzero"`
 field types.QuestionRequested.Multiple bool `json:"multiple"`
 field types.QuestionRequested.Options []QuestionOption `json:"options"`
 field types.QuestionRequested.Question string `json:"question"`
@@ -4041,12 +4060,19 @@ field types.RemoteAgentRunRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.RemoteAgentRunRequest.URL string `json:"url"`
 field types.RemoteAgentRunResponse.Result any `json:"result"`
 field types.RestoredConversation.FromSequence int `json:"from_sequence"`
+field types.RestoredConversation.Hidden [][]int `json:"hidden"`
 field types.RestoredConversation.Prompt []ContentPart `json:"prompt"`
 field types.RestoredConversation.Turns int `json:"turns"`
+field types.RestoredCounts.Deleted int `json:"deleted"`
+field types.RestoredCounts.Failed int `json:"failed"`
+field types.RestoredCounts.Left int `json:"left"`
+field types.RestoredCounts.Restored int `json:"restored"`
+field types.RestoredFiles.Counts RestoredCounts `json:"counts"`
 field types.RestoredFiles.Deleted []string `json:"deleted"`
 field types.RestoredFiles.Failed []PathReason `json:"failed"`
 field types.RestoredFiles.Left []LeftPath `json:"left"`
 field types.RestoredFiles.Restored []string `json:"restored"`
+field types.RestoredFiles.Truncated bool `json:"truncated"`
 field types.ResumeClaim.Status string `json:"status"`
 field types.ResumeClaim.UpdatedAt float64 `json:"updated_at"`
 field types.RulesChanged.Change RuleChange `json:"change"`
@@ -4499,6 +4525,7 @@ field types.SessionCheckpoint.ChangedFiles int `json:"changed_files"`
 field types.SessionCheckpoint.CheckpointID string `json:"checkpoint_id"`
 field types.SessionCheckpoint.CreatedAt string `json:"created_at"`
 field types.SessionCheckpoint.Files RecordedFiles `json:"files"`
+field types.SessionCheckpoint.Interrupted []string `json:"interrupted"`
 field types.SessionCheckpoint.Number int `json:"number"`
 field types.SessionCheckpoint.PromptPreview string `json:"prompt_preview"`
 field types.SessionCheckpoint.Reason *RecordReason `json:"reason,omitzero"`
@@ -4589,6 +4616,7 @@ field types.SessionInfoResponse.Cwd *string `json:"cwd,omitzero"`
 field types.SessionInfoResponse.Excluded []string `json:"excluded"`
 field types.SessionInfoResponse.FilesBytes int `json:"files_bytes"`
 field types.SessionInfoResponse.Folders []WorkspaceFolder `json:"folders"`
+field types.SessionInfoResponse.Hidden [][]int `json:"hidden"`
 field types.SessionInfoResponse.LastSequence int `json:"last_sequence"`
 field types.SessionInfoResponse.Mode SessionMode `json:"mode"`
 field types.SessionInfoResponse.Options SessionOptionsInForce `json:"options"`
@@ -4651,6 +4679,7 @@ field types.SessionPreviewCheckpointResponse.CheckpointID string `json:"checkpoi
 field types.SessionPreviewCheckpointResponse.Conversation *PreviewedConversation `json:"conversation,omitzero"`
 field types.SessionPreviewCheckpointResponse.Files []PreviewedFile `json:"files"`
 field types.SessionPreviewCheckpointResponse.JobsRunning bool `json:"jobs_running"`
+field types.SessionPreviewCheckpointResponse.Notes []string `json:"notes"`
 field types.SessionPreviewCheckpointResponse.Restore RestoreScope `json:"restore"`
 field types.SessionPromptPartsRequest.Parts []ContentPart `json:"parts"`
 field types.SessionPromptPartsResponse.Stream string `json:"stream"`
@@ -7720,6 +7749,7 @@ func types.(*ApprovalResumeSettleRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumeSettleResponse) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalSnapshotPrepareRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalSnapshotPrepareResponse) UnmarshalJSON(raw []byte) error
+func types.(*AskedHook) UnmarshalJSON(raw []byte) error
 func types.(*AskedMcpServer) UnmarshalJSON(raw []byte) error
 func types.(*AskedSandbox) UnmarshalJSON(raw []byte) error
 func types.(*AsyncFleetCancelResponse) UnmarshalJSON(raw []byte) error
@@ -9813,6 +9843,7 @@ type types.RestoreAction string
 type types.RestoreReadiness string
 type types.RestoreScope string
 type types.RestoredConversation struct
+type types.RestoredCounts struct
 type types.RestoredFiles struct
 type types.ResumeClaim struct
 type types.ResumeFinishStatus string

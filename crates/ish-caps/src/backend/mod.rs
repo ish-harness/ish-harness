@@ -304,6 +304,19 @@ impl Sandbox {
         }
     }
 
+    /// Whether a command may ask to run outside what confines it now. There is no way out of a sandbox apart.
+    pub fn may_ask(&self) -> bool {
+        self.local().is_some_and(LocalSandbox::may_ask)
+    }
+
+    /// What confines its commands whatever a session says; `None`: what the session says.
+    pub fn own_confinement(&self) -> Option<ish_data_plane::events::CallConfinement> {
+        match self {
+            Sandbox::Local(sandbox) => sandbox.own_confinement(),
+            Sandbox::Separate(sandbox) => Some(sandbox.own_confinement()),
+        }
+    }
+
     /// This sandbox with relative paths and commands starting in `folder`.
     pub fn with_working_dir(self, folder: &str) -> Result<Self, String> {
         Ok(match self {

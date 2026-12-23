@@ -1136,6 +1136,155 @@ mod tests {
         }
     }
 
+    /// Commands that leave processes running and say `started`, and how many of them the supervisor knows then. One
+    /// names in `apart` the process that has a session of its own.
+    #[cfg(windows)]
+    const LEAVE_SOME: [(&str, usize); 1] =
+        [("start /b ping -n 300 127.0.0.1 > held & echo started", 1)];
+    #[cfg(unix)]
+    const LEAVE_SOME: [(&str, usize); 2] = [
+        // Its parent, the shell, ends with the command: macOS then knows only the one in the shell's session.
+        (
+            "sleep 300 > /dev/null 2>&1 &
+            perl -e 'use POSIX; setsid(); open F, \">apart\"; print F $$; close F; exec \"sleep\", \"300\"' > /dev/null 2>&1 &
+            until test -s apart; do sleep 0.05; done; echo started",
+            if cfg!(target_os = "macos") { 1 } else { 2 },
+        ),
+        // Its parent lives on in the shell's session, so every system knows it.
+        (
+            "sleep 300 > /dev/null 2>&1 &
+            perl -e 'use POSIX; if (fork) { wait; exit } setsid(); open F, \">apart\"; print F $$; close F; exec \"sleep\", \"300\"' > /dev/null 2>&1 &
+            until test -s apart; do sleep 0.05; done; echo started",
+            3,
+        ),
+    ];
+
+    /// Ends what the commands of a test left running, however the test ends.
+    struct EndsAll {
+        jobs: crate::caps::jobs::JobController,
+        apart: std::path::PathBuf,
+        known: Vec<(u32, u64)>,
+    }
+
+    impl Drop for EndsAll {
+        fn drop(&mut self) {
+            use crate::caps::jobs::procid;
+            let mut all = std::mem::take(&mut self.known);
+            all.extend(self.jobs.jobs_now().into_iter().flat_map(|job| job.procs));
+            let apart = std::fs::read_to_string(&self.apart).unwrap_or_default();
+            let apart = apart.trim().parse().ok();
+            all.extend(apart.and_then(|pid| Some((pid, procid::start_time(pid)?))));
+            for (pid, start) in all {
+                #[cfg(unix)]
+                let _ = procid::signal_if_same(pid, start, 9);
+                #[cfg(windows)]
+                let _ = procid::terminate_if_same(pid, start);
+            }
+        }
+    }
+
+    /// `Sandbox.execute` leaves its background processes to the sandbox, as `Sandbox.bash` does: the close ends
+    /// them, one that left the command's session included, and names those it could not end.
+    #[test]
+    fn closing_a_sandbox_ends_what_execute_left_running() {
+        for (command, known) in LEAVE_SOME {
+            for refused in [true, false] {
+                closes_what_execute_left(command, known, refused);
+            }
+        }
+    }
+
+    fn closes_what_execute_left(command: &str, known: usize, refused: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::caps::jobs::JobsConfig::new(dir.path().join("jobs"), false);
+        cfg.cache_dir = Some(dir.path().join("cache"));
+        if refused {
+            cfg.test_hooks
+                .supervisor_env
+                .push(("ISH_SUPERVISOR_TEST_END_REFUSED".into(), "1".into()));
+        }
+        let jobs = crate::caps::jobs::JobController::new(cfg);
+        let mut left = EndsAll {
+            jobs: jobs.clone(),
+            apart: dir.path().join("apart"),
+            known: Vec::new(),
+        };
+        let sandbox = crate::sandbox::LocalSandbox::new(&dir.path().to_string_lossy())
+            .with_job_controller(jobs.clone());
+        let registry = UniversalHandleRegistry::default();
+        registry
+            .sandboxes
+            .insert("sb_execute".into(), sandbox.into());
+        let payload = serde_json::json!({"handle": "sb_execute", "command": command});
+        let said = super::super::sandbox_fs::dispatch("sandbox.execute", &payload, &registry)
+            .unwrap()
+            .unwrap();
+        assert_eq!(said["output"], "started\n[exit_code: 0]", "{said}");
+        left.known = super::super::run_on_shared_ffi_runtime(async {
+            jobs.jobs()
+                .await
+                .into_iter()
+                .flat_map(|j| j.procs)
+                .collect()
+        })
+        .unwrap();
+        assert!(left.known.len() >= known, "{:?}: {command}", left.known);
+        let response = close_handle_now(&registry, "sb_execute").unwrap();
+        let alive: Vec<u32> = left
+            .known
+            .iter()
+            .filter(|(pid, start)| crate::caps::jobs::procid::may_be_alive(*pid, *start))
+            .map(|(pid, _)| *pid)
+            .collect();
+        if refused {
+            assert_eq!(alive.len(), left.known.len());
+            assert_eq!(response["warnings"][0]["code"], "cleanup_incomplete");
+            let message = response["warnings"][0]["message"].as_str().unwrap();
+            for pid in alive {
+                assert!(message.contains(&pid.to_string()), "{message} names {pid}");
+            }
+        } else {
+            assert!(alive.is_empty(), "{alive:?} outlived the close");
+            assert_eq!(response, serde_json::json!({"closed": true}));
+        }
+    }
+
+    /// A close does not wait for a command that `execute` still runs: it ends it, and the call returns its exit code.
+    #[test]
+    fn closing_a_sandbox_stops_a_running_execute() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = std::sync::Arc::new(UniversalHandleRegistry::default());
+        let sandbox = crate::sandbox::LocalSandbox::new(&dir.path().to_string_lossy());
+        registry.sandboxes.insert("sb_busy".into(), sandbox.into());
+        #[cfg(unix)]
+        let command = "echo up > up; sleep 60";
+        #[cfg(windows)]
+        let command = "echo up > up & ping -n 60 127.0.0.1 > held";
+        let running = {
+            let registry = registry.clone();
+            std::thread::spawn(move || {
+                let payload =
+                    serde_json::json!({"handle": "sb_busy", "command": command, "timeout": 60});
+                super::super::sandbox_fs::dispatch("sandbox.execute", &payload, &registry).unwrap()
+            })
+        };
+        let began = std::time::Instant::now();
+        while !dir.path().join("up").exists() {
+            assert!(began.elapsed().as_secs() < 30, "the command never started");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let response = close_handle_now(&registry, "sb_busy").unwrap();
+        assert_eq!(response, serde_json::json!({"closed": true}));
+        let said = running.join().unwrap();
+        assert!(began.elapsed().as_secs() < 50, "{:?}", began.elapsed());
+        let said = said.unwrap();
+        let output = said["output"].as_str().unwrap();
+        assert!(
+            output.starts_with("[exit_code: ") && output != "[exit_code: 0]",
+            "{said}"
+        );
+    }
+
     /// A release is what a finalizer calls: it does not wait for the processes of a sandbox to end, however
     /// long the job supervisor takes, and they still end.
     #[test]

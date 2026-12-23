@@ -8,7 +8,7 @@ use ish_data_plane::events::{
     UiError, WorkspaceFolder,
 };
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What the first message of a fork starts with when the files of the session it was copied from are not there.
 pub(super) const FORK_NOTE: &str = "[This conversation was copied from another session. The files and processes of that \
@@ -78,17 +78,20 @@ impl SessionFiles {
 
     /// `path`, a folder `session` was given, as its tools name it.
     pub(super) fn folder(&self, session: Option<&str>, path: &str) -> WorkspaceFolder {
-        let there = |path: &Path| match path.is_dir() {
+        let state = |there: bool| match there {
             true => FolderPresence::Present,
             false => FolderPresence::Missing,
         };
+        // Of a folder of this machine: one that is there under its own name, not a link to another.
+        let named = |path: &str| state(super::in_force::added_folder(path).is_some());
+        let there = |path: &Path| state(path.is_dir());
         let own = |state| WorkspaceFolder {
             path: path.to_string(),
             host_path: None,
             state,
         };
         let sandbox = match self {
-            SessionFiles::Machine => return own(there(Path::new(path))),
+            SessionFiles::Machine => return own(named(path)),
             SessionFiles::Several(_) => return own(FolderPresence::Present),
             SessionFiles::Sandbox(sandbox) => sandbox,
         };
@@ -110,6 +113,97 @@ impl SessionFiles {
             // Only the sandbox could say, and this starts none.
             None => own(FolderPresence::Present),
         }
+    }
+
+    /// Whether the folders a client names are folders of this machine: its own, or ones a sandbox gets as they are.
+    pub(super) fn names_folders_of_this_machine(&self) -> bool {
+        match self {
+            SessionFiles::Machine => true,
+            SessionFiles::Sandbox(sandbox) => sandbox.mounts_workspace(),
+            SessionFiles::Several(_) => false,
+        }
+    }
+
+    /// Those of a session's added `folders` that are in place. What lies in a sandbox only it could say, and none is
+    /// started for that.
+    pub(super) fn present(&self, folders: &[String]) -> Vec<String> {
+        match self.names_folders_of_this_machine() {
+            true => super::in_force::present_folders(folders),
+            false => folders.to_vec(),
+        }
+    }
+
+    /// The added folders named at a start or a load, as they are kept.
+    pub(super) fn added(
+        &self,
+        cwd: Option<&str>,
+        named: Option<&[String]>,
+    ) -> Result<Vec<String>, UiError> {
+        if self.names_folders_of_this_machine() {
+            return super::permissions::added_folders(cwd, named);
+        }
+        let mut folders: Vec<String> = Vec::new();
+        for path in named.unwrap_or_default() {
+            if !self.is_absolute(path) {
+                return Err(UiError::invalid_argument(
+                    "an added folder must be an absolute path",
+                ));
+            }
+            if cwd != Some(path) && !folders.contains(path) {
+                folders.push(path.clone());
+            }
+        }
+        super::permissions::check_count(&folders)?;
+        Ok(folders)
+    }
+
+    /// The folders of this machine that commands of the session `id`, in `state`, can change from their sandbox.
+    /// `None`: the session works on this machine itself.
+    pub(super) fn writable_here(&self, id: &str, state: &SessionState) -> Option<Vec<PathBuf>> {
+        let sandboxes = match self {
+            SessionFiles::Machine => return None,
+            SessionFiles::Sandbox(sandbox) => std::slice::from_ref(sandbox),
+            SessionFiles::Several(sandboxes) => sandboxes,
+        };
+        let mut folders = Vec::new();
+        for sandbox in sandboxes {
+            // (its folders are not mounted before it opens)
+            if sandbox.mounts_workspace() {
+                folders.extend(state.all_folders().iter().map(PathBuf::from));
+            }
+            let mounts = sandbox.mounts(Some(id)).into_iter();
+            folders.extend(mounts.filter(|m| m.writable).map(|m| m.source));
+        }
+        folders.sort();
+        folders.dedup();
+        Some(folders)
+    }
+
+    /// The folders of the session `id` as its tools name them, the working folder first.
+    pub(super) fn names(&self, id: &str, state: &SessionState) -> Vec<String> {
+        let folders = state.all_folders();
+        let mut names: Vec<String> = folders
+            .iter()
+            .map(|folder| self.folder(Some(id), folder).path)
+            .collect();
+        if state.cwd.is_none() {
+            if let SessionFiles::Sandbox(sandbox) = self {
+                names.insert(0, sandbox.working_dir().to_string());
+            }
+        }
+        names
+    }
+
+    /// Those of [`Self::writable_here`] whose files are recorded, so that a change can go back. The common folder of a
+    /// linked worktree is git's own.
+    pub(super) fn recorded_here(&self, id: &str, state: &SessionState) -> Option<Vec<PathBuf>> {
+        let folders = match self {
+            // One name may mean a file of each.
+            SessionFiles::Several(_) => Vec::new(),
+            _ => self.writable_here(id, state)?,
+        };
+        let work = folders.into_iter().filter(|f| !f.ends_with(".git"));
+        Some(work.filter(|folder| folder.is_dir()).collect())
     }
 
     /// Whether a new session finds the files another session made.

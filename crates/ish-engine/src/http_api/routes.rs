@@ -2,7 +2,7 @@
 //! and body become the members of the operation. A server's rules for its clients are asked here.
 
 use super::{bad, object_body, ok, query_pairs, ApiReply, ApiRequest, ClientLimits, SessionApi};
-use crate::session::{call, call_host};
+use crate::session::{call_from, call_host, reads_record};
 use ish_data_plane::events::UiError;
 use serde_json::{json, Map, Value};
 
@@ -14,8 +14,6 @@ enum Kind {
     /// A whole number, also below 0.
     Signed,
     Flag,
-    /// It may be given more than once, under the first name; the operation gets a list.
-    Texts(&'static str),
 }
 
 /// Where the members come from that are not in the path.
@@ -51,7 +49,6 @@ const fn route(
 
 const HISTORY: Input = Input::Query(&[("before", Kind::Number), ("limit", Kind::Number)]);
 const CHANGES: Input = Input::Query(&[("checkpoint_id", Kind::Text), ("diff", Kind::Flag)]);
-const PREVIEW: Input = Input::Query(&[("restore", Kind::Text), ("path", Kind::Texts("paths"))]);
 const OUTPUT: Input = Input::Query(&[("position", Kind::Signed), ("max_bytes", Kind::Number)]);
 const LIST: Input = Input::Query(&[
     ("cwd", Kind::Text),
@@ -123,10 +120,10 @@ const ROUTES: &[Route] = &[
         Input::OptionalBody,
     ),
     route(
-        "GET",
-        &["checkpoints", "{checkpoint_id}"],
+        "POST",
+        &["checkpoints", "{checkpoint_id}", "preview"],
         "session.preview_checkpoint",
-        PREVIEW,
+        Input::Body,
     ),
     route(
         "POST",
@@ -252,13 +249,6 @@ fn query_member(
             "false" => json!(false),
             _ => return Err(wrong(format!("'{name}' must be true or false"))),
         },
-        Kind::Texts(list) => {
-            let list = members.entry(list).or_insert_with(|| json!([]));
-            if let Value::Array(list) = list {
-                list.push(json!(value));
-            }
-            return Ok(());
-        }
     };
     members.insert(name, value);
     Ok(())
@@ -271,12 +261,6 @@ fn wrong(message: String) -> UiError {
 /// What this server does not let its clients do.
 fn refuse(limits: ClientLimits, operation: &str) -> Result<(), UiError> {
     let (allowed, option, what) = match operation {
-        // a trusted folder's settings can name programs that then run
-        "session.set_trust" => (
-            limits.allow_trust,
-            "allow_stdio_mcp_servers",
-            "change which folders are trusted",
-        ),
         "session.add_folder" => (
             limits.allow_cwd,
             "allow_session_cwd",
@@ -308,7 +292,25 @@ impl SessionApi {
         members: Map<String, Value>,
     ) -> Result<ApiReply, UiError> {
         refuse(self.limits, operation)?;
-        let mut answer = call(&self.host, operation, id, members).await?;
+        if reads_record(operation) && self.host.session(id).is_err() {
+            self.host.known(id)?;
+            // as a load without a body: within the limits of this server for a stored session
+            let load = ApiRequest {
+                method: "POST".into(),
+                path: String::new(),
+                query: None,
+                headers: Vec::new(),
+                body: Vec::new(),
+                // the caller's is in scope already
+                origin: None,
+            };
+            let loaded = self.load(id, &load).await?;
+            if !matches!(loaded, ApiReply::Json { status: 200, .. }) {
+                return Ok(loaded);
+            }
+        }
+        let mut answer =
+            call_from(&self.host, operation, id, members, self.limits.allow_trust).await?;
         if operation == "session.jobs" {
             super::hide_log_paths(&mut answer["jobs"]);
         }
@@ -335,7 +337,13 @@ impl SessionApi {
         let session = self.host.session(id)?;
         let body = object_body(request, Some(&["option_id"]), false)?;
         let option_id = super::string_member(&body, "option_id")?;
-        session.answer_permission_from(request_id, &option_id, self.limits.allow_unconfined)?;
+        let limits = self.limits;
+        session.answer_permission_from(
+            request_id,
+            &option_id,
+            limits.allow_unconfined,
+            limits.allow_trust,
+        )?;
         Ok(ok(json!({})))
     }
 }
@@ -353,7 +361,8 @@ mod tests {
         let parts = json!([{"type": "text", "text": "a"}]);
         for route in ROUTES {
             // of its own: some operations change the session
-            let id = create(&api, json!({"mode": "auto"})).await;
+            let options = json!({"mode": "auto", "settings_files": true});
+            let id = create(&api, options).await;
             let segments = route.path.iter().map(|segment| match *segment {
                 member if member.starts_with('{') => "/x".to_string(),
                 fixed => format!("/{fixed}"),
@@ -367,12 +376,13 @@ mod tests {
                     json!({"path": "/", "decision": "trusted", "content_hash": "h"})
                 }
                 "session.add_folder" | "session.remove_folder" => json!({"path": "/"}),
-                "session.restore_checkpoint" => json!({"restore": "files"}),
+                "session.preview_checkpoint" | "session.restore_checkpoint" => {
+                    json!({"restore": "files"})
+                }
                 "session.set_title" => json!({"title": "a"}),
                 _ => Value::Null,
             };
             let query = match route.operation {
-                "session.preview_checkpoint" => Some("restore=files".to_string()),
                 "session.remove_folder" => Some("path=%2F".to_string()),
                 _ => None,
             };
@@ -381,6 +391,7 @@ mod tests {
                 _ => Vec::new(),
             };
             let request = ApiRequest {
+                origin: None,
                 method: route.method.into(),
                 path,
                 query,

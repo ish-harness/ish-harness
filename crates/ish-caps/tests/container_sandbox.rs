@@ -168,7 +168,7 @@ mod inside {
 
     /// `work` as a tool call of session `owner`.
     async fn owned<F: std::future::Future>(owner: &str, work: F) -> F::Output {
-        with_job_owner(Some(owner.to_string()), work).await
+        with_job_owner(Some(owner.into()), work).await
     }
 
     async fn until(what: &str, mut ready: impl FnMut() -> bool) {

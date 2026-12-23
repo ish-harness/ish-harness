@@ -40,7 +40,7 @@ final class PullQueue<T> {
     unlink.ifPresent(Runnable::run);
     ObjectNode body = Wire.object();
     body.put("stream", stream.id());
-    body.put("after", after);
+    Wire.put(body, "after", after, Wire::integer);
     return Ish.call(operation, body, cancel);
   }
 

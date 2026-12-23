@@ -108,7 +108,7 @@ mod tests {
         TurnAgent, TurnBuild,
     };
     use super::*;
-    use ish_data_plane::events::{SessionOptions, UiError, UiErrorCode};
+    use ish_data_plane::events::{kind, SessionOptions, UiError, UiErrorCode};
     use parking_lot::Mutex;
     use std::path::Path;
     use std::sync::Arc;
@@ -160,7 +160,8 @@ mod tests {
         }
         let modes = || {
             let history = one.stored_history(session.id()).unwrap();
-            let modes = history.iter().filter_map(|e| e.payload_str("mode"));
+            let changes = history.iter().filter(|e| e.kind == kind::MODE_CHANGED);
+            let modes = changes.filter_map(|e| e.payload_str("mode"));
             modes.map(str::to_string).collect::<Vec<_>>()
         };
         assert_eq!(modes(), ["ask", "plan", "auto"]);
@@ -380,7 +381,9 @@ mod tests {
             admit: Arc::new(admit),
             mcp_guard: None,
             keep: None,
+            stop: Default::default(),
             allow_unconfined: true,
+            allow_trust: true,
         }
     }
 

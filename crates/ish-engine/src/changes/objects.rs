@@ -1,6 +1,8 @@
 //! The copies of one session: each file's bytes once, named by their SHA-256.
 
 use super::flush;
+use super::reasons::Why;
+use ish_data_plane::events::RecordReason;
 use ish_data_plane::redact::Redactor;
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use serde::Serialize;
@@ -11,18 +13,26 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-const HOLDS_SECRET: &str = "it holds a secret (the value of a known key), which is never copied";
+pub(crate) const HOLDS_SECRET: Why = Why::known(
+    RecordReason::Secret,
+    "it holds a secret (the value of a known key), which is never copied",
+);
 /// How much of a file is read at once.
 pub(crate) const PIECE: usize = 1024 * 1024;
 
 /// Why nothing is copied while the disk is full or nearly so.
-pub(crate) const DISK_FULL: &str = "the disk is full or nearly full";
+pub(crate) const DISK_FULL: Why =
+    Why::known(RecordReason::DiskFull, "the disk is full or nearly full");
+
+/// Why a copy that was made cannot be used.
+pub(crate) const NOT_KEPT: Why = Why::known(RecordReason::Cleared, "its copy is no longer kept");
 
 /// What the host is to tell the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Notice {
     pub code: NoticeCode,
     pub message: String,
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -74,6 +84,8 @@ pub(crate) struct Objects {
     full_said: AtomicBool,
     /// That files are copied later was said in this session.
     slow_said: AtomicBool,
+    /// That files are read again before every command was said in this session.
+    again_said: AtomicBool,
     notices: Mutex<Vec<Notice>>,
 }
 
@@ -124,10 +136,15 @@ impl Objects {
             used: AtomicU64::new(used),
             warn_at,
             keep_free,
+            #[cfg(not(test))]
             free: Mutex::new(Box::new(free_space)),
+            // the tests do not depend on the machine's disk
+            #[cfg(test)]
+            free: Mutex::new(Box::new(|_| Some(u64::MAX))),
             masker: Mutex::new(None),
             full_said: AtomicBool::new(false),
             slow_said: AtomicBool::new(false),
+            again_said: AtomicBool::new(false),
             notices: Mutex::new(Vec::new()),
         }
     }
@@ -145,6 +162,7 @@ impl Objects {
                     "the copies of files this session changed take more than {} MiB; they are kept until the session is deleted or clear_checkpoint_files removes them",
                     self.warn_at / (1024 * 1024)
                 ),
+                path: None,
             });
         }
     }
@@ -159,11 +177,11 @@ impl Objects {
     }
 
     /// Why bytes like these are never copied, if so.
-    pub(crate) fn refused(&self, bytes: &[u8]) -> Option<String> {
+    pub(crate) fn refused(&self, bytes: &[u8]) -> Option<Why> {
         let masker = self.masker.lock().clone();
         masker
             .is_some_and(|masker| masker.holds_known(bytes))
-            .then(|| HOLDS_SECRET.into())
+            .then_some(HOLDS_SECRET)
     }
 
     /// Said once: a scan ended its copying early.
@@ -172,15 +190,28 @@ impl Objects {
             self.notices.lock().push(Notice {
                 code: NoticeCode::CheckpointFilesPartial,
                 message: "copying the workspace's files before a command takes long: the rest is copied before the next commands; until then, what a command changes in a file not copied yet is listed and cannot be restored".into(),
+                path: None,
+            });
+        }
+    }
+
+    /// Said once: the same on a file system that does not tell whether a file changed.
+    pub(crate) fn read_again(&self) {
+        if !self.again_said.swap(true, Ordering::Relaxed) {
+            self.notices.lock().push(Notice {
+                code: NoticeCode::CheckpointFilesPartial,
+                message: "the file system of the workspace does not tell when a file changed: its files are read again before and after every command, and there is no time for all of them; what a command changes in a file that was not read is listed and cannot be restored".into(),
+                path: None,
             });
         }
     }
 
     /// What became of a file whose restore was cut short is to be said.
-    pub(crate) fn cut_short(&self, message: String) {
+    pub(crate) fn cut_short(&self, message: String, path: String) {
         self.notices.lock().push(Notice {
             code: NoticeCode::RestoreCutShort,
             message,
+            path: Some(path),
         });
     }
 
@@ -195,16 +226,23 @@ impl Objects {
         self.full_said.store(false, Ordering::Relaxed);
     }
 
-    fn disk_full(&self) -> String {
+    fn disk_full(&self) -> Why {
         if !self.full_said.swap(true, Ordering::Relaxed) {
             self.notices.lock().push(Notice {
                 code: NoticeCode::DiskFull,
                 message: format!(
                     "{DISK_FULL}: until there is space, files the session changes are not copied and cannot be restored"
                 ),
+                path: None,
             });
         }
-        DISK_FULL.into()
+        DISK_FULL
+    }
+
+    /// Whether there is too little space for a copy now.
+    pub(crate) fn no_space(&self) -> bool {
+        let free = (self.free.lock())(self.there_folder());
+        free.is_some_and(|free| free < self.keep_free)
     }
 
     /// What was not said yet.
@@ -219,7 +257,7 @@ impl Objects {
     /// Keep `bytes` under `hash`. The error says why there is no copy. `flushed`: it is
     /// handed to the drive when this returns, for what is about to be replaced (every copy is checked against
     /// its hash when it is read, so one the system lost is noticed).
-    pub(crate) fn put(&self, hash: &str, bytes: &[u8], flushed: bool) -> Result<(), String> {
+    pub(crate) fn put(&self, hash: &str, bytes: &[u8], flushed: bool) -> Result<(), Why> {
         if self.there(hash, bytes.len() as u64, flushed)? {
             return Ok(());
         }
@@ -229,7 +267,7 @@ impl Objects {
     }
 
     /// Whether the copy is there already, and on the disk when `flushed`.
-    fn there(&self, hash: &str, size: u64, flushed: bool) -> Result<bool, String> {
+    fn there(&self, hash: &str, size: u64, flushed: bool) -> Result<bool, Why> {
         let path = self.path(hash);
         let there = std::fs::metadata(&path).is_ok_and(|found| found.len() == size);
         if !there || !flushed {
@@ -244,7 +282,7 @@ impl Objects {
             .and_then(|file| flush::plain(&file, &path))
             .and_then(|()| self.names_flushed(&path))
             .map(|()| true)
-            .map_err(unwritten)
+            .map_err(|error| unwritten(&error))
     }
 
     /// Hands the names that lead to the copy at `path` to the drive.
@@ -282,10 +320,13 @@ impl Objects {
     }
 
     /// The start of a copy of `size` bytes, if there is room for it.
-    fn part(&self, size: u64) -> Result<Part<'_>, String> {
+    fn part(&self, size: u64) -> Result<Part<'_>, Why> {
         let open = self.removed.read();
         if *open {
-            return Err("the session was removed".into());
+            return Err(Why::known(
+                RecordReason::Interrupted,
+                "the session was removed",
+            ));
         }
         // the folder is made with the first copy
         let free = (self.free.lock())(self.there_folder());
@@ -317,10 +358,10 @@ impl Objects {
         make().map_err(|error| self.copy_failed(error))
     }
 
-    fn copy_failed(&self, error: std::io::Error) -> String {
+    fn copy_failed(&self, error: std::io::Error) -> Why {
         match error.kind() {
             std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => self.disk_full(),
-            _ => unwritten(error),
+            _ => unwritten(&error),
         }
     }
 
@@ -347,18 +388,22 @@ impl Objects {
     }
 
     /// The bytes named `hash`, checked against it.
-    pub(crate) fn get(&self, hash: &str) -> Result<Vec<u8>, String> {
+    pub(crate) fn get(&self, hash: &str) -> Result<Vec<u8>, Why> {
         let bytes = std::fs::read(self.path(hash)).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
-                "its copy is no longer kept".to_string()
+                NOT_KEPT
             } else {
-                format!("its copy could not be read: {error}")
+                Why::io(
+                    "its copy could not be read",
+                    &error,
+                    RecordReason::Permission,
+                )
             }
         })?;
         if self::hash(&bytes) == hash {
             Ok(bytes)
         } else {
-            Err("its copy is damaged".into())
+            Err(Why::known(RecordReason::Damaged, "its copy is damaged"))
         }
     }
 
@@ -366,31 +411,49 @@ impl Objects {
         self.path(hash).is_file()
     }
 
-    /// Removes every copy but those named in `kept`; the bytes that freed.
-    pub(crate) fn remove_but(&self, kept: &HashSet<String>) -> Result<u64, String> {
-        let mut freed = 0;
-        for shelf in std::fs::read_dir(&self.folder).into_iter().flatten() {
-            let shelf = shelf.map_err(|error| error.to_string())?;
+    /// Every copy but those named in `kept`, with its size.
+    fn others(&self, kept: &HashSet<String>) -> Vec<(PathBuf, u64)> {
+        let mut found = Vec::new();
+        for shelf in std::fs::read_dir(&self.folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
             let first = shelf.file_name().to_string_lossy().into_owned();
-            for entry in std::fs::read_dir(shelf.path()).into_iter().flatten() {
-                let entry = entry.map_err(|error| error.to_string())?;
-                if kept.contains(&format!("{first}{}", entry.file_name().to_string_lossy())) {
-                    continue;
+            for entry in std::fs::read_dir(shelf.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                if !kept.contains(&format!("{first}{}", entry.file_name().to_string_lossy())) {
+                    let size = entry.metadata().map_or(0, |found| found.len());
+                    found.push((entry.path(), size));
                 }
-                let size = entry.metadata().map_or(0, |found| found.len());
-                std::fs::remove_file(entry.path())
-                    .map_err(|error| format!("{}: {error}", entry.path().display()))?;
-                self.used
-                    .fetch_sub(size.min(self.used()), Ordering::Relaxed);
-                freed += size;
             }
         }
-        Ok(freed)
+        found
+    }
+
+    /// Removes every copy but those named in `kept`, as far as it can: the bytes that are free.
+    pub(crate) fn remove_but(&self, kept: &HashSet<String>) -> u64 {
+        let mut freed = 0;
+        for (path, size) in self.others(kept) {
+            if std::fs::remove_file(path).is_ok() {
+                freed += size;
+                self.used
+                    .fetch_sub(size.min(self.used()), Ordering::Relaxed);
+            }
+        }
+        freed
     }
 }
 
-fn unwritten(error: std::io::Error) -> String {
-    format!("its copy could not be written: {error}")
+fn unwritten(error: &std::io::Error) -> Why {
+    Why::io(
+        "its copy could not be written",
+        error,
+        RecordReason::Permission,
+    )
 }
 
 /// A copy that is being written; removed unless it is placed.
@@ -403,7 +466,7 @@ struct Part<'a> {
 }
 
 impl Part<'_> {
-    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Why> {
         #[cfg(test)]
         if super::hooks::DISK_FULL.get() {
             return Err(self
@@ -419,7 +482,7 @@ impl Part<'_> {
         }
     }
 
-    fn place(mut self, hash: &str, size: u64, flushed: bool) -> Result<(), String> {
+    fn place(mut self, hash: &str, size: u64, flushed: bool) -> Result<(), Why> {
         let objects = self.objects;
         let to = objects.path(hash);
         let there = std::fs::metadata(&to).map_or(0, |found| found.len());
@@ -464,7 +527,7 @@ impl Drop for Part<'_> {
 
 enum Copy<'a> {
     /// None, for the reason given if one was wanted.
-    None(Option<String>),
+    None(Option<Why>),
     /// All of it so far: a small file is written only when no copy is there.
     Whole(Vec<u8>),
     Part(Part<'a>),
@@ -490,7 +553,7 @@ impl Intake<'_> {
         if let Some(masker) = &self.masker {
             self.tail.extend_from_slice(bytes);
             if masker.holds_known(&self.tail) {
-                self.copy = Copy::None(Some(HOLDS_SECRET.into()));
+                self.copy = Copy::None(Some(HOLDS_SECRET));
                 self.masker = None;
                 self.tail = Vec::new();
             } else {
@@ -522,7 +585,7 @@ impl Intake<'_> {
     }
 
     /// The name of the bytes, how many they are, and why there is no copy of them.
-    pub(crate) fn end(self, flushed: bool) -> (String, u64, Option<String>) {
+    pub(crate) fn end(self, flushed: bool) -> (String, u64, Option<Why>) {
         let name = hex(&self.sum.finalize());
         let kept = match self.copy {
             Copy::None(why) => why.map_or(Ok(()), Err),
@@ -537,7 +600,7 @@ impl Intake<'_> {
     }
 }
 
-fn free_space(folder: &Path) -> Option<u64> {
+pub(super) fn free_space(folder: &Path) -> Option<u64> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;

@@ -17,7 +17,7 @@ fn short(tracker: &ChangeTracker, state: Option<&State>) -> String {
         }) => match tracker.inner.objects.get(name) {
             Ok(bytes) if bytes.len() < 40 => String::from_utf8_lossy(&bytes).trim_end().into(),
             Ok(bytes) => format!("{} bytes", bytes.len()),
-            Err(why) => why,
+            Err(why) => why.to_string(),
         },
         Some(State::File { size, .. }) => format!("uncopied {size}"),
     }
@@ -32,7 +32,7 @@ fn log(space: &Space, tracker: &ChangeTracker) -> Vec<String> {
         let path = paths::relative(&change.path, &root).unwrap_or(&change.path);
         lines.push(format!(
             "{} {} {} => {}",
-            paths::shown(path),
+            paths::shown_below(path),
             serde_json::to_value(change.source)
                 .unwrap()
                 .as_str()
@@ -53,7 +53,8 @@ fn stored_anywhere(space: &Space, needle: &[u8]) -> bool {
 
 fn unknown(tracker: &ChangeTracker) -> Vec<String> {
     let all = tracker.checkpoints().unwrap();
-    all.into_iter().flat_map(|one| one.unknown).collect()
+    let all = all.into_iter().flat_map(|one| one.unknown);
+    all.map(|why| why.to_string()).collect()
 }
 
 #[test]
@@ -351,7 +352,7 @@ fn a_folder_its_outer_repository_ignores_is_watched_as_a_plain_one() {
     space.write("build/ws/f.txt", "f\n");
     let inner = space.root.join("build/ws");
     let tracker = ChangeTracker::open(
-        &space.store,
+        &space.sessions("s"),
         "s",
         std::slice::from_ref(&inner),
         Limits::default(),
@@ -367,7 +368,7 @@ fn a_workspace_below_the_top_of_its_repository() {
     let space = repo();
     let inner = space.root.join("sub");
     let tracker = ChangeTracker::open(
-        &space.store,
+        &space.sessions("s"),
         "s",
         std::slice::from_ref(&inner),
         Limits::default(),
@@ -521,35 +522,306 @@ fn a_branch_change_and_touched_files_in_a_large_repository() {
     );
 }
 
+/// Another file of the same length and date takes a file's place, or it is overwritten and its
+/// date set back: a change of a command is undone, and one of the user is not.
 #[test]
 fn a_file_replaced_by_one_of_the_same_length_and_time_is_seen() {
-    for space in [repo(), plain()] {
-        space.write("a.txt", "a\n");
-        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
-        let date = |name: &str| {
-            std::fs::File::options()
-                .write(true)
-                .open(space.root.join(name))
-                .unwrap()
-                .set_modified(old)
-                .unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
+    for rename in [true, false] {
+        for space in [repo(), plain()] {
+            let date = |name: &str| {
+                std::fs::File::options()
+                    .write(true)
+                    .open(space.root.join(name))
+                    .unwrap()
+                    .set_modified(old)
+                    .unwrap();
+            };
+            let replace = |text: &str| {
+                let name = if rename { "z.txt" } else { "a.txt" };
+                space.write(name, text);
+                date(name);
+                if rename {
+                    std::fs::rename(space.root.join(name), space.root.join("a.txt")).unwrap();
+                }
+            };
+            space.write("a.txt", "a\n");
+            date("a.txt");
+            let tracker = space.tracker("s");
+            let checkpoint = tracker.turn();
+            tracker.command(|| {});
+            // so long ago that no file is read again for being new
+            let age = || tracker.inner.lock().unwrap().age_view();
+            age();
+            tracker.command(|| replace("z\n"));
+            assert_eq!(log(&space, &tracker), ["a.txt command a => z"]);
+            let back = tracker.back(checkpoint, true);
+            assert_eq!(back, pairs(&[("a.txt", "restored")]), "rename={rename}");
+            assert_eq!(space.read("a.txt").unwrap(), "a\n");
+
+            date("a.txt");
+            tracker.command(|| {});
+            age();
+            replace("u\n");
+            let checkpoint = tracker.turn();
+            tracker.command(|| replace("c\n"));
+            let back = tracker.back(checkpoint, true);
+            assert_eq!(back, pairs(&[("a.txt", "restored")]), "rename={rename}");
+            assert_eq!(space.read("a.txt").unwrap(), "u\n");
+        }
+    }
+}
+
+/// Where the file system tells neither a file's number nor when it changed, a file that looks
+/// the same is read again; when there is no time for that, its maker is not known.
+#[test]
+fn a_file_nothing_proves_unchanged_is_read_again() {
+    use super::super::scan::Seen;
+    for time in [true, false] {
+        let space = plain();
+        space.write("z.txt", "before\n");
+        let limits = Limits {
+            scan_bytes: 7,
+            ..Limits::default()
         };
-        date("a.txt");
-        let tracker = space.tracker("s");
+        let tracker = space.tracker_with("s", limits);
         tracker.turn();
         tracker.command(|| {});
-        // so long ago that no file is read again for being new
+        // the user's, and it looks as it did
+        space.write("z.txt", "users!\n");
+        let path = space.root.join("z.txt");
+        let seen = Seen::at(&path).unwrap().1;
         {
             let mut live = tracker.inner.lock().unwrap();
             live.age_view();
+            let path = super::super::paths::stored(&path).unwrap();
+            let view = &mut live.last.as_mut().unwrap().view;
+            view.get_mut(&path).unwrap().seen = Some(seen);
         }
-        tracker.command(|| {
-            space.write("z.txt", "z\n");
-            date("z.txt");
-            std::fs::rename(space.root.join("z.txt"), space.root.join("a.txt")).unwrap();
-        });
-        assert_eq!(log(&space, &tracker), ["a.txt command a => z"]);
+        hooks::UNPROVEN.lock().insert(seen.number());
+        if !time {
+            space.write("0.txt", "7 bytes");
+        }
+        let checkpoint = tracker.turn();
+        tracker.command(|| space.write("z.txt", "agents\n"));
+        hooks::UNPROVEN.lock().remove(&seen.number());
+        let back = tracker.back(checkpoint, true);
+        let (outcome, text) = if time {
+            ("restored", "users!\n")
+        } else {
+            ("leave", "agents\n")
+        };
+        assert_eq!(back, pairs(&[("z.txt", outcome)]));
+        assert_eq!(space.read("z.txt").unwrap(), text);
     }
+}
+
+/// What it costs to look at 50,000 files, which a scan has a limited time for. It is printed
+/// also when the test passes.
+#[cfg(windows)]
+#[test]
+#[ignore = "a measurement that writes 50,000 files: run it on purpose"]
+fn looking_at_many_files_has_its_cost() {
+    use super::super::scan::{each, Seen};
+    use std::io::Write as _;
+    const FILES: usize = 50_000;
+    let space = plain();
+    let paths: Vec<PathBuf> = (0..FILES)
+        .map(|at| space.root.join(format!("{}/{at}.txt", at % 100)))
+        .collect();
+    for folder in 0..100 {
+        std::fs::create_dir(space.root.join(folder.to_string())).unwrap();
+    }
+    each(&paths, |path| std::fs::write(path, "x").unwrap());
+    let timed = |look: &(dyn Fn(&PathBuf) -> bool + Sync)| {
+        let began = std::time::Instant::now();
+        assert!(each(&paths, look).into_iter().all(|there| there));
+        began.elapsed()
+    };
+    let proves = |path: &PathBuf| Seen::at(path).unwrap().1.proves();
+    let date = |path: &PathBuf| std::fs::symlink_metadata(path).unwrap().is_file();
+    // the first round fills the system's cache
+    let first = timed(&proves);
+    let (dates, seen) = (timed(&date), timed(&proves));
+    let mut out = std::io::stderr();
+    let _ = writeln!(
+        out,
+        "{FILES} files: {first:?} the first time, then {seen:?}; {dates:?} for their dates alone"
+    );
+}
+
+/// What other file systems tell of a file, printed also when the test passes. The volumes are
+/// images made for it, which takes an administrator; the share is the machine's own.
+#[cfg(windows)]
+#[test]
+#[ignore = "a measurement that attaches disk images, as an administrator: run it on purpose"]
+fn what_other_volumes_tell_of_a_file() {
+    use super::super::scan::Seen;
+    use std::io::Write as _;
+    let space = plain();
+    let say = |name: &str, folder: &Path| {
+        let path = folder.join("told.txt");
+        let told = std::fs::write(&path, "x").and_then(|()| Seen::at(&path));
+        let _ = std::fs::remove_file(&path);
+        let told = told.map(|(_, seen)| (seen.proves(), seen));
+        let _ = writeln!(std::io::stderr(), "{name}: (proves, seen) = {told:?}");
+    };
+    let part = |script: String| {
+        let file = space.root.join("diskpart.txt");
+        std::fs::write(&file, script).unwrap();
+        let ran = Command::new("diskpart").arg("/s").arg(&file).output();
+        ran.is_ok_and(|ran| ran.status.success())
+    };
+    say("the workspace", &space.root);
+    let root = space.root.to_string_lossy().into_owned();
+    let plain_root = root.trim_start_matches(r"\\?\");
+    if let Some((drive, rest)) = plain_root.split_once(':') {
+        say(
+            "a share",
+            Path::new(&format!(r"\\localhost\{drive}${rest}")),
+        );
+    }
+    for system in ["fat32", "exfat"] {
+        let image = format!("{plain_root}\\{system}.vhd");
+        let mount = space.root.join(system);
+        std::fs::create_dir(&mount).unwrap();
+        let at = format!("{plain_root}\\{system}");
+        let made = part(format!(
+            "create vdisk file=\"{image}\" maximum=64\r\nattach vdisk\r\ncreate partition primary\r\nformat fs={system} quick\r\nassign mount=\"{at}\"\r\n"
+        ));
+        if made {
+            say(system, &mount);
+        } else {
+            let _ = writeln!(std::io::stderr(), "{system}: no such volume could be made");
+        }
+        part(format!("select vdisk file=\"{image}\"\r\ndetach vdisk\r\n"));
+    }
+}
+
+/// A tracked file the user replaced by another of the same length and date: git takes it for the
+/// one it holds, and going back must not.
+#[test]
+fn a_replaced_file_git_takes_for_its_own_goes_back_to_the_users_text() {
+    for by_rename in [true, false] {
+        let space = many(250);
+        // what git compares on Windows
+        run(&space.root, &["config", "core.trustctime", "false"]);
+        run(&space.root, &["config", "core.checkStat", "minimal"]);
+        let path = space.root.join("many/0007.txt");
+        let date = std::fs::metadata(&path).unwrap().modified().unwrap()
+            - std::time::Duration::from_secs(3600);
+        let set_date = |path: &Path| {
+            let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(date).unwrap();
+        };
+        set_date(&path);
+        run(&space.root, &["add", "."]);
+        run(&space.root, &["update-index", "--refresh"]);
+        // git compares the time of a change by the second
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let text = "users!\n";
+        assert_eq!(text.len(), space.read("many/0007.txt").unwrap().len());
+        if by_rename {
+            let other = space.store.with_file_name("other.txt");
+            std::fs::write(&other, text).unwrap();
+            set_date(&other);
+            std::fs::rename(&other, &path).unwrap();
+        } else {
+            std::fs::write(&path, text).unwrap();
+            set_date(&path);
+        }
+        assert_eq!(run(&space.root, &["diff-files", "--name-only"]), "");
+        // Another program changes a file's metadata only: a link comes and goes.
+        #[cfg(unix)]
+        {
+            let link = space.store.with_file_name("link.txt");
+            std::fs::hard_link(space.root.join("many/0009.txt"), &link).unwrap();
+            std::fs::remove_file(&link).unwrap();
+        }
+        // The system may touch a file's metadata at any time (an indexer does). Such a file is copied too: git
+        // cannot tell it from a replaced one. So the copies hold what was touched before, and nothing that is
+        // still untouched after.
+        let copies = || {
+            let strict = ["-c", "core.trustctime=true", "-c", "core.checkStat=default"];
+            let touched = run(
+                &space.root,
+                &[&strict[..], &["diff-files", "--name-only"]].concat(),
+            );
+            let mut names: std::collections::BTreeSet<&str> = touched.lines().collect();
+            names.insert("many/0007.txt");
+            let length = |name: &&str| std::fs::metadata(space.root.join(name)).unwrap().len();
+            names.iter().map(length).sum::<u64>()
+        };
+        let least = copies();
+        let tracker = space.tracker("s");
+        let checkpoint = tracker.turn();
+        tracker.command(|| {});
+        let most = copies();
+        let bytes = tracker.files_bytes();
+        assert!(
+            (least..=most).contains(&bytes),
+            "{bytes} bytes are copied, not {least} to {most}"
+        );
+        tracker.command(|| space.write("many/0007.txt", "agent\n"));
+        tracker.back(checkpoint, true);
+        assert_eq!(space.read("many/0007.txt").unwrap(), text);
+    }
+}
+
+/// On such a file system the notice says so, and an ignore file that looks the same does not
+/// count as the same.
+#[test]
+fn a_volume_that_proves_nothing_is_said_and_its_ignore_rules_are_read() {
+    use super::super::scan::Seen;
+    let space = repo();
+    let limits = Limits {
+        scan_bytes: 0,
+        ..Limits::default()
+    };
+    let number = |name: &str| Seen::at(&space.root.join(name)).unwrap().1.number();
+    let names = ["a.txt", "sub/b.txt", ".gitignore", ".git/info/exclude"];
+    let numbers = names.map(number);
+    hooks::UNPROVEN.lock().extend(numbers);
+    let tracker = space.tracker_with("s", limits);
+    tracker.turn();
+    tracker.command(|| {});
+    let said: Vec<String> = tracker
+        .take_notices()
+        .into_iter()
+        .map(|n| n.message)
+        .collect();
+    let rules = |tracker: &ChangeTracker| {
+        tracker.command(|| {});
+        let live = tracker.inner.lock().unwrap();
+        live.last.as_ref().unwrap().rules.clone()
+    };
+    let tracker = space.tracker("t");
+    tracker.turn();
+    let one = rules(&tracker);
+    let exclude = space.root.join(".git/info/exclude");
+    // what it holds counts, not what it looks like
+    std::fs::write(&exclude, std::fs::read(&exclude).unwrap()).unwrap();
+    let two = rules(&tracker);
+    let date = std::fs::metadata(&exclude).unwrap().modified().unwrap();
+    let mut text = std::fs::read(&exclude).unwrap();
+    text[0] = b'!';
+    std::fs::write(&exclude, text).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&exclude)
+        .unwrap();
+    file.set_modified(date).unwrap();
+    let three = rules(&tracker);
+    for number in numbers {
+        hooks::UNPROVEN.lock().remove(&number);
+    }
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("does not tell when a file changed"),
+        "{said:?}"
+    );
+    assert_eq!(one, two);
+    assert_ne!(one, three);
 }
 
 #[cfg(unix)]
@@ -638,7 +910,7 @@ fn a_plain_folder_over_the_limit_is_said_and_not_read_as_deleted() {
     });
     assert_eq!(log(&space, &tracker), [""; 0]);
     assert!(unknown(&tracker)[0].contains("more than 5 files"));
-    assert_eq!(tracker.unwatched().unwrap().len(), 1);
+    assert_eq!(tracker.unwatched().len(), 1);
     // file tools are recorded all the same
     tracker.tool(&space, "1.txt", "tool\n");
     // back below it: what was there is not new
@@ -674,7 +946,7 @@ fn dependency_and_cache_folders_of_a_plain_folder_are_not_watched() {
         space.write("node_modules/n/i.js", "n\n");
     });
     assert_eq!(log(&space, &tracker), ["a.txt command a => a2"]);
-    assert_eq!(tracker.unwatched().unwrap().len(), 2);
+    assert_eq!(tracker.unwatched().len(), 2);
     assert!(unknown(&tracker).is_empty());
 }
 
@@ -691,7 +963,8 @@ fn several_folders_with_and_without_git() {
         // already watched with the first
         space.root.join("sub"),
     ];
-    let tracker = ChangeTracker::open(&space.store, "s", &folders, Limits::default()).unwrap();
+    let tracker =
+        ChangeTracker::open(&space.sessions("s"), "s", &folders, Limits::default()).unwrap();
     let first = tracker.turn();
     tracker.command(|| {
         space.write("sub/b.txt", "b2\n");
@@ -781,7 +1054,7 @@ fn copies_that_cannot_be_written_stop_no_call_and_are_said() {
     let space = repo();
     let tracker = space.tracker("s");
     let first = tracker.turn();
-    std::fs::write(space.store.join("copies"), "in the way").unwrap();
+    std::fs::write(space.copies(), "in the way").unwrap();
     tracker.tool(&space, "a.txt", "agent\n");
     tracker.command(|| space.write("sub/b.txt", "agent\n"));
     assert_eq!(
@@ -1030,9 +1303,9 @@ fn a_cancelled_call_that_cannot_be_written_down_is_written_down_later() {
         .unwrap();
     space.write("a.txt", "agent\n");
     space.write("sub/b.txt", "agent\n");
-    let db = rusqlite::Connection::open(space.store.join("changes.db")).unwrap();
+    let db = rusqlite::Connection::open(space.file()).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER no BEFORE UPDATE ON change_log BEGIN SELECT RAISE(ABORT, 'no'); END",
+        "CREATE TRIGGER no BEFORE UPDATE ON ui_file_changes BEGIN SELECT RAISE(ABORT, 'no'); END",
     )
     .unwrap();
     drop(one);
@@ -1250,47 +1523,53 @@ fn a_repository_git_cannot_use() {
 }
 
 #[test]
-fn the_conversation_is_kept_once_per_message() {
+fn a_checkpoint_keeps_what_it_stands_before() {
     let space = plain();
-    let message = |text: &str| serde_json::json!({"role": "user", "content": text});
-    let one = [message("one")];
-    let two = [message("one"), message("two"), message("one")];
     let tracker = space.tracker("s");
-    let first = tracker.begin_turn(Some("t1"), None, Some(&one)).unwrap();
+    let first = tracker.turn();
+    let prompt = vec![ContentPart::Text { text: "do".into() }];
     let second = tracker
-        .begin_turn(Some("t2"), Some("a title"), Some(&two))
+        .begin_with(|new| {
+            new.turn_id = Some("t2".into());
+            new.history = (1, 4);
+            new.undone = vec![(2, 3)];
+            new.prompt.clone_from(&prompt);
+        })
         .unwrap();
-    let third = tracker.turn();
     drop(tracker);
     let tracker = space.tracker("s");
-    assert_eq!(tracker.history(first).unwrap().unwrap(), one);
-    assert_eq!(tracker.history(second).unwrap().unwrap(), two);
-    assert_eq!(tracker.history(third).unwrap(), None);
     let all = tracker.checkpoints().unwrap();
     assert_eq!(all[1].turn_id.as_deref(), Some("t2"));
-    assert_eq!(all[1].title.as_deref(), Some("a title"));
-    assert!(all[1].has_history && !all[2].has_history);
-    let db = rusqlite::Connection::open(space.store.join("changes.db")).unwrap();
-    let kept: i64 = db
-        .query_row("SELECT COUNT(*) FROM change_messages", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(kept, 2);
+    let row = &all[1].row;
+    assert_eq!((row.before_sequence, row.history), (7, (1, 4)));
+    assert_eq!(row.undone, [(2, 3)]);
+    assert_eq!(tracker.prompt(second).unwrap(), prompt);
+    assert_eq!(tracker.prompt(first).unwrap(), []);
 }
 
 #[test]
 fn a_turn_that_did_not_start_leaves_no_checkpoint() {
     let space = plain();
     let tracker = space.tracker("s");
-    let first = tracker.turn();
+    tracker.turn();
     tracker.tool(&space, "a.txt", "a\n");
-    let second = tracker.turn();
-    tracker.abandon_turn(second).unwrap();
-    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
-    // one that did something stays
-    tracker.abandon_turn(first).unwrap();
-    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
+    tracker.prepare_turn().unwrap();
     tracker.tool(&space, "b.txt", "b\n");
+    assert_eq!(tracker.checkpoints().unwrap().len(), 1);
     assert_eq!(tracker.checkpoints().unwrap()[0].files, 2);
+}
+
+/// What a call does after its session closed is not recorded: its rows may be gone.
+#[test]
+fn nothing_is_recorded_once_a_session_closed() {
+    let space = repo();
+    let tracker = space.tracker("s");
+    tracker.turn();
+    let late = tracker.watch_file(&space.root.join("a.txt"), None).unwrap();
+    tracker.close().unwrap();
+    space.write("a.txt", "late\n");
+    assert!(late.finish().is_err());
+    assert!(tracker.begin_command(None).is_err());
 }
 
 #[cfg(unix)]

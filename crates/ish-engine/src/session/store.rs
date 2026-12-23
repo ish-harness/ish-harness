@@ -13,19 +13,24 @@
 //! which the previous owner's writes are refused and its session closes. A store shared between
 //! machines or between containers is not supported for one session.
 
+mod folders;
+pub(crate) use folders::FolderWrite;
+#[cfg(test)]
+pub(crate) use folders::MAX_ANSWERS;
+
 use crate::types::ChatMessage;
 use ish_data_plane::events::{
-    kind, rfc3339, CoreEvent, JobInfo, McpServerSpec, Rule, RuleEffect, RuleKind, RuleScope,
-    SandboxMode, SessionPlan, SessionSettings, TitleSource,
+    kind, CoreEvent, JobInfo, McpServerSpec, Rule, SandboxMode, SessionPlan, SessionSettings,
+    TitleSource,
 };
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 /// A background job recorded with its session (checked by pid and start token after a restart).
@@ -101,6 +106,10 @@ pub struct CheckpointFiles {
     pub notice_sent: bool,
 }
 
+/// Rows of checkpoints on their way into the store.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CheckpointWrites(pub(crate) Vec<crate::changes::CheckpointWrite>);
+
 /// The state saved with a session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionState {
@@ -144,6 +153,10 @@ pub struct SessionState {
     /// The sequences a restore hides, as `(first, last)`.
     #[serde(default)]
     pub undone: Vec<(u64, u64)>,
+    /// The files that went back without the conversation, which the next message to the model
+    /// names. Sorted, with secrets masked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored_files: Vec<String>,
     /// Messages that wait for a turn or for the running one. They have rows of their own
     /// (`ui_queue`); the state holds why they are held.
     #[serde(default, rename = "queue_held", with = "super::queue::held")]
@@ -165,6 +178,9 @@ pub struct SessionState {
     pub forked_from: Option<ForkedFrom>,
     #[serde(default)]
     pub checkpoint_files: CheckpointFiles,
+    /// Rows of checkpoints to be written with this state; empty once it is.
+    #[serde(skip)]
+    pub checkpoint_writes: CheckpointWrites,
     /// Set when the session was closed, to why: `closed`, `deleted`, `idle`, `server_closed` or
     /// `store_failed`.
     #[serde(default)]
@@ -189,6 +205,10 @@ pub struct SessionState {
     /// Each create and load sets it.
     #[serde(default = "yes")]
     pub unconfined_allowed: bool,
+    /// Whether the server whose client opened the session lets it answer for a project: trust its settings, keep a rule
+    /// for it. Each create and load sets it.
+    #[serde(default = "yes")]
+    pub trust_allowed: bool,
 }
 
 fn yes() -> bool {
@@ -296,6 +316,7 @@ impl Default for SessionState {
             options: SessionSettings::default(),
             sandbox: None,
             unconfined_allowed: true,
+            trust_allowed: true,
             config: BTreeMap::new(),
             rules: Vec::new(),
             mcp_servers: Vec::new(),
@@ -306,6 +327,7 @@ impl Default for SessionState {
             history: Vec::new(),
             history_epoch: 0,
             undone: Vec::new(),
+            restored_files: Vec::new(),
             queue: super::queue::QueueState::default(),
             context: Default::default(),
             cost: Default::default(),
@@ -315,6 +337,7 @@ impl Default for SessionState {
             forked_from: None,
             told_of_files: None,
             checkpoint_files: CheckpointFiles::default(),
+            checkpoint_writes: CheckpointWrites::default(),
             closed_reason: None,
             context_archives: BTreeMap::new(),
             agent_name: None,
@@ -348,6 +371,9 @@ pub enum StoreError {
     /// A write of a session this host no longer owns (or that is gone): nothing was written.
     #[error("session store: another session host or process has taken this session over")]
     NotOwner,
+    /// What is kept for a project changed since it was looked at: nothing was written.
+    #[error("session store: the rules kept for the project changed meanwhile")]
+    FolderChanged,
 }
 
 /// One session of [`SessionStore::listed`].
@@ -382,6 +408,8 @@ pub struct SessionOwner {
 pub struct SessionStore {
     conn: Mutex<Connection>,
     path: Option<PathBuf>,
+    /// Where the sessions of a store in memory keep copies of files: gone with the store.
+    temporary: OnceLock<Option<tempfile::TempDir>>,
     warnings: Vec<ish_data_plane::types::Warning>,
     /// How long one try of a write waits for a lock ([`Self::retry_busy`]).
     busy_step_ms: AtomicU64,
@@ -397,6 +425,12 @@ pub struct SessionStore {
     /// Called at the start of each removal of a session's rows.
     #[cfg(test)]
     pub(crate) on_delete: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called before the files of a session are removed.
+    #[cfg(test)]
+    pub(crate) on_remove_files: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called at the start of each read of a session's open turn.
+    #[cfg(test)]
+    pub(crate) on_open_turn: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 /// `<platform data dir>/ish/sessions.db`.
@@ -461,11 +495,13 @@ CREATE TABLE IF NOT EXISTS ui_queue(
     message_id TEXT NOT NULL,
     position INTEGER NOT NULL,
     delivery TEXT NOT NULL,
-    parts_json TEXT NOT NULL,
     content_hash TEXT NOT NULL,
     origin_json TEXT,
     state TEXT NOT NULL,
     created_ms INTEGER NOT NULL,
+    -- Last: a row is compared at every write of the state, and a column behind a large value
+    -- is read through all of it.
+    parts_json TEXT NOT NULL,
     PRIMARY KEY(session_id, message_id)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ui_checkpoints(
@@ -649,6 +685,13 @@ fn read_history(conn: &Connection, id: &str) -> Result<Option<(i64, Vec<Value>)>
     Ok(Some((epoch, history)))
 }
 
+/// The warning of a delete that cannot find all jobs of the session.
+fn unread_jobs(what: &str) -> String {
+    format!(
+        "the stored session is damaged and {what} could not be read: processes they started may still run"
+    )
+}
+
 fn has_turns(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     conn.prepare_cached("SELECT 1 FROM ui_events WHERE session_id=?1 AND kind=?2 LIMIT 1")?
         .exists([id, kind::TURN_START])
@@ -665,6 +708,7 @@ impl SessionState {
     pub(crate) fn meter(&self) -> super::meter::Meter {
         super::meter::Meter {
             used: self.context.used,
+            estimated: self.context.estimated,
             window: self.context.size,
             cost: self.cost,
         }
@@ -672,6 +716,7 @@ impl SessionState {
 
     pub(crate) fn set_meter(&mut self, meter: super::meter::Meter) {
         self.context.used = meter.used;
+        self.context.estimated = meter.estimated;
         self.context.size = meter.window;
         self.cost = meter.cost;
     }
@@ -682,59 +727,6 @@ fn saved_json(state: &SessionState) -> serde_json::Result<String> {
     let mut saved = serde_json::to_value(state)?;
     saved["history_len"] = json!(state.history.len());
     serde_json::to_string(&saved)
-}
-
-/// The rules an older build kept as "always" decisions. One about `bash`, `write` or `edit` covered
-/// every command or file, so it is dropped and the user is asked again; one about a tool of an MCP
-/// server becomes a rule for that tool. The same row gives the same rules at every read: their ids
-/// come from the old keys, and their time is when the row was saved.
-fn rules_of_decisions(saved: &Value, saved_ms: i64) -> Vec<Rule> {
-    let decisions = saved["always"].as_object().into_iter().flatten();
-    let rule = |(key, decision): (&String, &Value)| {
-        let effect = match decision.as_str()? {
-            "allow" => RuleEffect::Allow,
-            "reject" => RuleEffect::Reject,
-            _ => return None,
-        };
-        type Key = (
-            String,
-            String,
-            Option<String>,
-            Vec<String>,
-            Option<String>,
-            String,
-        );
-        let (name, transport, command, args, url, tool): Key =
-            serde_json::from_str(key.strip_prefix("mcp:")?).ok()?;
-        let server = super::mcp::rule_server(&McpServerSpec {
-            name: name.clone(),
-            transport,
-            command,
-            args,
-            env: Vec::new(),
-            url,
-            headers: Vec::new(),
-            timeout: None,
-        });
-        let mut id = [0; 16];
-        id.copy_from_slice(&Sha256::digest(key)[..16]);
-        Some(Rule {
-            rule_id: uuid::Uuid::from_bytes(id).to_string(),
-            effect,
-            scope: RuleScope::Session,
-            kind: RuleKind::McpTool,
-            words: None,
-            command: None,
-            folder: None,
-            text: format!("the tool {tool} of the MCP server {name}"),
-            tool: Some(tool),
-            server: Some(server),
-            cwd: None,
-            unconfined: false,
-            created_at: rfc3339(saved_ms),
-        })
-    };
-    decisions.filter_map(rule).collect()
 }
 
 impl SessionStore {
@@ -792,6 +784,7 @@ impl SessionStore {
         Ok(Self {
             conn: Mutex::new(conn),
             path,
+            temporary: OnceLock::new(),
             warnings: warning.into_iter().collect(),
             busy_step_ms: AtomicU64::new(BUSY_STEP.as_millis() as u64),
             busy_limit_ms: AtomicU64::new(BUSY_LIMIT.as_millis() as u64),
@@ -801,6 +794,10 @@ impl SessionStore {
             on_save_state: Mutex::new(None),
             #[cfg(test)]
             on_delete: Mutex::new(None),
+            #[cfg(test)]
+            on_open_turn: Mutex::new(None),
+            #[cfg(test)]
+            on_remove_files: Mutex::new(None),
         })
     }
 
@@ -813,6 +810,59 @@ impl SessionStore {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// The folder of the copies of files that the sessions changed: `<store file>.copies`. `None`
+    /// when a store in memory cannot have one.
+    pub(crate) fn copies(&self) -> Option<PathBuf> {
+        let Some(path) = &self.path else {
+            let made = self.temporary.get_or_init(|| {
+                let mut folder = tempfile::Builder::new();
+                folder.prefix("ish-session-files-").tempdir().ok()
+            });
+            return made.as_ref().map(|folder| folder.path().to_path_buf());
+        };
+        let mut file = self.file().unwrap_or_else(|| path.clone()).into_os_string();
+        file.push(".copies");
+        Some(PathBuf::from(file))
+    }
+
+    /// The file of the store, whatever way it was named; `None` for a store in memory.
+    pub(crate) fn file(&self) -> Option<PathBuf> {
+        ish_storage::private_fs::database_file(self.path.as_ref()?)
+            .ok()
+            .flatten()
+    }
+
+    /// Run `work` in a write transaction of its own, again when another process held the store.
+    /// `flushed`: it is on the disk when this returns, with all that was written before.
+    pub(crate) fn write<T>(
+        &self,
+        flushed: bool,
+        mut work: impl FnMut(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.retry_busy(&|| None, |conn| {
+            if flushed {
+                conn.pragma_update(None, "synchronous", "FULL")?;
+            }
+            let written =
+                rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+                    .and_then(|tx| {
+                        let done = work(&tx)?;
+                        tx.commit().map(|()| done)
+                    });
+            if flushed {
+                conn.pragma_update(None, "synchronous", "NORMAL")?;
+            }
+            written
+        })
+    }
+
+    pub(crate) fn read<T>(
+        &self,
+        work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        work(&self.conn.lock())
     }
 
     pub fn now_ms() -> i64 {
@@ -875,17 +925,19 @@ impl SessionStore {
         host: &str,
         hurry: &dyn Fn() -> Option<Duration>,
     ) -> Result<(), StoreError> {
-        self.commit_unless(id, host, hurry, Some(state), &[])
+        self.commit_unless(id, host, hurry, Some(state), None, &[])
     }
 
     /// Everything a step of a session leaves behind, in one transaction: the state with its
-    /// conversation (when given), and the events that say so. All of it is stored, or none.
+    /// conversation and what is kept for a project (when given), and the events that say so. All of
+    /// it is stored, or none.
     pub(crate) fn commit_unless(
         &self,
         id: &str,
         host: &str,
         hurry: &dyn Fn() -> Option<Duration>,
         state: Option<&SessionState>,
+        folder: Option<&FolderWrite>,
         events: &[CoreEvent],
     ) -> Result<(), StoreError> {
         #[cfg(test)]
@@ -900,8 +952,15 @@ impl SessionStore {
             .iter()
             .map(|event| serde_json::to_string(&event.payload))
             .collect::<Result<Vec<_>, _>>()?;
+        let mut as_seen = true;
         let owned = self.retry_busy(hurry, |conn| {
             let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+            if let Some(folder) = folder {
+                as_seen = folder.put(&tx)?;
+                if !as_seen {
+                    return Ok(false);
+                }
+            }
             if let Some((state, json)) = &state {
                 let changed = tx.execute(
                     "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1 AND EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?6)",
@@ -912,6 +971,8 @@ impl SessionStore {
                 }
                 write_history(&tx, id, state)?;
                 super::queue::write_rows(&tx, id, &state.queue)?;
+                let first = events.first().map_or(0, |event| event.sequence);
+                crate::changes::write_rows(&tx, id, &state.checkpoint_writes.0, first)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {
@@ -921,10 +982,10 @@ impl SessionStore {
             tx.commit()?;
             Ok(true)
         })?;
-        if owned {
-            Ok(())
-        } else {
-            Err(StoreError::NotOwner)
+        match (as_seen, owned) {
+            (false, _) => Err(StoreError::FolderChanged),
+            (_, false) => Err(StoreError::NotOwner),
+            _ => Ok(()),
         }
     }
 
@@ -933,25 +994,23 @@ impl SessionStore {
     }
 
     fn load_state_on(conn: &Connection, id: &str) -> Result<Option<SessionState>, StoreError> {
-        let row: Option<(String, i64)> = conn
+        let row: Option<String> = conn
             .query_row(
-                "SELECT state_json, updated_ms FROM ui_sessions WHERE id=?1",
+                "SELECT state_json FROM ui_sessions WHERE id=?1",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| r.get(0),
             )
             .optional()?;
         Ok(match row {
-            Some((text, saved_ms)) => {
+            Some(text) => {
                 let mut saved: Value = serde_json::from_str(&text)?;
                 if super::mcp::saved_specs::take_values(&mut saved) {
                     // written before the values of MCP servers stopped being saved: they are
                     // taken out of the row now
                     Self::rewrite_row(conn, id, &text, &saved);
                 }
-                let kept = rules_of_decisions(&saved, saved_ms);
                 let metered = saved.get("cost").is_some();
                 let mut state: SessionState = serde_json::from_value(saved)?;
-                state.rules.extend(kept);
                 if !metered && has_turns(conn, id)? {
                     // an older build did not count what its turns cost
                     state.cost.complete = false;
@@ -966,6 +1025,35 @@ impl SessionStore {
             }
             None => None,
         })
+    }
+
+    /// What a delete needs of a state that [`Self::load_state`] cannot read: the jobs it can read,
+    /// and what to say of those it cannot.
+    pub(crate) fn jobs_of_unreadable(
+        &self,
+        id: &str,
+    ) -> Result<(Vec<JobRecord>, Option<String>), StoreError> {
+        let text: String = self.conn.lock().query_row(
+            "SELECT state_json FROM ui_sessions WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        let what = match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(mut saved)) => match saved.remove("jobs") {
+                None => return Ok((Vec::new(), None)),
+                Some(Value::Array(rows)) => {
+                    let all = rows.len();
+                    let read = |row| serde_json::from_value(row).ok();
+                    let jobs: Vec<JobRecord> = rows.into_iter().filter_map(read).collect();
+                    let lost = all - jobs.len();
+                    let what = format!("{lost} of its {all} background jobs");
+                    return Ok((jobs, (lost > 0).then(|| unread_jobs(&what))));
+                }
+                Some(_) => "its background jobs",
+            },
+            _ => "its background jobs",
+        };
+        Ok((Vec::new(), Some(unread_jobs(what))))
     }
 
     /// Writes `state` (the row's own JSON, so that nothing this build does not know is lost)
@@ -1150,12 +1238,22 @@ impl SessionStore {
 
     /// The sequence of the last event of `kind` in the log of `id`.
     pub fn last_sequence_of(&self, id: &str, kind: &str) -> Result<Option<u64>, StoreError> {
+        self.last_sequence_up_to(id, kind, u64::MAX)
+    }
+
+    /// [`Self::last_sequence_of`] among the events up to `last`.
+    pub(crate) fn last_sequence_up_to(
+        &self,
+        id: &str,
+        kind: &str,
+        last: u64,
+    ) -> Result<Option<u64>, StoreError> {
         let value: Option<i64> = self
             .conn
             .lock()
             .query_row(
-                "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?2",
-                [id, kind],
+                "SELECT MAX(sequence) FROM ui_events WHERE session_id=?1 AND kind=?2 AND sequence<=?3",
+                params![id, kind, sql_integer(last)],
                 |r| r.get(0),
             )
             .optional()?
@@ -1710,43 +1808,6 @@ mod tests {
         assert_eq!(store.all_events("s1").unwrap().len(), 1);
         store.delete_events("s1").unwrap();
         assert!(store.all_events("s1").unwrap().is_empty());
-    }
-
-    /// Which decisions of an older build are kept, as which rules.
-    #[test]
-    fn only_a_decision_about_an_mcp_tool_becomes_a_rule() {
-        let probe = r#"mcp:["docs","stdio","serve",["--key=arg-77d0"],null,"probe"]"#;
-        let saved = json!({"always": {
-            "bash": "allow", "write": "reject", "edit": "allow",
-            probe: "allow",
-            r#"mcp:["docs","http",null,[],"https://docs.example/mcp","drop"]"#: "reject",
-            r#"mcp:["docs","http",null,[],"https://docs.example/mcp","other"]"#: "maybe",
-            r#"mcp:["docs","http",null,[],"https://docs.example/mcp","more"]"#: true,
-            "mcp:[\"docs\"": "allow",
-            "mcp:[]": "allow",
-            r#"mcp:["docs","http","probe"]"#: "allow",
-        }});
-        let rules = rules_of_decisions(&saved, 5);
-        let mut kept: Vec<_> = rules
-            .iter()
-            .map(|rule| (rule.tool.as_deref().unwrap(), rule.effect))
-            .collect();
-        kept.sort_by_key(|(tool, _)| tool.to_string());
-        assert_eq!(
-            kept,
-            [("drop", RuleEffect::Reject), ("probe", RuleEffect::Allow)]
-        );
-        let spec = serde_json::from_value(json!({
-            "name": "docs", "transport": "stdio", "command": "serve", "args": ["--key=arg-77d0"],
-        }));
-        let rule = rules.iter().find(|r| r.effect == RuleEffect::Allow);
-        let server = rule.unwrap().server.clone().unwrap();
-        assert_eq!(server, super::super::mcp::rule_server(&spec.unwrap()));
-        // every read gives the same rules, and none holds what an argument may
-        assert_eq!(rules_of_decisions(&saved, 5), rules);
-        assert_ne!(rules[0].rule_id, rules[1].rule_id);
-        assert!(!json!(rules).to_string().contains("arg-77d0"));
-        assert!(rules_of_decisions(&json!({}), 5).is_empty());
     }
 
     /// Several processes open a store of an earlier build at one moment: one raises its version,

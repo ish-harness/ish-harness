@@ -5,6 +5,7 @@ pub mod backend;
 pub mod change_preview;
 pub mod coding_tools;
 pub mod command_rule;
+pub mod confine;
 pub mod file_tools;
 pub mod hook_command;
 pub mod jobs;
@@ -16,6 +17,7 @@ mod output_lock;
 mod private;
 pub mod safe_expression;
 mod sandbox_tools;
+pub mod session_reach;
 pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;

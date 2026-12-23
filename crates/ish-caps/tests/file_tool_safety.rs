@@ -2363,3 +2363,35 @@ mod checked_target {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two\n");
     }
 }
+
+/// A new file that takes a file's place is given the permissions asked for, and never those of
+/// the file that is there now, which may be wider.
+#[cfg(unix)]
+#[test]
+fn a_carried_file_is_never_more_open_than_asked() {
+    use ish_caps::file_tools::{Carried, Given};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir();
+    let (old, new) = (dir.path().join("old"), dir.path().join("carried-new"));
+    std::fs::write(&old, "old").unwrap();
+    std::fs::set_permissions(&old, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let carried = Carried::of(&std::fs::File::open(&old).unwrap()).unwrap();
+    let file = std::fs::File::create(&new).unwrap();
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+        .unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (saw, watched) = (seen.clone(), new.clone());
+    let given = with_hook(
+        move |_, path| {
+            if path == watched {
+                let mode = std::fs::metadata(path)?.permissions().mode() & 0o7777;
+                saw.lock().unwrap().push(mode);
+            }
+            Ok(())
+        },
+        || carried.give(&file, &new, 0o640),
+    );
+    assert_eq!(given, Given::All);
+    // before the mode is set, and after
+    assert_eq!(*seen.lock().unwrap(), [0o600, 0o640]);
+}

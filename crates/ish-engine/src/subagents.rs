@@ -392,7 +392,7 @@ impl SubagentDispatchTool {
             max_depth: child.max_depth,
             ..state
         });
-        let result = within_delegation(
+        let run = within_delegation(
             position,
             Box::pin(child.runner.run_with_source_data_parented_events(
                 trace_id.unwrap_or(&run_id).to_string(),
@@ -404,8 +404,8 @@ impl SubagentDispatchTool {
                 parent_span_id.map(str::to_string),
                 Some(&mut on_child_event),
             )),
-        )
-        .await?;
+        );
+        let result = RUN_FOR_CALL.scope(parent_call.clone(), run).await?;
         if let Some(scope) = scope {
             scope.records.lock().push(SubagentRecord {
                 parent_call_id: scope.call_id.clone(),
@@ -465,6 +465,8 @@ tokio::task_local! {
 #[derive(Clone)]
 pub(crate) struct CallScope {
     pub(crate) call_id: String,
+    /// The call whose subagent makes this one.
+    pub(crate) parent: Option<String>,
     /// The model made no other call in the same reply.
     pub(crate) alone: bool,
     pub(crate) records: Arc<parking_lot::Mutex<Vec<SubagentRecord>>>,
@@ -476,6 +478,7 @@ impl CallScope {
     pub(crate) fn new(call_id: impl Into<String>) -> Self {
         Self {
             call_id: call_id.into(),
+            parent: CURRENT_CALL.try_with(|scope| scope.call_id.clone()).ok(),
             alone: true,
             records: Arc::default(),
             masker: None,
@@ -978,6 +981,13 @@ impl DelegationState {
 tokio::task_local! {
     /// The delegation state of the run this task belongs to.
     static RUN_DELEGATION: DelegationState;
+    /// The call that this task's run answers, for the run of a subagent.
+    static RUN_FOR_CALL: Option<String>;
+}
+
+/// The tool call that runs the subagent this task belongs to; `None` in the session's own agent.
+pub(crate) fn call_of_run() -> Option<String> {
+    RUN_FOR_CALL.try_with(Clone::clone).ok().flatten()
 }
 
 /// The delegation state of the run whose task (a tool call of it) this is; `None` outside a run.

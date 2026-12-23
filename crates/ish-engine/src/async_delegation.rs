@@ -185,39 +185,43 @@ impl AsyncDelegationFleet {
         let owner = ish_caps::jobs::current_job_owner();
         let run = ish_caps::jobs::current_job_run();
         // And what the turn may use binds the job's tools too, also once the turn has ended.
-        let access = crate::access::current();
+        let access = crate::access::current_detached();
+        let reach = ish_caps::session_reach::carried();
         let mut task_map = self.tasks.lock();
-        let task = tokio::spawn(crate::access::within(access, async move {
-            let _ends_spend = ends_spend;
-            match ish_caps::jobs::with_job_owner(
-                owner,
-                ish_caps::jobs::with_job_run(
-                    run,
-                    within_run_usage(
-                        usage,
-                        within_delegation(
-                            parent,
-                            Box::pin(agent.run_with_trace_id(
-                                format!("async-subagent-{task_job_id}"),
-                                task_prompt,
-                            )),
+        let task = tokio::spawn(ish_caps::session_reach::within(
+            reach,
+            crate::access::within(access, async move {
+                let _ends_spend = ends_spend;
+                match ish_caps::jobs::with_job_owner(
+                    owner,
+                    ish_caps::jobs::with_job_run(
+                        run,
+                        within_run_usage(
+                            usage,
+                            within_delegation(
+                                parent,
+                                Box::pin(agent.run_with_trace_id(
+                                    format!("async-subagent-{task_job_id}"),
+                                    task_prompt,
+                                )),
+                            ),
                         ),
                     ),
-                ),
-            )
-            .await
-            {
-                Ok(result) => {
-                    let _ = jobs.complete(&task_job_id, &result.content);
+                )
+                .await
+                {
+                    Ok(result) => {
+                        let _ = jobs.complete(&task_job_id, &result.content);
+                    }
+                    Err(error) => {
+                        let _ = jobs.fail(&task_job_id, &error);
+                    }
                 }
-                Err(error) => {
-                    let _ = jobs.fail(&task_job_id, &error);
-                }
-            }
-            // The durable result is recorded before dropping the completed
-            // task handle, so long-lived fleets do not retain one per job.
-            tasks.lock().remove(&task_id_for_cleanup);
-        }));
+                // The durable result is recorded before dropping the completed
+                // task handle, so long-lived fleets do not retain one per job.
+                tasks.lock().remove(&task_id_for_cleanup);
+            }),
+        ));
         task_map.insert(job_id.clone(), task);
         drop(task_map);
         format!("Subagent '{subagent_name}' launched in background with job_id: '{job_id}'.")
@@ -1089,7 +1093,9 @@ mod usage_tests {
     }
 
     /// The job's tool: records the owner its shell calls would give their jobs.
-    struct Owner(Arc<parking_lot::Mutex<Option<Option<String>>>>);
+    use ish_caps::jobs::JobOwner;
+
+    struct Owner(Arc<parking_lot::Mutex<Option<Option<JobOwner>>>>);
 
     #[async_trait::async_trait]
     impl ToolBackend for Owner {
@@ -1109,7 +1115,7 @@ mod usage_tests {
     }
 
     /// A background subagent's shell calls start jobs owned by the launching run's owner (its session), so the
-    /// session lists them and ends them at its close.
+    /// session lists them and ends them at its close, and confined as the session's.
     #[tokio::test]
     async fn a_background_jobs_shell_calls_keep_the_launching_runs_job_owner() {
         let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
@@ -1148,14 +1154,28 @@ mod usage_tests {
             Arc::new(WaitForEnd(Arc::clone(&fleet))),
             dollar_rates(),
         );
+        let sandbox = ish_caps::confine::SessionSandbox::new(
+            ish_data_plane::events::SandboxMode::Workspace,
+            Vec::new(),
+            true,
+        );
+        let owner = JobOwner {
+            id: "session-1".into(),
+            sandbox: Some(Arc::new(sandbox)),
+            call: Vec::new(),
+        };
         let result = ish_caps::jobs::with_job_owner(
-            Some("session-1".into()),
+            Some(owner.clone()),
             runner.run("parent".into(), None, "go".into()),
         )
         .await
         .unwrap();
         assert_eq!(result.content, "parent done");
-        assert_eq!(*seen.lock(), Some(Some("session-1".to_string())));
+        let had = seen.lock().clone().flatten().expect("an owner");
+        assert_eq!(had.id, "session-1");
+        // The session's own, so a later change holds for the job's next command too.
+        let (had, given) = (had.sandbox.expect("a sandbox"), owner.sandbox.unwrap());
+        assert!(Arc::ptr_eq(&had, &given));
         fleet.close().await;
     }
 
@@ -1199,7 +1219,7 @@ mod usage_tests {
             .await
             .unwrap();
         assert_eq!(fleet.jobs.list().unwrap()[0]["status"], "completed");
-        assert_eq!(*seen.lock(), None, "the job's tool ran");
+        assert!(seen.lock().is_none(), "the job's tool ran");
         fleet.close().await;
     }
 }

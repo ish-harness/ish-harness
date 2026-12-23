@@ -16,10 +16,12 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.conformance.Host.InvokeError;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -1959,6 +1961,20 @@ public final class Probes {
     return Host.openAsyncFleet(Host.toJson(Host.typed(AsyncJobsOpenFleetRequest.class, obj())), handlers);
   }
 
+  /** A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+   * (operation_exercise.py counts them as one call). */
+  private static void markPoll(String mark, ObjectNode note) {
+    String path = System.getenv("ISH_ABI_TRACE_FILE");
+    if (path == null) {
+      return;
+    }
+    try {
+      Files.writeString(Path.of(path), mark + "\t" + note + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    } catch (IOException error) {
+      throw new UncheckedIOException(error);
+    }
+  }
+
   /** Calls each operation_sequence step through the ABI and records its answer. `expect_error` true records the error
    * message; a string records `error_contains` when the message contains it. `fields` records only those dotted
    * paths; `record: false` keeps a step for later `$ref`s. An `open_async_fleet` step opens a fleet over host
@@ -2016,13 +2032,41 @@ public final class Probes {
       }
       if (step.get("socket_exchange") != null) {
         // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a
-        // new one and the answer read until the server closes it.
+        // new one and the answer read until the server closes it. A `request` that is a list is its parts joined (so a part can
+        // be a `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
         JsonNode exchange = sequenceRef(step.get("socket_exchange"), results, testCase);
         long exchangePort = exchange.path("port").asLong(0);
         java.util.List<java.net.Socket> held = Sockets.heldConnections(exchangePort, exchange.get("held"));
         ObjectNode answer;
         try {
-          answer = obj("response", Sockets.socketExchange(exchangePort, Sockets.latin1(exchange.path("request").asText(""))));
+          StringBuilder named = new StringBuilder(exchange.path("request").asText(""));
+          if (exchange.path("request").isArray()) {
+            exchange.path("request").forEach(part -> named.append(part.asText("")));
+          }
+          // `fill`: what an earlier step answered (a session id), put where the request names it.
+          String filled = named.toString();
+          for (var fills = exchange.path("fill").fields(); fills.hasNext(); ) {
+            var fill = fills.next();
+            filled = filled.replace(fill.getKey(), fill.getValue().asText(""));
+          }
+          StringBuilder request = new StringBuilder(filled);
+          if (exchange.path("body").isArray()) {
+            StringBuilder body = new StringBuilder();
+            exchange.path("body").forEach(part -> body.append(part.asText("")));
+            request.append("Content-Length: ").append(Sockets.latin1(body.toString()).length).append("\r\n\r\n").append(body);
+          }
+          String response = Sockets.socketExchange(exchangePort, Sockets.latin1(request.toString()));
+          if (exchange.path("contains").isArray()) {
+            answer = obj();
+            var found = answer.putArray("contains");
+            for (JsonNode text : exchange.path("contains")) {
+              if (response.contains(text.asText())) {
+                found.add(text);
+              }
+            }
+          } else {
+            answer = obj("response", response);
+          }
         } finally {
           Sockets.closeAll(held);
         }
@@ -2044,6 +2088,10 @@ public final class Probes {
       JsonNode answer = null;
       // `poll_seconds`: an outcome that does not match the step's expectation yet is tried again every 20 ms until that many seconds have passed.
       long deadline = System.nanoTime() + (long) (step.path("poll_seconds").asDouble(0) * 1e9);
+      boolean polls = step.path("poll_seconds").asDouble(0) > 0;
+      if (polls) {
+        markPoll("~poll", obj("step", key));
+      }
       while (true) {
         error = null;
         answer = null;
@@ -2061,6 +2109,11 @@ public final class Probes {
           Thread.currentThread().interrupt();
           break;
         }
+      }
+      if (polls) {
+        ObjectNode note = obj("step", key);
+        note.put("answered", (error == null) == (expect == null));
+        markPoll("~polled", note);
       }
       if (error == null) {
         if (expect != null) {

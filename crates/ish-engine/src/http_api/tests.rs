@@ -21,7 +21,7 @@ use std::time::Duration;
 
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/testdata/mcp_stub.py");
 
-pub(super) fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
+pub(crate) fn request(method: &str, path: &str, body: Option<Value>) -> ApiRequest {
     let (path, query) = match path.split_once('?') {
         Some((path, query)) => (path.to_string(), Some(query.to_string())),
         None => (path.to_string(), None),
@@ -32,6 +32,7 @@ pub(super) fn request(method: &str, path: &str, body: Option<Value>) -> ApiReque
         query,
         headers: vec![],
         body: body.map(|b| b.to_string().into_bytes()).unwrap_or_default(),
+        origin: None,
     }
 }
 
@@ -42,6 +43,7 @@ fn raw(method: &str, path: &str, body: &str) -> ApiRequest {
         query: None,
         headers: vec![],
         body: body.as_bytes().to_vec(),
+        origin: None,
     }
 }
 
@@ -50,7 +52,7 @@ fn with_header(mut request: ApiRequest, name: &str, value: &str) -> ApiRequest {
     request
 }
 
-pub(super) fn serve_policy() -> ApiPolicy {
+pub(crate) fn serve_policy() -> ApiPolicy {
     ApiPolicy {
         allow_agent_options: false,
     }
@@ -76,21 +78,21 @@ pub(super) fn api_with(
     )
 }
 
-pub(super) async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
+pub(crate) async fn json(api: &SessionApi, request: ApiRequest) -> (u16, Value) {
     match api.handle(request).await {
         ApiReply::Json { status, body } => (status, body),
         other => panic!("expected JSON, got {other:?}"),
     }
 }
 
-pub(super) async fn sse(api: &SessionApi, request: ApiRequest) -> SseStream {
+pub(crate) async fn sse(api: &SessionApi, request: ApiRequest) -> SseStream {
     match api.handle(request).await {
         ApiReply::Sse(stream) => stream,
         other => panic!("expected SSE, got {other:?}"),
     }
 }
 
-async fn drain(mut stream: SseStream) -> Vec<SseFrame> {
+pub(crate) async fn drain(mut stream: SseStream) -> Vec<SseFrame> {
     let mut frames = Vec::new();
     loop {
         match tokio::time::timeout(Duration::from_secs(20), stream.next_frame()).await {
@@ -140,7 +142,7 @@ fn assert_range(frames: &[SseFrame], first: u64) {
     assert_eq!(ids(frames), want, "gap or repeat: {:?}", kinds(frames));
 }
 
-pub(super) async fn create(api: &SessionApi, options: Value) -> String {
+pub(crate) async fn create(api: &SessionApi, options: Value) -> String {
     let (status, body) = json(
         api,
         request("POST", "/api/sessions", Some(json!({ "options": options }))),
@@ -255,7 +257,7 @@ async fn a_prompt_streams_the_turn_as_sse_and_the_stream_ends_after_turn_end() {
         kinds(&frames).iter().filter(|k| *k == "turn_end").count(),
         1
     );
-    assert_range(&frames, 1);
+    assert_range(&frames, 2);
     for frame in &frames {
         let event = data(frame);
         assert_eq!(event["sequence"].as_u64(), frame.id);
@@ -272,7 +274,7 @@ async fn a_prompt_streams_the_turn_as_sse_and_the_stream_ends_after_turn_end() {
     // wire form
     let wire = frames[0].to_wire();
     assert!(
-        wire.starts_with("id: 1\nevent: turn_start\ndata: {"),
+        wire.starts_with("id: 2\nevent: turn_start\ndata: {"),
         "{wire}"
     );
     assert!(wire.ends_with("}\n\n"));
@@ -285,7 +287,7 @@ async fn the_sequence_is_session_scoped_and_equals_the_sse_ids_across_two_prompt
     let id = create(&api, json!({})).await;
     let first = prompt_frames(&api, &id, "one").await;
     let second = prompt_frames(&api, &id, "two").await;
-    assert_range(&first, 1);
+    assert_range(&first, 2);
     let continued = first.last().unwrap().id.unwrap() + 1;
     assert_range(&second, continued);
     assert_eq!(second[0].event.as_deref(), Some("turn_start"));
@@ -297,6 +299,8 @@ async fn the_sequence_is_session_scoped_and_equals_the_sse_ids_across_two_prompt
         request("GET", &format!("/api/sessions/{id}/events"), None),
     )
     .await;
+    let created = next(&mut stream).await;
+    assert_eq!(created.event.as_deref(), Some("sandbox_state"));
     let mut got = Vec::new();
     for _ in 0..want.len() {
         got.push(next(&mut stream).await);
@@ -1019,7 +1023,7 @@ async fn permissions_are_answered_through_the_route_inside_the_open_stream() {
     .await;
     assert_eq!((status, body), (200, json!({})));
     frames.extend(drain(stream).await);
-    assert_range(&frames, 1);
+    assert_range(&frames, 2);
     let resolved = frames
         .iter()
         .find(|f| f.event.as_deref() == Some("permission_resolved"))
@@ -1103,8 +1107,8 @@ async fn two_sessions_in_one_server_are_isolated() {
     let a = create(&api, json!({"mode": "ask", "interactive": true})).await;
     let b = create(&api, json!({})).await;
     let (fa, fb) = tokio::join!(prompt_frames(&api, &a, "a"), prompt_frames(&api, &b, "b"));
-    assert_range(&fa, 1);
-    assert_range(&fb, 1);
+    assert_range(&fa, 2);
+    assert_range(&fb, 2);
     assert!(fa.iter().all(|f| data(f)["session_id"] == a.as_str()));
     assert!(fb.iter().all(|f| data(f)["session_id"] == b.as_str()));
     let (_, config_a) = json(
@@ -1156,7 +1160,7 @@ async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
         .unwrap()
         .to_string();
     drop(first);
-    assert_range(&head, 1);
+    assert_range(&head, 2);
 
     // reconnect: Last-Event-ID n - 1 delivers the request itself once, then the rest
     let mut again = sse(
@@ -1186,9 +1190,10 @@ async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
     let mut got = vec![replayed];
     got.append(&mut rest);
     assert_range(&got, n);
-    // the whole log, once: head (1..=n) plus what resume delivered
+    // the whole log, once: `sandbox_state`, head (2..=n) plus what resume delivered
     let log = api.host().stored_events(&id, 0).unwrap();
-    let mut all: Vec<u64> = ids(&head);
+    let mut all: Vec<u64> = vec![1];
+    all.extend(ids(&head));
     all.extend(ids(&got).into_iter().filter(|seq| *seq > n));
     assert_eq!(all, log.iter().map(|e| e.sequence).collect::<Vec<_>>());
 
@@ -1877,4 +1882,282 @@ async fn mcp_tool_names_are_unique_and_short_enough_and_calls_reach_their_server
     // the call by the offered name reached the second server (prefix B), not the first
     assert!(seen[1].history.contains("B: hi"), "{}", seen[1].history);
     assert!(!seen[1].history.contains("A: hi"), "{}", seen[1].history);
+}
+
+/// The messages that wait, through the routes: two sessions at once, and a load.
+#[tokio::test]
+async fn messages_are_left_changed_and_run_through_the_routes() {
+    let (started, release) = (Arc::default(), Arc::default());
+    let tool = WaitTool {
+        started: Arc::clone(&started),
+        release: Arc::clone(&release),
+    };
+    let (api, _, _) = api_with(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![Arc::new(tool)],
+        serve_policy(),
+    );
+    let id = create(&api, json!({})).await;
+    let other = create(&api, json!({})).await;
+    let ask = |method: &str, id: &str, rest: &str, body: Option<Value>| {
+        json(
+            &api,
+            request(method, &format!("/api/sessions/{id}{rest}"), body),
+        )
+    };
+    let message = |id: &str, words: &str| {
+        Some(json!({"message_id": id, "parts": [{"type": "text", "text": words}]}))
+    };
+    let entered = started.notified();
+    let go = Some(json!({"text": "go"}));
+    let running = sse(
+        &api,
+        request("POST", &format!("/api/sessions/{id}/prompt"), go),
+    )
+    .await;
+    entered.await;
+    for name in ["a", "b"] {
+        let (status, answer) = ask("POST", &id, "/queue", message(name, name)).await;
+        assert_eq!(
+            (status, &answer["state"]),
+            (200, &json!("waiting")),
+            "{answer}"
+        );
+    }
+    let edit = Some(json!({"parts": [{"type": "text", "text": "b2"}], "position": 0}));
+    let (status, edited) = ask("PATCH", &id, "/queue/b", edit).await;
+    assert_eq!((status, &edited["position"]), (200, &json!(0)), "{edited}");
+    assert_eq!(ask("DELETE", &id, "/queue/a", None).await.0, 200);
+    let refusals = [
+        (
+            ask("DELETE", &id, "/queue/a", None).await,
+            404,
+            "item_not_found",
+        ),
+        (
+            ask("POST", &id, "/queue", message("b", "other")).await,
+            409,
+            "conflict",
+        ),
+        (
+            ask("POST", &id, "/queue", message("b c", "x")).await,
+            400,
+            "invalid_argument",
+        ),
+    ];
+    for ((status, answer), expected, code) in refusals {
+        assert_eq!(
+            (status, &answer["code"]),
+            (expected, &json!(code)),
+            "{answer}"
+        );
+    }
+    let (_, none) = ask("GET", &other, "/queue", None).await;
+    assert_eq!(none, json!({"held": false, "messages": []}));
+    let (_, own) = ask("POST", &other, "/queue", message("a", "mine")).await;
+    assert_eq!(own["state"], "started");
+
+    assert_eq!(ask("POST", &id, "/cancel", None).await.0, 200);
+    let ended = drain(running).await;
+    let held = ended.iter().rev().nth(1).map(data).unwrap()["payload"].take();
+    assert_eq!(
+        (&held["change"], &held["held"]),
+        (&json!("held"), &json!(true)),
+        "{held}"
+    );
+    assert_eq!(ask("DELETE", &id, "", None).await.0, 200);
+    assert_eq!(ask("POST", &id, "/load", Some(json!({}))).await.0, 200);
+    let (_, view) = ask("GET", &id, "/queue", None).await;
+    assert_eq!(
+        (&view["reason"], view["messages"].as_array().unwrap().len()),
+        (&json!("cancelled"), 1)
+    );
+    let (status, resumed) = ask("POST", &id, "/queue/resume", None).await;
+    assert_eq!(
+        (status, &resumed["held"]),
+        (200, &json!(false)),
+        "{resumed}"
+    );
+    assert!(resumed["turn_id"].is_string(), "{resumed}");
+    let (_, view) = ask("GET", &id, "/queue", None).await;
+    assert_eq!(view, json!({"held": false, "messages": []}));
+}
+
+/// A question and a plan through the routes: open in two sessions at once, and gone after a load.
+#[tokio::test]
+async fn questions_and_plans_are_answered_through_the_routes() {
+    let question = json!({"question": "Which?", "options": [{"label": "red"}, {"label": "blue"}]});
+    let (api, _, _) = api_with(
+        vec![
+            response(None, vec![call("c1", "ask_user", question)]),
+            response(
+                None,
+                vec![call("c2", "present_plan", json!({"plan": "1. write"}))],
+            ),
+            response(Some("done"), vec![]),
+            response(Some("done"), vec![]),
+        ],
+        vec![],
+        serve_policy(),
+    );
+    let asks = create(&api, json!({"interactive": true})).await;
+    let plans = create(&api, json!({"interactive": true, "mode": "plan"})).await;
+    let ask = |method: &str, id: &str, rest: String, body: Option<Value>| {
+        json(
+            &api,
+            request(method, &format!("/api/sessions/{id}{rest}"), body),
+        )
+    };
+    let mut turns = Vec::new();
+    for (id, kind) in [(&asks, "question_requested"), (&plans, "plan_presented")] {
+        let go = Some(json!({"text": "go"}));
+        let mut turn = sse(
+            &api,
+            request("POST", &format!("/api/sessions/{id}/prompt"), go),
+        )
+        .await;
+        let request = loop {
+            let event = data(&next(&mut turn).await);
+            if event["kind"] == kind {
+                break event["payload"]["request_id"].as_str().unwrap().to_string();
+            }
+        };
+        turns.push((turn, request));
+    }
+    let (plan_turn, plan) = turns.pop().unwrap();
+    let (question_turn, question) = turns.pop().unwrap();
+
+    let approve = || Some(json!({"decision": "approved", "mode": "auto"}));
+    let choose = |id: &str| Some(json!({"selected": [id]}));
+    let refusals = [
+        (&plans, format!("/questions/{question}"), choose("o1"), 404),
+        (&asks, format!("/plans/{question}"), approve(), 404),
+        (&asks, format!("/questions/{question}"), choose("o9"), 400),
+        (
+            &plans,
+            format!("/plans/{plan}"),
+            Some(json!({"decision": "approved"})),
+            400,
+        ),
+    ];
+    for (id, path, body, status) in refusals {
+        let (got, answer) = ask("POST", id, path.clone(), body).await;
+        assert_eq!(got, status, "{path}: {answer}");
+        if status == 400 {
+            let allowed = &answer["details"]["allowed"];
+            assert!(allowed.is_object(), "{path}: {answer}");
+        }
+    }
+    let path = format!("/questions/{question}");
+    let (status, answer) = ask("POST", &asks, path.clone(), choose("o2")).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(ask("POST", &asks, path, choose("o2")).await.0, 404, "once");
+    let resolved = |frames: Vec<SseFrame>, kind: &str| {
+        let events = frames.iter().map(data);
+        let mut own = events.filter(|event| event["kind"] == kind);
+        own.next().unwrap()["payload"].clone()
+    };
+    let end = resolved(drain(question_turn).await, "question_resolved");
+    assert_eq!(end["selected"], json!(["o2"]));
+
+    let path = format!("/plans/{plan}");
+    let (status, answer) = ask("POST", &plans, path.clone(), approve()).await;
+    assert_eq!(status, 200, "{answer}");
+    let end = resolved(drain(plan_turn).await, "plan_resolved");
+    assert_eq!(
+        (&end["outcome"], &end["mode"]),
+        (&json!("approved"), &json!("auto"))
+    );
+    assert_eq!(ask("DELETE", &plans, String::new(), None).await.0, 200);
+    assert_eq!(
+        ask("POST", &plans, "/load".into(), Some(json!({}))).await.0,
+        200
+    );
+    let (_, info) = ask("GET", &plans, String::new(), None).await;
+    assert_eq!(
+        (&info["mode"], &info["plan"]["state"]),
+        (&json!("auto"), &json!("approved"))
+    );
+    assert_eq!(ask("POST", &plans, path, approve()).await.0, 404);
+}
+
+/// A session an app started, once a client has named it: its requests are told to each server that
+/// lives, once, also those of a turn the app began.
+#[tokio::test]
+async fn a_server_hears_the_requests_of_a_named_session_until_it_is_gone() {
+    let question = |id: &str| {
+        let ask = json!({"question": "Which?"});
+        response(None, vec![call(id, "ask_user", ask)])
+    };
+    let done = || response(Some("done"), vec![]);
+    let model = ScriptModel::new(vec![
+        question("c1"),
+        done(),
+        question("c2"),
+        done(),
+        question("c3"),
+        done(),
+        question("c4"),
+        done(),
+    ]);
+    let (host, _) = host_with(TestFactory::new(model, vec![]));
+    let options = SessionOptions {
+        settings: crate::session::tests::asking(),
+        ..Default::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+    let server = |name: &'static str| {
+        let heard = heard.clone();
+        let limits = ClientLimits::default();
+        SessionApi::new(host.clone(), server_policy(), limits).with_request_notice(Arc::new(
+            move |event: &CoreEvent| heard.lock().push(format!("{name} {}", event.kind)),
+        ))
+    };
+    let (first, second) = (server("first"), server("second"));
+    let turn = || async {
+        let mut turn = session
+            .prompt(vec![ContentPart::Text { text: "go".into() }])
+            .await
+            .unwrap();
+        while let Some(event) = turn.next().await {
+            if event.kind == "question_requested" {
+                let id = event.payload_str("request_id").unwrap();
+                let answer = json!({"text": "this"});
+                let answer = serde_json::from_value(answer).unwrap();
+                session.answer_question(id, answer).unwrap();
+            }
+        }
+        std::mem::take(&mut *heard.lock())
+    };
+    assert_eq!(turn().await, [""; 0], "no client has named it");
+    let config = format!("/api/sessions/{}/config", session.id());
+    for server in [&first, &first, &second] {
+        server.handle(request("GET", &config, None)).await;
+    }
+    let both = ["first question_requested", "second question_requested"];
+    assert_eq!(turn().await, both);
+    drop(first);
+    assert_eq!(turn().await, both[1..]);
+
+    // A server that hears of the session while a request is open is told of it then, once.
+    let (heard, third) = (heard.clone(), server("third"));
+    let mut running = session
+        .prompt(vec![ContentPart::Text { text: "go".into() }])
+        .await
+        .unwrap();
+    let id = loop {
+        let event = running.next().await.expect("the stream stays open");
+        if event.kind == "question_requested" {
+            break event.payload_str("request_id").unwrap().to_string();
+        }
+    };
+    heard.lock().clear();
+    for _ in 0..2 {
+        third.handle(request("GET", &config, None)).await;
+    }
+    assert_eq!(*heard.lock(), ["third question_requested"]);
+    let answer = serde_json::from_value(json!({"text": "this"})).unwrap();
+    session.answer_question(&id, answer).unwrap();
+    running.finish().await.unwrap();
 }

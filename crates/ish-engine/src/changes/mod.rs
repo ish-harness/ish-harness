@@ -37,7 +37,9 @@
 //! configuration are never written. A folder without git is watched too, up to a number and size
 //! of files ([`Limits`]). What is not copied (a file over the limit, one whose name says it holds
 //! credentials or that holds a known key, any file while the disk is nearly full) is listed with
-//! the reason and cannot be restored. Nothing kept is deleted before the session is, unless
+//! the reason and cannot be restored. On a volume that does not tell when a file changed (Windows
+//! has such ones: FAT, some network shares) every file is read again around each command, for as
+//! long as a scan may take; the rest is listed without a copy. Nothing kept is deleted before the session is, unless
 //! [`ChangeTracker::clear_checkpoint_files`] is asked to.
 
 mod diff;
@@ -46,6 +48,7 @@ mod git;
 mod journal;
 mod objects;
 mod paths;
+mod reasons;
 mod restore;
 mod scan;
 mod spot;
@@ -53,12 +56,20 @@ mod spot;
 mod tests;
 mod tracker;
 
-pub use diff::{ChangedFile, FileStatus, SessionChanges};
-pub use objects::{Notice, NoticeCode};
-pub use restore::{Action, Decision, Outcome, Plan, PlannedFile, Report, RestoredFile, Selection};
-pub use tracker::{
-    fork_session, recover_session, remove_session, sweep_sessions, ChangeTracker, Checkpoint,
-    CheckpointKind, Cleared, CommandWatch, FileWatch, Unavailable,
+pub(crate) use diff::{Asked, ChangedFile, FileStatus};
+pub(crate) use journal::{
+    checkpoint_id, forget_left_files, has_record, workspaces, write_rows, CheckpointWrite,
+    NewCheckpoint,
+};
+pub(crate) use objects::{Notice, NoticeCode};
+pub(crate) use paths::shown;
+pub(crate) use reasons::{Fault, Why};
+pub(crate) use restore::{
+    Action, Decision, GivenUp, Outcome, PlannedFile, Report, Restoring, Selection,
+};
+pub(crate) use tracker::{
+    recover_session, remove_copies, restoring_files, ChangeTracker, Checkpoint, CheckpointKind,
+    CommandWatch, FileWatch, Prepared, Recording, CLOSED,
 };
 
 use serde::{Deserialize, Serialize};
@@ -161,7 +172,7 @@ pub(crate) enum State {
         mode: u32,
         /// Why there is no copy of the bytes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        uncopied: Option<String>,
+        uncopied: Option<Why>,
     },
     Link {
         target: Vec<u8>,
@@ -169,9 +180,9 @@ pub(crate) enum State {
         folder: bool,
     },
     /// Something that is not recorded: a folder, a socket, a path that cannot be looked at.
-    Other(String),
+    Other(Why),
     /// Nobody looked before the change.
-    Unknown(String),
+    Unknown(Why),
 }
 
 impl State {
@@ -193,9 +204,9 @@ impl State {
     }
 
     /// Why its content cannot be written back, if so.
-    pub(crate) fn uncopied(&self) -> Option<&str> {
+    pub(crate) fn uncopied(&self) -> Option<&Why> {
         match self {
-            State::File { uncopied, .. } => uncopied.as_deref(),
+            State::File { uncopied, .. } => uncopied.as_ref(),
             State::Other(what) => Some(what),
             State::Unknown(why) => Some(why),
             State::Absent | State::Link { .. } => None,
@@ -210,6 +221,21 @@ pub(crate) mod hooks {
 
     type Hook = Box<dyn FnMut(&str, &std::path::Path)>;
 
+    /// Files, by number, whose file system tells nothing that proves them unchanged.
+    pub(crate) static UNPROVEN: parking_lot::Mutex<std::collections::BTreeSet<u64>> =
+        parking_lot::Mutex::new(std::collections::BTreeSet::new());
+
+    /// The home folders git has below the folders named; elsewhere it has none.
+    pub(crate) static HOMES: parking_lot::Mutex<
+        std::collections::BTreeMap<std::path::PathBuf, std::path::PathBuf>,
+    > = parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+    pub(crate) fn home(dir: &std::path::Path) -> std::path::PathBuf {
+        let homes = HOMES.lock();
+        let home = homes.iter().find(|(top, _)| dir.starts_with(top));
+        home.map_or_else(|| "/nobody's".into(), |(_, home)| home.clone())
+    }
+
     thread_local! {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
         /// Every copy this thread makes finds the disk full.
@@ -219,7 +245,11 @@ pub(crate) mod hooks {
         /// Another thread makes the same copy first and has it open, as Windows sees it.
         pub(crate) static COPY_IN_USE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// How long each git command of a scan may take.
+        /// How long a list of changes may take.
+        pub(crate) static ALL_TIME: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
         pub(crate) static GIT_LIMIT: std::cell::Cell<Option<std::time::Duration>> = const { std::cell::Cell::new(None) };
+        /// How often this thread read every checkpoint of a session.
+        pub(crate) static READ_ALL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         /// The copies count as being on another drive than the workspace.
         pub(crate) static STORE_ELSEWHERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// What this thread wrote, flushed and renamed, in order.
@@ -234,7 +264,22 @@ pub(crate) mod hooks {
         EVENTS.with_borrow_mut(|events| events.push((what, path.to_path_buf())));
     }
 
+    /// The hooks of whole folders, on whatever thread a step is taken in one.
+    pub(crate) static WITHIN: parking_lot::Mutex<
+        std::collections::BTreeMap<std::path::PathBuf, std::sync::Arc<Within>>,
+    > = parking_lot::Mutex::new(std::collections::BTreeMap::new());
+
+    pub(crate) type Within = dyn Fn(&str, &std::path::Path) + Send + Sync;
+
     pub(crate) fn at(step: &str, path: &std::path::Path) {
+        let within = {
+            let hooks = WITHIN.lock();
+            let within = hooks.iter().find(|(folder, _)| path.starts_with(folder));
+            within.map(|(_, hook)| hook.clone())
+        };
+        if let Some(within) = within {
+            within(step, path);
+        }
         let hook = HOOK.with(|slot| slot.borrow_mut().take());
         if let Some(mut hook) = hook {
             hook(step, path);

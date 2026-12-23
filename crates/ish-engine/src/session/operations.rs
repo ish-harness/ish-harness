@@ -1,6 +1,7 @@
 //! The session operations as every adapter (ACP, HTTP, the SDKs) calls them: one method each, on
 //! [`Session`] or, where no session has to be open, on [`SessionHost`].
 
+use super::permissions::trust_refusal;
 use super::{Session, SessionHost};
 use ish_data_plane::events::{
     ChangesRequest, CheckpointFilesCleared, CheckpointPreview, CheckpointRestored, Checkpoints,
@@ -13,24 +14,6 @@ use std::sync::Arc;
 
 /// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
 const NOT_BUILT: &[&str] = &[
-    "session.enqueue",
-    "session.queue",
-    "session.update_queued",
-    "session.remove_queued",
-    "session.resume_queue",
-    "session.answer_question",
-    "session.answer_plan",
-    "session.rules",
-    "session.remove_rule",
-    "session.trust",
-    "session.set_trust",
-    "session.add_folder",
-    "session.remove_folder",
-    "session.checkpoints",
-    "session.preview_checkpoint",
-    "session.restore_checkpoint",
-    "session.clear_checkpoint_files",
-    "session.changes",
     "session.compact",
     "session.job_output",
     "session.set_title",
@@ -46,112 +29,135 @@ pub(crate) fn built(name: &str) -> bool {
 impl Session {
     // ----- messages while a turn runs -----
 
-    pub async fn enqueue(self: &Arc<Self>, _request: EnqueueRequest) -> Result<Enqueued, UiError> {
-        Err(UiError::not_built("session.enqueue"))
+    pub async fn enqueue(self: &Arc<Self>, request: EnqueueRequest) -> Result<Enqueued, UiError> {
+        self.enqueue_message(request).await
     }
 
     pub fn queue(&self) -> Result<QueueView, UiError> {
-        Err(UiError::not_built("session.queue"))
+        Ok(self.state.lock().queue.view())
     }
 
     pub async fn update_queued(
         self: &Arc<Self>,
-        _message_id: &str,
-        _change: QueuedChange,
+        message_id: &str,
+        change: QueuedChange,
     ) -> Result<QueuedMessage, UiError> {
-        Err(UiError::not_built("session.update_queued"))
+        self.update_message(message_id, change).await
     }
 
-    pub fn remove_queued(self: &Arc<Self>, _message_id: &str) -> Result<(), UiError> {
-        Err(UiError::not_built("session.remove_queued"))
+    pub fn remove_queued(self: &Arc<Self>, message_id: &str) -> Result<(), UiError> {
+        self.remove_message(message_id)
     }
 
-    pub fn resume_queue(self: &Arc<Self>) -> Result<QueueResumed, UiError> {
-        Err(UiError::not_built("session.resume_queue"))
+    pub async fn resume_queue(self: &Arc<Self>) -> Result<QueueResumed, UiError> {
+        self.resume_messages().await
     }
 
     // ----- questions and plans -----
 
     pub fn answer_question(
         &self,
-        _request_id: &str,
-        _answer: QuestionAnswer,
+        request_id: &str,
+        answer: QuestionAnswer,
     ) -> Result<QuestionOutcome, UiError> {
-        Err(UiError::not_built("session.answer_question"))
+        self.settle_question(request_id, answer)
     }
 
     pub fn answer_plan(
         self: &Arc<Self>,
-        _request_id: &str,
-        _answer: PlanAnswer,
+        request_id: &str,
+        answer: PlanAnswer,
     ) -> Result<PlanOutcome, UiError> {
-        Err(UiError::not_built("session.answer_plan"))
+        self.settle_plan(request_id, &answer)
     }
 
     // ----- rules, trust, folders -----
 
     /// The rules in the order they are checked.
     pub fn rules(&self) -> Result<Vec<Rule>, UiError> {
-        Err(UiError::not_built("session.rules"))
+        self.listed_rules()
     }
 
-    pub fn remove_rule(&self, _rule_id: &str) -> Result<(), UiError> {
-        Err(UiError::not_built("session.remove_rule"))
+    pub fn remove_rule(&self, rule_id: &str) -> Result<(), UiError> {
+        self.remove_rule_from(rule_id, true)
+    }
+
+    /// [`Self::remove_rule`] of a caller that may answer for a project only when `may_trust`: a rule kept for a project
+    /// holds in all its sessions.
+    pub(crate) fn remove_rule_from(&self, rule_id: &str, may_trust: bool) -> Result<(), UiError> {
+        self.refuse_closed()?;
+        self.drop_rule(rule_id, may_trust)
     }
 
     pub async fn trust(&self) -> Result<Vec<FolderTrust>, UiError> {
-        Err(UiError::not_built("session.trust"))
+        self.folder_trust()
     }
 
-    pub async fn set_trust(self: &Arc<Self>, _trust: SetTrust) -> Result<FolderTrust, UiError> {
-        Err(UiError::not_built("session.set_trust"))
+    pub async fn set_trust(self: &Arc<Self>, trust: SetTrust) -> Result<FolderTrust, UiError> {
+        self.set_trust_from(trust, true).await
+    }
+
+    /// [`Self::set_trust`] of a caller that may trust folders only when `client_may`: what a trusted folder's settings
+    /// name is started.
+    pub(crate) async fn set_trust_from(
+        self: &Arc<Self>,
+        trust: SetTrust,
+        client_may: bool,
+    ) -> Result<FolderTrust, UiError> {
+        if !client_may {
+            return Err(trust_refusal());
+        }
+        self.refuse_closed()?;
+        self.answer_trust(&trust)
     }
 
     pub async fn add_folder(self: &Arc<Self>, path: &str) -> Result<FoldersView, UiError> {
         self.folders_can_change()?;
         self.factory().admit_folder(path)?;
-        Err(UiError::not_built("session.add_folder"))
+        self.refuse_closed()?;
+        self.add_workspace_folder(path)
     }
 
-    pub async fn remove_folder(self: &Arc<Self>, _path: &str) -> Result<FoldersView, UiError> {
+    pub async fn remove_folder(self: &Arc<Self>, path: &str) -> Result<FoldersView, UiError> {
+        self.refuse_closed()?;
         self.folders_can_change()?;
-        Err(UiError::not_built("session.remove_folder"))
+        self.remove_workspace_folder(path)
     }
 
     // ----- checkpoints and changed files -----
 
     pub async fn checkpoints(self: &Arc<Self>) -> Result<Checkpoints, UiError> {
-        Err(UiError::not_built("session.checkpoints"))
+        self.list_checkpoints().await
     }
 
     pub async fn preview_checkpoint(
         self: &Arc<Self>,
-        _checkpoint_id: &str,
-        _request: PreviewRequest,
+        checkpoint_id: &str,
+        request: PreviewRequest,
     ) -> Result<CheckpointPreview, UiError> {
-        Err(UiError::not_built("session.preview_checkpoint"))
+        self.preview_restore(checkpoint_id, request).await
     }
 
     pub async fn restore_checkpoint(
         self: &Arc<Self>,
-        _checkpoint_id: &str,
-        _request: RestoreRequest,
+        checkpoint_id: &str,
+        request: RestoreRequest,
     ) -> Result<CheckpointRestored, UiError> {
-        Err(UiError::not_built("session.restore_checkpoint"))
+        self.restore(checkpoint_id, request).await
     }
 
     pub async fn clear_checkpoint_files(
         self: &Arc<Self>,
-        _through_checkpoint_id: Option<&str>,
+        through_checkpoint_id: Option<&str>,
     ) -> Result<CheckpointFilesCleared, UiError> {
-        Err(UiError::not_built("session.clear_checkpoint_files"))
+        self.clear_copies(through_checkpoint_id).await
     }
 
     pub async fn changes(
         self: &Arc<Self>,
-        _request: ChangesRequest,
+        request: ChangesRequest,
     ) -> Result<SessionChanges, UiError> {
-        Err(UiError::not_built("session.changes"))
+        self.list_changes(request).await
     }
 
     // ----- the session itself -----

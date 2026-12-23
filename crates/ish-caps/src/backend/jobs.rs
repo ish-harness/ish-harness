@@ -93,7 +93,7 @@ impl SeparateJobs {
             id: format!("job-{id}"),
             call_id: format!("bash-{id}"),
             run_id: crate::jobs::current_job_run(),
-            owner: crate::jobs::current_job_owner(),
+            owner: crate::jobs::current_job_owner().map(|owner| owner.id),
             pid,
             pgid: None,
             command: command.to_string(),

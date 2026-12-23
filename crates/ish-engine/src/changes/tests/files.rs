@@ -91,21 +91,20 @@ fn a_combined_diff_takes_the_workspace_back_and_forth() {
         space.write("dir/new.txt", "one\ntwo\n");
     });
     let after = work(&space);
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     let patch = changes.combined_diff();
     assert!(
         changes.files.iter().all(|f| f.omitted.is_none()),
         "{changes:#?}"
     );
-    assert!(
-        patch
-            .contains("similarity index 100%\nrename from moved.txt\nrename to sub/moved to.txt\n"),
-        "{patch}"
-    );
-    assert_eq!(
-        file(&changes, "edited then.txt").old_path.unwrap(),
-        "edited.txt"
-    );
+    // a file that moved is one deleted and one created
+    for (from, to) in [
+        ("moved.txt", "sub/moved to.txt"),
+        ("edited.txt", "edited then.txt"),
+    ] {
+        assert_eq!(file(&changes, from).status, FileStatus::Deleted);
+        assert_eq!(file(&changes, to).status, FileStatus::Created);
+    }
     assert_eq!(patch.matches("\\ No newline at end of file").count(), 3);
     // two changes far apart are two hunks
     assert_eq!(
@@ -130,7 +129,7 @@ fn a_diff_is_what_git_prints() {
     tracker.turn();
     tracker.tool(&space, "a.txt", "a\nb\n");
     tracker.tool(&space, "new.txt", "n\n");
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(
         changes.combined_diff(),
         "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n\
@@ -154,7 +153,7 @@ fn each_file_is_compared_from_its_first_change_to_its_last() {
     tracker.tool_with(&space, "gone.txt", || {
         std::fs::remove_file(space.root.join("gone.txt")).unwrap();
     });
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     // what ends as it began is not listed
     assert_eq!(listed(&changes), [("a.txt", FileStatus::Modified)]);
     let a = file(&changes, "a.txt");
@@ -162,7 +161,7 @@ fn each_file_is_compared_from_its_first_change_to_its_last() {
     assert_eq!(a.checkpoints, [1, 2]);
     assert_eq!(a.certainty, Certainty::Certain);
 
-    let changes = tracker.changes(Some(second)).unwrap();
+    let changes = tracker.all_changes(Some(second)).unwrap();
     assert_eq!(
         listed(&changes),
         [
@@ -175,7 +174,7 @@ fn each_file_is_compared_from_its_first_change_to_its_last() {
         .diff
         .unwrap()
         .ends_with("-one\n+two\n"));
-    assert!(tracker.changes(Some(9)).is_err());
+    assert!(tracker.all_changes(Some(9)).is_err());
 }
 
 #[test]
@@ -190,7 +189,7 @@ fn who_changed_a_file_is_told_with_it() {
     job.finish(true).unwrap();
     // a job still runs: this is found by the listing itself
     space.write("c.txt", "job or user\n");
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(file(&changes, "a.txt").certainty, Certainty::Certain);
     assert_eq!(
         file(&changes, "sub/b.txt").certainty,
@@ -204,13 +203,13 @@ fn who_changed_a_file_is_told_with_it() {
     tracker.background_ended().unwrap();
     space.write("mine.txt", "user\n");
     space.write("a.txt", "user\n");
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(changes.files.len(), 3);
     let a = file(&changes, "a.txt");
     assert!(a.changed_since && !a.mixed);
     assert!(a.diff.unwrap().ends_with("-a\n+agent\n"));
     tracker.tool(&space, "a.txt", "user and agent\n");
-    let a = file(&tracker.changes(None).unwrap(), "a.txt");
+    let a = file(&tracker.all_changes(None).unwrap(), "a.txt");
     assert!(a.mixed && !a.changed_since);
 }
 
@@ -227,7 +226,7 @@ fn a_binary_file_is_listed_without_its_bytes() {
         space.write("latin.txt", b"th\xe9\n");
         std::fs::rename(space.root.join("same.bin"), space.root.join("sub/same.bin")).unwrap();
     });
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     for name in ["old.bin", "latin.txt"] {
         let found = file(&changes, name);
         assert!(found.binary, "{name}");
@@ -237,21 +236,19 @@ fn a_binary_file_is_listed_without_its_bytes() {
             format!("diff --git a/{name} b/{name}\nBinary files a/{name} and b/{name} differ\n")
         );
     }
-    let renamed = file(&changes, "sub/same.bin");
-    assert_eq!(renamed.status, FileStatus::Renamed);
-    apply(&space.root, &renamed.diff.unwrap(), &["-R"]).unwrap();
-    assert!(space.root.join("same.bin").exists());
+    assert_eq!(file(&changes, "same.bin").status, FileStatus::Deleted);
+    assert_eq!(file(&changes, "sub/same.bin").status, FileStatus::Created);
 }
 
 #[test]
 fn a_file_that_names_credentials_shows_no_content() {
     let space = repo();
-    space.write(".env", "TOKEN=before-secret\n");
+    space.write(".env", "TOKEN=before-hush\n");
     let tracker = space.tracker("s");
     tracker.turn();
-    tracker.tool(&space, ".env", "TOKEN=after-secret, longer\n");
-    tracker.command(|| space.write("deploy.pem", "command-secret\n"));
-    let changes = tracker.changes(None).unwrap();
+    tracker.tool(&space, ".env", "TOKEN=after-hush, longer\n");
+    tracker.command(|| space.write("deploy.pem", "command-hush\n"));
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(
         listed(&changes),
         [
@@ -265,7 +262,7 @@ fn a_file_that_names_credentials_shows_no_content() {
         assert!(found.omitted.as_ref().unwrap().contains("credentials"));
     }
     let json = serde_json::to_string(&changes).unwrap();
-    assert!(!json.contains("secret"), "{json}");
+    assert!(!json.contains("hush"), "{json}");
 }
 
 #[test]
@@ -285,8 +282,12 @@ fn diffs_are_bounded_and_say_so() {
     tracker.tool(&space, "3.txt", "small\n");
     tracker.tool(&space, "4.txt", &"z\n".repeat(600));
     tracker.tool(&space, "5.txt", &"w\n".repeat(16 * 1024));
-    let changes = tracker.changes(None).unwrap();
-    let said = |name: &str| file(&changes, name).omitted;
+    let changes = tracker.all_changes(None).unwrap();
+    let said = |name: &str| {
+        let why = file(&changes, name).omitted;
+        why.inspect(|why| assert_eq!(why.word, RecordReason::TooLarge))
+            .map(|why| why.to_string())
+    };
     assert_eq!(said("1.txt"), None);
     assert_eq!(
         said("2.txt").unwrap(),
@@ -307,7 +308,7 @@ fn several_folders_are_told_apart() {
     let (one, two) = (repo(), plain());
     two.write("a.txt", "a\n");
     let tracker = ChangeTracker::open(
-        &one.store,
+        &one.sessions("s"),
         "s",
         &[one.root.clone(), two.root.clone()],
         Limits::default(),
@@ -315,29 +316,21 @@ fn several_folders_are_told_apart() {
     .unwrap();
     tracker.turn();
     tracker.tool(&one, "a.txt", "one\n");
-    let single = tracker.changes(None).unwrap().combined_diff();
+    let single = tracker.all_changes(None).unwrap().combined_diff();
     assert!(single.starts_with("diff --git"), "{single}");
     tracker.command(|| {
         two.write("a.txt", "two\n");
-        // the same bytes gone here and new there are no rename: no diff holds both folders
         std::fs::rename(one.root.join("sub/b.txt"), two.root.join("b.txt")).unwrap();
     });
-    let changes = tracker.changes(None).unwrap();
-    assert!(changes
-        .files
-        .iter()
-        .all(|f| f.status != FileStatus::Renamed));
-    let patch = changes.combined_diff();
-    let mut parts: Vec<&str> = patch.split("# folder: ").skip(1).collect();
-    assert_eq!(parts.len(), 2, "{patch}");
+    let changes = tracker.all_changes(None).unwrap();
     for space in [&one, &two] {
-        let name = space.root.to_string_lossy().replace('\\', "/");
-        let at = parts
-            .iter()
-            .position(|part| part.starts_with(&name))
-            .unwrap();
-        let (_, diff) = parts.remove(at).split_once('\n').unwrap();
-        apply(&space.root, diff, &["-R"]).unwrap();
+        let name = space.root.display().to_string();
+        let mut changes = changes.clone();
+        changes
+            .files
+            .retain(|file| file.folder.as_ref() == Some(&name));
+        assert_eq!(changes.files.len(), 2);
+        apply(&space.root, &changes.combined_diff(), &["-R"]).unwrap();
         assert_eq!(space.read("a.txt").unwrap(), "a\n");
     }
 }
@@ -365,18 +358,15 @@ fn modes_and_links_are_in_the_diff() {
         std::fs::remove_file(at("becomes.txt")).unwrap();
         symlink("a.txt", at("becomes.txt")).unwrap();
     });
-    let changes = tracker.changes(None).unwrap();
+    let changes = tracker.all_changes(None).unwrap();
     assert_eq!(
         file(&changes, "a.txt").diff.unwrap(),
         "diff --git a/a.txt b/a.txt\nold mode 100644\nnew mode 100755\n"
     );
     // git has no word for this one
     let private = file(&changes, "sub/b.txt");
-    assert_eq!(private.diff, None);
-    assert_eq!(
-        private.omitted.unwrap(),
-        "only its permissions changed, from 644 to 600"
-    );
+    assert_eq!((private.diff, private.omitted), (None, None));
+    assert_eq!((private.added, private.removed), (Some(0), Some(0)));
     apply(&space.root, &changes.combined_diff(), &["-R"]).unwrap();
     assert_eq!(std::fs::read_link(at("link")).unwrap(), Path::new("a.txt"));
     assert_eq!(space.read("becomes.txt").unwrap(), "file\n");
@@ -394,7 +384,7 @@ fn a_name_that_is_not_text_is_quoted_byte_for_byte() {
     let tracker = space.tracker("s");
     tracker.turn();
     tracker.command(|| std::fs::write(space.root.join(name), "x\n").unwrap());
-    let patch = tracker.changes(None).unwrap().combined_diff();
+    let patch = tracker.all_changes(None).unwrap().combined_diff();
     assert!(patch.contains(r#"+++ "b/n\377\n.txt""#), "{patch}");
     apply(&space.root, &patch, &["-R"]).unwrap();
     assert!(!space.root.join(name).exists());

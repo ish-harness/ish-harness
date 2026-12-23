@@ -122,6 +122,11 @@ class ClassesMixin:
             return f"Core.Plain({name})"  # a plain text member: the empty string is not set and never sent (runtime.json json_codec)
         return name
 
+    def set_param(self, body: str, p: dict, var: str) -> str:
+        """The statement that sets a required parameter: left out when unset, as in every SDK, but for a required any-JSON member (`null_sent`)."""
+        value = self.value_expr(p, var)
+        return f"        {body}[{lit(p['key'])}] = {value};\n" if p.get("null_sent") else f"        Core.Put({body}, {lit(p['key'])}, {value});\n"
+
     def result_info(self, m: dict, resp: str | None) -> tuple[str | None, str]:
         """(C# return type or None for void, expression turning `response` into it)."""
         r = m["result"]
@@ -362,7 +367,7 @@ class ClassesMixin:
             if p["kind"] != "member":
                 continue
             if p.get("required") and not p.get("host") and (p.get("_param") or any(var == camel(q["name"]) for q in m["params"])):
-                lines.append(f"        body_[{lit(p['key'])}] = {self.value_expr(p, var)};\n")
+                lines.append(self.set_param("body_", p, var))
             else:
                 lines.append(f"        Core.Put(body_, {lit(p['key'])}, {self.value_expr({**p, 'required': False}, var)});\n")
         if pinned:
@@ -862,6 +867,7 @@ class AgentMixin:
         names = self.prop_names("Agent", c)
         ra = {a["name"]: a for a in self.d["runtime"]["agent"]["members"]}
         members = c["members"]
+        by_name = {m["name"]: m for m in members}
         out = [doc(c["doc"]), "public sealed class Agent\n{\n"]
         out.append(self.ctor_cs("Agent", c, names).replace("    public Agent(", "    public Agent(", 1))
         for m in members:
@@ -872,10 +878,8 @@ class AgentMixin:
         out.append(f"    /// <summary>The members Rust receives (host members stay in the host).</summary>\n    internal Dictionary<string, object?> Wire()\n    {{\n        var body = new Dictionary<string, object?>();\n{puts}        return body;\n    }}\n\n")
         # the host members one layer carries (this agent's own; a run's options are another Agent value, a second layer)
         calls, helpers = [], []
-        for m in members:
-            a = ra.get(m["name"])
-            if not a:
-                continue
+        for name, a in ra.items():  # in the order of the runtime's description, as every SDK reports them
+            m = by_name[name]
             prop = names[m["name"]]
             kind = a["kind"]
             local = camel(m["name"]) + "_"
@@ -1005,7 +1009,7 @@ class AgentMixin:
         lines = ["        var body = new Dictionary<string, object?>();\n"]
         for var, p in items:
             if p.get("required") and any(var == camel(q["name"]) for q in m["params"]):
-                lines.append(f"        body[{lit(p['key'])}] = {self.value_expr(p, var)};\n")
+                lines.append(self.set_param("body", p, var))
             elif p.get("wire_parent"):
                 lines.append(f"        Core.PutIn(body, {lit(p['wire_parent'])}, {lit(p['key'])}, {self.value_expr({**p, 'required': False}, var)});\n")
             else:

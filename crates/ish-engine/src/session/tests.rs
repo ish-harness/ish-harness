@@ -49,6 +49,11 @@ pub(crate) struct ScriptModel {
 }
 
 impl ScriptModel {
+    /// Answers for the requests to come.
+    pub fn push(&self, more: impl IntoIterator<Item = ModelResponse>) {
+        self.script.lock().extend(more);
+    }
+
     pub fn new(script: Vec<ModelResponse>) -> Arc<Self> {
         Arc::new(Self {
             script: Mutex::new(script),
@@ -320,7 +325,7 @@ async fn a_turn_streams_core_events_and_sequence_continues_across_turns() {
     assert!(kinds(&first).contains(&"tool_start") && kinds(&first).contains(&"tool_end"));
     assert_eq!(first.last().unwrap().kind, "turn_end");
     assert_eq!(first.last().unwrap().payload["stop_reason"], "end_turn");
-    assert_gapless(&first, 1);
+    assert_gapless(&first, 2);
     let start = first.iter().find(|e| e.kind == "tool_start").unwrap();
     assert_eq!(start.payload["kind"], "read");
     assert_eq!(start.payload["locations"], json!([{"path": "a.txt"}]));
@@ -356,6 +361,7 @@ async fn events_replay_then_continue_live_without_gap_or_repeat() {
     let before = collect(session.prompt(text("one")).await.unwrap()).await;
     // a cursor opened now replays everything, then follows the next turn on the same stream
     let mut cursor = session.events(None);
+    assert_eq!(cursor.next().await.unwrap().kind, "sandbox_state");
     let mut seen = Vec::new();
     for _ in 0..before.len() {
         seen.push(cursor.next().await.unwrap());
@@ -432,7 +438,7 @@ async fn ask_mode_pauses_inside_the_turn_and_resumes_on_the_answer() {
         .unwrap();
     assert_eq!(resolved.payload["outcome"], "allow_once");
     assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
 }
 
 #[tokio::test]
@@ -804,7 +810,7 @@ impl ToolBackend for LateTool {
 }
 
 /// Ends its run with an error, whatever it did before.
-struct Fatal;
+pub(super) struct Fatal;
 
 #[async_trait]
 impl ToolBackend for Fatal {
@@ -842,8 +848,8 @@ async fn a_call_open_when_an_error_ends_the_turn_may_have_run_in_part() {
     assert_eq!(events.last().unwrap().payload["stop_reason"], "error");
     let end = events.iter().find(|e| e.kind == "tool_end").unwrap();
     assert_eq!(end.payload["status"], "failed");
-    let told = "The call failed before it finished: it may not have run, or may have run in part. \
-                Check its effects before you rely on them.";
+    let told = "The call failed before it finished: it may not have run, or may have run in part \
+                or in full. Check its effects before you rely on them.";
     assert_eq!(end.payload["result"], told);
     assert_call_answered(&session.history(), "c1", told);
 }
@@ -1209,16 +1215,6 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}));
         session.emit("permission_requested", json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}));
     }
-    // decisions as an older build saved them
-    let decisions = json!({"bash": "allow", "app:bash": "allow",
-        r#"mcp:["docs","http",null,[],"https://docs.example/mcp","probe"]"#: "allow"});
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute(
-            "UPDATE ui_sessions SET state_json = json_set(state_json, '$.always', json(?1))",
-            [decisions.to_string()],
-        )
-        .unwrap();
     // a new process
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open(&path).unwrap()),
@@ -1228,7 +1224,7 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
     let loaded = host.load_session(&id, None).await.unwrap();
     let all = host.stored_events(&id, 0).unwrap();
     assert_eq!(loaded.last_sequence, all.last().unwrap().sequence);
-    let tail: Vec<(&str, Option<&str>)> = all[4..]
+    let tail: Vec<(&str, Option<&str>)> = all[5..]
         .iter()
         .map(|e| {
             (
@@ -1249,15 +1245,8 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         ]
     );
     assert_gapless(&all, 1);
-    // the stored mode and config survive; of the old "always" decisions, the one about an MCP tool
+    // the stored mode survives
     assert_eq!(loaded.session.mode(), Mode::Ask);
-    let rules = loaded.session.state.lock().rules.clone();
-    let kept: Vec<_> = rules.iter().map(|rule| rule.tool.as_deref()).collect();
-    assert_eq!(kept, [Some("probe")]);
-    let server = serde_json::from_value(
-        json!({"name": "docs", "transport": "http", "url": "https://docs.example/mcp"}),
-    );
-    assert_eq!(rules[0].server, Some(mcp::rule_server(&server.unwrap())));
     // the loaded session continues from the next number
     let next = collect(loaded.session.prompt(text("hi")).await.unwrap()).await;
     assert_eq!(next[0].sequence, loaded.last_sequence + 1);
@@ -1490,7 +1479,7 @@ async fn subagent_events_are_forwarded_with_parent_sequence_and_child_sequence()
     let (host, _) = host_with(TestFactory::new(model, vec![Arc::new(SpawnTool)]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let events = collect(session.prompt(text("go")).await.unwrap()).await;
-    assert_gapless(&events, 1);
+    assert_gapless(&events, 2);
     let forwarded: Vec<_> = events
         .iter()
         .filter(|e| e.parent_tool_call_id.is_some())
@@ -1557,8 +1546,8 @@ async fn two_sessions_in_one_process_are_isolated() {
     );
     assert!(ra.iter().all(|e| e.session_id == a.id()));
     assert!(rb.iter().all(|e| e.session_id == b.id()));
-    assert_gapless(&ra, 1);
-    assert_gapless(&rb, 1);
+    assert_gapless(&ra, 2);
+    assert_gapless(&rb, 2);
     assert_eq!(host.list_sessions().unwrap().len(), 2);
 }
 

@@ -2487,7 +2487,12 @@ impl CoreRunner {
                             .await
                         );
                         tool_call_arguments = sanitized.map_err(|error| {
-                            crate::runner::batch::refused_by_policy(&mut on_event, &tc, error)
+                            crate::runner::batch::refused_by_policy(
+                                &mut on_event,
+                                self.config.secret_masker.as_ref(),
+                                &tc,
+                                error,
+                            )
                         })?;
                     } else if let Some(control) = self.config.data_plane_access_control.as_deref() {
                         tool_call_arguments = sanitize_literal_tool_arguments(
@@ -2497,7 +2502,12 @@ impl CoreRunner {
                             &canonical_target_tool,
                         )
                         .map_err(|error| {
-                            crate::runner::batch::refused_by_policy(&mut on_event, &tc, error)
+                            crate::runner::batch::refused_by_policy(
+                                &mut on_event,
+                                self.config.secret_masker.as_ref(),
+                                &tc,
+                                error,
+                            )
                         })?;
                     }
                 }
@@ -2754,6 +2764,7 @@ impl CoreRunner {
                                     args = sanitized.map_err(|error| {
                                         crate::runner::batch::refused_by_policy(
                                             &mut on_event,
+                                            self.config.secret_masker.as_ref(),
                                             &tc,
                                             error,
                                         )
@@ -2771,6 +2782,7 @@ impl CoreRunner {
                                     .map_err(|error| {
                                         crate::runner::batch::refused_by_policy(
                                             &mut on_event,
+                                            self.config.secret_masker.as_ref(),
                                             &tc,
                                             error,
                                         )
@@ -3124,7 +3136,7 @@ impl CoreRunner {
                         match crate::subagents::CURRENT_CALL
                             .scope(
                                 call_scope.clone(),
-                                crate::runner::batch::call_tool_parts_with_cancellation(
+                                crate::runner::batch::call_tool_parts_live(
                                     target_tool_instance.clone(),
                                     args,
                                     Some(&source_data),
@@ -3360,15 +3372,8 @@ impl CoreRunner {
             if let Some(content) = direct_result {
                 stop_reason = StopReason::EndTurn;
                 final_content = content;
+                // The tool's answer stands: no message of the user is taken here any more.
                 history.push(ChatMessage::assistant(final_content.clone()));
-                if turn + 1 < self.config.max_turns {
-                    let spent = spent!(turn as u64 + 1);
-                    if self.safe_point(&mut history, spent, true, true).await
-                        != crate::steering::AfterPoint::Same
-                    {
-                        continue;
-                    }
-                }
                 if let Some(runtime) = checkpoint_runtime.as_mut() {
                     runtime.state.history = history.clone();
                     runtime.state.source_data = source_data.clone();
@@ -3785,7 +3790,7 @@ impl CoreRunner {
         })?;
         ledger.run.note_compaction();
         if let Some(meter) = &self.config.meter {
-            meter.compacted();
+            meter.compacted(window.count(&new_history).tokens);
         }
         for warning in new_warnings {
             emit_warning(on_event, warnings, warning);

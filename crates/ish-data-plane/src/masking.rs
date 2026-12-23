@@ -352,6 +352,13 @@ impl SecretMasker {
         tok
     }
 
+    /// The registered secrets, in the order [`Self::mask`] replaces them (longest first).
+    pub fn known_secrets(&self) -> Vec<String> {
+        let mut known: Vec<String> = self.inner.read().reverse_vault.keys().cloned().collect();
+        known.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        known
+    }
+
     /// `value` with every secret this masker knows written as its token again: what a call whose
     /// tokens were resolved may show of its arguments.
     pub fn with_tokens(&self, value: &serde_json::Value) -> serde_json::Value {
@@ -380,13 +387,6 @@ impl SecretMasker {
             }
         }
         write(value, &known)
-    }
-
-    /// The registered secrets, in the order [`Self::mask`] replaces them (longest first).
-    pub fn known_secrets(&self) -> Vec<String> {
-        let mut known: Vec<String> = self.inner.read().reverse_vault.keys().cloned().collect();
-        known.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
-        known
     }
 
     pub fn mask(&self, text: &str) -> String {

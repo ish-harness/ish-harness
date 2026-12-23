@@ -7,6 +7,7 @@ use crate::caps::backend::{
     ContainerOptions, EngineKind, FileError, Mount, SeparateError, SeparateSandbox,
     SeparateSettings, Upload,
 };
+use crate::caps::jobs::JobOwner;
 use crate::caps::Sandbox;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -240,16 +241,16 @@ pub(super) fn created(sandbox: &SeparateSandbox, default_timeout: f64) -> Value 
 }
 
 /// The session whose sandbox `args` ask for, else the one this work belongs to.
-pub(super) fn owner_of(args: &Value) -> Result<Option<String>, String> {
+pub(super) fn owner_of(args: &Value) -> Result<Option<JobOwner>, String> {
     let named = args.get("session_id").and_then(Value::as_str);
     let Some(session) = named else {
         let bound = args.get(super::sandbox_fs::OF_SESSION);
-        let bound = bound.and_then(Value::as_str).map(str::to_string);
+        let bound = bound.and_then(Value::as_str).map(JobOwner::from);
         return Ok(crate::caps::jobs::current_job_owner().or(bound));
     };
     let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
     if super::sessions::works_in(session, handle) {
-        return Ok(Some(session.to_string()));
+        return Ok(Some(session.into()));
     }
     Err(coded_error(
         "session_not_found",
@@ -314,7 +315,7 @@ pub(super) fn files(op: &str, args: &Value, sandbox: Sandbox) -> Result<Value, S
 
 /// Runs `work` as work of the session `owner`.
 fn run_for<T: Send + 'static>(
-    owner: Option<String>,
+    owner: Option<JobOwner>,
     work: impl std::future::Future<Output = T> + Send + 'static,
 ) -> Result<T, String> {
     super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(owner, work))

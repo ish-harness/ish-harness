@@ -400,11 +400,39 @@ fn a_readonly_session_does_not_mount_the_apps_other_functions() {
     let session = agent.start(&app, "readonly");
     let (_, result) = turn(&session, "go", "");
     assert_eq!(result["data"]["content"], "end", "{result}");
-    assert_eq!(app.offered(0), ["peek"]);
+    // (Somebody answers for this session: the model may ask.)
+    assert_eq!(app.offered(0), ["ask_user", "peek"]);
     assert!(app.asked().is_empty());
     close(&session["handle"]);
     app.release();
     app.gone();
+}
+
+/// Where nobody answers, the model has nothing to ask with, in any mode. `interactive` is off unless
+/// the app turns it on.
+#[test]
+fn a_session_nobody_answers_for_offers_no_question() {
+    let agent = Agent::new(json!({"tools": [
+        {"name": "peek", "description": "reads", "read_only": true},
+    ]}));
+    for mode in ["readonly", "ask", "auto", "plan"] {
+        for options in [
+            json!({"mode": mode}),
+            json!({"mode": mode, "interactive": false}),
+        ] {
+            let app = App::new(0, vec![json!({"content": "end"})], |_, _| text("ran"));
+            let session = data(
+                "session.start",
+                json!({"agent": agent.definition, "agent_host": app.handle(), "options": options}),
+            );
+            let (_, result) = turn(&session, "go", "");
+            assert_eq!(result["data"]["content"], "end", "{result}");
+            assert_eq!(app.offered(0), ["peek"], "{options}");
+            close(&session["handle"]);
+            app.release();
+            app.gone();
+        }
+    }
 }
 
 /// A name says nothing of what an app's function does: `http`, `search` or `think` are asked for in
@@ -442,7 +470,7 @@ fn no_name_makes_an_apps_function_read_only() {
     let session = agent.start(&app, "readonly");
     let (_, result) = turn(&session, "go", "");
     assert_eq!(result["data"]["content"], "end", "{result}");
-    assert_eq!(app.offered(0), ["bash"]);
+    assert_eq!(app.offered(0), ["ask_user", "bash"]);
     assert_eq!(app.asked(), ["bash"]);
     close(&session["handle"]);
     app.release();
@@ -491,7 +519,8 @@ fn no_name_makes_an_operation_an_app_mounts_read_only() {
     let session = agent.start(&app, "readonly");
     let (_, result) = turn(&session, "go", "");
     assert_eq!(result["data"]["content"], "end", "{result}");
-    assert_eq!(app.offered(0), ["bash"]);
+    // the session asks its user by a tool of its own, which changes nothing
+    assert_eq!(app.offered(0), ["ask_user", "bash"]);
     close(&session["handle"]);
     app.release();
 }
