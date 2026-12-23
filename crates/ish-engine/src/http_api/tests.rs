@@ -1922,3 +1922,97 @@ async fn messages_are_left_changed_and_run_through_the_routes() {
     let (_, view) = ask("GET", &id, "/queue", None).await;
     assert_eq!(view, json!({"held": false, "messages": []}));
 }
+
+/// A question and a plan through the routes: open in two sessions at once, and gone after a load.
+#[tokio::test]
+async fn questions_and_plans_are_answered_through_the_routes() {
+    let question = json!({"question": "Which?", "options": [{"label": "red"}, {"label": "blue"}]});
+    let (api, _, _) = api_with(
+        vec![
+            response(None, vec![call("c1", "ask_user", question)]),
+            response(
+                None,
+                vec![call("c2", "present_plan", json!({"plan": "1. write"}))],
+            ),
+            response(Some("done"), vec![]),
+            response(Some("done"), vec![]),
+        ],
+        vec![],
+        serve_policy(),
+    );
+    let asks = create(&api, json!({"interactive": true})).await;
+    let plans = create(&api, json!({"interactive": true, "mode": "plan"})).await;
+    let ask = |method: &str, id: &str, rest: String, body: Option<Value>| {
+        json(
+            &api,
+            request(method, &format!("/api/sessions/{id}{rest}"), body),
+        )
+    };
+    let mut turns = Vec::new();
+    for (id, kind) in [(&asks, "question_requested"), (&plans, "plan_presented")] {
+        let go = Some(json!({"text": "go"}));
+        let mut turn = sse(
+            &api,
+            request("POST", &format!("/api/sessions/{id}/prompt"), go),
+        )
+        .await;
+        let request = loop {
+            let event = data(&next(&mut turn).await);
+            if event["kind"] == kind {
+                break event["payload"]["request_id"].as_str().unwrap().to_string();
+            }
+        };
+        turns.push((turn, request));
+    }
+    let (plan_turn, plan) = turns.pop().unwrap();
+    let (question_turn, question) = turns.pop().unwrap();
+
+    let approve = || Some(json!({"decision": "approved", "mode": "auto"}));
+    let choose = |id: &str| Some(json!({"selected": [id]}));
+    let refusals = [
+        (&plans, format!("/questions/{question}"), choose("o1"), 404),
+        (&asks, format!("/plans/{question}"), approve(), 404),
+        (&asks, format!("/questions/{question}"), choose("o9"), 400),
+        (
+            &plans,
+            format!("/plans/{plan}"),
+            Some(json!({"decision": "approved"})),
+            400,
+        ),
+    ];
+    for (id, path, body, status) in refusals {
+        let (got, answer) = ask("POST", id, path.clone(), body).await;
+        assert_eq!(got, status, "{path}: {answer}");
+    }
+    let path = format!("/questions/{question}");
+    let (status, answer) = ask("POST", &asks, path.clone(), choose("o2")).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(ask("POST", &asks, path, choose("o2")).await.0, 404, "once");
+    let resolved = |frames: Vec<SseFrame>, kind: &str| {
+        let events = frames.iter().map(data);
+        let mut own = events.filter(|event| event["kind"] == kind);
+        own.next().unwrap()["payload"].clone()
+    };
+    let end = resolved(drain(question_turn).await, "question_resolved");
+    assert_eq!(end["selected"], json!(["o2"]));
+
+    let path = format!("/plans/{plan}");
+    let (status, answer) = ask("POST", &plans, path.clone(), approve()).await;
+    assert_eq!(status, 200, "{answer}");
+    let end = resolved(drain(plan_turn).await, "plan_resolved");
+    assert_eq!(
+        (&end["outcome"], &end["mode"]),
+        (&json!("approved"), &json!("auto"))
+    );
+    assert_eq!(ask("DELETE", &plans, String::new(), None).await.0, 200);
+    assert_eq!(
+        ask("POST", &plans, "/load".into(), Some(json!({}))).await.0,
+        200
+    );
+    let (_, info) = ask("GET", &plans, String::new(), None).await;
+    assert_eq!(
+        (&info["mode"], &info["plan"]["state"]),
+        (&json!("auto"), &json!("approved"))
+    );
+    assert_eq!(ask("POST", &plans, path, approve()).await.0, 404);
+}

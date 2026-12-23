@@ -4716,3 +4716,110 @@ async fn messages_are_left_changed_and_run_over_the_wire() {
     assert_eq!(of(&other).len(), 3);
     s.client.finish().await;
 }
+
+/// A question is a form of the client's and a plan a request with options, in two sessions at once;
+/// what an option cannot say goes through the extension request.
+#[tokio::test]
+async fn questions_and_plans_are_answered_over_the_wire() {
+    let presents = |id: &str, plan: &str| {
+        let plan = json!({"plan": plan});
+        response(None, vec![call(id, "present_plan", plan)])
+    };
+    let question = json!({"question": "Which?", "multiple": true,
+                          "options": [{"label": "red"}, {"label": "blue"}]});
+    let s = setup(
+        vec![
+            presents("p1", "1. look"),
+            response(None, vec![call("q1", "ask_user", question)]),
+            response(Some("blue it is"), vec![]),
+            presents("p2", "1. write"),
+            response(Some("written"), vec![]),
+        ],
+        vec![],
+        defaults(),
+    );
+    let plans = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let asked = plans.clone();
+    s.client.set_handler(move |method, _| match method {
+        "session/request_permission" => {
+            match asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => Reply::Never,
+                _ => Reply::Result(
+                    json!({"outcome": {"outcome": "selected", "optionId": "approve_auto"}}),
+                ),
+            }
+        }
+        "elicitation/create" => Reply::Result(
+            json!({"action": "accept", "content": {"choice": ["o2"], "text": "dark"}}),
+        ),
+        other => Reply::Error(-32601, other.to_string()),
+    });
+    s.client
+        .initialize(json!({"elicitation": {"form": {}}}))
+        .await;
+    let planned = s.client.new_session(json!([])).await;
+    let other = s.client.new_session(json!([])).await;
+    let mode = json!({"sessionId": planned, "modeId": "plan"});
+    s.client.request("session/set_mode", mode).await.unwrap();
+
+    let turn = s.client.start_prompt(&planned, "go");
+    tokio::time::timeout(WAIT, async {
+        while plans.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // The plan waits; the question of the other session is asked and answered meanwhile.
+    let reply = s.client.prompt(&other, "go").await.unwrap();
+    assert_eq!(reply["stopReason"], "end_turn");
+    let forms = s.client.params_of("elicitation/create");
+    assert_eq!((forms.len(), &forms[0]["sessionId"]), (1, &json!(other)));
+    let payload = |id: &str, kind: &str| -> Vec<Value> {
+        let events = s.host.stored_events(id, 0).unwrap();
+        let events = events.into_iter().filter(|e| e.kind == kind);
+        events.map(|e| e.payload).collect()
+    };
+    let answer = &payload(&other, "question_resolved")[0];
+    assert_eq!(
+        (&answer["outcome"], &answer["selected"], &answer["text"]),
+        (&json!("answered"), &json!(["o2"]), &json!("dark"))
+    );
+
+    let first = payload(&planned, "plan_presented")[0]["request_id"].clone();
+    let changes = |id: &str, request: &Value| {
+        json!({"sessionId": id, "request_id": request,
+               "decision": "changes_requested", "text": "write it"})
+    };
+    let method = "_ish/session/plan/answer";
+    let wrong = s.client.request(method, changes(&other, &first)).await;
+    let (code, name) = error_code(&wrong.unwrap_err());
+    assert_eq!((code, name.as_str()), (-32602, "item_not_found"));
+    s.client
+        .request(method, changes(&planned, &first))
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(WAIT, turn.wait()).await.unwrap();
+    assert_eq!(reply.unwrap()["stopReason"], "end_turn");
+    assert_eq!(plans.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let outcomes: Vec<Value> = payload(&planned, "plan_resolved")
+        .into_iter()
+        .map(|p| p["outcome"].clone())
+        .collect();
+    assert_eq!(outcomes, ["changes_requested", "approved"]);
+    let updates = s.client.updates(&planned).into_iter();
+    let mut modes = updates.filter(|u| u["sessionUpdate"] == "current_mode_update");
+    assert_eq!(modes.next_back().unwrap()["currentModeId"], "auto");
+
+    let close = json!({"sessionId": planned});
+    s.client.request("session/close", close).await.unwrap();
+    let load = json!({"sessionId": planned, "cwd": tmp(), "mcpServers": []});
+    let loaded = s.client.request("session/load", load).await.unwrap();
+    assert_eq!(loaded["modes"]["currentModeId"], "auto");
+    let plan = s.host.info(&planned).unwrap().plan.unwrap();
+    assert_eq!((plan.text.as_str(), plan.revision), ("1. write", 2));
+    let second = payload(&planned, "plan_presented")[1]["request_id"].clone();
+    let late = s.client.request(method, changes(&planned, &second)).await;
+    assert_eq!(error_code(&late.unwrap_err()).1, "item_not_found");
+    s.client.finish().await;
+}

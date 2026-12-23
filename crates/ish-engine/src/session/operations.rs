@@ -13,13 +13,6 @@ use std::sync::Arc;
 
 /// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
 const NOT_BUILT: &[&str] = &[
-    "session.enqueue",
-    "session.queue",
-    "session.update_queued",
-    "session.remove_queued",
-    "session.resume_queue",
-    "session.answer_question",
-    "session.answer_plan",
     "session.rules",
     "session.remove_rule",
     "session.trust",

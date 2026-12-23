@@ -2,8 +2,6 @@
   "schema_version": 1,
   "pending": [
     "session.add_folder",
-    "session.answer_plan",
-    "session.answer_question",
     "session.changes",
     "session.checkpoints",
     "session.clear_checkpoint_files",
