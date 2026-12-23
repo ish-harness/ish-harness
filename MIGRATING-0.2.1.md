@@ -161,6 +161,9 @@ The summary lists every change. Section 2 shows the construction call of each la
 | `types.FleetSubagentRequest` (`job_id`, `prompt`) | adds `delegation: DelegationState` (required) |
 | `Tool(...)` | adds `result_parts_field` (the operation-result member holding content parts for the model) |
 
+- **Java: `Cancellation.wait(...)` is `Cancellation.await(...)`**, with an overload that takes no argument. `wait` is a method of every Java object, so
+  `cancellation.wait()` and `cancellation.wait(5)` resolved to `Object.wait` and threw. Change the call; the other five SDKs keep `wait`.
+
 ## 4. Removed
 
 | Before (0.2.0) | After (0.2.1) |
