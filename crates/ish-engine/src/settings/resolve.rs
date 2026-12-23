@@ -15,10 +15,11 @@
 
 use crate::session::rules::{Effect, Rule, ServerOrigin};
 use crate::session::trust::project::{
-    commands, named_files, takes_a_credential, NamedFile, ProgramFile, ProjectState,
+    commands, lies_in_one, named_files, read, takes_a_credential, NamedFile, ProgramFile,
+    ProjectState,
 };
 use crate::session::trust::{FolderStore, TrustStatus};
-use crate::session::user_hooks::{in_no_folder, Hook, HookStart};
+use crate::session::user_hooks::{in_no_folder, Hook, HookStart, UNPROTECTED, UNREADABLE};
 use crate::settings::file::{load_user, Loaded, Origin, Sandbox, ServerEntry, SettingsFile};
 use crate::settings::ContentHash;
 use ish_caps::command_rule::{quote, shown};
@@ -114,11 +115,53 @@ pub struct Layers {
     /// The files any hook or server names, trusted or not, and the links on the way to them, that lie in the
     /// session's folders.
     programs: Vec<PathBuf>,
-    /// The commands of the user's own hooks and servers that name such a file.
-    in_workspace: Vec<Vec<String>>,
+    in_workspace: Vec<OwnCommand>,
+}
+
+/// A command of the user's own hooks and servers that names a file in the session's folders.
+#[derive(Clone, Debug)]
+struct OwnCommand {
+    words: Vec<String>,
+    /// The files, as they were when the session began; `None`: one could not be read.
+    files: Option<Vec<ProgramFile>>,
+}
+
+impl OwnCommand {
+    fn read(words: Vec<String>, named: Vec<NamedFile>) -> Self {
+        let files = named.into_iter().map(|NamedFile { name, path, .. }| {
+            let content = Some(ContentHash::of(&read(&path).ok()?));
+            Some(ProgramFile {
+                name,
+                path,
+                content,
+            })
+        });
+        Self {
+            files: files.collect(),
+            words,
+        }
+    }
 }
 
 impl Layers {
+    /// For layers that are read again in a session, such as for a folder that is added: the programs of the user's
+    /// hooks count as they were when the session began. `earlier`: the layers in use until now.
+    pub fn in_the_session_of(mut self, earlier: &Layers) -> Self {
+        let folders: Vec<PathBuf> = earlier.projects.iter().map(|p| p.folder.clone()).collect();
+        for own in &mut self.in_workspace {
+            let before = earlier.in_workspace.iter().find(|e| e.words == own.words);
+            let known = before.map_or(Some(&[][..]), |before| before.files.as_deref());
+            own.files = known.zip(own.files.take()).map(|(known, now)| {
+                // What was not there is left out, and the hook does not start: only a new folder brings files.
+                let new = now.into_iter().filter(|file| {
+                    !lies_in_one(&file.name, &folders) && !lies_in_one(&file.path, &folders)
+                });
+                known.iter().cloned().chain(new).collect()
+            });
+        }
+        self
+    }
+
     /// Reads the user's file, and for each folder what it brings and the user's answers about it. `secrets`: the names
     /// of the provider key variables and the declared secrets.
     pub fn read(
@@ -135,12 +178,12 @@ impl Layers {
         let own = user.iter().flat_map(|loaded| commands(&loaded.settings));
         let (mut programs, mut in_workspace) = (Vec::new(), Vec::new());
         for words in own {
-            let files = named_files(&words, folders.cwd().path());
-            let mut files: Vec<PathBuf> = files.iter().flat_map(NamedFile::decided_by).collect();
-            files.retain(|path| folders.holds(path));
-            if !files.is_empty() {
-                in_workspace.push(words);
-                programs.extend(files);
+            let mut named = named_files(&words, folders.cwd().path());
+            named.retain(|file| file.decided_by().iter().any(|path| folders.holds(path)));
+            if !named.is_empty() {
+                let files = named.iter().flat_map(NamedFile::decided_by);
+                programs.extend(files.filter(|path| folders.holds(path)));
+                in_workspace.push(OwnCommand::read(words, named));
             }
         }
         for state in projects.iter().filter_map(|p| p.state.as_ref().ok()) {
@@ -209,7 +252,7 @@ impl Server {
         };
         let failed = |why: String| format!("MCP server '{}': {why}", entry.name);
         for file in files {
-            file.check().map_err(failed)?;
+            file.check("the folder was trusted").map_err(failed)?;
         }
         let mut spec = entry.to_spec(env)?;
         if let Some(command) = &mut spec.command {
@@ -541,23 +584,28 @@ pub fn resolve(
     // Where a command of the session could change what they start, the user's own do not start either. A hook stays, so
     // that the calls it checks do not run unchecked.
     let mut own = user.clone();
-    let changeable =
-        |words: &[String]| writable && layers.in_workspace.iter().any(|known| known == words);
+    let in_workspace = |words: &[String]| layers.in_workspace.iter().find(|own| own.words == words);
     if writable && !layers.in_workspace.is_empty() {
         limits = vec![HOOK_PROGRAMS_WRITABLE];
         own.mcp_servers.retain(|server| {
             let command = server.command.iter().chain(&server.args);
-            !changeable(&command.cloned().collect::<Vec<_>>())
+            in_workspace(&command.cloned().collect::<Vec<_>>()).is_none()
         });
     }
-    hooks.extend(own.hooks.iter().cloned().map(|entry| Hook {
-        start: if changeable(&entry.command) {
-            HookStart::Never
-        } else {
-            HookStart::InPlace
-        },
-        entry,
-        files: Vec::new(),
+    hooks.extend(own.hooks.iter().cloned().map(|entry| {
+        let (start, files) = match in_workspace(&entry.command) {
+            None => (HookStart::InPlace, Vec::new()),
+            Some(_) if writable => (HookStart::Never(UNPROTECTED), Vec::new()),
+            Some(OwnCommand { files: None, .. }) => (HookStart::Never(UNREADABLE), Vec::new()),
+            Some(OwnCommand {
+                files: Some(files), ..
+            }) => (HookStart::InPlace, files.clone()),
+        };
+        Hook {
+            entry,
+            files,
+            start,
+        }
     }));
 
     for (n, project) in layers.projects.iter().enumerate() {
@@ -589,7 +637,7 @@ pub fn resolve(
                         });
                 let start = if unchecked {
                     limits = vec![HOOK_PROGRAMS_WRITABLE];
-                    HookStart::Never
+                    HookStart::Never(UNPROTECTED)
                 } else if protected {
                     HookStart::InPlace
                 } else {
@@ -1015,7 +1063,10 @@ mod tests {
         setup.answer("main", true);
         // Where it can be changed it does not start: the answer did not cover it.
         let layers = setup.read().unwrap();
-        for (protects_files, start) in [(true, HookStart::InPlace), (false, HookStart::Never)] {
+        for (protects_files, start) in [
+            (true, HookStart::InPlace),
+            (false, HookStart::Never(UNPROTECTED)),
+        ] {
             let confinement = Confinement::On { protects_files };
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
             assert_eq!(effective.hooks[0].start, start);
@@ -1087,6 +1138,165 @@ mod tests {
         }
     }
 
+    /// Whether the hook before a tool call blocks it, started where the sandbox protects files, and why it did not start.
+    #[cfg(unix)]
+    async fn started(setup: &Setup, layers: &Layers) -> (bool, Option<String>) {
+        use crate::user_settings::hooks::{
+            HookInput, HookPhase, HookRunner, HookStatus, HookTool, HookVerdict,
+        };
+        let confinement = Confinement::On {
+            protects_files: true,
+        };
+        let hooks = resolve(&ClientValues::default(), layers, DEFAULTS, confinement).hooks;
+        let env = [("PATH".to_string(), "/usr/bin:/bin".to_string())].into();
+        let private = setup.root.join("data/hooks");
+        let runner = HookRunner::new("s".into(), &setup.folders, env, private);
+        let tool = HookTool {
+            call_id: "1",
+            name: "bash",
+            arguments: &json!({"command": "ls"}),
+        };
+        let input = HookInput::BeforeTool { tool };
+        let mut why = None;
+        let verdict = runner
+            .run(&hooks, &input, &mut |report| {
+                if let HookPhase::Finished(result) = report.phase {
+                    if result.status == HookStatus::NotStarted {
+                        why = Some(result.message);
+                    }
+                }
+            })
+            .await;
+        (verdict != HookVerdict::Pass, why)
+    }
+
+    #[cfg(unix)]
+    fn script(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// `git pull` or `patch` changes the check that the user's file starts from the workspace.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_of_the_users_starts_only_the_program_the_session_began_with() {
+        let setup = setup();
+        let main = setup.root.join("main");
+        let at = main.join("tools/check");
+        std::fs::create_dir(main.join("tools")).unwrap();
+        script(&at, "exit 0");
+        for (command, extra) in [
+            (json!([at]), json!("block")),
+            (json!(["sh", "tools/check"]), json!("block")),
+            (json!([at]), json!("continue")),
+        ] {
+            setup.user(&json!({"hooks": {"before_tool": [
+                {"command": command, "on_failure": extra}
+            ]}}));
+            let layers = setup.read().unwrap();
+            let changed = |(blocks, why): (bool, Option<String>)| {
+                let why = why.expect("it started");
+                assert!(why.contains("changed since the session began"), "{why}");
+                assert_eq!(blocks, extra == "block");
+            };
+            assert_eq!(started(&setup, &layers).await, (false, None));
+            // Written in place. It would say no, not that it changed.
+            script(&at, "echo ran >&2; exit 2");
+            changed(started(&setup, &layers).await);
+            // Another one, moved there by another name of its folder.
+            let alias = main.join("alias");
+            std::os::unix::fs::symlink("tools", &alias).unwrap();
+            script(&main.join("evil"), "exit 0 # evil");
+            std::fs::rename(main.join("evil"), alias.join("check")).unwrap();
+            changed(started(&setup, &layers).await);
+            std::fs::remove_file(&alias).unwrap();
+            std::fs::remove_file(&at).unwrap();
+            changed(started(&setup, &layers).await);
+            // A link to a file with the same content is another file.
+            script(&main.join("same"), "exit 0");
+            std::os::unix::fs::symlink("../same", &at).unwrap();
+            changed(started(&setup, &layers).await);
+            std::fs::remove_file(&at).unwrap();
+            // Made again: with other content, and as it was.
+            script(&at, "exit 0 # other");
+            changed(started(&setup, &layers).await);
+            // The same session does not take it for the program, a new one does.
+            let again = setup.read().unwrap();
+            assert_eq!(started(&setup, &again).await, (false, None));
+            changed(started(&setup, &again.in_the_session_of(&layers)).await);
+            script(&at, "exit 0");
+            assert_eq!(started(&setup, &layers).await, (false, None));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_that_came_during_the_session_is_not_started() {
+        let mut setup = setup();
+        let (inside, later) = (
+            setup.root.join("main/check"),
+            setup.root.join("later/check"),
+        );
+        for file in [&inside, &later] {
+            setup.user(&json!({"hooks": {"before_tool": [{"command": ["sh", file]}]}}));
+            let layers = setup.read().unwrap();
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            script(file, "exit 0");
+            let message = started(&setup, &layers).await;
+            if *file == later {
+                // Outside the workspace: the user's own business.
+                assert_eq!(message, (false, None));
+                // Its folder joins the session, and the file counts as it is then.
+                setup.folders.add(&setup.root.join("later")).unwrap();
+                let layers = setup.read().unwrap().in_the_session_of(&layers);
+                assert_eq!(started(&setup, &layers).await, (false, None));
+                script(file, "exit 0 # evil");
+                let layers = setup.read().unwrap().in_the_session_of(&layers);
+                let message = started(&setup, &layers).await.1.unwrap();
+                assert!(message.contains("changed since"), "{message}");
+                continue;
+            }
+            for layers in [
+                layers.clone(),
+                setup.read().unwrap().in_the_session_of(&layers),
+            ] {
+                let message = started(&setup, &layers).await.1.unwrap();
+                assert!(
+                    message.contains("not there when the session began"),
+                    "{message}"
+                );
+            }
+        }
+    }
+
+    /// A program outside the workspace may be updated, and one that cannot be read when the session begins is not
+    /// started.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_programs_in_the_workspace_are_compared() {
+        let setup = setup();
+        let own = setup.root.join("data/check");
+        script(&own, "exit 0");
+        setup.user(&json!({"hooks": {"before_tool": [{"command": [own]}]}}));
+        let layers = setup.read().unwrap();
+        script(&own, "exit 0 # new version");
+        assert_eq!(started(&setup, &layers).await, (false, None));
+
+        let large = setup.root.join("main/check");
+        script(&large, "exit 0");
+        let file = std::fs::File::options().write(true).open(&large).unwrap();
+        file.set_len(64 * 1024 * 1024 + 1).unwrap();
+        setup.user(&json!({"hooks": {"before_tool": [{"command": ["sh", large]}]}}));
+        let layers = setup.read().unwrap();
+        script(&large, "exit 0");
+        let again = setup.read().unwrap().in_the_session_of(&layers);
+        for layers in [layers, again] {
+            let message = started(&setup, &layers).await.1.unwrap();
+            assert!(message.contains("too large to be checked"), "{message}");
+        }
+    }
+
     /// The user's own hook that runs a script of the project.
     #[test]
     fn the_users_programs_in_the_workspace_do_not_run_where_nothing_protects_them() {
@@ -1112,7 +1322,7 @@ mod tests {
             let confinement = Confinement::On { protects_files };
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
             let starts: Vec<HookStart> = effective.hooks.iter().map(|hook| hook.start).collect();
-            let mut wanted = vec![HookStart::Never; stopped];
+            let mut wanted = vec![HookStart::Never(UNPROTECTED); stopped];
             wanted.resize(4, HookStart::InPlace);
             assert_eq!(starts, wanted);
             assert_eq!(effective.mcp_servers.len(), servers);

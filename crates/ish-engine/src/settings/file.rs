@@ -29,7 +29,8 @@
 //! relative path is refused there: it would start a program of whatever repository is opened. In a project's file it
 //! starts in the project's folder.
 //!
-//! A hook must not name a file that it or the agent creates or changes (see [`super::hooks`]).
+//! A hook must not name a file that it or the agent creates or changes. In the user's file it should name a program
+//! outside the workspace: one inside it stops the hook as soon as it changes during a session (see [`super::hooks`]).
 //!
 //! Only the file of the session's working folder sets a model, the effort, the mode, a feature or the sandbox; the
 //! files of extra folders bring rules, hooks and servers. A project cannot turn the sandbox off, nor say `on_failure`:

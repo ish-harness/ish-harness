@@ -19,16 +19,22 @@
 //! are part of what the user trusted, so a hook of a project does not start once one of them came or changed, and a
 //! `before_tool` hook then blocks every call.
 //!
+//! A hook of the user's file should name a program outside the workspace. The files in the workspace that its command
+//! names are read when the session begins and compared before each start. Once one of them changed, came or went
+//! (`git pull` is enough), the hook does not start and says so, and before a tool call it blocks the call unless
+//! `"on_failure": "continue"` is set. That lasts until the old content is back or a new session begins, which takes the
+//! file as it is then.
+//!
 //! A hook ends with its process group. A process that left the group (`setsid`, a daemon) goes on after it.
 
-use crate::session::trust::project::{named_files, ProgramFile};
+use crate::session::trust::project::{lies_in_one, named_files, ProgramFile};
 use crate::settings::file::Origin;
 use ish_caps::hook_command::{
     hook_environment, is_plain_name, resolve_program, run_hook_command, HookCommand, HookEnd,
     HookRun,
 };
 use ish_caps::workspace::FolderSet;
-use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
+use ish_data_plane::paths::canonicalize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -88,17 +94,26 @@ pub(crate) enum HookStart {
     InPlace,
     /// From a private copy of the project's files: a command could change them where they are.
     Copy,
-    /// Not at all: a command could change what it starts, and nobody checked that. It is reported as not started, and
-    /// before a tool call it blocks as any hook that fails.
-    Never,
+    /// Not at all, for this reason. It is reported as not started, and before a tool call it blocks as any hook that
+    /// fails.
+    Never(&'static str),
 }
+
+/// Nobody checked what a command could put there.
+pub(crate) const UNPROTECTED: &str =
+    "a command could change the file in the workspace that it starts, and the sandbox \
+    does not protect it";
+/// So a change of it would not be seen.
+pub(crate) const UNREADABLE: &str =
+    "the file in the workspace that it starts could not be read when the session began, or is too large to be checked";
 
 /// A hook that may run: from the user's file, or from a project the user trusts with this very content. Only
 /// `resolve` makes one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hook {
     pub(crate) entry: HookEntry,
-    /// The files of the project it is started from, as they were when the user trusted them.
+    /// The files it is started from: a project's as they were when the user trusted them, and of a hook of the user's
+    /// those in the session's folders, as they were when the session began.
     pub(crate) files: Vec<ProgramFile>,
     pub(crate) start: HookStart,
 }
@@ -398,12 +413,7 @@ fn block_message(result: &HookResult) -> String {
 /// Refuses a program that `PATH` finds in a folder of the session, where a command may have put it.
 pub(crate) fn in_no_folder(program: &Path, folders: &[PathBuf]) -> Result<(), String> {
     let real = canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
-    let inside = |path: &Path| {
-        folders
-            .iter()
-            .any(|folder| strip_canonical_prefix(path, folder).is_some())
-    };
-    if inside(program) || inside(&real) {
+    if lies_in_one(program, folders) || lies_in_one(&real, folders) {
         return Err(format!(
             "PATH finds the program in the workspace, at '{}'; name it by its path",
             program.display()
@@ -511,45 +521,51 @@ impl HookRunner {
 
     /// What to start, once it is sure that it is still what the user trusted.
     fn prepare(&self, hook: &Hook) -> Result<Prepared, String> {
-        if hook.start == HookStart::Never {
-            return Err(
-                "a command could change the file in the workspace that it starts, and the sandbox does not protect it"
-                    .into(),
-            );
+        if let HookStart::Never(why) = hook.start {
+            return Err(why.into());
         }
+        let (since, base) = match &hook.entry.origin {
+            Origin::Project(folder) => ("the folder was trusted", folder),
+            Origin::User => ("the session began", &self.cwd),
+        };
         // Every file the answer about the project was about, not only this hook's, and read anew each time: a change
         // within one tick of the file system's clock, or through a mapping, need not show in size, times and inode.
         let trusted: Vec<(&ProgramFile, Option<Vec<u8>>)> = hook
             .files
             .iter()
-            .map(|file| Ok((file, file.check()?)))
+            .map(|file| Ok((file, file.check(since)?)))
             .collect::<Result<_, String>>()?;
         let mut words = hook.entry.command.clone();
         let first = words.first().cloned().ok_or("it names no program")?;
         let mut copies = None;
-        if let Origin::Project(folder) = &hook.entry.origin {
-            for (n, named) in named_files(&words, folder).iter().enumerate() {
-                let Some((_, bytes)) = trusted.iter().find(|(file, _)| file.name == named.name)
-                else {
-                    return Err(format!(
-                        "'{}' was not there when the folder was trusted",
-                        named.name.display()
-                    ));
-                };
-                // Not covered by the answer: started from where it is.
-                let Some(bytes) = bytes else {
-                    continue;
-                };
-                if hook.start == HookStart::InPlace {
-                    continue;
-                }
-                let copies = match &mut copies {
-                    Some(copies) => copies,
-                    none => none.insert(Copies::new(&self.private)?),
-                };
-                let copy = copies.add(n, &named.path, &named.name, bytes)?;
-                words[named.word].replace_range(named.start.., &copy);
+        for (n, named) in named_files(&words, base).iter().enumerate() {
+            // The user answers for the programs outside the session's folders.
+            let changeable = named
+                .decided_by()
+                .iter()
+                .any(|path| lies_in_one(path, &self.folders));
+            if hook.entry.origin == Origin::User && !changeable {
+                continue;
             }
+            let Some((_, bytes)) = trusted.iter().find(|(file, _)| file.name == named.name) else {
+                return Err(format!(
+                    "'{}' was not there when {since}",
+                    named.name.display()
+                ));
+            };
+            // Not covered by the answer: started from where it is.
+            let Some(bytes) = bytes else {
+                continue;
+            };
+            if hook.start == HookStart::InPlace {
+                continue;
+            }
+            let copies = match &mut copies {
+                Some(copies) => copies,
+                none => none.insert(Copies::new(&self.private)?),
+            };
+            let copy = copies.add(n, &named.path, &named.name, bytes)?;
+            words[named.word].replace_range(named.start.., &copy);
         }
         let program = if is_plain_name(&first) {
             let path = self.env.get("PATH").map_or("", String::as_str);
@@ -1104,7 +1120,7 @@ mod tests {
     async fn a_hook_that_must_not_start_blocks_as_one_that_fails() {
         let work = work();
         let mut hook = before("touch ran");
-        hook.start = HookStart::Never;
+        hook.start = HookStart::Never(UNPROTECTED);
         let (verdict, reports) = work.check(std::slice::from_ref(&hook)).await;
         assert!(message(&verdict).unwrap().contains("could not be started"));
         assert_eq!(results(&reports)[0].status, HookStatus::NotStarted);

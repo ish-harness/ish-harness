@@ -23,10 +23,11 @@ const MAX_PROGRAM_BYTES: u64 = 64 * 1024 * 1024;
 /// As many links as Linux follows in one path.
 const MAX_LINKS: usize = 40;
 
-/// A file that a hook or an MCP server of a project is started from: its program, or an argument that names it.
+/// A file that a hook or an MCP server is started from: its program, or an argument that names it. Of a project's file,
+/// or of a hook of the user's that names a file in the session's folders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProgramFile {
-    /// As the settings name it, from the project's folder.
+    /// As the settings name it, from the folder the command runs in.
     pub name: PathBuf,
     /// Where that led when it was read.
     pub path: PathBuf,
@@ -36,8 +37,8 @@ pub struct ProgramFile {
 
 impl ProgramFile {
     /// Makes sure that the file is what it was: the same name still leads to the same path and, where the answer
-    /// covers it, to the same content. That content is returned.
-    pub fn check(&self) -> Result<Option<Vec<u8>>, String> {
+    /// covers it, to the same content. That content is returned. `since`: when it was read, for the error.
+    pub(super) fn check(&self, since: &str) -> Result<Option<Vec<u8>>, String> {
         let same_place = canonicalize(&self.name).is_ok_and(|now| now == self.path);
         let bytes = match &self.content {
             Some(content) => read(&self.path)
@@ -46,16 +47,13 @@ impl ProgramFile {
                 .map(Some),
             None => Some(None),
         };
-        bytes.filter(|_| same_place).ok_or_else(|| {
-            format!(
-                "'{}' changed since the folder was trusted",
-                self.name.display()
-            )
-        })
+        bytes
+            .filter(|_| same_place)
+            .ok_or_else(|| format!("'{}' changed since {since}", self.name.display()))
     }
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>, String> {
     let failed = |why: &str| {
         format!(
             "'{}', which the project's settings start, {why}",
@@ -165,6 +163,13 @@ pub(crate) fn named_files(words: &[String], base: &Path) -> Vec<NamedFile> {
         }
     }
     found
+}
+
+/// Whether the path lies in one of the folders.
+pub(crate) fn lies_in_one(path: &Path, folders: &[PathBuf]) -> bool {
+    folders
+        .iter()
+        .any(|folder| strip_canonical_prefix(path, folder).is_some())
 }
 
 /// Every command the file starts, each with its program first.
@@ -368,7 +373,7 @@ mod tests {
             assert!(first
                 .programs
                 .iter()
-                .any(|program| program.check().is_err()));
+                .any(|program| program.check("the folder was trusted").is_err()));
             work.write(&format!("p/{file}"), "one");
             assert_eq!(work.state().content, first.content, "{file}");
         }
@@ -383,7 +388,7 @@ mod tests {
         assert!(first
             .programs
             .iter()
-            .any(|program| program.check().is_err()));
+            .any(|program| program.check("the folder was trusted").is_err()));
     }
 
     /// `./check` leads through two links: any of them decides what runs.
@@ -406,11 +411,11 @@ mod tests {
         };
         assert_eq!(first.protected, at(&["check", "real/one.sh", "tools"]));
         assert_eq!(first.programs[0].name, work.root.join("p/check"));
-        assert!(first.programs[0].check().is_ok());
+        assert!(first.programs[0].check("the folder was trusted").is_ok());
         // The old file is as it was, and the name leads to another with the same content.
         std::fs::remove_file(work.root.join("p/tools")).unwrap();
         symlink("two", work.root.join("p/tools")).unwrap();
-        assert!(first.programs[0].check().is_err());
+        assert!(first.programs[0].check("the folder was trusted").is_err());
         assert_ne!(work.state().content, first.content);
         // A name in the folder that leads out of it: where to is part of the answer, the content there is not.
         std::fs::remove_file(work.root.join("p/check")).unwrap();
@@ -422,11 +427,11 @@ mod tests {
         assert_eq!(state.programs[0].content, None);
         work.write("out/a", "two");
         assert_eq!(work.state().content, state.content);
-        assert!(state.programs[0].check().is_ok());
+        assert!(state.programs[0].check("the folder was trusted").is_ok());
         std::fs::remove_file(work.root.join("p/check")).unwrap();
         symlink("../out/b", work.root.join("p/check")).unwrap();
         assert_ne!(work.state().content, state.content);
-        assert!(state.programs[0].check().is_err());
+        assert!(state.programs[0].check("the folder was trusted").is_err());
         // Links in a circle lead nowhere, and end.
         std::fs::remove_file(work.root.join("p/check")).unwrap();
         symlink("check", work.root.join("p/check")).unwrap();

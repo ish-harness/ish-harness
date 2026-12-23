@@ -8,6 +8,10 @@
 //! 6. allowing rules;
 //! 7. the mode: `auto` runs, `ask` asks.
 //!
+//! Whatever the rules and the mode, a call that changes what git, ish, a hook or an MCP server runs is asked about each
+//! time, and so is a removal of a folder that is too large to look through for such a file (`target`, `node_modules`):
+//! the question says which of the two it is.
+//!
 //! A read-only call skips 5 to 7. Where nobody can be asked, what would be asked is refused: a call never waits for an
 //! answer that cannot come.
 
