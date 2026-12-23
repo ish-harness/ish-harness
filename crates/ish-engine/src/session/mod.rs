@@ -1167,9 +1167,7 @@ impl SessionHost {
                 });
             }
         }
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         // Owned before it is read: what is read is what is written back, as nobody else changes a
         // session this host owns.
         let claim = Claimed {
@@ -1250,17 +1248,20 @@ impl SessionHost {
             .live
             .lock()
             .insert(id.to_string(), session.clone());
-        session.save_state();
         session.apply_interrupted_rules();
-        // a choice of the client that no longer holds: the log and every client are told
-        for key in replaced {
-            let options = session.config();
-            let value = options.iter().find(|o| o.key == key).map(|o| &o.value);
-            session.emit(
-                kind::CONFIG_CHANGED,
-                json!({"key": key, "value": value, "options": options}),
-            );
-        }
+        // The state as it was loaded, with what the log and every client are told about it: a
+        // choice of the client that no longer holds. A store that refuses it is in the host's log.
+        let _ = session.commit(|state, events| {
+            let options = session.config_of(state);
+            for key in &replaced {
+                let value = options.iter().find(|o| o.key == *key).map(|o| &o.value);
+                events.push((
+                    kind::CONFIG_CHANGED.into(),
+                    json!({"key": key, "value": value, "options": options}),
+                ));
+            }
+            Ok::<_, UiError>(())
+        });
         if !deleting {
             session.recover_changes().await;
         }
@@ -1308,6 +1309,7 @@ impl SessionHost {
     }
 
     pub fn summary(&self, id: &str) -> Result<SessionSummary, UiError> {
+        self.known(id)?;
         self.inner
             .store
             .summary(id)
@@ -1330,9 +1332,7 @@ impl SessionHost {
         mut after: u64,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         loop {
             let page = self
                 .inner
@@ -1350,9 +1350,7 @@ impl SessionHost {
     /// The stored events of any session (live or not) `after` a sequence, read from the store a
     /// page at a time as they are taken (the log as it stands while it is read).
     pub fn stored_reader(&self, id: &str, after: u64) -> Result<StoredEvents, UiError> {
-        if !self.inner.store.exists(id).map_err(ui_store_error)? {
-            return Err(UiError::session_not_found(id));
-        }
+        self.known(id)?;
         Ok(StoredEvents {
             store: self.inner.store.clone(),
             id: id.to_string(),
@@ -1362,7 +1360,22 @@ impl SessionHost {
         })
     }
 
-    /// A stored session's history view (superseded chunks dropped), built a page of the store at
+    /// `session_not_found` unless this host's agent may use session `id`: agents can share a store,
+    /// and none of them lists another's sessions.
+    pub(crate) fn known(&self, id: &str) -> Result<(), UiError> {
+        let owner = self.factory().agent_info().0;
+        match self
+            .inner
+            .store
+            .exists_for(id, &owner)
+            .map_err(ui_store_error)?
+        {
+            true => Ok(()),
+            false => Err(UiError::session_not_found(id)),
+        }
+    }
+
+    /// A stored session's history view (superseded chunks and what a restore hides dropped), built a page of the store at
     /// a time: the raw log is never held whole.
     pub fn stored_history(&self, id: &str) -> Result<Vec<CoreEvent>, UiError> {
         let mut history = Vec::new();
@@ -1377,18 +1390,29 @@ impl SessionHost {
         id: &str,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
+        let undone = match self.session(id) {
+            Ok(session) => session.undone(),
+            Err(_) => {
+                let state = self.inner.store.load_state(id).map_err(ui_store_error)?;
+                state.map(|state| state.undone).unwrap_or_default()
+            }
+        };
+        let hidden = |event: &CoreEvent| {
+            let mut ranges = undone.iter();
+            ranges.any(|(first, last)| (*first..=*last).contains(&event.sequence))
+        };
+        let mut take = |mut view: Vec<CoreEvent>| {
+            view.retain(|event| !hidden(event));
+            if !view.is_empty() {
+                take(view);
+            }
+        };
         let mut view = HistoryView::default();
         self.each_stored_page(id, 0, |page| {
             page.into_iter().for_each(|event| view.push(event));
-            let settled = view.take_settled();
-            if !settled.is_empty() {
-                take(settled);
-            }
+            take(view.take_settled());
         })?;
-        let rest = view.finish();
-        if !rest.is_empty() {
-            take(rest);
-        }
+        take(view.finish());
         Ok(())
     }
 
@@ -1405,6 +1429,7 @@ impl SessionHost {
     }
 
     pub fn fork_session(&self, id: &str) -> Result<String, UiError> {
+        self.known(id)?;
         let new_id = uuid::Uuid::new_v4().to_string();
         if self.inner.store.fork(id, &new_id).map_err(ui_store_error)? {
             Ok(new_id)
@@ -1965,8 +1990,7 @@ impl Session {
 
     /// Writes `state`, inside the save lock `_save`. One save at a time, from taking the state to
     /// writing it: of two saves (a job notice's and a job end's) the one that took the newer state
-    /// writes last, so the store never ends with the older one. The state itself is held during the
-    /// write only by a control that may still take its change back.
+    /// writes last, so the store never ends with the older one.
     fn write_state(&self, _save: &parking_lot::MutexGuard<'_, ()>, state: &SessionState) {
         #[cfg(test)]
         let held = save_gate::before_write(&self.id);
@@ -2036,7 +2060,12 @@ impl Session {
                 child_sequence: None,
             })
             .collect();
-        match self.record(Some(&next), events) {
+        #[cfg(test)]
+        let held = save_gate::before_write(&self.id);
+        let recorded = self.record(Some(&next), events);
+        #[cfg(test)]
+        save_gate::after_write(&self.id, held);
+        match recorded {
             Ok(events) => {
                 next.checkpoint_writes.0.clear();
                 *state = next;
@@ -2400,25 +2429,18 @@ impl Session {
             )
             .with_details(json!({"allowed_values": Mode::ALL.map(|mode| mode.as_str())}))
         })?;
-        // The state is held until the change is logged: one that is not is taken back before
-        // anything else (the close that follows) writes it.
         #[cfg(test)]
         self.control_at("checked");
-        let save = self.save.lock();
-        let mut state = self.state.lock();
-        let before = std::mem::replace(&mut state.mode, parsed.as_str().to_string());
-        self.write_state(&save, &state);
-        #[cfg(test)]
-        self.control_at("written");
-        let event = self.emit(
-            kind::MODE_CHANGED,
-            json!({"mode": parsed.as_str(), "reason": "set"}),
-        );
-        if event.event_id.is_empty() {
-            state.mode = before;
-            self.write_state(&save, &state);
-            return Err(self.unstored_error());
-        }
+        self.commit(|state, events| {
+            state.mode = parsed.as_str().to_string();
+            events.push((
+                kind::MODE_CHANGED.into(),
+                json!({"mode": parsed.as_str(), "reason": "set"}),
+            ));
+            #[cfg(test)]
+            self.control_at("changing");
+            Ok::<_, UiError>(())
+        })?;
         Ok(())
     }
 
@@ -2466,30 +2488,18 @@ impl Session {
             self.allow_unconfined(unconfined)?;
         }
         options[index].value = value.clone();
-        // held until the change is logged, as in `set_mode`
-        let save = self.save.lock();
-        let mut state = self.state.lock();
-        let before = state.config.insert(key.to_string(), value.clone());
-        // the client's choice: it outlives a load under a definition with another default
-        let newly_set = state.config_set.insert(key.to_string());
-        // from the held state: another option changed meanwhile is listed with its new value
-        let all = self.config_of(&state);
-        self.write_state(&save, &state);
-        let event = self.emit(
-            kind::CONFIG_CHANGED,
-            json!({"key": key, "value": value, "options": all}),
-        );
-        if event.event_id.is_empty() {
-            match before {
-                Some(value) => state.config.insert(key.to_string(), value),
-                None => state.config.remove(key),
-            };
-            if newly_set {
-                state.config_set.remove(key);
-            }
-            self.write_state(&save, &state);
-            return Err(self.unstored_error());
-        }
+        self.commit(|state, events| {
+            state.config.insert(key.to_string(), value.clone());
+            // the client's choice: it outlives a load under a definition with another default
+            state.config_set.insert(key.to_string());
+            // from the held state: another option changed meanwhile is listed with its new value
+            let all = self.config_of(state);
+            events.push((
+                kind::CONFIG_CHANGED.into(),
+                json!({"key": key, "value": value, "options": all}),
+            ));
+            Ok::<_, UiError>(())
+        })?;
         Ok(options.swap_remove(index))
     }
 
@@ -2512,27 +2522,23 @@ impl Session {
     }
 
     fn record_job_end(&self, job_id: &str, exit_code: Option<i64>, signal: Option<String>) {
-        // The end is recorded and written inside the save lock: an end already recorded (by the job listener
-        // and by `end_job` alike) is in the store, not only in memory, before either returns.
-        let save = self.save.lock();
-        {
-            let mut state = self.state.lock();
+        // The job listener and `end_job` can both come here: the second finds the end stored. A
+        // store that refuses it ends the session's log, which says why.
+        let _ = self.commit(|state, events| {
             match state.jobs.iter_mut().find(|j| j.job_id == job_id) {
-                Some(job) if job.state == "exited" => return,
+                Some(job) if job.state == "exited" => return Ok(()),
                 Some(job) => {
                     job.state = "exited".into();
                     job.exit_code = exit_code;
                 }
                 None => {}
             }
-        }
-        let state = self.state.lock().clone();
-        self.write_state(&save, &state);
-        drop(save);
-        self.emit(
-            kind::BACKGROUND_JOB_ENDED,
-            json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
-        );
+            events.push((
+                kind::BACKGROUND_JOB_ENDED.into(),
+                json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
+            ));
+            Ok::<_, UiError>(())
+        });
         self.job_ended();
     }
 

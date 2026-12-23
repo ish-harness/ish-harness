@@ -1138,7 +1138,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
         Some(_) => return Err(invalid_argument("options must be an object")),
     };
     let mut server_options = crate::session_http::SessionHttpOptions::default();
-    let mut limits = crate::engine::http_api::ClientLimits::untrusted_clients();
+    let mut limits = crate::engine::http_api::ClientLimits::default();
     let flag = |key: &str, value: &Value| {
         value
             .as_bool()

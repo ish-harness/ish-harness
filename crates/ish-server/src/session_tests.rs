@@ -280,7 +280,7 @@ fn engine_api(root: &Path) -> SessionApi {
         ApiPolicy {
             allow_agent_options: true,
         },
-        ish_engine::http_api::ClientLimits::default(),
+        ish_engine::http_api::ClientLimits::trusted_clients(),
     )
 }
 
@@ -777,7 +777,7 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         ApiPolicy {
             allow_agent_options: false,
         },
-        ish_engine::http_api::ClientLimits::default(),
+        ish_engine::http_api::ClientLimits::trusted_clients(),
     );
     let ApiReply::Json { status, body } = plain
         .handle(ApiRequest {

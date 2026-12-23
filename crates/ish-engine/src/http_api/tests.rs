@@ -70,7 +70,7 @@ pub(super) fn api_with(
     let model = ScriptModel::new(script);
     let (host, jobs) = host_with(TestFactory::new(model.clone(), tools));
     (
-        SessionApi::new(host, policy, ClientLimits::default()),
+        SessionApi::new(host, policy, ClientLimits::trusted_clients()),
         model,
         jobs,
     )
@@ -743,7 +743,7 @@ async fn list_info_history_fork_and_delete_answer_on_every_server() {
 #[tokio::test]
 async fn trust_folders_and_the_sandbox_need_the_hosts_option() {
     let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
-    let api = SessionApi::new(host, serve_policy(), ClientLimits::untrusted_clients());
+    let api = SessionApi::new(host, serve_policy(), ClientLimits::default());
     let id = create(&api, json!({})).await;
     let trust = json!({"path": "/", "decision": "trusted", "content_hash": "x"});
     let base = format!("/api/sessions/{id}");
@@ -824,7 +824,7 @@ async fn failed_turns_are_error_events_in_the_stream_and_the_session_keeps_worki
         ),
     ] {
         let host = host_with(Arc::new(ModelFactory(Arc::new(FailsWith(message.clone()))))).0;
-        let api = SessionApi::new(host, serve_policy(), ClientLimits::default());
+        let api = SessionApi::new(host, serve_policy(), ClientLimits::trusted_clients());
         let id = create(&api, json!({})).await;
         for _ in 0..2 {
             let frames = prompt_frames(&api, &id, "go").await;
@@ -1332,7 +1332,7 @@ fn restart(store: &Arc<SessionStore>) -> (SessionApi, Arc<ScriptModel>) {
         jobs: ProcessJobs::new(),
     });
     (
-        SessionApi::new(host, serve_policy(), ClientLimits::default()),
+        SessionApi::new(host, serve_policy(), ClientLimits::trusted_clients()),
         model,
     )
 }
@@ -1545,11 +1545,7 @@ async fn what_a_client_stored_in_a_session_needs_the_servers_opt_ins_at_every_lo
 
     // the same store under a server whose host did not opt in
     let (api, _) = restart(&store);
-    let api = SessionApi::new(
-        api.host().clone(),
-        serve_policy(),
-        ClientLimits::untrusted_clients(),
-    );
+    let api = SessionApi::new(api.host().clone(), serve_policy(), ClientLimits::default());
     for (id, field, option) in [
         (&with_server, "mcp_servers", "allow_stdio_mcp_servers"),
         (&with_cwd, "cwd", "allow_session_cwd"),

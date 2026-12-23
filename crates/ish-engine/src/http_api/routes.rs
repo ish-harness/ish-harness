@@ -339,3 +339,61 @@ impl SessionApi {
         Ok(ok(json!({})))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{api_with, create, json as answer, serve_policy};
+    use super::*;
+
+    /// Every route reaches its operation: the answer says "not built" exactly for the operations
+    /// that have no body yet.
+    #[tokio::test]
+    async fn every_route_reaches_its_operation() {
+        let (api, _, _) = api_with(vec![], vec![], serve_policy());
+        let parts = json!([{"type": "text", "text": "a"}]);
+        for route in ROUTES {
+            // of its own: some operations change the session
+            let id = create(&api, json!({"mode": "auto"})).await;
+            let segments = route.path.iter().map(|segment| match *segment {
+                member if member.starts_with('{') => "/x".to_string(),
+                fixed => format!("/{fixed}"),
+            });
+            let path = format!("/api/sessions/{id}{}", segments.collect::<String>());
+            let body = match route.operation {
+                "session.enqueue" | "session.update_queued" => json!({"parts": parts}),
+                "session.answer_question" => json!({"text": "a"}),
+                "session.answer_plan" => json!({"decision": "approved"}),
+                "session.set_trust" => {
+                    json!({"path": "/", "decision": "trusted", "content_hash": "h"})
+                }
+                "session.add_folder" | "session.remove_folder" => json!({"path": "/"}),
+                "session.restore_checkpoint" => json!({"restore": "files"}),
+                "session.set_title" => json!({"title": "a"}),
+                _ => Value::Null,
+            };
+            let query = match route.operation {
+                "session.preview_checkpoint" => Some("restore=files".to_string()),
+                "session.remove_folder" => Some("path=%2F".to_string()),
+                _ => None,
+            };
+            let bytes = match route.input {
+                Input::Body => body.to_string().into_bytes(),
+                _ => Vec::new(),
+            };
+            let request = ApiRequest {
+                method: route.method.into(),
+                path,
+                query,
+                headers: vec![],
+                body: bytes,
+            };
+            let (status, body) = answer(&api, request).await;
+            let not_built = body.to_string().contains("not_built");
+            let operation = route.operation;
+            let built = crate::session::built(operation);
+            assert_eq!(not_built, !built, "{operation}: {status} {body}");
+            // members that do not fit would hide where the request went
+            assert_ne!(body["code"], "invalid_request", "{operation}: {body}");
+        }
+    }
+}

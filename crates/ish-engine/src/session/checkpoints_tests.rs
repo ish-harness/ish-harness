@@ -204,6 +204,15 @@ impl Bench {
         self.host.stored_events(id, 0).unwrap()
     }
 
+    /// The prompts a client that shows the session's past sees.
+    fn shown(&self, id: &str) -> Vec<String> {
+        let history = self.host.stored_history(id).unwrap();
+        let turns = history.iter().filter(|event| event.kind == "turn_start");
+        turns
+            .map(|turn| turn.payload["prompt"][0]["text"].as_str().unwrap().into())
+            .collect()
+    }
+
     fn last(&self, id: &str, kind: &str) -> Value {
         let found = self
             .events(id)
@@ -410,20 +419,13 @@ async fn the_conversation_goes_back_and_forth_and_the_files_stay() {
     assert_eq!(said.prompt, text("second"));
     assert_eq!(users(&session).len(), 1);
     assert_eq!(bench.read("a.txt").unwrap(), "two\n");
-    let shown = |session: &Arc<Session>| {
-        let view =
-            ish_data_plane::events::history_view_visible(&bench.events(&id), &session.undone());
-        view.iter()
-            .filter(|event| event.kind == "turn_start")
-            .count()
-    };
-    assert_eq!(shown(&session), 1);
+    assert_eq!(bench.shown(&id).len(), 1);
 
     // the model is asked with the conversation of then
     turn(&session, "third").await;
     let asked = bench.model.seen.lock().last().unwrap().history.clone();
     assert!(asked.contains("first") && asked.contains("third") && !asked.contains("second"));
-    assert_eq!(shown(&session), 2);
+    assert_eq!(bench.shown(&id).len(), 2);
 
     // and back to the whole one, without what came after
     let done = session
@@ -435,7 +437,7 @@ async fn the_conversation_goes_back_and_forth_and_the_files_stay() {
         .unwrap();
     assert_eq!(done.conversation.unwrap().turns, 1);
     assert_eq!(session.history(), whole);
-    assert_eq!(shown(&session), 2);
+    assert_eq!(bench.shown(&id), ["first", "second"]);
 
     // the turns that are hidden count for nobody
     let plan = session
@@ -461,6 +463,7 @@ async fn the_conversation_that_went_back_is_the_stored_one() {
     let undone = session.undone();
     drop(session);
     let bench = bench.restart().await;
+    assert_eq!(bench.shown(&id), ["first"]);
     let session = bench.host.load_session(&id, None).await.unwrap().session;
     assert_eq!(session.history(), left);
     assert_eq!(session.undone(), undone);
