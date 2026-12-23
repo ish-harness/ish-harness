@@ -432,6 +432,32 @@ async fn a_turn_says_first_what_confines_its_commands_now() {
     assert_eq!((said.len(), &said[1]), (3, &said[2]));
 }
 
+/// A session loaded in another folder writes there and no longer where it did.
+#[tokio::test]
+async fn a_session_that_moved_no_longer_writes_where_it_was() {
+    if !confined_here("a_session_that_moved_no_longer_writes_where_it_was") {
+        return;
+    }
+    let world = World::new();
+    let host = world.host(vec![world.touch("beside/out"); 2], SandboxMode::Workspace);
+    let cwd = |name: &str| Some(world.at(name).to_string_lossy().into_owned());
+    let options = SessionOptions {
+        cwd: cwd("beside"),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    turn(&session).await;
+    assert!(wrote(&world.at("beside/out")));
+    std::fs::remove_file(world.at("beside/out")).unwrap();
+    let options = LoadOptions {
+        cwd: cwd("ws"),
+        ..LoadOptions::default()
+    };
+    host.load_session_with(session.id(), options).await.unwrap();
+    let (_, result) = turn(&session).await;
+    assert!(!wrote(&world.at("beside/out")), "{result}");
+}
+
 /// Both are needed: the session allows it, and somebody can answer.
 #[tokio::test]
 async fn a_session_that_may_not_run_outside_does_not_offer_it() {

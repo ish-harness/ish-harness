@@ -401,7 +401,17 @@ pub async fn with_job_call<F: std::future::Future>(id: &str, future: F) -> F::Ou
         owner.call.push(id.to_owned());
         owner
     });
-    with_job_owner(owner, future).await
+    let ended = owner.clone();
+    let out = with_job_owner(owner, future).await;
+    if let Some(JobOwner {
+        sandbox: Some(sandbox),
+        call,
+        ..
+    }) = ended
+    {
+        sandbox.call_ended(&call);
+    }
+    out
 }
 
 /// The owner [`with_job_owner`] set for the running task, if any. Code that moves work to another task or

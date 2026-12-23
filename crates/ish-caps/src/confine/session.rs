@@ -100,8 +100,11 @@ impl SessionSandbox {
         Some(now.says)
     }
 
+    /// The call is over: what it was let out for and did not run does not run outside later, for it or for a call
+    /// that comes to carry its id.
     pub fn call_ended(&self, call: &[String]) {
         self.told.lock().remove(call);
+        self.now.lock().let_out.remove(call);
     }
 
     /// Lets `command` of `call` run once outside the sandbox: called when the permission flow allowed a call that

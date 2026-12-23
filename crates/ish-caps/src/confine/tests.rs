@@ -687,3 +687,33 @@ fn without_a_mount_view_there_are_no_terminals() {
     let said = String::from_utf8_lossy(&output.stdout);
     assert_eq!(said, "x\n", "{output:?}");
 }
+
+/// A permission to run outside holds once, for the call it was given for: ids of the model are unique within a run
+/// only, so a subagent's call may carry its parent's, and one of a later turn an earlier one's.
+#[tokio::test]
+async fn a_release_is_for_its_own_call_and_ends_with_it() {
+    use crate::jobs::{current_job_owner, with_job_call, with_job_owner, JobOwner};
+    let sandbox = std::sync::Arc::new(SessionSandbox::new(SandboxMode::Off, vec![], true));
+    let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    let (parent, child, sibling) = (ids(&["c1"]), ids(&["c1", "c1"]), ids(&["c2"]));
+    sandbox.let_out(child.clone(), "run");
+    assert!(!sandbox.take_let_out(&parent, "run") && !sandbox.take_let_out(&sibling, "run"));
+    assert!(sandbox.take_let_out(&child, "run"));
+    assert!(!sandbox.take_let_out(&child, "run"), "once");
+    sandbox.let_out(parent.clone(), "run");
+    assert!(!sandbox.take_let_out(&child, "run") && !sandbox.take_let_out(&sibling, "run"));
+    sandbox.turn_ended();
+    assert!(!sandbox.lets_out(&parent, "run"), "a later turn");
+    let owner = JobOwner {
+        id: "session".into(),
+        sandbox: Some(sandbox.clone()),
+        call: Vec::new(),
+    };
+    let given = async {
+        let call = current_job_owner().unwrap().call;
+        sandbox.let_out(call.clone(), "run");
+        assert!(sandbox.lets_out(&call, "run"));
+    };
+    with_job_owner(Some(owner), with_job_call("c1", given)).await;
+    assert!(!sandbox.lets_out(&parent, "run"), "the call is over");
+}
